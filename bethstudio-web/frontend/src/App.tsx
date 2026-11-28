@@ -14,6 +14,7 @@ import { TerminalView } from "@/components/TerminalView";
 import { IconButton } from "@/components/IconButton";
 import { TabBar } from "@/components/TabBar";
 import { buildStudioActions } from "@/components/StudioActions";
+import { SysMeter } from "@/components/SysMeter";
 import { HostBanner } from "@/components/HostBanner";
 import { hostBanner } from "@/lib/hostBanner";
 import { RestoreBanner } from "@/components/RestoreBanner";
@@ -1509,6 +1510,7 @@ export function App() {
                 {waitingCount}
               </button>
             )}
+            {!isRemote() && <SysMeter conn={conn} onOpen={() => setTaskManager(true)} />}
           </>
         ) : (
           <div className="h-full">

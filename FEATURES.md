@@ -659,6 +659,11 @@ ends the shell together with everything it started (patch 0203).
   The key is added in **Provedores de IA** like the others (or
   `MINIMAX_API_KEY`); **Testar** and **Buscar modelos** use `GET /v1/models`.
   The URL is editable for China accounts (`api.minimaxi.com`).
+- 🟢 **CPU e RAM na barra lateral recolhida** (2026-11-28, Windows). At the
+  bottom of the icon rail: the whole PC's CPU and RAM in %, refreshed every
+  3 s (paused while the window is hidden), yellow at 75 % and red at 90 %.
+  Hover shows the RAM in GB; a click opens the Gerenciador de tarefas. It
+  reads `GET /api/sysmon/lite` (no process list, so it costs almost nothing).
 - 🟢 **Gerenciador de tarefas** (Atualizado 2026-11-25): opens like
   Configurações — blur backdrop and above the Mac liquid glass menus
   (`bt-modal` clears the native plates). The same overlay style
