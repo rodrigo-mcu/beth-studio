@@ -16,10 +16,12 @@ interface Props {
   onSend: () => void;
   /** Ctrl+V / soltar mais imagens enquanto o diálogo está aberto. */
   onAddFiles?: (files: File[]) => void;
+  /** Cola agora e desliga a pré-visualização (Configurações > Terminais > Colar imagem). */
+  onSendAndDisable?: () => void;
 }
 
 /** Miniaturas das imagens a colar no terminal (estilo Ghostty), antes de enviar. */
-export function ImagePastePreview({ images, busy, onRemove, onCancel, onSend, onAddFiles }: Props) {
+export function ImagePastePreview({ images, busy, onRemove, onCancel, onSend, onAddFiles, onSendAndDisable }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef(onCancel);
@@ -122,6 +124,17 @@ export function ImagePastePreview({ images, busy, onRemove, onCancel, onSend, on
           ))}
         </div>
         <div className="bt-img-paste__actions">
+          {onSendAndDisable && (
+            <button
+              type="button"
+              className="bt-img-paste__btn bt-img-paste__btn--quiet"
+              disabled={busy || !images.length}
+              title="Cola agora e, daqui em diante, cola imagens direto, sem esta janela. Para voltar: Configurações > Terminais > Colar imagem."
+              onClick={onSendAndDisable}
+            >
+              Colar sempre sem prévia
+            </button>
+          )}
           <button type="button" className="bt-img-paste__btn" disabled={busy} onClick={onCancel}>
             Cancelar
           </button>

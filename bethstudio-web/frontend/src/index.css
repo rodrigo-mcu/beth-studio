@@ -631,6 +631,9 @@ html:not(.dark) .bt-diff__row--del .bt-diff__code {
   color: rgb(var(--bt-text-1));
   background: rgb(var(--bt-border-strong));
 }
+.bt-img-paste__btn--quiet {
+  background: transparent;
+}
 .bt-img-paste__btn--go {
   color: #fff;
   background: rgb(var(--bt-accent));

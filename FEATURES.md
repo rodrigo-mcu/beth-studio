@@ -527,14 +527,16 @@ ends the shell together with everything it started (patch 0203).
   than N days (default 10, 1 to 365; on by default, can be turned off). It
   runs 1 minute after the Studio opens and every 6 h, only touches files the
   Studio created, and has an "Apagar os antigos agora" button (2026-11-01).
-- 🟢 **Pré-visualizar imagem ao colar** (2026-11-25). When you paste or drop
+- 🟢 **Pré-visualizar imagem ao colar** (Atualizado 2026-11-28). When you paste or drop
   an image into a terminal (screenshot, clipboard image, Finder/Explorer file,
   or drag onto the terminal), Beth Studio shows a thumbnail strip over the
   terminal — like Ghostty — before sending the Markdown path to the agent.
   You can paste or drop more images into that strip (up to 8) before
   confirming; **Enter** or **Colar** sends all, **Esc** or Cancel discards;
   × removes one thumbnail. On by default; turn off in
-  **Configurações > Terminais > Colar imagem** to paste immediately as before.
+  **Configurações > Terminais > Colar imagem** to paste immediately as before,
+  or click **Colar sempre sem prévia** in the strip itself (pastes now and
+  turns the preview off).
 - 🟢 **Colar arquivo do Explorer** (Ctrl+V or Colar, 2026-10-01). A file
   copied in Explorer — PDF, video, or anything else — is copied into
   `C:\tmp\bethstudio\clipboard-images` (or `%TEMP%\bethstudio\clipboard-images`
@@ -667,8 +669,9 @@ ends the shell together with everything it started (patch 0203).
   `MINIMAX_API_KEY`); **Testar** and **Buscar modelos** use `GET /v1/models`.
   The URL is editable for China accounts (`api.minimaxi.com`).
 - 🟢 **CPU e RAM na barra lateral recolhida** (2026-11-28, Windows). At the
-  bottom of the icon rail: the whole PC's CPU and RAM in %, refreshed every
-  3 s (paused while the window is hidden), yellow at 75 % and red at 90 %.
+  bottom of the icon rail: the whole PC's CPU and RAM, each as its icon, the
+  % and a small level bar, refreshed every 3 s (paused while the window is
+  hidden), yellow at 75 % and red at 90 % (the Gerenciador de tarefas colors).
   Hover shows the RAM in GB; a click opens the Gerenciador de tarefas. It
   reads `GET /api/sysmon/lite` (no process list, so it costs almost nothing).
 - 🟢 **Gerenciador de tarefas** (Atualizado 2026-11-25): opens like

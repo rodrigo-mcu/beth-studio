@@ -1701,6 +1701,14 @@ Arraste para outra aba ou para a borda de outro terminal`
             onCancel={clearPendingImages}
             onSend={() => void confirmPendingImages()}
             onAddFiles={(files) => void offerOrSendFiles(files)}
+            onSendAndDisable={
+              readOnly
+                ? undefined
+                : () => {
+                    void conn.api("/api/settings/paste-image-preview", { enabled: false }).catch(() => undefined);
+                    void confirmPendingImages();
+                  }
+            }
           />
         )}
         <div
