@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isRetryable, retryDelayMs, runWithRetry, socketIsStale, offlineVerdict } from "../src/phone/retry.ts";
+import { isRetryable, retryDelayMs, runWithRetry, socketIsStale, offlineVerdict, resumeNeedsReconnect } from "../src/phone/retry.ts";
 
 test("retryDelayMs: cresce e para em 30 s", () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map(retryDelayMs), [2000, 4000, 8000, 15000, 30000, 30000, 30000]);
@@ -96,4 +96,11 @@ test("offlineVerdict: só avisa 'PC desconectado' depois de várias checagens se
   assert.equal(offlineVerdict(2), false);
   assert.equal(offlineVerdict(3), true);
   assert.equal(offlineVerdict(0), false);
+});
+
+test("resumeNeedsReconnect: oculta 5 s ou mais sem mensagem troca o socket", () => {
+  assert.equal(resumeNeedsReconnect({ hiddenAt: 0, lastRx: 0, now: 100000 }), false);
+  assert.equal(resumeNeedsReconnect({ hiddenAt: 10000, lastRx: 9000, now: 12000 }), false); // só 2 s
+  assert.equal(resumeNeedsReconnect({ hiddenAt: 10000, lastRx: 9000, now: 30000 }), true);
+  assert.equal(resumeNeedsReconnect({ hiddenAt: 10000, lastRx: 20000, now: 30000 }), false); // PC mandou algo
 });

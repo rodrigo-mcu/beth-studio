@@ -94,3 +94,18 @@ export const OFFLINE_AFTER = 3;
 export function offlineVerdict(consecutiveFailures: number): boolean {
   return consecutiveFailures >= OFFLINE_AFTER;
 }
+
+/** Ficou oculta pelo menos isso para valer abrir socket novo ao voltar. */
+export const RESUME_RECONNECT_MS = 5000;
+
+/**
+ * A página voltou a aparecer: troca o socket em vez de sondar? Sim quando
+ * ficou oculta por 5 s ou mais e nada chegou do PC nesse tempo (no celular a
+ * página congela e o socket costuma estar morto). O Studio do PC continua
+ * recebendo mensagens minimizado e, nesse caso, só sonda como antes.
+ */
+export function resumeNeedsReconnect(s: { hiddenAt: number; lastRx: number; now: number }): boolean {
+  if (!s.hiddenAt) return false;
+  if (s.now - s.hiddenAt < RESUME_RECONNECT_MS) return false;
+  return s.lastRx < s.hiddenAt;
+}

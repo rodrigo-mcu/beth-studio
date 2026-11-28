@@ -1,5 +1,5 @@
 import type { PaneInfo, ScreenEvent, ServerEvent, SettingsEvent, ShellInfo, SocketState, SpawnedEvent, StatusEvent } from "./types";
-import { socketIsStale } from "../phone/retry";
+import { resumeNeedsReconnect, socketIsStale } from "../phone/retry";
 import { applyAgent, Pending, requestIdFromError, type AgentState } from "./agents";
 import { apiBase } from "./remote";
 import type { TermDragEvent } from "./termDrop";
@@ -70,6 +70,7 @@ export class Connection {
   /** vigia da conexão: o navegador não avisa quando o socket morre mudo (rede trocou, tela apagou) */
   private lastRx = 0;
   private probeAt = 0;
+  private hiddenAt = 0;
   private watchTimer: number | undefined;
   private watched: number[] = [];
   /** Offset de rolagem pedido por pane (reenviado ao reconectar). */
@@ -141,8 +142,19 @@ export class Connection {
 
   /** Voltou a rede ou o app: reconecta já (sem esperar o backoff) ou confere se o socket ainda responde. */
   private wake = () => {
-    if (this.disposed || document.visibilityState === "hidden") return;
-    if (!this.ws) this.reconnectNow();
+    if (this.disposed) return;
+    if (document.visibilityState === "hidden") {
+      if (!this.hiddenAt) this.hiddenAt = Date.now();
+      return;
+    }
+    const hiddenAt = this.hiddenAt;
+    this.hiddenAt = 0;
+    if (!this.ws) return this.reconnectNow();
+    // Celular em segundo plano: o sistema congela a página e o socket morre
+    // sem aviso (troca de rede, Wi-Fi dormindo). Sondar custaria 8,5 s com a
+    // tela em "Conectando…"; se nada chegou enquanto a página estava oculta,
+    // abre um socket novo já (os watches são reenviados no onopen).
+    if (resumeNeedsReconnect({ hiddenAt, lastRx: this.lastRx, now: Date.now() })) this.dropSocket(this.ws);
     else this.probe();
   };
 
