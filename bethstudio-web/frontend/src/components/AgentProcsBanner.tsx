@@ -129,6 +129,7 @@ export function AgentProcsBell({
                           ? ` · ${p.cpu.toFixed(1).replace(".", ",")} núcleo`
                           : " · parado"}
                         {p.orphan ? " · o agente já saiu" : ""}
+                        {p.via === "wsl.exe" ? " · mandado do Windows (wsl.exe)" : ""}
                       </span>
                     </span>
                     <button

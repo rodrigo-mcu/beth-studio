@@ -153,7 +153,7 @@ and users can add their own entries in `%APPDATA%\bethstudio\shells.json`
   when the number of such agents and terminals in that folder is the same. The
   **Agentes** filter counts them and the search finds "codex", "grok"…; the
   phone **Modelo** key uses it too.
-- 🟢 **Processos deixados pelos agentes** (Atualizado 2026-11-22). Once a minute the
+- 🟢 **Processos deixados pelos agentes** (Atualizado 2026-11-28). Once a minute the
   Studio looks at the Windows process tree and at every WSL distro that is
   already running (it never starts a stopped one) for processes an agent
   started by command (agent → shell → dev server, build, script) that are
@@ -173,6 +173,13 @@ and users can add their own entries in `%APPDATA%\bethstudio\shells.json`
   `host-life.log`. **Ignorar** and **Lembrar em 1 h** are saved
   (`agent-procs-hold.json`) and survive restarting the Studio while the same
   process lives; a process already announced is not announced again.
+  Commands a Windows agent sends to WSL (`wsl.exe -e bash -lc "find / …"`)
+  count too: in Linux they hang off the WSL relay, not off an agent, so they
+  used to be invisible (a `find /` could run for hours). They show on the
+  WSL side, with their real CPU, marked "mandado do Windows (wsl.exe)",
+  even after the `wsl.exe` on Windows has gone; the `wsl.exe` itself is no
+  longer listed. Studio terminals (`-bash`) and the VS Code/Cursor server
+  are left out.
 - 🟢 **Limitar CPU dos terminais** (Atualizado 2026-11-25). A ceiling in % of the PC's
   CPU (5–95%) for the host and everything it opened (shells, agents,
   builds), without ending anything: they only run slower, and the Studio

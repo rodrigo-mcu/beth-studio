@@ -63,7 +63,8 @@ var apShells = map[string]bool{"bash": true, "sh": true, "zsh": true, "dash": tr
 // apSkip: nunca são "deixados pelo agente".
 func apSkip(n apNode) bool {
 	switch n.Name {
-	case "claude", "claude.exe", "conhost", "openconsole", "node-pty", "winpty-agent":
+	case "claude", "claude.exe", "conhost", "openconsole", "node-pty", "winpty-agent",
+		"wsl": // o wsl.exe só repassa: o comando aparece do lado do WSL, com a CPU de verdade
 		return true
 	}
 	if strings.HasPrefix(n.Name, "bethstudio") {
@@ -73,6 +74,32 @@ func apSkip(n apNode) bool {
 }
 
 func apIsAgent(n apNode) bool { return n.Name == "claude" }
+
+// apIsWSLExec: no WSL, o shell de um comando mandado do Windows com
+// `wsl.exe -e bash -lc "..."` (o jeito de um agente do Windows rodar algo no
+// Linux). Ele é filho de um Relay(N) do /init, não de um claude, e por isso
+// não era visto: um `find /` de horas ficava fora da faixa. Os terminais do
+// Studio também nascem do Relay, mas como shell interativo (-bash), sem -c.
+func apIsWSLExec(n apNode, parent apNode) bool {
+	if !apShells[n.Name] || !strings.HasPrefix(parent.Name, "relay(") {
+		return false
+	}
+	f := strings.Fields(n.Cmd)
+	hasC := false
+	for _, a := range f[min(1, len(f)):] {
+		if !strings.HasPrefix(a, "-") {
+			break
+		}
+		if strings.Contains(a, "c") && !strings.HasPrefix(a, "--") {
+			hasC = true
+		}
+	}
+	if !hasC {
+		return false
+	}
+	low := strings.ToLower(n.Cmd)
+	return !strings.Contains(low, "vscode-server") && !strings.Contains(low, "cursor-server")
+}
 
 // apCandidates: os processos iniciados por comando de um agente. Para cada
 // filho do agente que é shell, desce pelos shells e pega o primeiro processo
@@ -89,33 +116,38 @@ func apCandidates(nodes []apNode) map[int]int {
 			kids[n.PPID] = append(kids[n.PPID], n)
 		}
 	}
-	out := map[int]int{} // pid -> pid do agente
+	out := map[int]int{} // pid -> pid do agente (ou do shell do wsl.exe)
 	for _, a := range nodes {
 		if !apIsAgent(a) {
+			if apIsWSLExec(a, byPID[a.PPID]) {
+				apWalkShell(a, a.PID, kids, out, 0)
+			}
 			continue
-		}
-		var walk func(sh apNode, depth int)
-		walk = func(sh apNode, depth int) {
-			if depth > 8 {
-				return
-			}
-			for _, c := range kids[sh.PID] {
-				switch {
-				case apShells[c.Name]:
-					walk(c, depth+1)
-				case apSkip(c):
-				default:
-					out[c.PID] = a.PID
-				}
-			}
 		}
 		for _, c := range kids[a.PID] {
 			if apShells[c.Name] {
-				walk(c, 0)
+				apWalkShell(c, a.PID, kids, out, 0)
 			}
 		}
 	}
 	return out
+}
+
+// apWalkShell desce pelos shells a partir de sh e marca, em cada ramo, o
+// primeiro processo que não é shell como iniciado por owner.
+func apWalkShell(sh apNode, owner int, kids map[int][]apNode, out map[int]int, depth int) {
+	if depth > 8 {
+		return
+	}
+	for _, c := range kids[sh.PID] {
+		switch {
+		case apShells[c.Name]:
+			apWalkShell(c, owner, kids, out, depth+1)
+		case apSkip(c):
+		default:
+			out[c.PID] = owner
+		}
+	}
 }
 
 // apSubtree: o processo e seus descendentes (para encerrar), mais fundos primeiro.
@@ -192,11 +224,14 @@ type AgentProc struct {
 	Mem      uint64  `json:"mem"`
 	AgentCwd string  `json:"agent_cwd,omitempty"`
 	Orphan   bool    `json:"orphan,omitempty"` // o agente já saiu
+	// Via: "wsl.exe" = comando mandado do Windows para o WSL (sem agente conhecido)
+	Via string `json:"via,omitempty"`
 }
 
 type apSeen struct {
 	key      apKey
 	agentCwd string
+	via      string
 	lastCPU  float64
 	lastAt   time.Time
 }
@@ -358,7 +393,11 @@ func (m *agentProcMonitor) update(side, distro string, nodes []apNode, now time.
 			continue
 		}
 		k := apKey{side, distro, pid, byPID[pid].Start}
-		m.seen[k.id()] = &apSeen{key: k, agentCwd: byPID[agent].Cwd}
+		via := ""
+		if !apIsAgent(byPID[agent]) {
+			via = "wsl.exe"
+		}
+		m.seen[k.id()] = &apSeen{key: k, agentCwd: byPID[agent].Cwd, via: via}
 		for _, h := range m.holds { // decisão de antes de reiniciar o Studio
 			if h.is(k) {
 				m.ignored[k.id()] = h.Ignored
@@ -394,7 +433,7 @@ func (m *agentProcMonitor) update(side, distro string, nodes []apNode, now time.
 		}
 		_, agentAlive := cands[s.key.PID]
 		it := AgentProc{ID: id, Side: side, Distro: distro, PID: n.PID, Name: n.Name, Cmd: apShortCmd(n.Cmd), Started: s.key.Start,
-			CPU: round1(cpu), Mem: n.Mem, AgentCwd: s.agentCwd, Orphan: !agentAlive}
+			CPU: round1(cpu), Mem: n.Mem, AgentCwd: s.agentCwd, Orphan: !agentAlive && s.via == "", Via: s.via}
 		keep = append(keep, it)
 		if !m.alerted[id] {
 			m.alerted[id] = true

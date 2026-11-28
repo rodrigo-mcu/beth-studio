@@ -18,6 +18,8 @@ export interface AgentProc {
   agent_cwd?: string;
   /** o agente que abriu já saiu */
   orphan?: boolean;
+  /** "wsl.exe": comando mandado do Windows para o WSL (wsl.exe -e bash -c ...) */
+  via?: string;
 }
 
 export interface AgentProcsEvent {

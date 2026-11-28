@@ -240,3 +240,44 @@ func TestAPAlertText(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+// Um agente do Windows roda `wsl.exe -e bash -lc "find / ..."`: no Linux o
+// find fica sob Relay(N) do /init, sem claude acima. Tem de entrar na lista;
+// os terminais do Studio (-bash) e o vscode-server, não.
+func TestAPCandidatesWSLExec(t *testing.T) {
+	out := strings.Join([]string{
+		"NOW 20000",
+		"  2     1 19000  1 1000 init /init",
+		" 10     2 15000  0 1000 SessionLeader /init",
+		" 11    10 15000  0 1000 Relay(12) /init",
+		" 12    11 15000  0 2000 bash bash -lc which javac; find / -name android.jar | head -2",
+		" 13    12 15000 90 4000 find find / -name android.jar",
+		" 14    12 15000  0 1000 head head -2",
+		" 20     2 9000   0 1000 Relay(21) /init",
+		" 21    20 9000   0 2000 bash -bash",
+		" 22    21 8000   5 9000 vim vim x",
+		" 30     2 9000   0 1000 Relay(31) /init",
+		" 31    30 9000   0 2000 sh sh -c /home/u/.vscode-server/bin/x/server.sh",
+		" 32    31 9000   9 9000 node node /home/u/.vscode-server/bin/x/out/server-main.js",
+		"",
+	}, "\n")
+	ns := parseLinuxProcs(out)
+	c := apCandidates(ns)
+	if len(c) != 2 || c[13] != 12 || c[14] != 12 {
+		t.Fatalf("candidatos %v", c)
+	}
+	if r := apKillRoot(ns, 13); r != 12 {
+		t.Fatalf("encerrar sobe até o bash -lc, veio %d", r)
+	}
+	m := newAgentProcMonitor("")
+	items, _ := m.update("wsl", "Debian", ns, time.Unix(20000, 0), 30)
+	var find AgentProc
+	for _, it := range items {
+		if it.PID == 13 {
+			find = it
+		}
+	}
+	if find.Via != "wsl.exe" || find.Orphan {
+		t.Fatalf("item do find %+v", find)
+	}
+}
