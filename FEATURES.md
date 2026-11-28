@@ -638,11 +638,14 @@ ends the shell together with everything it started (patch 0203).
   always come first (the Studio watches at most 16 panes per page), so a tab
   never stays on "Carregando a tela do terminal…" (2026-11-27).
 - 🟢 **Estilo da interface** (2026-11-28). Configurações > Aparência >
-  **Estilo da interface**: **Original** (the 0.4.1 look: low square tabs with
-  the terminal count, compact sidebar with pill filters and rows marked on
-  the left, framed terminal, opaque menus; the default on Windows and on
-  Mac) or **Mac** (sidebar and terminal as cards, pill tabs, glass buttons
-  and menus; chosen in Configurações).
+  **Estilo da interface**: **Beth Studio** (the original look, the default
+  on Windows and on Mac: low square tabs with the terminal count, compact
+  sidebar with pill filters and rows marked on the left, framed terminal,
+  opaque menus, no blurred backdrop behind dialogs, and Configurações as a
+  plain list: flat section list, small section labels, checkboxes and radio
+  choices) or **Mac** (sidebar and terminal as cards, pill tabs, glass
+  buttons and menus, and Configurações in the macOS System Settings layout
+  with grouped sidebar, large page titles, inset rows and switches).
 - 🟢 **Editor de arquivos** (2026-11-27). Configurações > Aparência >
   **Editor de arquivos**: **Janela solta** (the file opens in a window over
   the Studio that you drag by its title and maximize with a double click, as

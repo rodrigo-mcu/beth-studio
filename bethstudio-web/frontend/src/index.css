@@ -1873,3 +1873,222 @@ html.bt-style-original .bt-termbar > button {
 html.bt-style-original .bt-worktree {
   border-radius: 6px;
 }
+
+/* Configurações no estilo Beth Studio (o padrão): o visual de antes do
+   redesenho de 2026-11-25, que fica só no estilo Mac. O conteúdo e as opções
+   são os mesmos; aqui só muda a aparência das classes bt-settings-*. */
+html.bt-style-original .bt-modal {
+  background: rgb(0 0 0 / 0.4);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html.bt-style-original .bt-dialog {
+  border-radius: 8px;
+  corner-shape: round;
+}
+html.bt-style-original .bt-settings {
+  height: 88vh;
+  width: min(1040px, 96vw);
+}
+html.bt-style-original .bt-settings__chrome {
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid rgb(var(--bt-border));
+  background: transparent;
+}
+html.bt-style-original .bt-settings__chrome-title {
+  font-size: 15px;
+  letter-spacing: 0;
+}
+html.bt-style-original .bt-settings__chrome-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+html.bt-style-original .bt-settings__body,
+html.bt-style-original .bt-settings__content {
+  background: rgb(var(--bt-bg-card));
+}
+html.bt-style-original .bt-settings-nav {
+  width: 192px;
+  gap: 2px;
+  padding: 8px;
+  border-right: 1px solid rgb(var(--bt-border));
+  background: rgb(var(--bt-bg-panel));
+}
+html.bt-style-original .bt-settings-nav__group-label {
+  display: none;
+}
+html.bt-style-original .bt-settings-nav__group-items {
+  gap: 2px;
+}
+html.bt-style-original .bt-settings-nav__item {
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  corner-shape: round;
+}
+html.bt-style-original .bt-settings-nav__item:hover {
+  background: rgb(var(--bt-bg-hover));
+}
+html.bt-style-original .bt-settings-nav__item--on,
+html.bt-style-original .bt-settings-nav__item--on:hover {
+  background: rgb(var(--bt-accent-soft));
+}
+html.bt-style-original .bt-settings-nav__icon,
+html.bt-style-original .bt-settings-nav__item--on .bt-settings-nav__icon {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+}
+html.bt-style-original .bt-settings-page__head {
+  display: none;
+}
+html.bt-style-original .bt-settings-page__body {
+  gap: 20px;
+  padding: 16px;
+}
+html.bt-style-original .bt-settings-label {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+  color: rgb(var(--bt-text-2));
+}
+html.bt-style-original .bt-settings-hint {
+  margin: 4px 0 0;
+  color: rgb(var(--bt-text-2));
+}
+html.bt-style-original .bt-settings-group {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  corner-shape: round;
+  background: transparent;
+}
+html.bt-style-original .bt-settings-group > * + * {
+  border-top: 0;
+}
+html.bt-style-original .bt-settings-panel {
+  border-radius: 6px;
+  corner-shape: round;
+  border-color: rgb(var(--bt-border));
+  background: rgb(var(--bt-bg-panel));
+  padding: 10px;
+}
+html.bt-style-original .bt-settings-row {
+  padding: 5px 0;
+}
+html.bt-style-original .bt-settings-row--click {
+  border-radius: 4px;
+}
+html.bt-style-original .bt-settings-row__hint {
+  color: rgb(var(--bt-text-3));
+}
+/* Interruptor vira a caixinha de marcar de antes. */
+html.bt-style-original .bt-settings-switch {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid rgb(var(--bt-border-strong));
+  background: rgb(var(--bt-bg-panel));
+  transition: none;
+}
+html.bt-style-original .bt-settings-switch--on {
+  border-color: rgb(var(--bt-accent));
+  background: rgb(var(--bt-accent));
+}
+html.bt-style-original .bt-settings-switch__knob {
+  display: none;
+}
+html.bt-style-original .bt-settings-switch--on::after {
+  content: "";
+  position: absolute;
+  left: 4.5px;
+  top: 1.5px;
+  width: 5px;
+  height: 9px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+html.bt-style-original .bt-settings-switch:focus-visible {
+  outline: 2px solid rgb(var(--bt-accent));
+  outline-offset: 2px;
+}
+html.bt-style-original .bt-settings-btn {
+  border-radius: 4px;
+  corner-shape: round;
+  border: 1px solid rgb(var(--bt-border));
+  padding: 4px 10px;
+  background: rgb(var(--bt-bg-panel));
+}
+html.bt-style-original .bt-settings-btn:hover:not(:disabled) {
+  background: rgb(var(--bt-bg-hover));
+}
+html.bt-style-original .bt-settings-btn--accent {
+  border-color: rgb(var(--bt-accent));
+  background: rgb(var(--bt-accent));
+}
+html.bt-style-original .bt-settings-btn--accent:hover:not(:disabled) {
+  background: rgb(var(--bt-accent-hover));
+}
+html.bt-style-original .bt-settings-btn--danger {
+  border-color: rgb(var(--bt-err) / 0.4);
+  background: transparent;
+}
+/* Opção: cartão simples com a bolinha de seleção à esquerda. */
+html.bt-style-original .bt-settings-choice {
+  gap: 0;
+  padding: 10px 10px 10px 30px;
+  border-radius: 6px;
+  corner-shape: round;
+  border-color: rgb(var(--bt-border));
+  background: rgb(var(--bt-bg-panel));
+  transition: none;
+}
+html.bt-style-original .bt-settings-choice::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 13px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid rgb(var(--bt-border-strong));
+}
+html.bt-style-original .bt-settings-choice:hover {
+  background: rgb(var(--bt-bg-hover));
+}
+html.bt-style-original .bt-settings-choice--on,
+html.bt-style-original .bt-settings-choice--on:hover {
+  border-color: rgb(var(--bt-accent));
+  background: rgb(var(--bt-accent-soft));
+  box-shadow: none;
+}
+html.bt-style-original .bt-settings-choice--on::before {
+  border-color: rgb(var(--bt-accent));
+  background: rgb(var(--bt-accent));
+}
+html.bt-style-original .bt-settings-choice__icon {
+  display: none;
+}
+html.bt-style-original .bt-settings-choice__title {
+  font-weight: 400;
+  letter-spacing: 0;
+}
+html.bt-style-original .bt-settings-choice__sub {
+  font-size: 11px;
+}
+/* Caixinha à esquerda do texto, como antes. */
+html.bt-style-original .bt-settings-row:has(> .bt-settings-row__trail > .bt-settings-switch:only-child) {
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  gap: 8px;
+}
+html.bt-style-original .bt-settings-row__trail:has(> .bt-settings-switch:only-child) {
+  margin-top: 2px;
+}

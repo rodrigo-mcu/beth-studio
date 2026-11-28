@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Estilo da interface (Configurações > Aparência): "Original" é o visual da
+ * Estilo da interface (Configurações > Aparência): "Beth Studio" (o original) é o visual da
  * 0.4.1 (abas baixas, barra lateral compacta, menus sem vidro); "Mac" é o
  * visual em cartões. Os componentes escolhem as classes de cada um com
  * useOriginalStyle(); o CSS do Original fica em index.css (bt-style-original).

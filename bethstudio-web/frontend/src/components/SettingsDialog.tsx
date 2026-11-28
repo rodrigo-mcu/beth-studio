@@ -590,9 +590,10 @@ function AboutSection({
 }
 
 /**
- * Estilo da interface (guardado em sidebar.look): "Original" = barra lateral
+ * Estilo da interface (guardado em sidebar.look): "Beth Studio" ("flush",
+ * o visual original, inclusive desta janela de Configurações) = barra lateral
  * e terminal colados, sem margens; "Mac" = barra e terminal em cartões, com
- * margem e cantos. Sem escolha: Original, no Windows e no Mac.
+ * margem e cantos. Sem escolha: Beth Studio, no Windows e no Mac.
  */
 function InterfaceStyle({ sidebar, save }: { sidebar: SidebarPrefs; save: (p: Partial<SidebarPrefs>) => void }) {
   const look = sidebar.look || "flush";
@@ -603,14 +604,14 @@ function InterfaceStyle({ sidebar, save }: { sidebar: SidebarPrefs; save: (p: Pa
         <SettingsChoice
           on={look === "flush"}
           onClick={() => save({ look: "flush" })}
-          title="Original"
-          sub="barra lateral e terminal colados, sem margens (padrão)"
+          title="Beth Studio"
+          sub="o visual original: barra lateral e terminal colados, Configurações em lista simples (padrão)"
         />
         <SettingsChoice
           on={look === "card"}
           onClick={() => save({ look: "card" })}
           title="Mac"
-          sub="barra lateral e terminal em cartões, com margem e cantos"
+          sub="barra lateral e terminal em cartões, vidro e Configurações no jeito do macOS"
         />
       </div>
       <EditorMode sidebar={sidebar} save={save} />
