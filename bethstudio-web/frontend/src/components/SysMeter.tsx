@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Connection } from "@/lib/connection";
+import { Cpu, MemoryStick } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -10,8 +11,28 @@ import { cn } from "@/lib/utils";
  */
 type Lite = { ok: boolean; cpu: number; ram_used: number; ram_total: number; ram_load: number };
 
-export function meterTone(pct: number): string {
-  return pct >= 90 ? "text-status-err" : pct >= 75 ? "text-status-warn" : "text-text-2";
+/** Mesmas faixas do Gerenciador de tarefas: amarelo a partir de 75%, vermelho de 90%. */
+export function meterLevel(pct: number): "ok" | "warn" | "err" {
+  return pct >= 90 ? "err" : pct >= 75 ? "warn" : "ok";
+}
+
+const TEXT = { ok: "text-text-1", warn: "text-status-warn", err: "text-status-err" };
+const FILL = { ok: "bg-accent", warn: "bg-status-warn", err: "bg-status-err" };
+
+function Gauge({ icon, pct }: { icon: ReactNode; pct: number }) {
+  const lv = meterLevel(pct);
+  return (
+    <span className="flex flex-col items-center gap-[3px]">
+      <span className="text-text-2">{icon}</span>
+      <span className={cn("text-[11px] font-semibold leading-none tabular-nums", TEXT[lv])}>
+        {pct}
+        <span className="text-[9px] font-medium text-text-3">%</span>
+      </span>
+      <span className="h-[3px] w-6 overflow-hidden rounded-full bg-bg-hover">
+        <span className={cn("block h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none", FILL[lv])} style={{ width: `${Math.max(4, Math.min(100, pct))}%` }} />
+      </span>
+    </span>
+  );
 }
 
 function gb(b: number): string {
@@ -48,14 +69,16 @@ export function SysMeter({ conn, onOpen }: { conn: Connection; onOpen?: () => vo
   const ram = Math.round(v.ram_load);
   return (
     <button
-      className="mt-auto flex w-11 shrink-0 flex-col items-center gap-1 rounded-md py-1 text-[10px] leading-none tabular-nums hover:bg-bg-hover"
-      title={`CPU do sistema: ${cpu}%\nRAM do sistema: ${ram}% (${gb(v.ram_used)} de ${gb(v.ram_total)})\nClique para abrir o Gerenciador de tarefas`}
+      className="mt-auto flex w-10 shrink-0 flex-col items-center gap-2.5 rounded-md pb-1 pt-2 hover:bg-bg-hover"
+      title={`CPU do sistema: ${cpu}%
+RAM do sistema: ${ram}% (${gb(v.ram_used)} de ${gb(v.ram_total)})
+Clique para abrir o Gerenciador de tarefas`}
+      aria-label={`CPU ${cpu}%, RAM ${ram}%. Abrir o Gerenciador de tarefas`}
       onClick={onOpen}
     >
-      <span className="text-[9px] font-semibold tracking-wide text-text-3">CPU</span>
-      <span className={cn("font-semibold", meterTone(cpu))}>{cpu}%</span>
-      <span className="mt-1 text-[9px] font-semibold tracking-wide text-text-3">RAM</span>
-      <span className={cn("font-semibold", meterTone(ram))}>{ram}%</span>
+      <span className="-mt-1 mb-0.5 w-6 border-t border-border" />
+      <Gauge icon={<Cpu size={14} />} pct={cpu} />
+      <Gauge icon={<MemoryStick size={14} />} pct={ram} />
     </button>
   );
 }
