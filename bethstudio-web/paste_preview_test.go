@@ -38,10 +38,16 @@ func TestAPISettingsPasteImagePreview(t *testing.T) {
 		return snap
 	}
 
-	// Ausente no arquivo = ligado.
-	if !settings.snapshot().PasteImagePreview {
-		t.Fatalf("padrão deveria ser ligado")
+	// Ausente no arquivo, estilo Beth Studio = desligado.
+	if settings.snapshot().PasteImagePreview {
+		t.Fatalf("padrão no estilo Beth Studio deveria ser desligado")
 	}
+	// Estilo Mac sem valor gravado = ligado.
+	settings.s.Sidebar = &SidebarPrefs{Look: "card"}
+	if !settings.snapshot().PasteImagePreview {
+		t.Fatalf("padrão no estilo Mac deveria ser ligado")
+	}
+	settings.s.Sidebar = nil
 	off := post(false)
 	if off.PasteImagePreview {
 		t.Fatalf("desligar: %+v", off)

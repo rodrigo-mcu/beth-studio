@@ -457,8 +457,13 @@ func (st *settingsStore) snapshotLocked() SettingsSnapshot {
 	if snap.ThemeFavorites == nil {
 		snap.ThemeFavorites = []string{}
 	}
-	// Ausente ou true = ligado (padrão); só false desliga.
-	snap.PasteImagePreview = st.s.PasteImagePreview == nil || *st.s.PasteImagePreview
+	// Ausente = segue o estilo: desligado no Beth Studio (o original),
+	// ligado no estilo Mac (look "card"). true/false gravado vence.
+	if st.s.PasteImagePreview != nil {
+		snap.PasteImagePreview = *st.s.PasteImagePreview
+	} else {
+		snap.PasteImagePreview = snap.Sidebar.Look == "card"
+	}
 	return snap
 }
 

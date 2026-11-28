@@ -405,7 +405,7 @@ export function TerminalView({
   const [pendingImages, setPendingImages] = useState<PendingPasteImage[]>([]);
   const [pasteBusy, setPasteBusy] = useState(false);
   // Ausente / true = pré-visualiza (padrão); só false cola na hora.
-  const pastePreviewOn = settings?.paste_image_preview !== false;
+  const pastePreviewOn = settings?.paste_image_preview === true;
   const pastePreviewRef = useRef(pastePreviewOn);
   pastePreviewRef.current = pastePreviewOn;
   const pendingImagesRef = useRef(pendingImages);

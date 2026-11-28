@@ -327,7 +327,7 @@ export function SettingsDialog(p: Props) {
 
 function TerminalsSection({ conn, settings, onMessage }: { conn: Connection; settings: SettingsEvent | null; onMessage: (m: string) => void }) {
   const mode = settings?.default?.size_mode || "fit";
-  const pastePreview = settings?.paste_image_preview !== false;
+  const pastePreview = settings?.paste_image_preview === true;
   const set = (m: "fit" | "host") =>
     void setDefault(conn, { size_mode: m })
       .then(() => onMessage("Padrão de tamanho salvo"))

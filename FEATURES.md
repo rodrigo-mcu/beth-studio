@@ -533,8 +533,8 @@ ends the shell together with everything it started (patch 0203).
   terminal — like Ghostty — before sending the Markdown path to the agent.
   You can paste or drop more images into that strip (up to 8) before
   confirming; **Enter** or **Colar** sends all, **Esc** or Cancel discards;
-  × removes one thumbnail. On by default; turn off in
-  **Configurações > Terminais > Colar imagem** to paste immediately as before,
+  × removes one thumbnail. Off by default in the Beth Studio style (pastes immediately, as before); on by default in the Mac style. Turn it on or off in
+  **Configurações > Terminais > Colar imagem**,
   or click **Colar sempre sem prévia** in the strip itself (pastes now and
   turns the preview off).
 - 🟢 **Colar arquivo do Explorer** (Ctrl+V or Colar, 2026-10-01). A file
