@@ -301,11 +301,21 @@ func writeAtomic(path string, data []byte) error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
+	// No Windows o rename falha com "Acesso negado" enquanto outro programa
+	// (antivírus, indexador, um leitor) está com o arquivo aberto: tenta de
+	// novo por até ~1,5 s antes de desistir.
+	var err error
+	for i := 0; i < 8; i++ {
+		if err = os.Rename(tmp, path); err == nil {
+			return nil
+		}
+		if !errors.Is(err, os.ErrPermission) {
+			break
+		}
+		time.Sleep(time.Duration(50*(i+1)) * time.Millisecond)
 	}
-	return nil
+	_ = os.Remove(tmp)
+	return err
 }
 
 func (st *settingsStore) saveLocked() error {

@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -320,7 +321,7 @@ func (h *hub) feedCPUHogs(win []apNode, winOK bool, linux map[string][]apNode, p
 	}
 	now := time.Now()
 	if winOK {
-		if title, text, ok := tooManyProcs.check(win, now); ok {
+		if title, text, ok := tooManyProcs.check(win, now, h.paneTitles(), pane); ok {
 			trayBalloon(title, text)
 			lifeLog("processos: " + text)
 		}
@@ -423,31 +424,166 @@ const (
 	consolesWarn = 100 // conhost + OpenConsole
 )
 
+const agentProcsWarn = 40 // processos debaixo de um mesmo agente
+
 type procCountWatch struct {
 	mu   sync.Mutex
-	last time.Time
+	last map[string]time.Time // por aviso (total ou agente): no máximo um por hora
 }
 
 var tooManyProcs = &procCountWatch{}
 
-// check: avisa no máximo uma vez por hora enquanto passar do limite.
-func (w *procCountWatch) check(win []apNode, now time.Time) (title, text string, ok bool) {
+// procOwner: de quem é um grupo de processos.
+type procOwner struct {
+	Key      string
+	Label    string
+	Agent    bool
+	Procs    int
+	Consoles int
+}
+
+// procRoots: o topo de uma cadeia que não é sobra (Windows e programas normais).
+var procRoots = map[string]bool{"system": true, "smss": true, "wininit": true, "csrss": true, "services": true,
+	"winlogon": true, "explorer": true, "svchost": true, "lsass": true, "registry": true, "idle": true, "memory compression": true}
+
+// procOwners agrupa os processos por quem os abriu: o agente (e o terminal
+// dele), os terminais do Studio sem agente, as sobras sem dono (o pai já saiu)
+// e o resto do Windows. Ordem: mais processos primeiro.
+func procOwners(win []apNode, titles map[int]string, paneOf func(apNode) (int, bool)) []procOwner {
+	byPID := map[int]apNode{}
+	for _, n := range win {
+		byPID[n.PID] = n
+	}
+	groups := map[string]*procOwner{}
+	add := func(key, label string, agent bool, n apNode) {
+		g := groups[key]
+		if g == nil {
+			g = &procOwner{Key: key, Label: label, Agent: agent}
+			groups[key] = g
+		}
+		g.Procs++
+		if n.Name == "conhost" || n.Name == "openconsole" {
+			g.Consoles++
+		}
+	}
+	for _, n := range win {
+		cur := n
+		placed := false
+		for depth := 0; depth < 40; depth++ {
+			if apIsAgent(cur) || agentOfNode(cur) != "" {
+				where := "sem terminal do Studio"
+				if cur.HasPane {
+					where = "no terminal " + strconv.Itoa(cur.Pane)
+					if t := titles[cur.Pane]; t != "" {
+						where = "no terminal " + t
+					}
+				}
+				add("agent:"+strconv.Itoa(cur.PID), "agente "+cur.Name+" "+where, true, n)
+				placed = true
+				break
+			}
+			p, ok := byPID[cur.PPID]
+			if ok && strings.HasPrefix(p.Name, "bethstudio-host") && p.Start <= cur.Start+2 {
+				// cur é o processo de um terminal: agrupa por terminal (os agentes do
+				// WSL rodam no Linux, e no Windows só aparece o wsl.exe deles)
+				if paneOf != nil {
+					if pn, okp := paneOf(cur); okp {
+						label := "terminal " + strconv.Itoa(pn)
+						if t := titles[pn]; t != "" {
+							label = "terminal " + t
+						}
+						add("pane:"+strconv.Itoa(pn), label, true, n)
+						placed = true
+						break
+					}
+				}
+				add("host", "terminais do Studio", false, n)
+				placed = true
+				break
+			}
+			if !ok || p.PID == cur.PID || p.Start > cur.Start+2 {
+				if apOrphanKind(cur) != "" && !procRoots[cur.Name] {
+					add("orphan", "sobras de agentes (quem abriu já saiu)", false, n)
+				} else {
+					add("windows", "Windows e outros programas", false, n)
+				}
+				placed = true
+				break
+			}
+			cur = p
+		}
+		if !placed {
+			add("windows", "Windows e outros programas", false, n)
+		}
+	}
+	out := make([]procOwner, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Procs != out[j].Procs {
+			return out[i].Procs > out[j].Procs
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}
+
+// allow: no máximo um aviso por hora para cada chave.
+func (w *procCountWatch) allow(key string, now time.Time) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.last == nil {
+		w.last = map[string]time.Time{}
+	}
+	if t, ok := w.last[key]; ok && now.Sub(t) < time.Hour {
+		return false
+	}
+	w.last[key] = now
+	return true
+}
+
+// check: o total do PC perto do limite, ou um agente sozinho com processos
+// demais (um agente que abre programas para testar e não os fecha).
+func (w *procCountWatch) check(win []apNode, now time.Time, titles map[int]string, paneOf func(apNode) (int, bool)) (title, text string, ok bool) {
 	consoles := 0
 	for _, n := range win {
 		if n.Name == "conhost" || n.Name == "openconsole" {
 			consoles++
 		}
 	}
-	if len(win) < procsWarn && consoles < consolesWarn {
-		return "", "", false
+	owners := procOwners(win, titles, paneOf)
+	if len(win) >= procsWarn || consoles >= consolesWarn {
+		if !w.allow("total", now) {
+			return "", "", false
+		}
+		var top []string
+		for _, o := range owners {
+			if o.Key == "windows" || len(top) == 3 {
+				continue
+			}
+			top = append(top, fmt.Sprintf("%s: %d", o.Label, o.Procs))
+		}
+		msg := fmt.Sprintf("%d processos e %d consoles abertos; perto disso o Windows começa a falhar e pode travar.", len(win), consoles)
+		if len(top) > 0 {
+			msg += " Quem mais abriu: " + strings.Join(top, "; ") + "."
+		}
+		return "Processos demais abertos", msg, true
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if !w.last.IsZero() && now.Sub(w.last) < time.Hour {
-		return "", "", false
+	for _, o := range owners {
+		if o.Agent && o.Procs >= agentProcsWarn && w.allow(o.Key, now) {
+			return "Processos demais num terminal",
+				fmt.Sprintf("%s tem %d processos abertos (%d consoles). Um agente pode estar abrindo programas para testar sem fechar. Veja no Beth Studio os processos deixados pelos agentes.", upperFirst(o.Label), o.Procs, o.Consoles),
+				true
+		}
 	}
-	w.last = now
-	return "Processos demais abertos",
-		fmt.Sprintf("%d processos e %d consoles abertos. Perto disso o Windows começa a falhar e pode travar. Feche terminais parados e veja no Beth Studio os processos deixados pelos agentes.", len(win), consoles),
-		true
+	return "", "", false
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	return strings.ToUpper(string(r[0])) + string(r[1:])
 }

@@ -211,6 +211,11 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   says so, at most once an hour. On 2026-11-29, at 676 processes and 95
   conhost, programs started failing (0xc0000142), the host died and the PC
   froze.
+  The notice says who opened them: each Studio terminal (by `WEZTERM_PANE`,
+  so WSL agents count under their terminal), agents outside the Studio, and
+  agent leftovers whose parent already exited. A single terminal with 40 or
+  more processes gets its own notice (an agent opening programs to test and
+  not closing them).
 - 🟢 **Restauração que continua depois de interrompida** (Atualizado 2026-11-29).
   While the Studio recreates terminals after a host crash, the recipe being
   restored is kept in `restore-pending-recipe.json` (removed when it ends)

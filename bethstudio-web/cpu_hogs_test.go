@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -106,20 +107,79 @@ func TestTooManyProcsWarnsOncePerHour(t *testing.T) {
 	w := &procCountWatch{}
 	now := time.Unix(1_000_000, 0)
 	few := make([]apNode, 100)
-	if _, _, ok := w.check(few, now); ok {
+	if _, _, ok := w.check(few, now, nil, nil); ok {
 		t.Fatal("100 processos não avisa")
 	}
 	many := make([]apNode, 300)
 	for i := 0; i < 110; i++ {
-		many[i].Name = "conhost"
+		many[i] = apNode{PID: 1000 + i, PPID: 1, Name: "conhost", Start: 10}
 	}
-	if _, text, ok := w.check(many, now); !ok || text == "" {
+	if _, text, ok := w.check(many, now, nil, nil); !ok || text == "" {
 		t.Fatal("110 consoles devia avisar")
 	}
-	if _, _, ok := w.check(many, now.Add(30*time.Minute)); ok {
+	if _, _, ok := w.check(many, now.Add(30*time.Minute), nil, nil); ok {
 		t.Fatal("no máximo uma vez por hora")
 	}
-	if _, _, ok := w.check(many, now.Add(61*time.Minute)); !ok {
+	if _, _, ok := w.check(many, now.Add(61*time.Minute), nil, nil); !ok {
 		t.Fatal("depois de 1 h avisa de novo")
+	}
+}
+
+// Um agente que abre programas para testar e não fecha: aviso com o terminal dele.
+func TestTooManyProcsNamesTheAgent(t *testing.T) {
+	nodes := []apNode{
+		{PID: 4, Name: "system", Start: 1},
+		{PID: 100, PPID: 4, Name: "bethstudio-host", Start: 5},
+		{PID: 110, PPID: 100, Name: "pwsh", Start: 6},
+		{PID: 120, PPID: 110, Name: "claude", Start: 7, HasPane: true, Pane: 9},
+		{PID: 130, PPID: 120, Name: "bash", Start: 8},
+	}
+	for i := 0; i < 45; i++ {
+		nodes = append(nodes, apNode{PID: 1000 + i, PPID: 130, Name: "conhost", Start: 9})
+	}
+	nodes = append(nodes, apNode{PID: 2000, PPID: 77, Name: "tail", Start: 9, Cmd: `C:\Program Files\Git\usr\bin\tail.exe -F x`}) // sobra de agente
+	nodes = append(nodes, apNode{PID: 2001, PPID: 78, Name: "chrome", Start: 9, Cmd: `C:\chrome.exe`})                              // órfão comum
+	owners := procOwners(nodes, map[int]string{9: "CARDEA"}, nil)
+	if owners[0].Label != "agente claude no terminal CARDEA" || owners[0].Procs != 47 || owners[0].Consoles != 45 {
+		t.Fatalf("dono: %+v", owners[0])
+	}
+	found := false
+	for _, o := range owners {
+		if o.Key == "orphan" && o.Procs == 1 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("órfão: %+v", owners)
+	}
+	w := &procCountWatch{}
+	title, text, ok := w.check(nodes, time.Unix(1_000_000, 0), map[int]string{9: "CARDEA"}, nil)
+	if !ok || title != "Processos demais num terminal" || !strings.Contains(text, "CARDEA") {
+		t.Fatalf("aviso: %v %q %q", ok, title, text)
+	}
+}
+
+// Terminal WSL: o agente roda no Linux; no Windows os processos ficam sob o
+// wsl.exe do terminal, e o aviso diz qual terminal.
+func TestProcOwnersGroupsByTerminal(t *testing.T) {
+	nodes := []apNode{
+		{PID: 100, PPID: 4, Name: "bethstudio-host", Start: 5},
+		{PID: 200, PPID: 100, Name: "wsl", Start: 6},
+		{PID: 201, PPID: 200, Name: "wsl", Start: 7},
+		{PID: 202, PPID: 201, Name: "conhost", Start: 8},
+		{PID: 300, PPID: 100, Name: "pwsh", Start: 6},
+	}
+	paneOf := func(n apNode) (int, bool) {
+		switch n.PID {
+		case 200:
+			return 3, true
+		case 300:
+			return 4, true
+		}
+		return 0, false
+	}
+	owners := procOwners(nodes, map[int]string{3: "MOBI-LINUX"}, paneOf)
+	if owners[0].Label != "terminal MOBI-LINUX" || owners[0].Procs != 3 || owners[0].Consoles != 1 {
+		t.Fatalf("%+v", owners)
 	}
 }

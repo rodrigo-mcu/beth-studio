@@ -1357,6 +1357,13 @@ export function TerminalView({
         rendererRef.current?.refreshAtlas();
         term.refresh(0, term.rows - 1);
         fitRef.current();
+        // O renderizador mede a célula da fonte nova um pouco depois: sem
+        // repetir, o grid ficava com as colunas da medida antiga e sobrava
+        // uma faixa vazia à direita até trocar de aba (2026-11-29, 15px).
+        requestAnimationFrame(() => alive && termRef.current === term && fitRef.current());
+        for (const ms of [250, 1000]) {
+          window.setTimeout(() => alive && termRef.current === term && fitRef.current(), ms);
+        }
       })
       .catch(() => undefined);
     if (sizeMode === "fit") {
