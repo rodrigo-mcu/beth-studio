@@ -125,7 +125,18 @@ func (a *phoneAuth) setPassword(pw string) error {
 	return nil
 }
 
-func (a *phoneAuth) login(ip, ua, password string) (string, error) {
+// phoneNeedsCode: o celular pede o código do autenticador no login com senha.
+// Ligado sempre que o autenticador existe, a menos que o dono desligue
+// (segredo phone_totp = "off").
+func phoneNeedsCode() bool {
+	if !remote.hasTOTP() {
+		return false
+	}
+	v, _ := secrets.get("phone_totp", nil)
+	return v != "off"
+}
+
+func (a *phoneAuth) login(ip, ua, password, code string) (string, error) {
 	lim := a.limiter()
 	if err := lim.check(ip); err != nil {
 		remoteLog("celular: login recusado (espera) ip=%s", ip)
@@ -139,11 +150,21 @@ func (a *phoneAuth) login(ip, ua, password string) (string, error) {
 	}
 	// A senha é gravada sem espaços nas pontas (setPassword); o teclado do
 	// celular costuma pôr um espaço depois da palavra.
-	if bcrypt.CompareHashAndPassword(hash, []byte(strings.TrimSpace(password))) != nil {
+	needCode := phoneNeedsCode()
+	pwOK := bcrypt.CompareHashAndPassword(hash, []byte(strings.TrimSpace(password))) == nil
+	codeOK := !needCode || (pwOK && remote.useCode(code))
+	if !pwOK || !codeOK {
+		what := "senha"
+		if pwOK {
+			what = "código"
+		}
 		if lim.fail(ip) {
-			remoteLog("celular: senha errada, ip travado ip=%s", ip)
+			remoteLog("celular: %s errado, ip travado ip=%s", what, ip)
 		} else {
-			remoteLog("celular: senha errada ip=%s", ip)
+			remoteLog("celular: %s errado ip=%s", what, ip)
+		}
+		if needCode {
+			return "", errors.New("senha ou código incorretos") // não diz qual dos dois
 		}
 		return "", errors.New("senha incorreta")
 	}

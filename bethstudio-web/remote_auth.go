@@ -282,6 +282,29 @@ func (a *remoteAuth) setEnabled(on bool) error {
 	return nil
 }
 
+// hasTOTP: o autenticador já foi cadastrado (vale também para o celular).
+func (a *remoteAuth) hasTOTP() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.totp != ""
+}
+
+// useCode confere um código do autenticador e o gasta (o mesmo código não
+// vale duas vezes, nem entre o Studio remoto e o celular).
+func (a *remoteAuth) useCode(code string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.totp == "" {
+		return false
+	}
+	step, ok := totpCheck(a.totp, strings.TrimSpace(code), a.clock())
+	if !ok || step <= a.lastStep {
+		return false
+	}
+	a.lastStep = step
+	return true
+}
+
 // startTOTP gera um segredo novo, que só passa a valer depois de confirmado.
 func (a *remoteAuth) startTOTP() (string, error) {
 	sec, err := newTOTPSecret()

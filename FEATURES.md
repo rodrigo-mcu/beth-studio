@@ -397,6 +397,14 @@ ends the shell together with everything it started (patch 0203).
   keyboard in the message field, and the app follows the visible area
   when the keyboard opens.
   The Studio **Falar** button still pastes without Enter.
+- 🟢 **Código do autenticador no celular** (Atualizado 2026-11-29). Signing in
+  to the phone page with the password on a new device also asks for the
+  6-digit code of the authenticator app, the same one the full remote
+  Studio uses (one setup for both; a code works only once). On by default
+  once the authenticator exists; Configurações → Celular turns it off or
+  sets up the authenticator (QR). Paired devices keep entering directly
+  until revoked, and the pairing link from the PC needs no code. The error
+  does not say whether the password or the code was wrong.
 - 🟢 **Studio completo pelo navegador**: the whole Studio opens on another
   computer at `https://<phone domain>/studio/`, through the same
   `bethstudio-proxy`. Off by default; turned on in Configurações → Celular

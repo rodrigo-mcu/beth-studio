@@ -29,13 +29,25 @@ export async function checkSession(): Promise<SessionState> {
   return (await checkSessionDetail()).state;
 }
 
-export async function login(password: string): Promise<string | null> {
+/** A tela de entrada mostra o campo de código quando o PC pede. */
+export async function loginNeedsCode(): Promise<boolean> {
+  try {
+    const r = await fetch("/api/phone/login", { credentials: "same-origin" });
+    if (!r.ok) return false;
+    const d = (await r.json()) as { code?: boolean };
+    return !!d.code;
+  } catch {
+    return false;
+  }
+}
+
+export async function login(password: string, code = ""): Promise<string | null> {
   try {
     const r = await fetch("/api/phone/login", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ password, code }),
     });
     if (r.ok) return null;
     if (r.status === 503) return "O computador está desconectado do servidor.";

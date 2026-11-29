@@ -32,15 +32,15 @@ func TestPhoneLoginLock(t *testing.T) {
 		now:      func() time.Time { return now },
 	}
 	for i := 0; i < 5; i++ {
-		if _, err := a.login("1.2.3.4", "ua", "errada"); err == nil {
+		if _, err := a.login("1.2.3.4", "ua", "errada", ""); err == nil {
 			t.Fatal("aceitou senha errada")
 		}
 	}
-	if _, err := a.login("1.2.3.4", "ua", "senha-certa"); err == nil || err.Error() != "muitas tentativas, espere um minuto" {
+	if _, err := a.login("1.2.3.4", "ua", "senha-certa", ""); err == nil || err.Error() != "muitas tentativas, espere um minuto" {
 		t.Fatalf("trava: %v", err)
 	}
 	now = now.Add(time.Minute + time.Second)
-	tok, err := a.login("1.2.3.4", "ua", "senha-certa")
+	tok, err := a.login("1.2.3.4", "ua", "senha-certa", "")
 	if err != nil || tok == "" {
 		t.Fatal(err)
 	}

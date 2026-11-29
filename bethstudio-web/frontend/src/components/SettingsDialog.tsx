@@ -35,6 +35,7 @@ import { AIUsageSection } from "./AIUsage";
 import { DbAssistSettings } from "./DbAssistSettings";
 import { PhoneRemoteSection } from "./PhoneRemoteSection";
 import { PhoneCloudflareSection } from "./PhoneCloudflareSection";
+import { PhoneTotpSection } from "./PhoneTotpSection";
 import { PhoneDevicesSection } from "./PhoneDevicesSection";
 import { VpsInstallWizard } from "./VpsInstallWizard";
 import { RemoteStudioSection } from "./RemoteStudioSection";
@@ -267,6 +268,7 @@ export function SettingsDialog(p: Props) {
                 remoteOnly("O celular e o acesso remoto se configuram só no Studio do PC.")
               ) : (
                 <SettingsPage title={page.title} subtitle={page.subtitle}>
+                  <PhoneTotpSection conn={p.conn} onMessage={p.onMessage} />
                   <PhoneCloudflareSection conn={p.conn} onMessage={p.onMessage} />
                   <PhoneRemoteSection conn={p.conn} onMessage={p.onMessage} />
                   <LaunchersSection conn={p.conn} onMessage={p.onMessage} />

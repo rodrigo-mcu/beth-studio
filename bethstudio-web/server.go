@@ -142,6 +142,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		}
 	case "/api/phone/cloudflare":
 		s.servePhoneCloudflare(w, r)
+	case "/api/phone/totp":
+		s.servePhoneTOTP(w, r)
 	case "/api/phone/setup":
 		s.servePhoneSetup(w, r)
 	case "/api/remote", "/api/remote/totp", "/api/remote/revoke":

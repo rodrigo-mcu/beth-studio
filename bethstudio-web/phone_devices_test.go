@@ -310,7 +310,7 @@ func TestPasswordLoginCreatesDeviceAndOldPasswordKeepsWorking(t *testing.T) {
 	a, _ := newTestPhone(t)
 	hash, _ := bcrypt.GenerateFromPassword([]byte("senha-antiga"), bcrypt.MinCost)
 	a.hash = hash
-	sess, err := a.login("1.1.1.1", "Mozilla/5.0 (Windows NT 10.0) Chrome/120", "senha-antiga")
+	sess, err := a.login("1.1.1.1", "Mozilla/5.0 (Windows NT 10.0) Chrome/120", "senha-antiga", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestPasswordLoginCreatesDeviceAndOldPasswordKeepsWorking(t *testing.T) {
 	if !a.valid(sess) {
 		t.Fatal("trocar a senha derrubou o aparelho")
 	}
-	if _, err := a.login("1.1.1.1", "", "outra-senha-9"); err != nil {
+	if _, err := a.login("1.1.1.1", "", "outra-senha-9", ""); err != nil {
 		t.Fatal(err)
 	}
 }

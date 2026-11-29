@@ -106,6 +106,11 @@ func (s *server) servePhonePublic(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if r.URL.Path == "/api/phone/login" && r.Method == http.MethodGet {
+		// a tela de entrada pergunta se precisa do campo de código
+		writeJSON(w, http.StatusOK, map[string]bool{"code": phoneNeedsCode()})
+		return
+	}
 	if r.URL.Path == "/api/phone/login" && r.Method == http.MethodPost {
 		s.servePhoneLogin(w, r)
 		return
@@ -141,12 +146,13 @@ func (s *server) servePhonePublic(w http.ResponseWriter, r *http.Request) {
 func (s *server) servePhoneLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON inválido"})
 		return
 	}
-	token, err := phone.login(phoneClientIP(r), r.UserAgent(), req.Password)
+	token, err := phone.login(phoneClientIP(r), r.UserAgent(), req.Password, req.Code)
 	if err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 		return
@@ -351,5 +357,36 @@ func (s *server) servePhoneSetup(w http.ResponseWriter, r *http.Request) {
 func phoneSetupView() map[string]any {
 	domain, ok := phone.configured()
 	link, detail := phoneLinkView()
-	return map[string]any{"domain": domain, "configured": ok, "link": link, "detail": detail, "mode": map[bool]string{true: "cloudflare", false: "proxy"}[phoneCFMode()]}
+	return map[string]any{"domain": domain, "configured": ok, "link": link, "detail": detail, "mode": map[bool]string{true: "cloudflare", false: "proxy"}[phoneCFMode()],
+		"totp_ready": remote.hasTOTP(), "totp_on": phoneNeedsCode()}
+}
+
+// servePhoneTOTP: POST {on} liga ou desliga o código do autenticador no login
+// do celular (só no PC). Ligar exige o autenticador já cadastrado.
+func (s *server) servePhoneTOTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "use POST", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		On bool `json:"on"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req) != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON inválido"})
+		return
+	}
+	if req.On && !remote.hasTOTP() {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cadastre o autenticador primeiro"})
+		return
+	}
+	v := "off"
+	if req.On {
+		v = ""
+	}
+	if err := secrets.set("phone_totp", v); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	remoteLog("celular: código do autenticador %s no PC", map[bool]string{true: "ligado", false: "desligado"}[req.On])
+	writeJSON(w, http.StatusOK, phoneSetupView())
 }

@@ -1,24 +1,33 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Mark } from "./Mark";
-import { login } from "./session";
+import { login, loginNeedsCode } from "./session";
 
 export function LoginScreen({ onIn }: { onIn: () => void }) {
   const [pw, setPw] = useState("");
+  const [code, setCode] = useState("");
+  const [needCode, setNeedCode] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void loginNeedsCode().then(setNeedCode);
+  }, []);
+
+  const ready = !!pw && (!needCode || code.trim().length >= 6);
 
   return (
     <form
       className="p-gate"
       onSubmit={(e) => {
         e.preventDefault();
-        if (busy || !pw) return;
+        if (busy || !ready) return;
         setBusy(true);
         setErr("");
-        void login(pw).then((problem) => {
+        void login(pw, code.trim()).then((problem) => {
           setBusy(false);
           if (problem) {
             setErr(problem);
+            setCode("");
             return;
           }
           onIn();
@@ -27,7 +36,10 @@ export function LoginScreen({ onIn }: { onIn: () => void }) {
     >
       <Mark className="p-gate__mark" />
       <h1>Beth Studio</h1>
-      <p>Entre com a senha do celular que você criou no PC, em Configurações → Celular.</p>
+      <p>
+        Entre com a senha do celular que você criou no PC, em Configurações → Celular
+        {needCode ? ", e o código de 6 dígitos do app autenticador." : "."}
+      </p>
       <input
         type="password"
         autoComplete="current-password"
@@ -37,10 +49,21 @@ export function LoginScreen({ onIn }: { onIn: () => void }) {
         onChange={(e) => setPw(e.target.value)}
         autoFocus
       />
+      {needCode && (
+        <input
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          placeholder="Código do autenticador"
+          aria-label="Código do autenticador"
+          maxLength={7}
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ""))}
+        />
+      )}
       <div className="p-gate__err" role="alert">
         {err}
       </div>
-      <button type="submit" className="p-send" disabled={busy || !pw}>
+      <button type="submit" className="p-send" disabled={busy || !ready}>
         {busy ? "Entrando…" : "Entrar"}
       </button>
     </form>
