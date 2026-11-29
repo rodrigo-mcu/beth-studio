@@ -215,6 +215,11 @@ func (c *phoneCFState) configure(apiToken, host string, keep bool) error {
 			default:
 				c.err = err.Error()
 			}
+			if c.g != nil {
+				if e := c.g.Estado().Erro; strings.HasPrefix(e, tunel.MsgBloqueioLocal) {
+					c.err = e
+				}
+			}
 			log.Printf("celular (cloudflare): %s", c.err)
 		} else {
 			log.Printf("celular (cloudflare): pronto em %s", host)
@@ -260,11 +265,30 @@ func (c *phoneCFState) run(ctx context.Context, apiToken, host string, keep bool
 	}
 	c.mu.Lock()
 	c.notes = res.Avisos
+	base := c.baseCtx
 	c.mu.Unlock()
-	ids, _ := json.Marshal(phoneCFIDs{res.ContaID, res.ZonaID, res.TunelID, res.RegistroID, host})
+	if base == nil {
+		base = context.Background()
+	}
+
+	// O cloudflared vive com o Studio (base), não com esta configuração (ctx,
+	// cancelado quando ela acaba). O modo só muda depois de conferido de fora:
+	// se falhar, o caminho que já funcionava continua como estava.
+	c.setStep("Ligando o túnel…")
+	g.EsquecerRecusa()
+	if err := g.Ligar(base, tunel.ModoNomeado, port, res.TokenTunel, host); err != nil {
+		return c.giveBack(err)
+	}
+	c.setStep("Conferindo de ponta a ponta (pode levar um minuto)…")
+	ids := tunel.IDsCF{ContaID: res.ContaID, ZonaID: res.ZonaID, TunelID: res.TunelID, RegistroID: res.RegistroID, Host: host}
+	if err := tunel.ConferirDeFora(ctx, p, ids, "", 0, 0); err != nil {
+		return c.giveBack(err)
+	}
+
+	raw, _ := json.Marshal(phoneCFIDs{res.ContaID, res.ZonaID, res.TunelID, res.RegistroID, host})
 	for k, v := range map[string]string{
 		"phone_cf_tunnel":   res.TokenTunel,
-		"phone_cf_ids":      string(ids),
+		"phone_cf_ids":      string(raw),
 		"phone_cf_port":     strconv.Itoa(port),
 		"phone_domain":      host,
 		"phone_link_secret": "",
@@ -281,14 +305,19 @@ func (c *phoneCFState) run(ctx context.Context, apiToken, host string, keep bool
 	}
 	phone.load()
 	kickPhoneLink() // o laço do proxy vê o modo novo e para
+	return nil
+}
 
-	c.setStep("Ligando o túnel…")
-	g.EsquecerRecusa()
-	if err := g.Ligar(ctx, tunel.ModoNomeado, port, res.TokenTunel, host); err != nil {
-		return err
+// giveBack: a configuração nova falhou; desliga o túnel novo e, se o modo
+// guardado já era a Cloudflare, religa o túnel que estava gravado.
+func (c *phoneCFState) giveBack(err error) error {
+	c.gerente().Desligar()
+	if phoneCFMode() {
+		if e := c.start(); e != nil {
+			log.Printf("celular (cloudflare): %v", e)
+		}
 	}
-	c.setStep("Conferindo de ponta a ponta (pode levar um minuto)…")
-	return tunel.ConferirDeFora(ctx, p, tunel.IDsCF{ContaID: res.ContaID, ZonaID: res.ZonaID, TunelID: res.TunelID, RegistroID: res.RegistroID, Host: host}, "", 0, 0)
+	return err
 }
 
 // remove apaga na Cloudflare o que o Studio criou e volta ao modo sem túnel.

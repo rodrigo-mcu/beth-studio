@@ -308,6 +308,7 @@ func (g *Gerente) umaVez(ctx context.Context, exe string, modo Modo, porta int, 
 	defer log.fechar()
 	achou := make(chan string, 1)
 	recusou := make(chan struct{}, 1)
+	bloqueado := make(chan struct{}, 1)
 	leu := make(chan struct{})
 	go func() {
 		defer close(leu)
@@ -317,6 +318,12 @@ func (g *Gerente) umaVez(ctx context.Context, exe string, modo Modo, porta int, 
 		for sc.Scan() {
 			linha := sc.Text()
 			log.linha(linha)
+			if BloqueioLocal(linha) {
+				select {
+				case bloqueado <- struct{}{}:
+				default:
+				}
+			}
 			if modo == ModoNomeado && ErroFatalDeToken(linha) {
 				select {
 				case recusou <- struct{}{}:
@@ -340,9 +347,14 @@ func (g *Gerente) umaVez(ctx context.Context, exe string, modo Modo, porta int, 
 	limite := time.NewTimer(g.limiteConexao)
 	defer limite.Stop()
 	semResposta := limite.C
+	barrado := false
 loop:
 	for {
 		select {
+		case <-bloqueado:
+			barrado = true
+			msg := MsgBloqueioLocal + exe
+			g.mudar(func(e *Estado) { e.Erro = msg })
 		case h := <-achou:
 			semResposta = nil
 			conectou = true
@@ -352,6 +364,9 @@ loop:
 			motivo = "o túnel não respondeu; confira a internet"
 			if modo == ModoRapido {
 				motivo = "o túnel rápido não respondeu; confira a internet"
+			}
+			if barrado {
+				motivo = MsgBloqueioLocal + exe
 			}
 			g.mudar(func(e *Estado) { e.Erro = motivo })
 			p.Matar()

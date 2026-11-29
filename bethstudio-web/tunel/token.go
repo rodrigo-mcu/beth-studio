@@ -105,3 +105,13 @@ func tokenValido(s string) bool {
 func ErroFatalDeToken(linha string) bool { return reFatalToken.MatchString(linha) }
 
 func resumo(token string) [32]byte { return sha256.Sum256([]byte(token)) }
+
+// MsgBloqueioLocal: o que dizer quando um firewall deste PC barra o cloudflared.
+const MsgBloqueioLocal = "um firewall deste PC (simplewall, antivírus ou outro) bloqueia o cloudflared: libere na lista dele o programa "
+
+// BloqueioLocal: a linha do cloudflared mostra que o Windows recusou a conexão por permissão (WSAEACCES), o que acontece
+// quando um firewall de lista branca ou o antivírus barra este programa; a rede em si funciona.
+func BloqueioLocal(linha string) bool {
+	l := strings.ToLower(linha)
+	return strings.Contains(l, "forbidden by its access permissions") || strings.Contains(l, "proibida pelas permissões de acesso")
+}
