@@ -243,6 +243,7 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 		lifeLog("memória por agente: " + text)
 	}
 	h.memLeakScan(win, winByPID, werr == nil, linux, titles, now)
+	h.stormScan(win, winByPID, werr == nil, linux, titles, now)
 
 	cfg := settings.agentProcs()
 	if cfg.Off || now.Sub(*lastMonitor) < apEvery-time.Second {
@@ -459,6 +460,96 @@ func chKillLinux(it CPUHog) error {
 		return fmt.Errorf("não consegui encerrar: %v", err)
 	}
 	return nil
+}
+
+// stormKillLinux: encerra as cópias de uma enxurrada no WSL num comando só,
+// conferindo o nome de cada PID antes (PID reciclado não é encerrado).
+func stormKillLinux(g stormGroup) (int, error) {
+	if !safeDistroName(g.Distro) || g.Name == "" || strings.ContainsAny(g.Name, "'\n\\") {
+		return 0, errors.New("processo do WSL inválido")
+	}
+	var pids []string
+	for _, pid := range g.PIDs {
+		if pid > 1 {
+			pids = append(pids, strconv.Itoa(pid))
+		}
+	}
+	if len(pids) == 0 {
+		return 0, errors.New("nada para encerrar")
+	}
+	script := "n=0; for p in " + strings.Join(pids, " ") + "; do read c < /proc/$p/comm 2>/dev/null || continue; " +
+		"[ \"$c\" = '" + g.Name + "' ] && kill -9 $p 2>/dev/null && n=$((n+1)); done; echo killed $n"
+	out, err := runHiddenOutput(20*time.Second, system32("wsl.exe"), "-d", g.Distro, "-e", "sh", "-c", script)
+	o := strings.TrimSpace(string(out))
+	i := strings.LastIndex(o, "killed ")
+	if i < 0 {
+		if err != nil {
+			return 0, fmt.Errorf("não consegui encerrar no WSL: %w", err)
+		}
+		return 0, errors.New("o WSL não respondeu")
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(o[i+len("killed "):]))
+	if n == 0 {
+		return 0, errors.New("as cópias já terminaram")
+	}
+	return n, nil
+}
+
+// stormScan: muitas cópias novas do mesmo programa (proc_storm.go) dos dois
+// lados; avisa e, com stormBrake cópias ainda nascendo, encerra todas.
+func (h *hub) stormScan(win []apNode, winByPID map[int]*procInfo, winOK bool, linux map[string][]apNode, titles map[int]string, now time.Time) {
+	paneFn := func(n apNode) (int, bool) {
+		if p := winByPID[n.PID]; p != nil && apUnix(p.Created) == n.Start {
+			return apPaneEnv(p)
+		}
+		return 0, false
+	}
+	changed := false
+	handle := func(side, distro string, gs []stormGroup) {
+		var keep []stormGroup
+		for _, g := range gs {
+			if g.Total >= stormBrake && stormCanBrake(g) {
+				n, err := killStorm(g)
+				if err != nil {
+					lifeLog("freio de cópias: não consegui encerrar " + stormText(g) + ": " + err.Error())
+					keep = append(keep, g)
+					continue
+				}
+				text := fmt.Sprintf("O Beth Studio encerrou %d cópias de %s porque abriram %d em %d min.", n, g.Name, g.New, int(stormWindow/time.Minute))
+				if g.Owner != "" {
+					text = fmt.Sprintf("O Beth Studio encerrou %d cópias de %s (%s) porque abriram %d em %d min.", n, g.Name, g.Owner, g.New, int(stormWindow/time.Minute))
+				}
+				trayBalloon("Muitos processos: cópias encerradas", text)
+				lifeLog("freio de cópias: " + text + " Exemplo: " + g.Example)
+				procStorms.drop(stormID(g))
+				changed = true
+				continue
+			}
+			keep = append(keep, g)
+		}
+		before := len(procStorms.list())
+		for _, g := range procStorms.set(side, distro, keep, now) {
+			text := stormText(g)
+			trayBalloon("Muitos processos iguais", text+". Encerre pelo Beth Studio ou pelo celular.")
+			lifeLog("muitas cópias: " + text + ". Exemplo: " + g.Example)
+			changed = true
+		}
+		if before != 0 || len(keep) != 0 {
+			changed = true // a contagem muda a cada leitura
+		}
+	}
+	if winOK {
+		handle("windows", "", findStorms("windows", "", win, memOwner(win, paneFn, titles), now))
+	}
+	alive := map[string]bool{}
+	for d, nodes := range linux {
+		alive[d] = true
+		handle("wsl", d, findStorms("wsl", d, nodes, memOwner(nodes, nil, titles), now))
+	}
+	procStorms.keepDistros(alive)
+	if changed {
+		h.publishCPUHogs(withTitles(cpuHogs.list(), titles))
+	}
 }
 
 // memLeakScan: fugas de memória (mem_leak.go) dos dois lados e o freio de emergência.

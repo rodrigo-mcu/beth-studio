@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Gauge } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { memText, runningFor } from "@/lib/agentProcs";
-import { actOnHog, coresText, hogWhere, memLeakText, type CpuHog, type HogAction } from "@/lib/cpuHogs";
+import { actOnHog, coresText, hogWhere, memLeakText, stormText, type CpuHog, type HogAction } from "@/lib/cpuHogs";
 
 const BTN = "shrink-0 rounded bg-bg-hover px-2 py-0.5 text-[12px] text-text-1 hover:bg-border disabled:opacity-50";
 const BTN_KILL =
@@ -94,7 +94,12 @@ export function CpuHogsBell({ conn, items }: { conn: Connection; items: CpuHog[]
                       <b>{h.name}</b>
                       <span className="text-text-2">
                         {" "}
-                        {h.kind === "mem" ? (
+                        {h.kind === "storm" ? (
+                          <>
+                            {" "}
+                            · <b className="text-status-err">muitas cópias</b> · {stormText(h)}
+                          </>
+                        ) : h.kind === "mem" ? (
                           <>
                             {" "}
                             · <b className="text-status-err">memória</b> · {hogWhere(h)} · PID {h.pid} · {memLeakText(h)}
@@ -108,7 +113,17 @@ export function CpuHogsBell({ conn, items }: { conn: Connection; items: CpuHog[]
                       </span>
                     </span>
                     {h.name.startsWith("bethstudio") && <span className="text-[12px] text-text-2">é o próprio Beth Studio</span>}
-                    {(h.side === "windows" || h.kind === "mem") && !h.name.startsWith("bethstudio") && (
+                    {h.kind === "storm" && !h.name.startsWith("bethstudio") && (
+                      <button
+                        className={BTN_KILL}
+                        disabled={working === h.id}
+                        title="Encerra todas as cópias deste programa"
+                        onClick={() => act(h, "kill")}
+                      >
+                        Encerrar todas
+                      </button>
+                    )}
+                    {h.kind !== "storm" && (h.side === "windows" || h.kind === "mem") && !h.name.startsWith("bethstudio") && (
                       <button
                         className={BTN_KILL}
                         disabled={working === h.id}

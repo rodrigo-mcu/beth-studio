@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -195,8 +196,29 @@ func (s *server) servePhoneAuthed(w http.ResponseWriter, r *http.Request, device
 		var body struct {
 			ID string `json:"id"`
 		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil || !strings.HasPrefix(body.ID, "mem|") {
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil || !(strings.HasPrefix(body.ID, "mem|") || strings.HasPrefix(body.ID, "storm|")) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "pedido inválido"})
+			return
+		}
+		if strings.HasPrefix(body.ID, "storm|") { // muitas cópias do mesmo programa (proc_storm.go)
+			g, ok := procStorms.find(body.ID)
+			if !ok {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "essas cópias não estão mais na lista"})
+				return
+			}
+			if strings.HasPrefix(strings.ToLower(g.Name), "bethstudio") {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "o Beth Studio não é encerrado por aqui"})
+				return
+			}
+			n, err := killStorm(g)
+			if err != nil {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			lifeLog(fmt.Sprintf("muitas cópias: encerradas %d pelo celular (%s): %s", n, device, stormText(g)))
+			procStorms.drop(body.ID)
+			s.hub.publishCPUHogs(withTitles(cpuHogs.list(), s.hub.paneTitles()))
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 			return
 		}
 		it, ok := memLeaks.find(body.ID)

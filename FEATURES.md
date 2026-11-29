@@ -258,6 +258,19 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   process that grew the most, only if it belongs to a Studio terminal or an
   agent (never the Studio, never a program opened outside the terminals),
   and logs it. On 2026-11-29 the PC froze twice with nobody at it.
+- 🟢 **Muitas cópias do mesmo programa** (Atualizado 2026-11-29). Every 15 s
+  the Studio counts, on Windows and in each running WSL distro, how many live
+  copies of each program were opened in the last 2 min. 20 new copies (10 for
+  a Go test or a program running from the temp folder) show in the tab-bar
+  gauge ("N cópias de X (owner), abertas nos últimos 2 min", with **Encerrar
+  todas**), on the phone page (red banner, **Encerrar todas**) and as a tray
+  notice. Programs that normally have many copies (shells, consoles, browsers,
+  the Studio itself) are left out. With 50 copies or more still being born,
+  the Studio ends them all by itself, only if they belong to an agent or a
+  Studio terminal or are a test from the temp folder (never the Studio), and
+  logs it. On 2026-11-29 a Go test re-ran itself in a chain: hundreds of
+  50 MB copies until Windows memory ran out and the PC froze three times; no
+  single process grew, so the leak check did not see it.
 - 🟡 **Memória do WSL nas Configurações** (Atualizado 2026-11-29). Configurações →
   Terminais → **Memória do WSL** reads and writes `memory=` in the `[wsl2]`
   section of `%USERPROFILE%\.wslconfig` (copy in `.wslconfig.bak-studio`),

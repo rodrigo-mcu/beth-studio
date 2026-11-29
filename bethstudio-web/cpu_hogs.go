@@ -38,10 +38,22 @@ type CPUHog struct {
 	Pane    *int    `json:"pane,omitempty"` // terminal do Studio de onde veio
 	Title   string  `json:"title,omitempty"`
 	Started int64   `json:"started"`
-	// Kind "mem": fuga de memória (mem_leak.go); vazio = CPU.
+	// Kind "mem": fuga de memória (mem_leak.go); "storm": muitas cópias do
+	// mesmo programa (proc_storm.go); vazio = CPU.
 	Kind   string `json:"kind,omitempty"`
 	Growth uint64 `json:"growth,omitempty"` // bytes a mais em memLeakWindow
 	Owner  string `json:"owner,omitempty"`  // terminal ou agente dono
+	Count  int    `json:"count,omitempty"`  // "storm": cópias vivas
+	New    int    `json:"new,omitempty"`    // "storm": abertas em stormWindow
+}
+
+// alertHogs junta os avisos de segurança (enxurradas, depois fugas de
+// memória) na frente dos de CPU.
+func alertHogs(storms, leaks, cpu []CPUHog) []CPUHog {
+	out := make([]CPUHog, 0, len(storms)+len(leaks)+len(cpu))
+	out = append(out, storms...)
+	out = append(out, leaks...)
+	return append(out, cpu...)
 }
 
 // CPUHogSettings: Configurações > Consumo alto de CPU.
@@ -304,7 +316,7 @@ func (h *hub) publishCPUHogs(items []CPUHog) {
 	if items == nil {
 		items = []CPUHog{}
 	}
-	items = append(memLeaks.list(), items...) // fugas de memória primeiro
+	items = alertHogs(procStorms.list(), memLeaks.list(), items) // enxurradas e fugas de memória primeiro
 	b, err := json.Marshal(map[string]any{"ev": "cpu_hogs", "items": items})
 	if err != nil {
 		return
@@ -360,7 +372,7 @@ func (h *hub) feedCPUHogs(win []apNode, winOK bool, linux map[string][]apNode, p
 func (s *server) serveCPUHogs(w http.ResponseWriter, r *http.Request) {
 	sub := strings.TrimPrefix(r.URL.Path, "/api/cpu-hogs")
 	if sub == "" || sub == "/" {
-		writeJSON(w, http.StatusOK, map[string]any{"items": withTitles(append(memLeaks.list(), cpuHogs.list()...), s.hub.paneTitles()), "settings": settings.cpuHogs()})
+		writeJSON(w, http.StatusOK, map[string]any{"items": withTitles(alertHogs(procStorms.list(), memLeaks.list(), cpuHogs.list()), s.hub.paneTitles()), "settings": settings.cpuHogs()})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -391,6 +403,32 @@ func (s *server) serveCPUHogs(w http.ResponseWriter, r *http.Request) {
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil || body.ID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
+		return
+	}
+	if strings.HasPrefix(body.ID, "storm|") { // muitas cópias do mesmo programa (proc_storm.go)
+		g, ok := procStorms.find(body.ID)
+		switch {
+		case !ok:
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "essas cópias não estão mais na lista"})
+			return
+		case sub == "/kill":
+			n, err := killStorm(g)
+			if err != nil {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			lifeLog(fmt.Sprintf("muitas cópias: encerradas %d a pedido do usuário: %s", n, stormText(g)))
+			procStorms.drop(body.ID)
+		case sub == "/snooze":
+			procStorms.hold(body.ID, time.Now().Add(time.Hour))
+		case sub == "/ignore":
+			procStorms.hold(body.ID, time.Now().Add(6*time.Hour))
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		s.hub.publishCPUHogs(withTitles(cpuHogs.list(), s.hub.paneTitles()))
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
 	}
 	if strings.HasPrefix(body.ID, "mem|") { // fuga de memória (mem_leak.go)
