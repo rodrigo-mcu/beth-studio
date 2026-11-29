@@ -202,3 +202,55 @@ Resumo das mudanças desta rodada (todas no `main`; detalhes por commit em `git 
   e o `origin/main` foi atualizado. O trabalho passa a ficar no `main`.
 - **Regra de trabalho:** commit e push a cada alteração, com mensagem descrevendo
   a correção.
+## 2026-11-29 — PC travando por falta de memória, WSL que cai e digitação lenta
+
+O PC travou várias vezes (15:24, 17:01, ~18:20) por falta de memória de
+commit (64 GB de RAM + 16 GB de paginação). O arquivo de paginação não
+aumenta (pouco espaço no disco do Windows): o que se limita são os
+processos dos agentes.
+
+**Causas encontradas**
+
+- Um teste de Go de outro repositório (`chatagentes.test.exe`, Cardea) se
+  chamava em laço: centenas de cópias de 50 MB, nenhuma crescendo sozinha,
+  então o detector de fuga de memória não via. Corrigido no repositório
+  dele; aqui virou o alerta de "muitas cópias do mesmo programa".
+- Sobras de agentes (shells, `node` de MCP, Chrome de automação) chegaram a
+  676 processos e 95 consoles; o Windows ficou sem memória para consoles e
+  o host morreu.
+- Organização das abas regravada sem parar (`15c744c`): a barra de abas
+  carimbava `tool` durante o render e o Go descartava o campo; cada resposta
+  voltava sem ele e disparava outra gravação (56 POST em 12 s). Veio do
+  commit `097457f` (Mac).
+- Digitação lenta (`1792c18`, patch 0208): os agentes de outras abas eram
+  consultados pela ponte a cada 30 ms só para o "rodando/pronto" da barra
+  lateral; a tecla esperava atrás deles. Agora vão em rodízio de 60 ms em
+  segundo plano. Eco no teste isolado com 15 agentes: p50 104 → 13 ms,
+  máx 495 → 70 ms.
+- Restauração depois da queda do WSL: o `init-wsl2` parava no menu de rede
+  esperando Enter e o Studio abria os terminais depois de 5 min mesmo assim.
+  O comando configurado passou a `init-wsl2 --normal`, e o Studio agora
+  pergunta antes de abrir quando o init passa do tempo (`d15d78e`).
+
+**O que entrou**
+
+- Alertas de consumo: CPU, memória de commit a 85%, fuga de memória,
+  memória por agente, memória do WSL, muitas cópias do mesmo programa
+  (`bff6c14`), com freio automático só para o que cresce e é de agente,
+  terminal ou teste temporário (nunca `bethstudio*`).
+- Sobras de agente encerradas sozinhas depois de 15 min.
+- Memória do WSL nas Configurações (`.wslconfig`, `memory=20GB`) com
+  reinício do WSL que reabre os terminais; WSL que cai pergunta se reabre.
+- Restauração: marcador de restauração interrompida, sessões com histórico
+  acima de 300 MB não são retomadas sozinhas, etapas visuais na faixa.
+- Medidor de RAM do WSL (pinguim) na barra lateral (`1400014`); números de
+  linha no editor (`59acd40`); PowerShell como administrador com escudo;
+  página do Antivírus para exclusões do Defender; celular pela Cloudflare
+  com código do autenticador.
+
+**Regras que saíram daqui**
+
+- Quem abre processo de teste, fecha (seção no `~/.claude/CLAUDE.md` do
+  Windows e do WSL).
+- A conversa principal só orquestra; o trabalho vai para subagentes ou para
+  o agente do repositório certo pela ponte.
