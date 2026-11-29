@@ -115,6 +115,24 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 	res := restoreResult{Map: map[int]int{}}
 	ordered := append([]paneSpec(nil), specs...)
 	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Order < ordered[j].Order })
+	// Terminal do "WSL padrão" (sem distro na receita): usa o nome da distro
+	// padrão, senão ele pulava a espera do WSL, a conferência das pastas e o
+	// init (em 2026-11-29 os terminais abriram sem o disco montado).
+	if dg, ok := gate.(interface{ DefaultDistro(context.Context) string }); ok {
+		def := ""
+		for i := range ordered {
+			if ordered[i].Kind != "wsl" || ordered[i].Distro != "" {
+				continue
+			}
+			if def == "" {
+				def = dg.DefaultDistro(ctx)
+				if def == "" {
+					break
+				}
+			}
+			ordered[i].Distro = def
+		}
+	}
 	total := len(ordered)
 
 	var mu sync.Mutex

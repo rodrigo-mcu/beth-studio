@@ -223,6 +223,10 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   Studio that starts while that file exists (less than 2 h old) recreates
   only the terminals still missing, instead of saving the partial host as the
   new recipe.
+  Terminals of the default WSL distro (`wsl.default`, no distro in the
+  recipe) now use the default distro's name, so the restore also waits for
+  WSL, checks their folders and asks to run the WSL init (`init-wsl2`)
+  before opening them; before, they opened in `/` without the disk mounted.
 - 🟢 **Consumo alto de CPU** (Atualizado 2026-11-29). Every 15 s the Studio
   measures the CPU of each Windows process and of each process in the WSL
   distros already running. One that stays above the limit (default 1 core
