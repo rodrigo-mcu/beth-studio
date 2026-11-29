@@ -840,12 +840,17 @@ ends the shell together with everything it started (patch 0203).
   The key is added in **Provedores de IA** like the others (or
   `MINIMAX_API_KEY`); **Testar** and **Buscar modelos** use `GET /v1/models`.
   The URL is editable for China accounts (`api.minimaxi.com`).
-- 🟢 **CPU e RAM na barra lateral recolhida** (2026-11-28, Windows). At the
-  bottom of the icon rail: the whole PC's CPU and RAM, each as its icon, the
-  % and a small level bar, refreshed every 3 s (paused while the window is
+- 🟢 **CPU, RAM e memória do WSL na barra lateral recolhida** (Atualizado
+  2026-11-29, Windows). At the bottom of the icon rail: the whole PC's CPU and
+  RAM and, below them, the WSL2 VM memory (penguin icon), each as its icon,
+  the % and a small level bar, refreshed every 3 s (paused while the window is
   hidden), yellow at 75 % and red at 90 % (the Gerenciador de tarefas colors).
-  Hover shows the RAM in GB; a click opens the Gerenciador de tarefas. It
-  reads `GET /api/sysmon/lite` (no process list, so it costs almost nothing).
+  Hover shows the RAM in GB and the WSL as "WSL (Debian): 12,3 de 19,6 GB"
+  (MemTotal − MemAvailable of the VM; one VM for every distro). With the WSL
+  stopped the penguin stays dimmed with "—" ("WSL parado"). A click opens the
+  Gerenciador de tarefas. It reads `GET /api/sysmon/lite` (no process list);
+  the WSL value comes from the process scan that already runs every 15 s, so
+  no extra `wsl.exe` is started. Not shown on the Mac.
 - 🟢 **Gerenciador de tarefas** (Atualizado 2026-11-25): opens like
   Configurações — blur backdrop and above the Mac liquid glass menus
   (`bt-modal` clears the native plates). The same overlay style

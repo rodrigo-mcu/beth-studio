@@ -28,7 +28,7 @@ func sumCPU() (cpuPerf, bool) {
 func readSysLite(now time.Time) SysLite {
 	var st SysStat
 	readMemory(&st)
-	v := SysLite{OK: st.RAMTotal > 0, RAMUsed: st.RAMUsed, RAMTotal: st.RAMTotal, RAMLoad: st.RAMLoad}
+	v := SysLite{OK: st.RAMTotal > 0, RAMUsed: st.RAMUsed, RAMTotal: st.RAMTotal, RAMLoad: st.RAMLoad, WSL: wslLiteNow(now)}
 	if liteCPUAt.IsZero() || now.Sub(liteCPUAt) > time.Minute {
 		if a, ok := sumCPU(); ok {
 			liteCPU, liteCPUAt = a, now

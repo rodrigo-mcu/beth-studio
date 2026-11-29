@@ -16,6 +16,8 @@ type SysLite struct {
 	RAMUsed  uint64  `json:"ram_used"`  // bytes
 	RAMTotal uint64  `json:"ram_total"` // bytes
 	RAMLoad  uint32  `json:"ram_load"`  // %
+	// WSL: memória da VM do WSL2 (wsl_meter.go). Só no Windows; nil = sem medidor.
+	WSL *WSLLite `json:"wsl,omitempty"`
 }
 
 var sysLiteMu sync.Mutex

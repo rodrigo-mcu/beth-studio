@@ -177,6 +177,7 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 			linux[d] = nodes
 		}
 	}
+	noteWSLMeter(running, now) // medidor do WSL na barra lateral (wsl_meter.go)
 	// etiquetas: um mapa só para os dois lados (os ids de terminal são do host)
 	h.mu.Lock()
 	list := h.lastList
