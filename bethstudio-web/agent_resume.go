@@ -261,6 +261,9 @@ type AgentResumeSettings struct {
 	Mode string `json:"mode,omitempty"`
 	// Comando digitado no terminal; {id} vira o id da sessão.
 	Command string `json:"command,omitempty"`
+	// WSLAuto: quando o WSL cai com o host no ar, reabre sozinho os terminais
+	// WSL (restore_wsl_lost.go); senão pergunta na faixa.
+	WSLAuto bool `json:"wsl_auto,omitempty"`
 }
 
 const defaultResumeCommand = "claude --resume {id}"

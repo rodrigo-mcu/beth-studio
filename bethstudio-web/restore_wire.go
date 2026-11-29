@@ -193,6 +193,34 @@ func newHubRestore(h *hub) *restoreCoordinator {
 			return saveSpecs(restoreMarkerPath(), f)
 		},
 		clearMarker: func() { _ = os.Remove(restoreMarkerPath()) },
+		wslCrashed: func(lost []paneSpec) (string, bool) {
+			g, ok := h.wslGate.(*wslGate)
+			if !ok {
+				return "", false
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			distro := ""
+			for _, s := range lost {
+				if s.Distro != "" {
+					distro = s.Distro
+					break
+				}
+			}
+			if distro == "" {
+				if dg, ok := h.wslGate.(interface{ DefaultDistro(context.Context) string }); ok {
+					distro = dg.DefaultDistro(ctx)
+				}
+			}
+			if distro == "" || !safeDistroName(distro) {
+				return "", false
+			}
+			return distro, g.Crashed(ctx, distro)
+		},
+		askReopen: func(distro string, n int) {
+			h.setRestore(map[string]any{"stage": "ask_reopen", "distro": distro, "total": n, "done": 0})
+		},
+		wslAuto: func() bool { return settings.agentResume().WSLAuto },
 	}
 	c = newRestoreCoordinator(d)
 	h.pendingRetry.kick = h.startPendingRetry // "Continuar tentando" recomeça a retentativa automática

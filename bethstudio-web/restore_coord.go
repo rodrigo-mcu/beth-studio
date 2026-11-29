@@ -33,6 +33,10 @@ type coordDeps struct {
 	loadMarker  func() (specsFile, bool)
 	saveMarker  func(specsFile) error
 	clearMarker func()
+	// WSL que caiu com o host no ar (restore_wsl_lost.go). Opcionais.
+	wslCrashed func(lost []paneSpec) (distro string, crashed bool)
+	askReopen  func(distro string, n int)
+	wslAuto    func() bool
 }
 
 type pendingSave struct {
@@ -53,6 +57,7 @@ type restoreCoordinator struct {
 	maxRetries int
 
 	mu         sync.Mutex
+	wsl        wslLostState
 	resumed    bool   // já tentou continuar uma restauração interrompida
 	lastNote   string // ultima decisao registrada no log (nao repete a cada lista)
 	retries    int    // reavaliacoes feitas esperando a identidade do host
@@ -186,6 +191,9 @@ func (c *restoreCoordinator) onList(list []byte) {
 		c.pendFrozen = false
 		c.mu.Unlock()
 		c.d.freeze(false)
+	}
+	if c.wslWatch(list, host) {
+		return // terminais WSL sumiram: a receita espera a conferência (o WSL caiu?)
 	}
 	c.scheduleSave(list, host, panes)
 }

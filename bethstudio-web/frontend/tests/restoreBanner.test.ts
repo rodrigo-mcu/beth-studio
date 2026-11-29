@@ -109,3 +109,9 @@ test("ações do banner chamam a API certa", async () => {
   ]);
   assert.equal(r.opened, true);
 });
+
+test("WSL caiu: pergunta se reabre", () => {
+  const b = restoreBanner({ ev: "restore", stage: "ask_reopen", total: 15, done: 0, distro: "Debian" });
+  assert.ok(b && b.reopen && b.reopen.count === 15 && b.reopen.distro === "Debian");
+  assert.match(b!.text, /15 terminais WSL fecharam/);
+});

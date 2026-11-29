@@ -213,6 +213,18 @@ func restoreAnswerHandler(h *hub, readOnly bool) http.Handler {
 		}
 		var found bool
 		switch req.Action {
+		case "reopen", "discard":
+			// o WSL caiu com o host no ar (restore_wsl_lost.go)
+			if h.restore == nil {
+				break
+			}
+			if req.Action == "reopen" {
+				found = h.restore.reopenWSL()
+			} else {
+				h.restore.discardWSL()
+				h.setRestore(map[string]any{"stage": "finished", "total": 0, "done": 0})
+				found = true
+			}
 		case "run":
 			found = h.answerInit(req.Distro, true)
 		case "skip":

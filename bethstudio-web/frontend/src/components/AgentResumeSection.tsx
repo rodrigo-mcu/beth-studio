@@ -105,10 +105,10 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
   }, [conn]);
   useEffect(load, [load]);
 
-  const save = (mode: ResumeMode, cmd: string) => {
+  const save = (mode: ResumeMode, cmd: string, wslAuto = view?.settings.wsl_auto ?? false) => {
     setErr(null);
     conn
-      .api<{ settings: AgentResumeView["settings"] }>("/api/agent-resume/settings", { mode, command: cmd })
+      .api<{ settings: AgentResumeView["settings"] }>("/api/agent-resume/settings", { mode, command: cmd, wsl_auto: wslAuto })
       .then((r) => {
         setView((v) => (v ? { ...v, settings: r.settings } : v));
         setCommand(r.settings.command);
@@ -222,6 +222,18 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
             <SettingsChoice key={m.id} on={mode === m.id} onClick={() => save(m.id, command)} title={m.label} sub={m.hint} />
           ))}
         </div>
+        <SettingsGroup className="mt-2">
+          <SettingsRow
+            label="Se o WSL cair, reabrir sozinho"
+            hint="Quando o WSL cai e o Studio continua aberto, os terminais WSL fecham juntos. Desligado, o Studio pergunta numa faixa se reabre; ligado, reabre sozinho nas mesmas pastas, roda o init do WSL se faltar disco e retoma as sessões."
+          >
+            <SettingsSwitch
+              on={!!view?.settings.wsl_auto}
+              onChange={(on) => save(mode, command, on)}
+              label="Se o WSL cair, reabrir sozinho"
+            />
+          </SettingsRow>
+        </SettingsGroup>
       </div>
 
       <div>

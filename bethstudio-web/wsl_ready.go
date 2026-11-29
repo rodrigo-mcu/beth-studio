@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -133,4 +134,23 @@ func (g *wslGate) WaitDir(ctx context.Context, distro, path string) bool {
 		}
 		g.sleep(time.Second)
 	}
+}
+
+// Crashed: a distro parou, ou subiu de novo há menos de 3 min (a VM do WSL
+// reiniciou). Usado para saber se terminais WSL fecharam juntos por queda do
+// WSL ou porque alguém fechou as abas. Não liga uma distro parada.
+func (g *wslGate) Crashed(ctx context.Context, distro string) bool {
+	if !g.running(ctx, distro) {
+		return true
+	}
+	out, err := g.run(ctx, wslCmdTimeout, "wsl.exe", "-d", distro, "--exec", "cat", "/proc/uptime")
+	if err != nil {
+		return false
+	}
+	f := strings.Fields(string(out))
+	if len(f) == 0 {
+		return false
+	}
+	up, err := strconv.ParseFloat(f[0], 64)
+	return err == nil && up < 180
 }

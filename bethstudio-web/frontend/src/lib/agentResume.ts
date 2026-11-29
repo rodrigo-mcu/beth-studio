@@ -26,6 +26,8 @@ export type ResumeMode = "ask" | "auto" | "off";
 export interface AgentResumeSettings {
   mode: ResumeMode;
   command: string;
+  /** o WSL caiu com o host no ar: reabrir sozinho os terminais WSL (senão pergunta) */
+  wsl_auto?: boolean;
 }
 
 export interface AgentResumeView {

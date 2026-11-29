@@ -249,6 +249,16 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   agent leftovers whose parent already exited. A single terminal with 40 or
   more processes gets its own notice (an agent opening programs to test and
   not closing them).
+- 🟡 **O WSL caiu, o Studio não: reabrir os terminais WSL** (Atualizado 2026-11-29).
+  When WSL terminals vanish from the list at once and the distro stopped or
+  came back up less than 3 min ago, the Studio keeps their recipe (instead
+  of saving the host without them) and the restore banner asks "O WSL caiu e
+  N terminais WSL fecharam. Reabrir…?" **Reabrir** runs the usual restore
+  for just those terminals: starts WSL, asks for the WSL init (`init-wsl2`)
+  when folders are missing, recreates them in the same folders and resumes
+  the agents' sessions. Closing tabs on purpose does not count (WSL stays
+  up). Configurações → Sessões e processos → **Se o WSL cair, reabrir
+  sozinho** skips the question. Not yet tested with a real WSL crash.
 - 🟢 **Restauração que continua depois de interrompida** (Atualizado 2026-11-29).
   While the Studio recreates terminals after a host crash, the recipe being
   restored is kept in `restore-pending-recipe.json` (removed when it ends)

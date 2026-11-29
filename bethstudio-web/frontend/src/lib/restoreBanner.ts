@@ -21,7 +21,7 @@ export interface RestorePendingItem {
 
 export interface RestoreEvent {
   ev: "restore";
-  stage: "start" | "wsl" | "ask_init" | "init" | "spawn" | "done" | "finished";
+  stage: "start" | "wsl" | "ask_init" | "ask_reopen" | "init" | "spawn" | "done" | "finished";
   total: number;
   done: number;
   distro?: string;
@@ -45,6 +45,8 @@ export interface RestoreBannerInfo {
   init?: { distro: string };
   /** terminais aguardando a pasta (so' presente quando ha algum) */
   pending?: RestorePendingItem[];
+  /** o WSL caiu com o host no ar: "reabrir os terminais WSL?" */
+  reopen?: { distro: string; count: number };
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -52,6 +54,16 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 /** O que mostrar (null = nada). `now` e `finishedAt` deixam o resumo sumir sozinho. */
 export function restoreBanner(r: RestoreEvent | null, now = Date.now(), finishedAt = 0): RestoreBannerInfo | null {
   if (!r) return null;
+  if (r.stage === "ask_reopen") {
+    const distro = r.distro ?? "";
+    const n = r.total;
+    return {
+      text: `O WSL ${distro} caiu e ${n} ${plural(n, "terminal WSL fechou", "terminais WSL fecharam")}. Reabrir nas mesmas pastas e retomar as sessões dos agentes?`,
+      busy: false,
+      details: [],
+      reopen: { distro, count: n },
+    };
+  }
   if (r.stage === "ask_init") {
     const distro = r.distro ?? "";
     const missing = r.missing ?? [];
@@ -89,7 +101,7 @@ export function restoreBanner(r: RestoreEvent | null, now = Date.now(), finished
   return out;
 }
 
-export type InitAnswer = "run" | "skip" | "continue";
+export type InitAnswer = "run" | "skip" | "continue" | "reopen" | "discard";
 export type PendingAction = "retry" | "default" | "keep" | "discard";
 
 /** Responde a pergunta do init ("run" / "skip") ou manda seguir sem esperar o init ("continue"). */
