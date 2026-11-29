@@ -1,34 +1,34 @@
 **Beth Studio**
 
-- [Início](Home)
-- [Instalação](Instalacao)
-- [Perguntas frequentes](Perguntas-frequentes)
+- [Home](Home)
+- [Installation](Installation)
+- [FAQ](FAQ)
 
-**Usar**
+**Using it**
 
-- [Terminais e abas](Terminais-e-abas)
-- [Terminal destacado](Terminal-destacado)
-- [Temas e fontes](Temas-e-fontes)
-- [Arquivos, notas e área de transferência](Arquivos-notas-e-area-de-transferencia)
-- [SSH, serial e SFTP](SSH-serial-e-SFTP)
-- [Agentes e voz](Agentes-e-voz)
-- [Banco de dados](Banco-de-dados)
-- [Monitor do sistema](Monitor-do-sistema)
+- [Terminals and tabs](Terminals-and-tabs)
+- [Detached terminal](Detached-terminal)
+- [Themes and fonts](Themes-and-fonts)
+- [Files, notes and clipboard](Files-notes-and-clipboard)
+- [SSH, serial and SFTP](SSH-serial-and-SFTP)
+- [Agents and voice](Agents-and-voice)
+- [Database](Database)
+- [System monitor](System-monitor)
 
-**Confiabilidade**
+**Reliability**
 
-- [Host persistente e restauração](Host-persistente-e-restauracao)
+- [Persistent host and restore](Persistent-host-and-restore)
 - [WSL](WSL)
-- [Bandeja e supervisão](Bandeja-e-supervisao)
+- [Tray and supervision](Tray-and-supervision)
 
-**Acesso remoto e segurança**
+**Remote access and security**
 
-- [Celular e acesso remoto](Celular-e-acesso-remoto)
-- [Segurança e privacidade](Seguranca-e-privacidade)
+- [Phone and remote access](Phone-and-remote-access)
+- [Security and privacy](Security-and-privacy)
 
-**Desenvolvimento**
+**Development**
 
-- [Arquitetura](Arquitetura)
-- [Referência da CLI e da API](Referencia-da-CLI-e-API)
-- [Compilar do código](Compilar-do-codigo)
-- [Relação com o WezTerm](Relacao-com-o-WezTerm)
+- [Architecture](Architecture)
+- [CLI and API reference](CLI-and-API-reference)
+- [Build from source](Build-from-source)
+- [Relationship with WezTerm](Relationship-with-WezTerm)

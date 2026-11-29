@@ -1,8 +1,8 @@
-# Publica o site de divulgação (pasta site/, em português e inglês) no GitHub Pages.
+# Publishes the product site (site/: English at /, Portuguese at /pt/) to GitHub Pages.
 #
-# Uma vez só, no repositório: Settings > Pages > Build and deployment > Source = "GitHub Actions".
-# Depois disso, todo push no main que mude site/ publica de novo.
-# Endereço: https://<usuario>.github.io/<repositorio>/
+# Once, in the repository: Settings > Pages > Build and deployment > Source = "GitHub Actions".
+# After that, every push to main that changes site/ publishes again.
+# Address: https://<user>.github.io/<repository>/
 name: Pages
 
 on:
@@ -29,9 +29,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Confere que o site tem as duas línguas
+      - name: Check that the site has both languages
         run: |
           test -f site/index.html
+          test -f site/pt/index.html
           test -f site/en/index.html
           test -f site/assets/style.css
 

@@ -1,30 +1,30 @@
 # WSL
 
-O Beth Studio abre terminais WSL só depois de o WSL estar pronto. Isso evita terminais que fecham logo ao abrir ou que caem na pasta errada quando a distro está parada.
+Beth Studio opens WSL terminals only after WSL is ready. This avoids terminals that close right after opening, or that land in the wrong folder when the distro is stopped.
 
-## Como funciona
+## How it works
 
-Antes de abrir um terminal WSL, o Studio faz quatro passos, sempre sem abrir janelas e com limite de tempo por comando (20 segundos):
+Before opening a WSL terminal, the Studio goes through four steps, always without opening windows and with a time limit per command (20 seconds):
 
-1. **Espera a distro responder.** Ele pergunta ao Windows quais distros estão rodando (`wsl.exe -l --running -q`). Se a sua não está, executa `wsl.exe -d <distro> --exec true` e repete com intervalos crescentes, por até **60 segundos**. Se a distro não responder nesse prazo, o terminal não abre e o Studio mostra o motivo ("a distro X não respondeu em 60 s").
-2. **Roda o comando de inicialização, se existir** (opcional, veja abaixo). Ele roda **uma vez por boot da VM do WSL**.
-3. **Espera a pasta existir.** Se o terminal deve abrir numa pasta Linux, o Studio testa `wsl.exe -d <distro> --exec test -d <pasta>` a cada 1 segundo, por até **30 segundos**. Isso cobre pastas em montagens (por exemplo `/mnt/d/...`) que demoram a aparecer.
-4. **Abre o terminal** com `wsl.exe -d <distro> --cd <pasta>`. A pasta Linux vai em `--cd` (e não como diretório do Windows) e a distro vai em `-d`. Sem pasta, abre na pasta inicial da distro.
+1. **Waits for the distro to respond.** It asks Windows which distros are running (`wsl.exe -l --running -q`). If yours is not, it runs `wsl.exe -d <distro> --exec true` and retries at growing intervals for up to **60 seconds**. If the distro does not respond in that time, the terminal does not open and the Studio shows the reason ("a distro X não respondeu em 60 s", meaning distro X did not respond within 60 s).
+2. **Runs the init command, if there is one** (optional, see below). It runs **once per WSL VM boot**.
+3. **Waits for the folder to exist.** If the terminal should open in a Linux folder, the Studio tests `wsl.exe -d <distro> --exec test -d <folder>` every second for up to **30 seconds**. This covers folders on mounts (for example `/mnt/d/...`) that take a while to appear.
+4. **Opens the terminal** with `wsl.exe -d <distro> --cd <folder>`. The Linux folder goes in `--cd` (not as a Windows working directory) and the distro goes in `-d`. Without a folder, it opens in the distro's home folder.
 
-**Fallback para a home.** Se a pasta não aparecer em 30 segundos, o terminal abre na pasta inicial (home) da distro, nunca em `/` e nunca numa pasta do Windows. Na restauração depois de uma queda, o resumo final avisa: "A pasta … ainda não existia; o terminal abriu na pasta inicial."
+**Fallback to home.** If the folder does not appear within 30 seconds, the terminal opens in the distro's home folder, never in `/` and never in a Windows folder. When restoring after a crash, the final summary says: "A pasta … ainda não existia; o terminal abriu na pasta inicial." (The folder … did not exist yet; the terminal opened in the home folder.)
 
-O mesmo cuidado vale em dois lugares:
+The same care applies in two places:
 
-- **Novo terminal WSL** (menu de novo terminal da interface e item **Novo terminal** da bandeja).
-- **Restauração** de terminais depois de uma queda do host (veja [Host persistente e restauração](Host-persistente-e-restauracao)). Nesse caso a espera pela distro roda uma vez para cada distro envolvida, e os terminais são recriados até 3 ao mesmo tempo.
+- **New WSL terminal** (the interface's new terminal menu and the tray's **Novo terminal** (New terminal) item).
+- **Restoring** terminals after a host crash (see [Persistent host and restore](Persistent-host-and-restore)). In that case the wait for the distro runs once for each distro involved, and terminals are recreated up to 3 at a time.
 
-Durante a restauração, a faixa no alto do Studio mostra "Aguardando o WSL (Debian)…" enquanto a distro sobe.
+During a restore, the banner at the top of the Studio shows "Aguardando o WSL (Debian)…" (Waiting for WSL (Debian)…) while the distro starts.
 
-> Captura sugerida: faixa "Aguardando o WSL (Debian)…" no alto do Studio.
+> Suggested screenshot: the "Aguardando o WSL (Debian)…" banner at the top of the Studio.
 
-### Comando de inicialização por distro
+### Per-distro init command
 
-Algumas distros precisam de um comando depois de subir (iniciar serviços, montar um disco). Você o define no arquivo `%APPDATA%\bethstudio\wsl-distros.json`:
+Some distros need a command after they start (starting services, mounting a disk). You set it in `%APPDATA%\bethstudio\wsl-distros.json`:
 
 ```json
 {
@@ -32,28 +32,28 @@ Algumas distros precisam de um comando depois de subir (iniciar serviços, monta
 }
 ```
 
-- `init`: o comando, executado com `sh -c` dentro da distro.
-- `user`: o usuário que o executa. Se faltar, usa `root`.
-- `timeout_sec`: tempo máximo. Se faltar ou for zero, usa 60 segundos.
-- O nome da distro é comparado sem diferenciar maiúsculas de minúsculas.
+- `init`: the command, run with `sh -c` inside the distro.
+- `user`: the user who runs it. If missing, `root` is used.
+- `timeout_sec`: the maximum time. If missing or zero, 60 seconds is used.
+- The distro name is compared case-insensitively.
 
-Como o Studio sabe "uma vez por boot": ele lê `/proc/sys/kernel/random/boot_id` da distro e guarda em que boot o comando já rodou. Depois de um `wsl --shutdown`, o identificador muda e o comando roda de novo. Se o comando falhar, o Studio registra o aviso e não o repete a cada terminal.
+How the Studio knows "once per boot": it reads the distro's `/proc/sys/kernel/random/boot_id` and records which boot the command already ran in. After a `wsl --shutdown`, the identifier changes and the command runs again. If the command fails, the Studio logs the warning and does not repeat it for every terminal.
 
-## Como usar
+## How to use it
 
-1. Abra o menu de novo terminal da interface (ou o item **Novo terminal** da bandeja) e escolha o WSL ou uma distro nomeada.
-2. Se a distro estava parada, aguarde: o terminal aparece quando ela responde. Não é preciso abrir a distro antes.
-3. Para um comando de inicialização, crie ou edite `%APPDATA%\bethstudio\wsl-distros.json` com o formato acima. O arquivo é lido quando o Studio inicia; reabra o Studio depois de alterá-lo.
+1. Open the interface's new terminal menu (or the tray's **Novo terminal** item) and choose WSL or a named distro.
+2. If the distro was stopped, wait: the terminal appears when it responds. You do not need to open the distro first.
+3. For an init command, create or edit `%APPDATA%\bethstudio\wsl-distros.json` using the format above. The file is read when the Studio starts; reopen the Studio after changing it.
 
-## Limites e comportamentos a conhecer
+## Limits and behaviors to know
 
-- **Distro que não sobe em 60 segundos:** os terminais dela não abrem. Num novo terminal, o motivo aparece como erro; na restauração, o terminal conta como "não voltou" no resumo, com o motivo.
-- **Pasta que não aparece em 30 segundos:** o terminal abre na home da distro. Para pasta vazia ou `~`, o Studio não espera nada.
-- **Falha no comando de inicialização:** vira aviso (no resumo da restauração) e o terminal abre mesmo assim.
-- **`wsl-distros.json` inválido** é ignorado, com uma linha no log do Studio. O arquivo aceita BOM UTF-8 (o Bloco de Notas e o Windows PowerShell 5.1 o gravam).
-- **Nome de distro:** só letras, números, ponto, sublinhado e hífen, até 64 caracteres. Outros nomes são recusados.
-- **Pasta do Windows num shell WSL** continua sendo diretório de trabalho do Windows; só pastas Linux (começando com `/`, ou `~`) viram `--cd`.
-- **Uma ponte antiga** ignora o campo de distro sem dar erro.
-- Não há tela para editar o `wsl-distros.json`; a edição é manual no arquivo.
+- **A distro that does not start within 60 seconds:** its terminals do not open. For a new terminal, the reason appears as an error; during a restore, the terminal counts as "não voltou" (did not come back) in the summary, with the reason.
+- **A folder that does not appear within 30 seconds:** the terminal opens in the distro's home. For an empty folder or `~`, the Studio does not wait at all.
+- **A failing init command:** becomes a warning (in the restore summary) and the terminal opens anyway.
+- **An invalid `wsl-distros.json`** is ignored, with a line in the Studio log. The file accepts a UTF-8 BOM (Notepad and Windows PowerShell 5.1 write one).
+- **Distro names:** only letters, digits, dot, underscore and hyphen, up to 64 characters. Other names are rejected.
+- **A Windows folder in a WSL shell** remains a Windows working directory; only Linux folders (starting with `/`, or `~`) become `--cd`.
+- **An old bridge** ignores the distro field without an error.
+- There is no screen for editing `wsl-distros.json`; you edit the file by hand.
 
-Veja também: [Host persistente e restauração](Host-persistente-e-restauracao), [Terminais e abas](Terminais-e-abas), [Monitor do sistema](Monitor-do-sistema), [Perguntas frequentes](Perguntas-frequentes).
+See also: [Persistent host and restore](Persistent-host-and-restore), [Terminals and tabs](Terminals-and-tabs), [System monitor](System-monitor), [FAQ](FAQ).

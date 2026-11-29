@@ -1,59 +1,59 @@
 # Beth Studio
 
-**Beth Studio** é um terminal para Windows pensado para o mouse. Seus terminais, agentes de IA e sessões WSL ficam num processo que continua vivo quando você fecha uma janela, e a interface (abas, divisões, arquivos, banco de dados, SSH, voz) roda por cima dele.
+**Beth Studio** is a mouse-first terminal for Windows. Your terminals, AI agents and WSL sessions live in a process that keeps running when you close a window, and the interface (tabs, splits, files, databases, SSH, voice) runs on top of it.
 
-Esta wiki é o manual de uso e de desenvolvimento. A interface do programa está em português do Brasil.
+This wiki is the user and developer manual. The app's interface is currently in Brazilian Portuguese; an English interface is planned. UI labels in this wiki are quoted exactly as they appear in the app, with the English meaning in parentheses.
 
-## Comece por aqui
+## Start here
 
-1. [Instale](Instalacao) com o `BethStudio-Setup.exe`.
-2. Abra o Studio e crie seu primeiro terminal: [Terminais e abas](Terminais-e-abas).
-3. Conheça o que mais ele faz nas seções abaixo.
+1. [Install](Installation) it with `BethStudio-Setup.exe`.
+2. Open the Studio and create your first terminal: [Terminals and tabs](Terminals-and-tabs).
+3. Read about everything else it does in the sections below.
 
-Dúvidas comuns estão em [Perguntas frequentes](Perguntas-frequentes).
+Common questions are answered in the [FAQ](FAQ).
 
-## A ideia em três frases
+## The idea in three sentences
 
-- Um **host** (`bethstudio-host.exe`) é o dono dos terminais. O Studio só mostra o que o host tem.
-- Fechar o Studio, travar a interface ou reiniciá-la **não mata** nenhum terminal.
-- Se o próprio host cair, o Studio sobe outro e **recria os terminais** nas mesmas abas e pastas.
+- A **host** (`bethstudio-host.exe`) owns the terminals. The Studio only shows what the host has.
+- Closing the Studio, freezing the interface or restarting it **does not kill** any terminal.
+- If the host itself crashes, the Studio starts a new one and **recreates the terminals** in the same tabs and folders.
 
-## O que o Beth Studio faz
+## What Beth Studio does
 
-**Terminais**
+**Terminals**
 
-- [Terminais e abas](Terminais-e-abas): abas, divisões, busca, vistas por layout, host, tipo ou pasta.
-- [Terminal destacado](Terminal-destacado): um terminal em janela própria, em qualquer monitor, e de volta às abas arrastando.
-- [Temas e fontes](Temas-e-fontes): temas Gogh e VS Code, favoritos, fonte e tema por terminal.
+- [Terminals and tabs](Terminals-and-tabs): tabs, splits, search, views by layout, host, type or folder.
+- [Detached terminal](Detached-terminal): a terminal in its own window, on any monitor, and back into the tabs by dragging.
+- [Themes and fonts](Themes-and-fonts): Gogh and VS Code themes, favorites, per-terminal font and theme.
 
-**Trabalho ao redor do terminal**
+**Work around the terminal**
 
-- [Arquivos, notas e área de transferência](Arquivos-notas-e-area-de-transferencia): editor, notas, prévia, colar arquivo e imagem.
-- [SSH, serial e SFTP](SSH-serial-e-SFTP): hosts salvos, portas seriais e janela SFTP.
-- [Agentes e voz](Agentes-e-voz): aviso de agente esperando e ditado por voz.
-- [Banco de dados](Banco-de-dados): PostgreSQL, MySQL/MariaDB, SQL Server e SQLite.
-- [Monitor do sistema](Monitor-do-sistema): CPU, memória, GPU, disco e consumo por terminal.
+- [Files, notes and clipboard](Files-notes-and-clipboard): editor, notes, preview, pasting files and images.
+- [SSH, serial and SFTP](SSH-serial-and-SFTP): saved hosts, serial ports and the SFTP window.
+- [Agents and voice](Agents-and-voice): "agent waiting" alerts and voice dictation.
+- [Database](Database): PostgreSQL, MySQL/MariaDB, SQL Server and SQLite.
+- [System monitor](System-monitor): CPU, memory, GPU, disk and per-terminal usage.
 
-**Confiabilidade**
+**Reliability**
 
-- [Host persistente e restauração](Host-persistente-e-restauracao)
-- [WSL](WSL): início que espera a distro e a pasta.
-- [Bandeja e supervisão](Bandeja-e-supervisao)
+- [Persistent host and restore](Persistent-host-and-restore)
+- [WSL](WSL): startup that waits for the distro and the folder.
+- [Tray and supervision](Tray-and-supervision)
 
-**Fora do PC**
+**Away from the PC**
 
-- [Celular e acesso remoto](Celular-e-acesso-remoto)
-- [Segurança e privacidade](Seguranca-e-privacidade)
+- [Phone and remote access](Phone-and-remote-access)
+- [Security and privacy](Security-and-privacy)
 
-**Para desenvolvedores**
+**For developers**
 
-- [Arquitetura](Arquitetura)
-- [Referência da CLI e da API](Referencia-da-CLI-e-API)
-- [Compilar do código](Compilar-do-codigo)
-- [Relação com o WezTerm](Relacao-com-o-WezTerm)
+- [Architecture](Architecture)
+- [CLI and API reference](CLI-and-API-reference)
+- [Build from source](Build-from-source)
+- [Relationship with WezTerm](Relationship-with-WezTerm)
 
-## Projeto
+## Project
 
-- Licença MIT. O projeto nasceu do [WezTerm](https://github.com/wezterm/wezterm) e é independente dele.
-- Lista completa de funcionalidades: `FEATURES.md` na raiz do repositório.
-- História e decisões: `docs/HISTORY.md`.
+- MIT license. The project started from [WezTerm](https://github.com/wezterm/wezterm) and is independent of it.
+- Full feature list: `FEATURES.md` in the repository root.
+- History and decisions: `docs/HISTORY.md`.

@@ -1,52 +1,52 @@
-# Site de divulgação
+# Project website
 
-Página estática do Beth Studio em dois idiomas:
+Static Beth Studio page in two languages. English is the default:
 
-- `index.html`: português do Brasil
-- `en/index.html`: inglês
-- `assets/style.css`: estilos compartilhados
+- `index.html`: English (served at `/`)
+- `pt/index.html`: Brazilian Portuguese (served at `/pt/`)
+- `en/index.html`: a small redirect to `/`, so old `/en/` links keep working
+- `assets/style.css`: shared styles
 
-Sem build, sem dependências, sem fontes ou scripts externos, sem rastreadores. Dá para abrir os arquivos direto do disco.
+No build, no dependencies, no external fonts or scripts, no trackers. You can open the files straight from disk.
 
-## Publicar no GitHub Pages
+## Publishing on GitHub Pages
 
-Isto é só uma instrução; nada foi ativado.
+This is only an instruction; nothing has been turned on.
 
-1. No GitHub, abra o repositório e vá em **Settings > Pages**.
-2. Em **Build and deployment**, escolha **Deploy from a branch**.
-3. Escolha a branch `main` e a pasta `/site` (se o seletor só oferecer `/` ou `/docs`, renomeie `site/` para `docs/` ou publique pela raiz).
-4. Salve e espere a publicação. As duas versões ficam em `/` (português) e `/en/` (inglês).
+1. On GitHub, open the repository and go to **Settings > Pages**.
+2. Under **Build and deployment**, choose **Deploy from a branch**.
+3. Choose the `main` branch and the `/site` folder (if the picker only offers `/` or `/docs`, rename `site/` to `docs/` or publish from the root).
+4. Save and wait for the deployment. The two versions are served at `/` (English) and `/pt/` (Portuguese).
 
-Todos os links internos são relativos, então funcionam tanto na raiz do domínio quanto em subcaminho.
+All internal links are relative, so they work both at the domain root and under a subpath.
 
-## Capturas de tela (espaços reservados)
+## Screenshots (placeholders)
 
-A página reserva espaços de proporção fixa para capturas reais. Enquanto o arquivo não existir, aparece um esquema rotulado; quando a imagem carrega, o esquema some. Basta colocar os arquivos em `assets/shots/`:
+The page reserves fixed-ratio slots for real screenshots. While a file does not exist, a labeled diagram is shown; once the image loads, the diagram disappears. Just put the files in `assets/shots/`:
 
-| Arquivo | Proporção | O que mostrar |
+| File | Size/ratio | What to show |
 |---|---|---|
-| `hero-studio.webp` | 4:3 (1044x788) | Janela do Studio com barra lateral, abas e dois terminais divididos (PowerShell e cmd) |
-| `voz-configuracao.webp` | 4:3 (1044x788) | Configurações > Voz e IA: microfone, "Testar tudo", provedor, modelo e idioma da transcrição |
-| `tarefas.webp` | 4:3 (1044x788) | Gerenciador de tarefas com CPU, memória, GPUs, disco e o WSL2 em camadas |
-| `wsl-ubuntu.webp` | 4:3 (1044x788) | Terminal WSL com Ubuntu aberto na pasta do terminal do Windows |
-| `grade-terminais.webp` | 4:3 (1044x788) | "Todos os terminais": grade com prévia, busca e filtros |
-| `colar-arquivo-windows.webp` | 4:3 (1044x788) | Arquivo copiado e colado no terminal PowerShell: o caminho completo é colado |
-| `colar-arquivo-wsl.webp` | 1320x180 | O mesmo arquivo colado no terminal WSL: o caminho vira /mnt/c/... (recorte só do terminal) |
-| `provedores-ia.webp` | 4:3 (1044x788) | Configurações > Provedores de IA (sem chaves cadastradas) |
-| `persistencia.webp` | 4:3 (1044x788) | Terminal mostrando o mesmo Id de host antes e depois de reiniciar a interface |
-| `banco-consulta.webp` | 4:3 (1044x788) | Janela Banco de dados: editor SQL, resultados por instrução e exportação (banco SQLite de exemplo) |
-| `banco-confirmacao.webp` | 4:3 (1044x788) | Confirmação antes de alterar o banco, listando cada instrução |
-| `banco-nova-conexao.webp` | 4:3 (1044x788) | Formulário de nova conexão (PostgreSQL, MySQL/MariaDB, SQL Server, SQLite) |
-| `ssh-novo-host.webp` | 4:3 (1044x788) | Formulário de novo host SSH (sem host real) |
-| `instalador-pergunta-host.webp` | 520x459 | Pergunta do instalador ao atualizar por cima: "Não" atualiza só a interface e mantém o host |
-| `celular-lista.webp` | 412x713 | Página do celular (aberta em localhost, em janela de celular): lista com "Esperando você" no topo |
-| `celular-conversa.webp` | 412x713 | Página do celular: conversa de um terminal, teclas rápidas e botão de microfone |
-| `agente-aguardando.webp` | 4:3 (1044x788) | Studio com o aviso "aguardando" no terminal, na barra lateral e na aba |
-| `voz-celular.webp` | 9:19 (ex.: 900x1900) | (substituído por `celular-conversa.webp`) WebApp do celular com o texto ditado no campo de mensagem |
+| `hero-studio.webp` | 4:3 (1044x788) | Studio window with the sidebar, tabs and two split terminals (PowerShell and cmd) |
+| `voz-configuracao.webp` | 4:3 (1044x788) | Configurações > Voz e IA (Settings > Voice and AI): microphone, "Testar tudo" (test everything), provider, model and transcription language |
+| `tarefas.webp` | 4:3 (1044x788) | Task manager with CPU, memory, GPUs, disk and WSL2 in layers |
+| `wsl-ubuntu.webp` | 4:3 (1044x788) | WSL terminal with Ubuntu open in the Windows terminal's folder |
+| `grade-terminais.webp` | 4:3 (1044x788) | "Todos os terminais" (all terminals): grid with preview, search and filters |
+| `colar-arquivo-windows.webp` | 4:3 (1044x788) | A file copied and pasted into the PowerShell terminal: the full path is pasted |
+| `colar-arquivo-wsl.webp` | 1320x180 | The same file pasted into the WSL terminal: the path becomes /mnt/c/... (cropped to the terminal only) |
+| `provedores-ia.webp` | 4:3 (1044x788) | Configurações > Provedores de IA (Settings > AI providers), with no keys saved |
+| `persistencia.webp` | 4:3 (1044x788) | Terminal showing the same host Id before and after restarting the interface |
+| `banco-consulta.webp` | 4:3 (1044x788) | Banco de dados (Database) window: SQL editor, results per statement and export (sample SQLite database) |
+| `banco-confirmacao.webp` | 4:3 (1044x788) | Confirmation before changing the database, listing each statement |
+| `banco-nova-conexao.webp` | 4:3 (1044x788) | New connection form (PostgreSQL, MySQL/MariaDB, SQL Server, SQLite) |
+| `ssh-novo-host.webp` | 4:3 (1044x788) | New SSH host form (no real host) |
+| `instalador-pergunta-host.webp` | 520x459 | The installer's question when updating over an existing install: "Não" (No) updates only the interface and keeps the host |
+| `celular-lista.webp` | 412x713 | Phone page (opened on localhost, in a phone-sized window): list with "Esperando você" (waiting for you) at the top |
+| `celular-conversa.webp` | 412x713 | Phone page: a terminal's conversation, quick keys and the microphone button |
+| `agente-aguardando.webp` | 4:3 (1044x788) | Studio with the "aguardando" (waiting) notice on the terminal, in the sidebar and on the tab |
+| `voz-celular.webp` | 9:19 (e.g. 900x1900) | (replaced by `celular-conversa.webp`) Phone web app with the dictated text in the message field |
 
-Tema claro/escuro: segue o sistema e tem botão no cabeçalho; a escolha fica em `localStorage` (a página funciona sem ele).
+Light/dark theme: follows the system and has a button in the header; the choice is stored in `localStorage` (the page works without it).
 
-## Como as capturas foram feitas
+## How the screenshots were made
 
-Todas vêm de um PC Windows 11 de teste com o Beth Studio instalado a partir do release, em pastas e com prompt neutros (`C:\demo\…`). Antes de publicar uma captura nova, confira que ela não mostra nome de usuário do Windows, nome do computador, caminhos pessoais, senhas nem nomes de clientes ou da empresa.
-
+All of them come from a test Windows 11 PC with Beth Studio installed from the release, using neutral folders and prompts (`C:\demo\…`). Before publishing a new screenshot, check that it does not show a Windows user name, computer name, personal paths, passwords, or names of clients or of the company.

@@ -79,15 +79,16 @@ for everyone, including Rodrigo and the AI agents.
 2. **Your own design is welcome, under its own name.** If you want a
    different look or a different way of working, create it as a named
    design (a theme, a style, a mode: "Mac", "Modo Brian", whatever you like)
-   that people choose in Configurações. It can change as much as you want
+   that people choose in Configurações (Settings). It can change as much as you want
    inside that design. The original stays as it is for everyone who does
    not pick yours.
 3. **Changing the original is a product decision.** Propose it, show it as
    your named design first, and talk to Rodrigo. Removing or replacing a
    feature people use also starts with a conversation.
 4. **Examples in the product today:** Configurações > Aparência > Estilo da
-   interface (Original or Mac) and Editor de arquivos (Janela solta, Janela
-   separada or Painel lateral).
+   interface (Settings > Appearance > Interface style: Original or Mac) and
+   Editor de arquivos (File editor: Janela solta, Janela separada or Painel
+   lateral, that is, floating window, separate window or side panel).
 
 This is not about whose taste is better. It protects the people who use the
 program every day, and it lets every contributor ship their ideas without

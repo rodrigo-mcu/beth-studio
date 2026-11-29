@@ -1,29 +1,29 @@
-# Suporte
+# Support
 
-O Beth Studio é mantido por uma pessoa, no tempo livre. Este arquivo diz o que dá para esperar.
+Beth Studio is maintained by one person, in their spare time. This file says what you can expect.
 
-## O que é suportado
+## What is supported
 
-| | Situação |
+| | Status |
 | --- | --- |
-| **Windows 10 / 11 (64 bits)** | Suportado. É onde o projeto é desenvolvido e testado. |
-| **Linux e macOS** | Ainda não. Há um plano em `docs/` e ajuda é bem-vinda (abra uma issue antes). |
-| **Janela nativa de terminal** | Removida. O Beth Studio é a interface web (Studio, em janela WebView2 ou no navegador) mais o host persistente. |
-| **Versão** | Só a última versão publicada recebe correções. |
+| **Windows 10 / 11 (64-bit)** | Supported. This is where the project is developed and tested. |
+| **Linux and macOS** | Not yet. There is a plan in `docs/`, and help is welcome (open an issue first). |
+| **Native terminal window** | Removed. Beth Studio is the web interface (the Studio, in a WebView2 window or in the browser) plus the persistent host. |
+| **Version** | Only the latest published version receives fixes. |
 
-## Onde pedir ajuda
+## Where to ask for help
 
-1. Leia a **wiki** (pasta `wiki/`): instalação, perguntas frequentes e solução de problemas.
-2. Procure nas **issues** se o assunto já apareceu.
-3. Abra uma issue nova com: versão (Configurações > Sobre), versão do Windows, o que você esperava, o que aconteceu e, se der, o trecho relevante de `%APPDATA%\bethstudio\host-life.log`. **Não cole senhas, tokens ou chaves.**
+1. Read the **wiki** (the `wiki/` folder): installation, FAQ and troubleshooting.
+2. Search the **issues** to see whether the topic has come up before.
+3. Open a new issue with: the version (**Configurações > Sobre**, Settings > About), the Windows version, what you expected, what happened and, if you can, the relevant part of `%APPDATA%\bethstudio\host-life.log`. **Do not paste passwords, tokens or keys.**
 
-Não há prazo de resposta garantido. Pull requests pequenos e com teste costumam ser analisados mais rápido (veja `CONTRIBUTING.md`).
+There is no guaranteed response time. Small pull requests with tests are usually reviewed faster (see `CONTRIBUTING.md`).
 
-## Segurança
+## Security
 
-Falhas de segurança **não** vão em issue pública. Use *Security > Advisories > Report a vulnerability* no GitHub (veja `docs/SECURITY.md`).
+Security issues do **not** go in a public issue. Use *Security > Advisories > Report a vulnerability* on GitHub (see `docs/SECURITY.md`).
 
-## O que o projeto não faz
+## What the project does not do
 
-- Não há telemetria nem envio automático de dados. O que sai do seu computador (voz, provedores de IA, acesso remoto) só acontece quando você configura (veja `docs/PRIVACY.md`).
-- Não há garantia de nenhum tipo; a licença é a do `LICENSE.md` e a de cada pasta.
+- There is no telemetry and no automatic data sending. Anything that leaves your computer (voice, AI providers, remote access) happens only when you configure it (see `docs/PRIVACY.md`).
+- There is no warranty of any kind; the license is the one in `LICENSE.md` and in each folder.

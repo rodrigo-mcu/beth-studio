@@ -1,26 +1,26 @@
-# Capturas de tela pendentes da wiki
+# Pending wiki screenshots
 
-Cada item abaixo é um marcador `> Captura sugerida:` numa página da wiki. Tire a captura,
-salve em `wiki/img/` (ou no próprio repositório da wiki) e troque o marcador por `![descrição](img/arquivo.png)`.
+Each item below is a `> Suggested screenshot:` marker on a wiki page. Take the screenshot,
+save it in `wiki/img/` (or in the wiki repository itself) and replace the marker with `![description](img/file.png)`.
 
-| Página | Captura |
+| Page | Screenshot |
 | --- | --- |
-| Agentes-e-voz | barra lateral com o resumo "2 aguardando" aberto e o ponto âmbar em um terminal. |
-| Arquivos-notas-e-area-de-transferencia | painel de arquivo aberto sobre o Studio, mostrando um `.md` formatado e a lista de notas. |
-| Banco-de-dados | janela "Banco de dados" com a árvore à esquerda e uma tabela aberta. |
-| Banco-de-dados | diálogo "Nova conexão" preenchido com um servidor `localhost`. |
-| Banco-de-dados | editor SQL com a lista de autocompletar aberta e o resultado abaixo. |
-| Bandeja-e-supervisao | menu da bandeja aberto com o submenu Novo terminal. |
-| Bandeja-e-supervisao | ícone da bandeja com a bolinha âmbar e a dica "1 agente aguardando você". |
-| Celular-e-acesso-remoto | Configurações → Celular com a linha colada, a senha preenchida e o indicador "Conectado". |
-| Celular-e-acesso-remoto | lista de terminais no celular, com um agente esperando resposta no topo. |
-| Celular-e-acesso-remoto | seção "Studio completo pelo navegador" com o QR do segundo fator. |
-| Host-persistente-e-restauracao | faixa "Restaurando terminais (3 de 22)…" no alto do Studio durante uma restauração. |
-| Host-persistente-e-restauracao | faixa "Host indisponível" com o botão Tentar de novo. |
-| Instalacao | janela do instalador com a pasta, as duas caixas de seleção e os botões Abrir e Instalar. |
-| Monitor-do-sistema | Gerenciador de tarefas aberto, com as seções Sistema, Beth Studio, Terminais e WSL. |
-| SSH-serial-e-SFTP | tela "SSH e Serial" com a lista de hosts à esquerda e os detalhes de um host à direita. |
-| Temas-e-fontes | painel "Aparência: tema, fonte e tamanho" aberto sobre um terminal, aba Tema, com favoritos no topo. |
-| Terminais-e-abas | janela do Studio com barra lateral, barra de abas e dois terminais divididos. |
-| Terminal-destacado | janela de terminal destacada num segundo monitor, ao lado do Studio. |
-| WSL | faixa "Aguardando o WSL (Debian)…" no alto do Studio. |
+| Agents-and-voice | sidebar with the "2 aguardando" (2 waiting) summary open and the amber dot on a terminal. |
+| Files-notes-and-clipboard | file panel open over the Studio, showing a formatted `.md` and the list of notes. |
+| Database | "Banco de dados" (Database) window with the tree on the left and a table open. |
+| Database | "Nova conexão" (New connection) dialog filled in with a `localhost` server. |
+| Database | SQL editor with the autocomplete list open and the result below. |
+| Tray-and-supervision | tray menu open with the Novo terminal (New terminal) submenu. |
+| Tray-and-supervision | tray icon with the amber dot and the tooltip "1 agente aguardando você" (1 agent waiting for you). |
+| Phone-and-remote-access | Configurações → Celular (Settings → Phone) with the line pasted, the password filled in and the "Conectado" (Connected) indicator. |
+| Phone-and-remote-access | terminal list on the phone, with an agent waiting for an answer at the top. |
+| Phone-and-remote-access | "Studio completo pelo navegador" (full Studio in the browser) section with the second-factor QR code. |
+| Persistent-host-and-restore | "Restaurando terminais (3 de 22)…" (restoring terminals, 3 of 22) banner at the top of the Studio during a restore. |
+| Persistent-host-and-restore | "Host indisponível" (host unavailable) banner with the Tentar de novo (Try again) button. |
+| Installation | installer window with the folder, the two checkboxes and the Abrir (Open) and Instalar (Install) buttons. |
+| System-monitor | Gerenciador de tarefas (Task manager) open, with the Sistema, Beth Studio, Terminais and WSL sections. |
+| SSH-serial-and-SFTP | "SSH e Serial" (SSH and Serial) screen with the host list on the left and one host's details on the right. |
+| Themes-and-fonts | "Aparência: tema, fonte e tamanho" (Appearance: theme, font and size) panel open over a terminal, Tema (Theme) tab, with favorites at the top. |
+| Terminals-and-tabs | Studio window with the sidebar, the tab bar and two split terminals. |
+| Detached-terminal | detached terminal window on a second monitor, next to the Studio. |
+| WSL | "Aguardando o WSL (Debian)…" (waiting for WSL) banner at the top of the Studio. |

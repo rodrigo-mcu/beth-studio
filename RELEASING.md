@@ -1,76 +1,75 @@
-# Como fazer um release
+# How to make a release
 
-Roteiro para publicar uma versão do Beth Studio com binários que qualquer pessoa baixa e usa. Dois caminhos: **pelo GitHub Actions** (recomendado) ou **na sua máquina**. Os dois usam o mesmo `release.ps1`.
+Steps to publish a Beth Studio version with binaries that anyone can download and use. There are two ways: **with GitHub Actions** (recommended) or **on your own machine**. Both use the same `release.ps1`.
 
-O que sai em cada release (página **Releases** do GitHub):
+What each release ships (the GitHub **Releases** page):
 
-| Arquivo | Para quem |
+| File | For whom |
 | --- | --- |
-| `BethStudio-Setup.exe` | A maioria: um arquivo, dois cliques, instala numa pasta visível |
-| `BethStudio-<versão>-windows-x64.zip` | Quem prefere portátil: descompacta e abre `bethstudio-web.exe` |
-| `BethStudio-ui-<versão>.zip` | Só a interface. Dentro, `ui.json` traz a versão, `requires_api` e o SHA-256 de cada arquivo. O Studio confere o zip com `SHA256SUMS.txt` antes de trocar a interface, sem reiniciar o host |
-| `SHA256SUMS.txt` | Conferir o download |
+| `BethStudio-Setup.exe` | Most people: one file, two clicks, installs into a visible folder |
+| `BethStudio-<version>-windows-x64.zip` | People who prefer a portable copy: unzip it and open `bethstudio-web.exe` |
+| `BethStudio-ui-<version>.zip` | The interface only. Inside, `ui.json` holds the version, `requires_api` and the SHA-256 of each file. The Studio checks the zip against `SHA256SUMS.txt` before swapping the interface, without restarting the host |
+| `SHA256SUMS.txt` | To verify the download |
 
-Cada pacote já leva `LICENSE.md`, `NOTICE.md`, `THIRD-PARTY-NOTICES.md` e os textos de licença das dependências (exigência da MIT/BSD/LGPL).
+Every package already includes `LICENSE.md`, `NOTICE.md`, `THIRD-PARTY-NOTICES.md` and the license texts of the dependencies (required by MIT/BSD/LGPL).
 
-## 0. Antes de começar (uma vez)
+## 0. Before you start (once)
 
-- Remote do GitHub configurado: `git remote add origin https://github.com/<usuario>/<repositorio>.git`.
-- Ferramentas na máquina (só para o caminho local): Rust nightly + MSVC + Strawberry Perl, Go 1.24+, Node.js 24 (os testes em TypeScript exigem 22.18 ou mais) + pnpm, Python 3.
-- Em **Settings > Actions > General** do repositório, deixe **Workflow permissions** em *Read and write* (o release usa `contents: write`).
+- GitHub remote configured: `git remote add origin https://github.com/<user>/<repository>.git`.
+- Tools on the machine (only for the local path): Rust nightly + MSVC + Strawberry Perl, Go 1.24+, Node.js 24 (the TypeScript tests need 22.18 or later) + pnpm, Python 3.
+- In the repository's **Settings > Actions > General**, set **Workflow permissions** to *Read and write* (the release uses `contents: write`).
 
-## 1. Preparar a versão
+## 1. Prepare the version
 
-1. Escolha a versão (`MAJOR.MINOR.PATCH`, ex. `0.2.0`; pré-lançamento: `0.2.0-rc.1`).
-2. Em `CHANGELOG.md`, renomeie `## [Unreleased]` para `## [0.2.0] - AAAA-MM-DD` e crie um novo `## [Unreleased]` vazio acima. O texto desse bloco vira as notas do release.
-3. Se a API entre o Studio (Go) e a interface (React) mudou de forma que quebra interfaces antigas, suba `apiLevel` em `bethstudio-web/uiroot.go`.
-4. Confira que `git status` está limpo e que o CI da `main` está verde.
+1. Choose the version (`MAJOR.MINOR.PATCH`, e.g. `0.2.0`; pre-release: `0.2.0-rc.1`).
+2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [0.2.0] - YYYY-MM-DD` and add a new, empty `## [Unreleased]` above it. The text of that block becomes the release notes.
+3. If the API between the Studio (Go) and the interface (React) changed in a way that breaks older interfaces, bump `apiLevel` in `bethstudio-web/uiroot.go`.
+4. Check that `git status` is clean and that CI on `main` is green.
 5. Commit: `git commit -am "Release 0.2.0"`.
 
-## 2a. Pelo GitHub Actions (recomendado)
+## 2a. With GitHub Actions (recommended)
 
 ```powershell
 git tag -a v0.2.0 -m "Beth Studio 0.2.0"
 git push origin main v0.2.0
 ```
 
-O workflow `Release` roda os testes, compila tudo e cria um **release em rascunho** com os arquivos. Leva de 30 a 60 minutos (o Rust é o mais lento). Se a mensagem do commit para o qual a tag aponta tiver `[publicar]`, o release já sai **publicado** (sem rascunho). Uma versão com hífen, como `0.3.0-rc.1`, sai marcada como pré-lançamento.
+The `Release` workflow runs the tests, builds everything and creates a **draft release** with the files. It takes 30 to 60 minutes (Rust is the slowest part). If the message of the commit the tag points to contains `[publicar]`, the release comes out **published** (not as a draft). A version with a hyphen, such as `0.3.0-rc.1`, is marked as a pre-release.
 
-## 2b. Na sua máquina
+## 2b. On your own machine
 
 ```powershell
-.\release.ps1 -Version 0.2.0 -Tag          # build + testes + pacotes em dist\release\
+.\release.ps1 -Version 0.2.0 -Tag          # build + tests + packages in dist\release\
 ```
 
-Opções: `-SkipHost` reaproveita o host/CLI já compilados; `-SkipTests` pula os testes (não recomendado). O script **não envia nada**. Para publicar o que ele gerou:
+Options: `-SkipHost` reuses the host/CLI already built; `-SkipTests` skips the tests (not recommended). The script **does not upload anything**. To publish what it produced:
 
 ```powershell
-git push origin main v0.2.0                # e crie o release em github.com/<usuario>/<repositorio>/releases/new
-# ou, com o GitHub CLI:
+git push origin main v0.2.0                # then create the release at github.com/<user>/<repository>/releases/new
+# or, with the GitHub CLI:
 gh release create v0.2.0 dist\release\BethStudio-Setup.exe dist\release\BethStudio-0.2.0-windows-x64.zip dist\release\BethStudio-ui-0.2.0.zip dist\release\SHA256SUMS.txt --draft --title "Beth Studio 0.2.0" --notes-file dist\release\RELEASE_NOTES.md
 ```
+## 3. Test what will be published (required)
 
-## 3. Testar o que vai ser publicado (obrigatório)
+In a clean folder, **without touching the installation you use**:
 
-Em uma pasta limpa, **sem encostar na instalação que você usa**:
+1. Download the draft (or use `dist\release\`) and verify `SHA256SUMS.txt`: `Get-FileHash BethStudio-Setup.exe`.
+2. Unzip the portable zip into a short folder (`C:\bstest`), point `APPDATA` at another short folder and run `bethstudio-web.exe`. In **Configurações > Sobre** (Settings > About), check the version and that the interface loads.
+3. Test the installer in a folder other than the real installation. Do not tick *Encerrar tudo* (Quit everything).
+4. Never stop the `bethstudio-host.exe` of someone who is using it (see `AGENTS.md`).
 
-1. Baixe o rascunho (ou use `dist\release\`) e confira `SHA256SUMS.txt`: `Get-FileHash BethStudio-Setup.exe`.
-2. Descompacte o zip portátil numa pasta curta (`C:\bstest`), defina `APPDATA` para outra pasta curta e rode `bethstudio-web.exe`. Confira em **Configurações > Sobre** a versão e que a interface carrega.
-3. Teste o instalador numa pasta diferente da instalação real. Não marque *Encerrar tudo*.
-4. Nunca pare o `bethstudio-host.exe` de quem está em uso (veja `AGENTS.md`).
+## 4. Publish
 
-## 4. Publicar
+On GitHub, open the draft, review the notes and click **Publish release**. Announce the link to the Releases page (not to the file), because it always shows the newest version.
 
-No GitHub, abra o rascunho, revise as notas e clique em **Publish release**. Anuncie o link da página de Releases (não o do arquivo), porque ela mostra sempre a versão mais nova.
+## 5. Afterwards
 
-## 5. Depois
+- `git push` the wiki, if it changed (`docs/WIKI-PUBLICAR.md`).
+- Updating for existing users: the installer keeps the host running; only tick *Encerrar tudo* if the release changed the host (the notes say so).
 
-- `git push` da wiki, se mudou (`docs/WIKI-PUBLICAR.md`).
-- Atualização para quem já usa: o instalador mantém o host rodando; só marque *Encerrar tudo* se o release mudou o host (isso está nas notas).
+## Common problems
 
-## Problemas comuns
-
-- **`pnpm`/`corepack` não encontrado**: `corepack enable` (Node 20+).
-- **O build do Rust pede `perl`/`nmake`**: abra o *x64 Native Tools Command Prompt* do Visual Studio ou ponha o Strawberry Perl no `PATH`.
-- **`collect-licenses` falha com "SEM ARQUIVO DE LICENÇA"**: uma dependência nova não traz licença; veja `docs/THIRD-PARTY-NOTICES.md`, seção *Adding a new third-party dependency*.
-- **A tag já existe**: `git tag -d v0.2.0` (local) antes de refazer; se já foi enviada, use outra versão.
+- **`pnpm`/`corepack` not found**: `corepack enable` (Node 20+).
+- **The Rust build asks for `perl`/`nmake`**: open Visual Studio's *x64 Native Tools Command Prompt* or put Strawberry Perl on `PATH`.
+- **`collect-licenses` fails with "SEM ARQUIVO DE LICENÇA"** (no license file): a new dependency does not ship a license; see `docs/THIRD-PARTY-NOTICES.md`, section *Adding a new third-party dependency*.
+- **The tag already exists**: `git tag -d v0.2.0` (local) before redoing it; if it was already pushed, use another version.
