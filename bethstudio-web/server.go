@@ -348,6 +348,8 @@ type clientRequest struct {
 	Op      string  `json:"op"`
 	PaneID  *int    `json:"pane_id"`
 	PaneIDs []int   `json:"pane_ids"`
+	// watch: panes de pane_ids que a página observa sem mostrar
+	BackgroundIDs []int `json:"background_ids"`
 	Data    *string `json:"data"`
 	Offset  *int    `json:"offset"`
 	ShellID string  `json:"shell_id"`
@@ -526,7 +528,7 @@ func (s *server) handle(c *client, req clientRequest, sendErr func(string)) {
 		if req.PaneID != nil {
 			add(*req.PaneID)
 		}
-		s.hub.setWatch(c, ids)
+		s.hub.setWatch(c, ids, req.BackgroundIDs...)
 	case "scroll":
 		// Scrollback view (patch 0171): allowed in --read-only, it only
 		// changes what the bridge shows, never the pane.

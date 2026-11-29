@@ -34,6 +34,8 @@ type hub struct {
 	lastList []byte
 	screens  map[int][]byte
 	union    []int
+	// bgUnion: os panes de union que só aparecem como segundo plano
+	bgUnion []int
 	status   statusEvent
 	content  contentState
 	// agents: last {"ev":"agent",...,"waiting":true} per pane (patch 0175).
@@ -94,6 +96,9 @@ type statusEvent struct {
 type client struct {
 	out   chan []byte
 	watch map[int]bool
+	// bg: os panes de watch que ninguém vê nesta página (agentes de outras
+	// abas, só para a fase rodando/pronto). A ponte os consulta um por vez.
+	bg map[int]bool
 	gone  chan struct{}
 	once  sync.Once
 	phone bool
@@ -478,7 +483,8 @@ func (h *hub) fromBridge(line []byte) (ev bridgeEvent) {
 
 // setWatch replaces one client's watched set, pushes the new union to the
 // bridge and immediately replays cached screens for panes it just added.
-func (h *hub) setWatch(c *client, ids []int) {
+// bg (subset of ids) are panes this page watches without showing them.
+func (h *hub) setWatch(c *client, ids []int, bg ...int) {
 	h.mu.Lock()
 	next := map[int]bool{}
 	var replay [][]byte
@@ -490,7 +496,14 @@ func (h *hub) setWatch(c *client, ids []int) {
 			}
 		}
 	}
+	nextBg := map[int]bool{}
+	for _, id := range bg {
+		if next[id] {
+			nextBg[id] = true
+		}
+	}
 	c.watch = next
+	c.bg = nextBg
 	h.mu.Unlock()
 	for _, s := range replay {
 		c.enqueue(s)
@@ -504,29 +517,77 @@ func (h *hub) watchUnion() []int {
 	return append([]int(nil), h.union...)
 }
 
-func (h *hub) syncWatch() {
+// watchRequest: o pedido "watch" para a ponte com o conjunto atual (mais
+// extra, sempre em primeiro plano). background_ids vai só quando há panes de
+// segundo plano; uma ponte antiga ignora o campo e consulta todos.
+func (h *hub) watchRequest(extra ...int) map[string]any {
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.watchRequestLocked(extra...)
+}
+
+func (h *hub) watchRequestLocked(extra ...int) map[string]any {
 	set := map[int]bool{}
-	for c := range h.clients {
-		for id := range c.watch {
-			set[id] = true
-		}
+	for _, id := range h.union {
+		set[id] = true
+	}
+	fg := map[int]bool{}
+	for _, id := range extra {
+		set[id] = true
+		fg[id] = true
 	}
 	ids := make([]int, 0, len(set))
 	for id := range set {
 		ids = append(ids, id)
 	}
 	sort.Ints(ids)
-	changed := !equalInts(ids, h.union)
+	req := map[string]any{"op": "watch", "pane_ids": ids}
+	var bg []int
+	for _, id := range h.bgUnion {
+		if !fg[id] {
+			bg = append(bg, id)
+		}
+	}
+	if len(bg) > 0 {
+		req["background_ids"] = bg
+	}
+	return req
+}
+
+func (h *hub) syncWatch() {
+	h.mu.Lock()
+	set := map[int]bool{}
+	shown := map[int]bool{} // visto em primeiro plano por alguma página
+	for c := range h.clients {
+		for id := range c.watch {
+			set[id] = true
+			if !c.bg[id] {
+				shown[id] = true
+			}
+		}
+	}
+	ids := make([]int, 0, len(set))
+	var bg []int
+	for id := range set {
+		ids = append(ids, id)
+		if !shown[id] {
+			bg = append(bg, id)
+		}
+	}
+	sort.Ints(ids)
+	sort.Ints(bg)
+	changed := !equalInts(ids, h.union) || !equalInts(bg, h.bgUnion)
 	h.union = ids
+	h.bgUnion = bg
 	for id := range h.screens {
 		if !set[id] {
 			delete(h.screens, id)
 		}
 	}
+	req := h.watchRequestLocked()
 	h.mu.Unlock()
 	if changed && h.bridge != nil {
-		if err := h.bridge.write(map[string]any{"op": "watch", "pane_ids": ids}); err != nil {
+		if err := h.bridge.write(req); err != nil {
 			log.Printf("hub: watch não enviado: %v", err)
 		}
 	}

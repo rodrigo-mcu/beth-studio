@@ -14,3 +14,12 @@ export function watchSet(visible: number[], agents: number[], max = MAX_WATCH): 
   }
   return out;
 }
+
+/**
+ * Os panes de `ids` que a página não mostra (agentes de outras abas). Vão como
+ * `background_ids`: a ponte consulta um deles a cada 60 ms, em rodízio, em vez
+ * de todos a cada 30 ms, e a tecla do terminal visível não espera por eles.
+ */
+export function watchBackground(ids: number[], visible: number[]): number[] {
+  return ids.filter((id) => !visible.includes(id));
+}

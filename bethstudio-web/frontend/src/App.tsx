@@ -55,7 +55,7 @@ import { RemoteConnectedBadge } from "@/components/RemoteStudioSection";
 import { returnFocus, withTabFocus } from "@/lib/termFocus";
 import { sameShellId, splitAround, splitSpawn, type SplitZone } from "@/lib/splitSpawn";
 import { restartPane } from "@/lib/restartPane";
-import { watchSet } from "@/lib/watchSet";
+import { watchBackground, watchSet } from "@/lib/watchSet";
 import { setOriginalStyle, useOriginalStyle } from "@/lib/uiStyle";
 import { Loader2 } from "lucide-react";
 import { KillDialog, type KillMode } from "@/components/KillDialog";
@@ -462,8 +462,11 @@ export function App() {
   const agentTailRef = useRef<Record<number, string>>({});
   useEffect(() => {
     const visible = activeLeaves.filter((l) => !l.leaf.gone && paneById.has(l.leaf.pane)).map((l) => l.leaf.pane);
-    // visíveis primeiro: o Go corta acima de MAX_WATCH (ver lib/watchSet)
-    conn.setWatched(watchSet(visible, agentPaneIds));
+    // visíveis primeiro: o Go corta acima de MAX_WATCH (ver lib/watchSet).
+    // Os agentes de outras abas vão em segundo plano: a ponte os consulta um
+    // por vez e a tecla do terminal visível não espera por eles.
+    const ids = watchSet(visible, agentPaneIds);
+    conn.setWatched(ids, watchBackground(ids, visible));
   }, [activeLeaves, paneById, agentPaneIds]);
   useEffect(() => {
     let t = 0;

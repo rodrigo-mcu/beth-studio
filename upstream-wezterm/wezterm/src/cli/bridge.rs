@@ -81,6 +81,11 @@ const POLL: Duration = Duration::from_millis(30);
 /// While a key waits for its echo, poll faster so the echo latency meter
 /// (patch 0177) and the user both see it sooner.
 const POLL_ECHO: Duration = Duration::from_millis(4);
+/// Patch 0208: one background pane is checked every BG_STEP (round robin).
+/// 15 agents in other tabs: each one every ~0.9 s, and a key never waits
+/// behind a sweep of all of them (measured 2026-11-29: echo p50 7.5 ms with
+/// one pane watched, 77 ms with 15 busy agent panes in the 30 ms sweep).
+const BG_STEP: Duration = Duration::from_millis(60);
 /// A key with no screen change after this long counts as this long.
 const ECHO_GIVE_UP: Duration = Duration::from_secs(3);
 /// One summary per pane per minute of typing.
@@ -224,6 +229,11 @@ enum Request {
         pane_id: Option<PaneId>,
         #[serde(default)]
         pane_ids: Vec<PaneId>,
+        /// Patch 0208: the subset of `pane_ids` nobody sees (agents in other
+        /// tabs, watched only for the "working/ready" state). Checked one at
+        /// a time, every BG_STEP, never in the fast echo ticks.
+        #[serde(default)]
+        background_ids: Vec<PaneId>,
     },
     Send {
         pane_id: PaneId,
@@ -586,6 +596,10 @@ impl Bridge {
             })?;
 
         let mut watched: BTreeSet<PaneId> = BTreeSet::new();
+        // Patch 0208: watched panes nobody sees, polled round robin.
+        let mut background: BTreeSet<PaneId> = BTreeSet::new();
+        let mut bg_cursor: Option<PaneId> = None;
+        let mut bg_due = std::time::Instant::now();
         // Cheap screen fingerprint (line seqnos + image cells + cursor).
         // Skips lines_to_escapes / image encode when the pane is quiescent.
         let mut last_screen: HashMap<PaneId, u64> = HashMap::new();
@@ -639,8 +653,16 @@ impl Bridge {
                                 });
                             }
                         }
-                        Ok(Request::Watch { pane_id, pane_ids }) => {
+                        Ok(Request::Watch {
+                            pane_id,
+                            pane_ids,
+                            background_ids,
+                        }) => {
                             watched = pane_ids.into_iter().chain(pane_id).collect();
+                            background = background_ids
+                                .into_iter()
+                                .filter(|id| watched.contains(id))
+                                .collect();
                             // Force a fresh screen for every watched pane.
                             last_screen.clear();
                             image_b64_cache.clear();
@@ -985,7 +1007,21 @@ impl Bridge {
             }
 
             let mut gone: Vec<PaneId> = Vec::new();
-            for &pane_id in &watched {
+            let bg_pick = if !background.is_empty() && std::time::Instant::now() >= bg_due {
+                bg_due = std::time::Instant::now() + BG_STEP;
+                let next = next_background(&background, bg_cursor);
+                bg_cursor = next;
+                next
+            } else {
+                None
+            };
+            let targets: Vec<PaneId> = watched
+                .iter()
+                .copied()
+                .filter(|id| !background.contains(id))
+                .chain(bg_pick)
+                .collect();
+            for pane_id in targets {
                 let want = pending_scroll.remove(&pane_id);
                 let pin = anchors.get(&pane_id).copied();
                 let prior_fp = last_screen.get(&pane_id).copied();
@@ -1036,6 +1072,7 @@ impl Bridge {
             }
             for pane_id in gone {
                 watched.remove(&pane_id);
+                background.remove(&pane_id);
                 last_screen.remove(&pane_id);
                 pending_scroll.remove(&pane_id);
                 anchors.remove(&pane_id);
@@ -1047,6 +1084,47 @@ impl Bridge {
             }
             echo.expire();
             echo.report_if_due();
+        }
+    }
+}
+
+/// Patch 0208: the background pane after `cursor`, wrapping around.
+fn next_background(background: &BTreeSet<PaneId>, cursor: Option<PaneId>) -> Option<PaneId> {
+    use std::ops::Bound::{Excluded, Unbounded};
+    match cursor {
+        Some(c) => background
+            .range((Excluded(c), Unbounded))
+            .next()
+            .or_else(|| background.iter().next())
+            .copied(),
+        None => background.iter().next().copied(),
+    }
+}
+
+#[cfg(test)]
+mod background_poll_tests {
+    use super::*;
+
+    #[test]
+    fn round_robin_wraps_and_survives_removed_cursor() {
+        let bg: BTreeSet<PaneId> = [3, 7, 9].iter().copied().collect();
+        assert_eq!(next_background(&bg, None), Some(3));
+        assert_eq!(next_background(&bg, Some(3)), Some(7));
+        assert_eq!(next_background(&bg, Some(9)), Some(3));
+        // cursor pane left the set: continue after where it was
+        assert_eq!(next_background(&bg, Some(5)), Some(7));
+        assert_eq!(next_background(&BTreeSet::new(), Some(5)), None);
+    }
+
+    #[test]
+    fn watch_without_background_ids_still_parses() {
+        let r: Request = serde_json::from_str(r#"{"op":"watch","pane_ids":[1,2]}"#).unwrap();
+        match r {
+            Request::Watch { background_ids, pane_ids, .. } => {
+                assert!(background_ids.is_empty());
+                assert_eq!(pane_ids, vec![1, 2]);
+            }
+            _ => panic!("not watch"),
         }
     }
 }

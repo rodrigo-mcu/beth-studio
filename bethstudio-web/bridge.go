@@ -247,7 +247,7 @@ const msgConnecting = "O Beth Studio ainda está conectando — tente de novo em
 func (b *bridge) resync() {
 	_ = b.write(map[string]any{"op": "list"})
 	if ids := b.hub.watchUnion(); len(ids) > 0 {
-		_ = b.write(map[string]any{"op": "watch", "pane_ids": ids})
+		_ = b.write(b.hub.watchRequest())
 	}
 	for pane, off := range b.hub.scrollOffsets() {
 		_ = b.write(map[string]any{"op": "scroll", "pane_id": pane, "offset": off})

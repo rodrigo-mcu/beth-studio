@@ -76,6 +76,8 @@ export class Connection {
   private hiddenAt = 0;
   private watchTimer: number | undefined;
   private watched: number[] = [];
+  /** Panes de `watched` que a página não mostra (agentes de outras abas). */
+  private watchedBg: number[] = [];
   /** Offset de rolagem pedido por pane (reenviado ao reconectar). */
   private offsets = new Map<number, number>();
   private screenListeners = new Map<number, Set<ScreenListener>>();
@@ -233,7 +235,7 @@ export class Connection {
       void this.api<{ panes: number[] }>("/api/term/list")
         .then((r) => this.patch({ termWindows: r.panes ?? [] }))
         .catch(() => {});
-      if (this.watched.length && !this.watchPaused) this.raw({ op: "watch", pane_ids: this.watched });
+      if (this.watched.length && !this.watchPaused) this.raw(this.watchMsg());
       for (const [pane_id, offset] of this.offsets) if (offset > 0) this.raw({ op: "scroll", pane_id, offset });
     };
     ws.onmessage = (m) => {
@@ -449,14 +451,26 @@ export class Connection {
     this.patch({ lastError: null });
   }
 
-  /** Substitui o conjunto de panes observados desta pagina. */
-  setWatched(ids: number[]) {
+  /**
+   * Substitui o conjunto de panes observados desta pagina. `background` (parte
+   * de `ids`) são os que a página observa sem mostrar: a ponte os consulta um
+   * por vez, devagar, e a tecla do terminal visível não espera por eles.
+   */
+  setWatched(ids: number[], background: number[] = []) {
     const next = [...new Set(ids)].sort((a, b) => a - b);
-    if (next.join(",") === this.watched.join(",")) return;
+    const bg = [...new Set(background)].filter((id) => next.includes(id)).sort((a, b) => a - b);
+    if (next.join(",") === this.watched.join(",") && bg.join(",") === this.watchedBg.join(",")) return;
     this.watched = next;
+    this.watchedBg = bg;
     for (const id of [...this.lastScreens.keys()]) if (!next.includes(id)) this.lastScreens.delete(id);
     for (const id of [...this.offsets.keys()]) if (!next.includes(id)) this.offsets.delete(id);
-    if (!this.watchPaused) this.raw({ op: "watch", pane_ids: next });
+    if (!this.watchPaused) this.raw(this.watchMsg());
+  }
+
+  private watchMsg() {
+    return this.watchedBg.length
+      ? { op: "watch", pane_ids: this.watched, background_ids: this.watchedBg }
+      : { op: "watch", pane_ids: this.watched };
   }
 
   /**
@@ -467,12 +481,12 @@ export class Connection {
   setWatchPaused(paused: boolean) {
     if (paused === this.watchPaused) return;
     this.watchPaused = paused;
-    this.raw({ op: "watch", pane_ids: paused ? [] : this.watched });
+    this.raw(paused ? { op: "watch", pane_ids: [] } : this.watchMsg());
   }
 
   /** Pede uma fotografia nova ao bridge, sem escrever no terminal. */
   refreshScreen(paneId: number) {
-    if (this.watched.includes(paneId) && !this.watchPaused) this.raw({ op: "watch", pane_ids: this.watched });
+    if (this.watched.includes(paneId) && !this.watchPaused) this.raw(this.watchMsg());
   }
 
   /** Texto SGR da ultima tela recebida (so' panes observados). */
@@ -494,7 +508,7 @@ export class Connection {
       onText(s.text);
       stop();
     });
-    this.setWatched([...this.watched, paneId]);
+    this.setWatched([...this.watched, paneId], this.watchedBg.filter((id) => id !== paneId));
     return () => {
       stop();
     };

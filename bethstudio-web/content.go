@@ -24,7 +24,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -159,20 +158,9 @@ func (h *hub) paneContents(ids []int) (map[int]string, []int) {
 	}
 	h.mu.Lock()
 	h.content.coll = coll
-	set := map[int]bool{}
-	for _, id := range h.union {
-		set[id] = true
-	}
-	for _, id := range missing {
-		set[id] = true
-	}
+	req := h.watchRequestLocked(missing...)
 	h.mu.Unlock()
-	tmp := make([]int, 0, len(set))
-	for id := range set {
-		tmp = append(tmp, id)
-	}
-	sort.Ints(tmp)
-	err := h.bridge.write(map[string]any{"op": "watch", "pane_ids": tmp})
+	err := h.bridge.write(req)
 	if err == nil {
 		select {
 		case <-coll.done:
@@ -181,13 +169,13 @@ func (h *hub) paneContents(ids []int) (map[int]string, []int) {
 	}
 	h.mu.Lock()
 	h.content.coll = nil
-	restore := append([]int{}, h.union...)
+	restore := h.watchRequestLocked()
 	for id, t := range coll.got {
 		out[id] = t
 	}
 	h.mu.Unlock()
 	// Back to exactly what the browsers watch.
-	_ = h.bridge.write(map[string]any{"op": "watch", "pane_ids": restore})
+	_ = h.bridge.write(restore)
 	var still []int
 	for _, id := range missing {
 		if _, ok := coll.got[id]; !ok {
