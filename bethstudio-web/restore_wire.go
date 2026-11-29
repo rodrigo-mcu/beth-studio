@@ -218,7 +218,15 @@ func newHubRestore(h *hub) *restoreCoordinator {
 			return distro, g.Crashed(ctx, distro)
 		},
 		askReopen: func(distro string, n int) {
-			h.setRestore(map[string]any{"stage": "ask_reopen", "distro": distro, "total": n, "done": 0})
+			ev := map[string]any{"stage": "ask_reopen", "distro": distro, "total": n, "done": 0}
+			// a última leitura de antes da queda: estava quase sem memória?
+			if v, ok := wslMemNow.Load(distro); ok {
+				if m := v.(linuxMemInfo); m.Total > 0 && m.Avail*100 < m.Total*15 {
+					ev["low_mem"] = true
+					ev["message"] = fmt.Sprintf("Antes de cair, o WSL tinha só %s livres de %s.", gbText(m.Avail), gbText(m.Total))
+				}
+			}
+			h.setRestore(ev)
 		},
 		wslAuto: func() bool { return settings.agentResume().WSLAuto },
 	}

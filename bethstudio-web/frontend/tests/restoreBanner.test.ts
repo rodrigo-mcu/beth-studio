@@ -115,3 +115,9 @@ test("WSL caiu: pergunta se reabre", () => {
   assert.ok(b && b.reopen && b.reopen.count === 15 && b.reopen.distro === "Debian");
   assert.match(b!.text, /15 terminais WSL fecharam/);
 });
+
+test("WSL caiu sem memória: sugere aumentar", () => {
+  const b = restoreBanner({ ev: "restore", stage: "ask_reopen", total: 3, done: 0, distro: "Debian", low_mem: true, message: "Antes de cair, o WSL tinha só 0,5 GB livres de 16,0 GB." });
+  assert.match(b!.text, /0,5 GB livres/);
+  assert.match(b!.text, /aumentar a memória do WSL/);
+});

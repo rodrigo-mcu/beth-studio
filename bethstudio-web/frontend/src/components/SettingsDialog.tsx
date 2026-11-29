@@ -31,6 +31,7 @@ import { KIND_LABEL, moveItem, visibleKindOrder } from "@/lib/kinds";
 import { GeneralAppearance } from "./GeneralAppearance";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { WslInitSettings } from "./WslInitSettings";
+import { WslMemorySettings } from "./WslMemorySettings";
 import { VoiceSettingsDialog } from "./VoiceSettingsDialog";
 import { AIUsageSection } from "./AIUsage";
 import { DbAssistSettings } from "./DbAssistSettings";
@@ -245,6 +246,7 @@ export function SettingsDialog(p: Props) {
                 <TerminalsSection conn={p.conn} settings={p.settings} onMessage={p.onMessage} />
                 <PerformanceSection conn={p.conn} onMessage={p.onMessage} />
                 {!isRemote() && !isMacOS() && <WslInitSettings conn={p.conn} onMessage={p.onMessage} />}
+                {!isRemote() && !isMacOS() && <WslMemorySettings conn={p.conn} onMessage={p.onMessage} />}
                 {!isRemote() && isMacOS() && (
                   <div>
                     <SettingsSectionLabel>Apple Container</SettingsSectionLabel>

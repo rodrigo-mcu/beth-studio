@@ -31,6 +31,8 @@ export interface RestoreEvent {
   failed?: RestoreFailure[];
   pending?: RestorePendingItem[];
   warnings?: string[];
+  /** ask_reopen: o WSL estava quase sem memória antes de cair */
+  low_mem?: boolean;
 }
 
 export interface RestoreBannerInfo {
@@ -58,7 +60,10 @@ export function restoreBanner(r: RestoreEvent | null, now = Date.now(), finished
     const distro = r.distro ?? "";
     const n = r.total;
     return {
-      text: `O WSL ${distro} caiu e ${n} ${plural(n, "terminal WSL fechou", "terminais WSL fecharam")}. Reabrir nas mesmas pastas e retomar as sessões dos agentes?`,
+      text:
+        `O WSL ${distro} caiu e ${n} ${plural(n, "terminal WSL fechou", "terminais WSL fecharam")}. ` +
+        (r.low_mem && r.message ? `${r.message} Talvez valha aumentar a memória do WSL (Configurações → Terminais). ` : "") +
+        "Reabrir nas mesmas pastas e retomar as sessões dos agentes?",
       busy: false,
       details: [],
       reopen: { distro, count: n },

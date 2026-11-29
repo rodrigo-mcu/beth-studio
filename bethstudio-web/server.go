@@ -266,6 +266,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 				(&hubRestoreEnv{h: s.hub}).TestInit(ctx, distro, cfg)
 			}()
 		}).ServeHTTP(w, r)
+	case "/api/wsl/memory":
+		s.serveWSLMemory(w, r)
 	case "/api/wsl-init":
 		wslInitHandler(settings, listWSLDistros, s.hub.readOnly).ServeHTTP(w, r)
 	case "/api/content":

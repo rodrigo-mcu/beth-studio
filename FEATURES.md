@@ -249,6 +249,14 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   agent leftovers whose parent already exited. A single terminal with 40 or
   more processes gets its own notice (an agent opening programs to test and
   not closing them).
+- 🟡 **Memória do WSL nas Configurações** (Atualizado 2026-11-29). Configurações →
+  Terminais → **Memória do WSL** reads and writes `memory=` in the `[wsl2]`
+  section of `%USERPROFILE%\.wslconfig` (copy in `.wslconfig.bak-studio`),
+  shows the PC's RAM and what the WSL runs with now. **Salvar e reiniciar o
+  WSL** runs `wsl --shutdown` and the WSL terminals reopen on their own (WSL
+  init, same folders, agent sessions). When WSL falls and its last memory
+  reading was under 15% free, the reopen banner says so and suggests raising
+  the limit.
 - 🟡 **O WSL caiu, o Studio não: reabrir os terminais WSL** (Atualizado 2026-11-29).
   When WSL terminals vanish from the list at once and the distro stopped or
   came back up less than 3 min ago, the Studio keeps their recipe (instead

@@ -26,6 +26,20 @@ type wslLostState struct {
 	distro   string
 	lastList []byte
 	host     string
+	planned  time.Time // reinício do WSL pedido pelo Studio (memória): reabre sem perguntar
+}
+
+// planWSLRestart: a próxima queda do WSL (nos próximos 2 min) foi pedida.
+func (c *restoreCoordinator) planWSLRestart() {
+	c.mu.Lock()
+	c.wsl.planned = c.d.now()
+	c.mu.Unlock()
+}
+
+func (c *restoreCoordinator) cancelWSLRestart() {
+	c.mu.Lock()
+	c.wsl.planned = time.Time{}
+	c.mu.Unlock()
 }
 
 // wslWatch: chamado a cada lista (host conhecido, sem restauração). Devolve
@@ -89,10 +103,12 @@ func (c *restoreCoordinator) wslWatch(list []byte, host string) bool {
 			return
 		}
 		w.pending, w.distro = lost, distro
+		planned := !w.planned.IsZero() && c.d.now().Sub(w.planned) < 2*time.Minute
+		w.planned = time.Time{}
 		c.mu.Unlock()
 		log.Printf("restore: o WSL %s caiu; %d terminais fecharam", distro, len(lost))
 		lifeLog("o WSL " + distro + " caiu; " + strconv.Itoa(len(lost)) + " terminais WSL fecharam; a receita deles foi guardada")
-		if c.d.wslAuto != nil && c.d.wslAuto() {
+		if planned || (c.d.wslAuto != nil && c.d.wslAuto()) {
 			c.reopenWSL()
 			return
 		}
