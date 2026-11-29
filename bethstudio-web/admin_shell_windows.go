@@ -196,14 +196,23 @@ func adminShellClientMain(args []string) int {
 	name := `\\.\pipe\bethstudio-admin-` + randHex(16)
 	secret := randHex(32)
 	sa := &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
-	pipe, err := windows.CreateNamedPipe(windows.StringToUTF16Ptr(name),
-		windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_FIRST_PIPE_INSTANCE,
-		windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS,
-		1, 64<<10, 64<<10, 0, sa)
+	// Dois pipes de mão única ("-o": servidor -> aqui; "-i": aqui -> servidor).
+	mk := func(suffix string, dir uint32) (windows.Handle, error) {
+		return windows.CreateNamedPipe(windows.StringToUTF16Ptr(name+suffix),
+			dir|windows.FILE_FLAG_FIRST_PIPE_INSTANCE,
+			windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS,
+			1, 64<<10, 64<<10, 0, sa)
+	}
+	pipeOut, err := mk("-o", windows.PIPE_ACCESS_INBOUND)
 	if err != nil {
 		return toolFail(c, "não consegui criar o canal: "+err.Error())
 	}
-	defer windows.CloseHandle(pipe)
+	defer windows.CloseHandle(pipeOut)
+	pipeIn, err := mk("-i", windows.PIPE_ACCESS_OUTBOUND)
+	if err != nil {
+		return toolFail(c, "não consegui criar o canal: "+err.Error())
+	}
+	defer windows.CloseHandle(pipeIn)
 
 	cwd, _ := os.Getwd()
 	cols, rows := c.size()
@@ -226,20 +235,31 @@ func adminShellClientMain(args []string) int {
 	}
 
 	connected := make(chan error, 1)
-	go func() { connected <- windows.ConnectNamedPipe(pipe, nil) }()
+	go func() {
+		for _, p := range []windows.Handle{pipeOut, pipeIn} {
+			if err := windows.ConnectNamedPipe(p, nil); err != nil && err != windows.ERROR_PIPE_CONNECTED {
+				connected <- err
+				return
+			}
+		}
+		connected <- nil
+	}()
 	select {
 	case err := <-connected:
-		if err != nil && err != windows.ERROR_PIPE_CONNECTED {
+		if err != nil {
 			return toolFail(c, "o shell de administrador não conectou: "+err.Error())
 		}
 	case <-time.After(2 * time.Minute):
 		return toolFail(c, "o shell de administrador não respondeu.")
 	}
 
-	// Quem conectou: elevado, o mesmo exe e com o segredo.
-	var pid uint32
-	if err := windows.GetNamedPipeClientProcessId(pipe, &pid); err != nil {
+	// Quem conectou: o mesmo processo nos dois pipes, elevado, o mesmo exe e com o segredo.
+	var pid, pid2 uint32
+	if err := windows.GetNamedPipeClientProcessId(pipeOut, &pid); err != nil {
 		return toolFail(c, "canal sem dono: "+err.Error())
+	}
+	if err := windows.GetNamedPipeClientProcessId(pipeIn, &pid2); err != nil || pid2 != pid {
+		return toolFail(c, "os dois canais não são do mesmo processo; canal fechado.")
 	}
 	img, ph, err := processImage(pid)
 	if err != nil {
@@ -255,7 +275,8 @@ func adminShellClientMain(args []string) int {
 	if !elevated || !samePath(img, self) {
 		return toolFail(c, "quem conectou não é o Beth Studio elevado; canal fechado.")
 	}
-	pf := handleFile{pipe}
+	pf := handleFile{pipeOut} // tela e avisos <- servidor
+	pin := handleFile{pipeIn} // teclado e tamanho -> servidor
 	got := make([]byte, len(secret))
 	if _, err := io.ReadFull(pf, got); err != nil || subtle.ConstantTimeCompare(got, []byte(secret)) != 1 {
 		return toolFail(c, "segredo do canal não confere; canal fechado.")
@@ -265,7 +286,7 @@ func adminShellClientMain(args []string) int {
 	var wmu sync.Mutex
 	go func() {
 		for b := range c.keys {
-			if asWriteFrame(pf, &wmu, asData, b) != nil {
+			if asWriteFrame(pin, &wmu, asData, b) != nil {
 				return
 			}
 		}
@@ -276,7 +297,7 @@ func adminShellClientMain(args []string) int {
 			p := make([]byte, 4)
 			binary.LittleEndian.PutUint16(p, uint16(cc))
 			binary.LittleEndian.PutUint16(p[2:], uint16(rr))
-			if asWriteFrame(pf, &wmu, asResize, p) != nil {
+			if asWriteFrame(pin, &wmu, asResize, p) != nil {
 				return
 			}
 		}
@@ -284,8 +305,7 @@ func adminShellClientMain(args []string) int {
 	for {
 		typ, b, err := asReadFrame(pf)
 		if err != nil {
-			c.print("\n[sessão de administrador encerrada]\n")
-			return 0
+			return toolFail(c, "A sessão de administrador terminou sem aviso (detalhes em admin-shell.log, na pasta de dados do Studio).")
 		}
 		switch typ {
 		case asData:
@@ -318,12 +338,15 @@ func adminShellServerMain(args []string) int {
 	return code
 }
 
+// asRequireElevated: só os testes desligam (o servidor roda no próprio teste).
+var asRequireElevated = true
+
 func adminShellServe(args []string) int {
 	opt := map[string]string{}
 	for i := 0; i+1 < len(args); i += 2 {
 		opt[args[i]] = args[i+1]
 	}
-	if !windows.GetCurrentProcessToken().IsElevated() {
+	if asRequireElevated && !windows.GetCurrentProcessToken().IsElevated() {
 		asLog("falhou no passo 2")
 		return 2
 	}
@@ -347,30 +370,48 @@ func adminShellServe(args []string) int {
 		asLog("falhou no passo 2")
 		return 2
 	}
-	h, err := windows.CreateFile(windows.StringToUTF16Ptr(name), windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil,
-		windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
-	if err != nil {
-		asLog("falhou no passo 3")
-		return 3
+	// Dois pipes de mão única: num handle síncrono do Windows, uma leitura
+	// parada bloqueia a escrita no mesmo handle (a tela ficava em branco).
+	// Em cada um, quem criou o pipe tem de ser o PID combinado e o mesmo exe.
+	open := func(suffix string, access uint32) (windows.Handle, int) {
+		h, err := windows.CreateFile(windows.StringToUTF16Ptr(name+suffix), access, 0, nil,
+			windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
+		if err != nil {
+			asLog("falhou no passo 3 (%s): %v", suffix, err)
+			return 0, 3
+		}
+		var spid uint32
+		if windows.GetNamedPipeServerProcessId(h, &spid) != nil || spid != uint32(clientPID) {
+			windows.CloseHandle(h)
+			asLog("falhou no passo 4 (%s): pid", suffix)
+			return 0, 4
+		}
+		img, ph, err := processImage(spid)
+		if err != nil {
+			windows.CloseHandle(h)
+			asLog("falhou no passo 4 (%s): %v", suffix, err)
+			return 0, 4
+		}
+		windows.CloseHandle(ph)
+		if !samePath(img, self) {
+			windows.CloseHandle(h)
+			asLog("falhou no passo 4 (%s): exe %s", suffix, img)
+			return 0, 4
+		}
+		return h, 0
 	}
-	defer windows.CloseHandle(h)
-	// Quem criou o pipe: o PID combinado e o mesmo exe.
-	var spid uint32
-	if windows.GetNamedPipeServerProcessId(h, &spid) != nil || spid != uint32(clientPID) {
-		asLog("falhou no passo 4")
-		return 4
+	hOut, code := open("-o", windows.GENERIC_WRITE)
+	if code != 0 {
+		return code
 	}
-	img, ph, err := processImage(spid)
-	if err != nil {
-		asLog("falhou no passo 4")
-		return 4
+	defer windows.CloseHandle(hOut)
+	hIn, code := open("-i", windows.GENERIC_READ)
+	if code != 0 {
+		return code
 	}
-	windows.CloseHandle(ph)
-	if !samePath(img, self) {
-		asLog("falhou no passo 4")
-		return 4
-	}
-	pf := handleFile{h}
+	defer windows.CloseHandle(hIn)
+	pf := handleFile{hOut} // tela e avisos -> cliente
+	pin := handleFile{hIn} // teclado e tamanho <- cliente
 	if _, err := pf.Write([]byte(opt["--secret"])); err != nil {
 		asLog("falhou no passo 5")
 		return 5
@@ -448,7 +489,7 @@ func adminShellServe(args []string) int {
 	}()
 	go func() { // cliente -> teclado do shell / tamanho
 		for {
-			typ, b, err := asReadFrame(pf)
+			typ, b, err := asReadFrame(pin)
 			if err != nil {
 				// a aba fechou: encerra o shell elevado junto
 				_ = windows.TerminateProcess(pi.Process, 1)
@@ -466,8 +507,8 @@ func adminShellServe(args []string) int {
 		}
 	}()
 	_, _ = windows.WaitForSingleObject(pi.Process, windows.INFINITE)
-	var code uint32
-	_ = windows.GetExitCodeProcess(pi.Process, &code)
+	var exitCode uint32
+	_ = windows.GetExitCodeProcess(pi.Process, &exitCode)
 	windows.CloseHandle(pi.Process)
 	windows.ClosePseudoConsole(hpc) // fecha a saída: o leitor termina
 	select {
@@ -475,9 +516,9 @@ func adminShellServe(args []string) int {
 	case <-time.After(2 * time.Second):
 	}
 	p := make([]byte, 4)
-	binary.LittleEndian.PutUint32(p, code)
+	binary.LittleEndian.PutUint32(p, exitCode)
 	_ = asWriteFrame(pf, &wmu, asExit, p)
-	asLog("shell saiu com %d", code)
+	asLog("shell saiu com %d", exitCode)
 	return 0
 }
 
