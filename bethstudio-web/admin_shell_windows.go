@@ -64,7 +64,11 @@ var adminShells = map[string]string{
 func adminShellPath(kind string) (string, error) {
 	switch kind {
 	case "powershell", "cmd":
-		return system32(filepath.Base(adminShells[kind])), nil
+		p := system32(adminShells[kind]) // ex. System32/WindowsPowerShell/v1.0/powershell.exe
+		if !fileExists(p) {
+			return "", errors.New(p + " não existe")
+		}
+		return p, nil
 	case "pwsh":
 		for _, d := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramW6432")} {
 			if d == "" {
@@ -298,51 +302,77 @@ func adminShellClientMain(args []string) int {
 
 // --------------------------------------------------------------- servidor --
 
+// asLog: admin-shell.log na pasta de dados (o servidor elevado não tem tela).
+func asLog(format string, a ...any) {
+	f, err := os.OpenFile(filepath.Join(appDataDir(), "admin-shell.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s pid=%d %s\n", time.Now().Format("2006-01-02 15:04:05.000"), os.Getpid(), fmt.Sprintf(format, a...))
+}
+
 func adminShellServerMain(args []string) int {
+	code := adminShellServe(args)
+	asLog("servidor saiu com %d", code)
+	return code
+}
+
+func adminShellServe(args []string) int {
 	opt := map[string]string{}
 	for i := 0; i+1 < len(args); i += 2 {
 		opt[args[i]] = args[i+1]
 	}
 	if !windows.GetCurrentProcessToken().IsElevated() {
+		asLog("falhou no passo 2")
 		return 2
 	}
 	name := opt["--pipe"]
 	if !strings.HasPrefix(name, `\\.\pipe\bethstudio-admin-`) {
+		asLog("falhou no passo 2")
 		return 2
 	}
 	clientPID, err := strconv.ParseUint(opt["--client-pid"], 10, 32)
 	if err != nil {
+		asLog("falhou no passo 2")
 		return 2
 	}
 	shell, err := adminShellPath(opt["--shell"])
 	if err != nil {
+		asLog("falhou no passo 2")
 		return 2
 	}
 	self, err := os.Executable()
 	if err != nil {
+		asLog("falhou no passo 2")
 		return 2
 	}
 	h, err := windows.CreateFile(windows.StringToUTF16Ptr(name), windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil,
 		windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
 	if err != nil {
+		asLog("falhou no passo 3")
 		return 3
 	}
 	defer windows.CloseHandle(h)
 	// Quem criou o pipe: o PID combinado e o mesmo exe.
 	var spid uint32
 	if windows.GetNamedPipeServerProcessId(h, &spid) != nil || spid != uint32(clientPID) {
+		asLog("falhou no passo 4")
 		return 4
 	}
 	img, ph, err := processImage(spid)
 	if err != nil {
+		asLog("falhou no passo 4")
 		return 4
 	}
 	windows.CloseHandle(ph)
 	if !samePath(img, self) {
+		asLog("falhou no passo 4")
 		return 4
 	}
 	pf := handleFile{h}
 	if _, err := pf.Write([]byte(opt["--secret"])); err != nil {
+		asLog("falhou no passo 5")
 		return 5
 	}
 
@@ -357,19 +387,23 @@ func adminShellServerMain(args []string) int {
 	}
 	var inR, inW, outR, outW windows.Handle
 	if windows.CreatePipe(&inR, &inW, nil, 0) != nil || windows.CreatePipe(&outR, &outW, nil, 0) != nil {
+		asLog("falhou no passo 6")
 		return 6
 	}
 	var hpc windows.Handle
 	if err := windows.CreatePseudoConsole(windows.Coord{X: int16(cols), Y: int16(rows)}, inR, outW, 0, &hpc); err != nil {
+		asLog("falhou no passo 6: CreatePseudoConsole: %v", err)
 		return 6
 	}
 	windows.CloseHandle(inR)
 	windows.CloseHandle(outW)
 	attrs, err := windows.NewProcThreadAttributeList(1)
 	if err != nil {
+		asLog("falhou no passo 6")
 		return 6
 	}
 	if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, unsafe.Pointer(hpc), unsafe.Sizeof(hpc)); err != nil {
+		asLog("falhou no passo 6")
 		return 6
 	}
 	si := &windows.StartupInfoEx{ProcThreadAttributeList: attrs.List()}
@@ -390,6 +424,7 @@ func adminShellServerMain(args []string) int {
 	if err := windows.CreateProcess(nil, windows.StringToUTF16Ptr(cmdline), nil, nil, false,
 		windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT, nil, cwdp, &si.StartupInfo, &pi); err != nil {
 		attrs.Delete()
+		asLog("falhou no passo 7: CreateProcess %s: %v", cmdline, err)
 		return 7
 	}
 	attrs.Delete()
@@ -442,6 +477,7 @@ func adminShellServerMain(args []string) int {
 	p := make([]byte, 4)
 	binary.LittleEndian.PutUint32(p, code)
 	_ = asWriteFrame(pf, &wmu, asExit, p)
+	asLog("shell saiu com %d", code)
 	return 0
 }
 
