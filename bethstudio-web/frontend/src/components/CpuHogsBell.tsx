@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Gauge } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { memText, runningFor } from "@/lib/agentProcs";
-import { actOnHog, coresText, hogWhere, type CpuHog, type HogAction } from "@/lib/cpuHogs";
+import { actOnHog, coresText, hogWhere, memLeakText, type CpuHog, type HogAction } from "@/lib/cpuHogs";
 
 const BTN = "shrink-0 rounded bg-bg-hover px-2 py-0.5 text-[12px] text-text-1 hover:bg-border disabled:opacity-50";
 const BTN_KILL =
@@ -94,11 +94,21 @@ export function CpuHogsBell({ conn, items }: { conn: Connection; items: CpuHog[]
                       <b>{h.name}</b>
                       <span className="text-text-2">
                         {" "}
-                        · {hogWhere(h)} · PID {h.pid} · {coresText(h.cpu)} {runningFor(h.since)} · {memText(h.mem)}
+                        {h.kind === "mem" ? (
+                          <>
+                            {" "}
+                            · <b className="text-status-err">memória</b> · {hogWhere(h)} · PID {h.pid} · {memLeakText(h)}
+                          </>
+                        ) : (
+                          <>
+                            {" "}
+                            · {hogWhere(h)} · PID {h.pid} · {coresText(h.cpu)} {runningFor(h.since)} · {memText(h.mem)}
+                          </>
+                        )}
                       </span>
                     </span>
                     {h.name.startsWith("bethstudio") && <span className="text-[12px] text-text-2">é o próprio Beth Studio</span>}
-                    {h.side === "windows" && !h.name.startsWith("bethstudio") && (
+                    {(h.side === "windows" || h.kind === "mem") && !h.name.startsWith("bethstudio") && (
                       <button
                         className={BTN_KILL}
                         disabled={working === h.id}

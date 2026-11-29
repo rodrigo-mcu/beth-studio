@@ -249,6 +249,15 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   agent leftovers whose parent already exited. A single terminal with 40 or
   more processes gets its own notice (an agent opening programs to test and
   not closing them).
+- 🟢 **Fuga de memória: aviso, Encerrar pelo celular e freio de emergência** (Atualizado 2026-11-29).
+  Every 15 s the Studio follows each process's memory (private bytes on
+  Windows, RSS in WSL). One that grew 2 GB in 10 min, or passed 8 GB, shows
+  in the tab-bar gauge and on the phone page (red banner with **Encerrar**),
+  with its terminal or agent, and as a tray notice. When Windows memory
+  reaches 95% (or WSL is under 3% free), the Studio itself ends the leaking
+  process that grew the most, only if it belongs to a Studio terminal or an
+  agent (never the Studio, never a program opened outside the terminals),
+  and logs it. On 2026-11-29 the PC froze twice with nobody at it.
 - 🟡 **Memória do WSL nas Configurações** (Atualizado 2026-11-29). Configurações →
   Terminais → **Memória do WSL** reads and writes `memory=` in the `[wsl2]`
   section of `%USERPROFILE%\.wslconfig` (copy in `.wslconfig.bak-studio`),

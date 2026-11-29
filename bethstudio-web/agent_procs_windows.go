@@ -242,6 +242,7 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 		trayBalloon(title, text)
 		lifeLog("memória por agente: " + text)
 	}
+	h.memLeakScan(win, winByPID, werr == nil, linux, titles, now)
 
 	cfg := settings.agentProcs()
 	if cfg.Off || now.Sub(*lastMonitor) < apEvery-time.Second {
@@ -389,7 +390,7 @@ func serveWSLRunning(w http.ResponseWriter, _ *http.Request) {
 // mesmo (PID reciclado não é encerrado). No WSL, só avisa.
 func chKill(it CPUHog, _ apKey) error {
 	if it.Side != "windows" {
-		return errors.New("no WSL, encerre pelo terminal (kill " + strconv.Itoa(it.PID) + ")")
+		return chKillLinux(it)
 	}
 	if it.PID <= 4 || it.PID == os.Getpid() || it.PID == int(hostPIDFromFile()) || strings.HasPrefix(it.Name, "bethstudio") {
 		return errors.New("este processo é do Beth Studio ou do Windows e não é encerrado por aqui")
@@ -437,4 +438,87 @@ func adminShellPanes(win []apNode, byPID map[int]*procInfo) []int {
 	}
 	sort.Ints(out)
 	return out
+}
+
+// chKillLinux: encerra um processo do WSL, conferindo o nome antes (PID reciclado não).
+func chKillLinux(it CPUHog) error {
+	if !safeDistroName(it.Distro) || it.PID <= 1 {
+		return errors.New("processo do WSL inválido")
+	}
+	pid := strconv.Itoa(it.PID)
+	script := "c=$(cat /proc/" + pid + "/comm 2>/dev/null); [ -n \"$c\" ] || { echo gone; exit 0; }; echo \"$c\"; kill -9 " + pid
+	out, err := runHiddenOutput(15*time.Second, system32("wsl.exe"), "-d", it.Distro, "-e", "sh", "-c", script)
+	o := strings.TrimSpace(string(out))
+	if strings.HasPrefix(o, "gone") {
+		return errors.New("o processo já terminou")
+	}
+	if first := strings.SplitN(o, "\n", 2)[0]; !strings.EqualFold(first, it.Name) && !strings.HasPrefix(strings.ToLower(it.Name), strings.ToLower(first)) {
+		return errors.New("o PID agora é de outro programa (" + first + "); nada foi encerrado")
+	}
+	if err != nil && !strings.Contains(o, it.Name) {
+		return fmt.Errorf("não consegui encerrar: %v", err)
+	}
+	return nil
+}
+
+// memLeakScan: fugas de memória (mem_leak.go) dos dois lados e o freio de emergência.
+func (h *hub) memLeakScan(win []apNode, winByPID map[int]*procInfo, winOK bool, linux map[string][]apNode, titles map[int]string, now time.Time) {
+	paneFn := func(n apNode) (int, bool) {
+		if p := winByPID[n.PID]; p != nil && apUnix(p.Created) == n.Start {
+			return apPaneEnv(p)
+		}
+		return 0, false
+	}
+	var fresh []CPUHog
+	if winOK {
+		private := func(n apNode) uint64 {
+			if p := winByPID[n.PID]; p != nil {
+				return p.Private
+			}
+			return n.Mem
+		}
+		fresh = append(fresh, memLeaks.update("windows", "", win, private, memOwner(win, paneFn, titles), now)...)
+	}
+	for d, nodes := range linux {
+		fresh = append(fresh, memLeaks.update("wsl", d, nodes, func(n apNode) uint64 { return n.Mem }, memOwner(nodes, nil, titles), now)...)
+	}
+	changed := len(fresh) > 0
+	for _, it := range fresh {
+		text := memLeakText(it)
+		trayBalloon("Fuga de memória", text+". Encerre pelo Beth Studio ou pelo celular.")
+		lifeLog("fuga de memória: " + text)
+	}
+	// freio de emergência
+	brake := func(side, why string) {
+		it, ok := brakeCandidate(memLeaks.list(), side)
+		if !ok {
+			return
+		}
+		if err := chKill(it, apKey{}); err != nil {
+			lifeLog("freio de memória: não consegui encerrar " + memLeakText(it) + ": " + err.Error())
+			return
+		}
+		text := "O Beth Studio encerrou " + memLeakText(it) + " porque " + why + "."
+		trayBalloon("Memória: processo encerrado", text)
+		lifeLog("freio de memória: " + text)
+		memLeaks.drop(it.ID)
+		changed = true
+	}
+	if winOK {
+		var st SysStat
+		readMemory(&st)
+		if st.CommitLimit > 0 && st.CommitUsed*100 >= st.CommitLimit*memBrakePct {
+			brake("windows", fmt.Sprintf("a memória do Windows chegou a %d%%", st.CommitUsed*100/st.CommitLimit))
+		}
+	}
+	for d := range linux {
+		if v, ok := wslMemNow.Load(d); ok {
+			if m := v.(linuxMemInfo); m.Total > 0 && m.Avail*100 < m.Total*wslBrakeAvailPct {
+				brake("wsl", "o WSL "+d+" ficou com "+gbText(m.Avail)+" livres")
+			}
+		}
+	}
+	if changed {
+		h.publishCPUHogs(withTitles(cpuHogs.list(), titles))
+	}
 }

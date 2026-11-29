@@ -19,6 +19,19 @@ export interface CpuHog {
   pane?: number;
   title?: string;
   started: number;
+  /** "mem": fuga de memória (mem_leak.go) */
+  kind?: "mem";
+  /** bytes a mais nos últimos 10 min */
+  growth?: number;
+  /** terminal ou agente dono */
+  owner?: string;
+}
+
+const gb = (b: number) => `${(b / 2 ** 30).toFixed(1).replace(".", ",")} GB`;
+
+/** "usa 9,2 GB, cresceu 2,5 GB em 10 min" */
+export function memLeakText(h: CpuHog): string {
+  return `usa ${gb(h.mem)}${h.growth ? `, cresceu ${gb(h.growth)} em 10 min` : ""}`;
 }
 
 export interface CpuHogsEvent {
@@ -40,6 +53,7 @@ export function coresText(c: number): string {
 
 /** De onde veio: o terminal do Studio, o WSL ou o Windows. */
 export function hogWhere(h: CpuHog): string {
+  if (h.owner) return h.owner;
   if (h.title) return `terminal ${h.title}`;
   if (h.pane !== undefined) return `terminal ${h.pane}`;
   return h.side === "wsl" ? `WSL ${h.distro ?? ""}`.trim() : "Windows";

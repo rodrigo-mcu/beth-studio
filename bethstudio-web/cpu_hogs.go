@@ -38,6 +38,10 @@ type CPUHog struct {
 	Pane    *int    `json:"pane,omitempty"` // terminal do Studio de onde veio
 	Title   string  `json:"title,omitempty"`
 	Started int64   `json:"started"`
+	// Kind "mem": fuga de memória (mem_leak.go); vazio = CPU.
+	Kind   string `json:"kind,omitempty"`
+	Growth uint64 `json:"growth,omitempty"` // bytes a mais em memLeakWindow
+	Owner  string `json:"owner,omitempty"`  // terminal ou agente dono
 }
 
 // CPUHogSettings: Configurações > Consumo alto de CPU.
@@ -300,6 +304,7 @@ func (h *hub) publishCPUHogs(items []CPUHog) {
 	if items == nil {
 		items = []CPUHog{}
 	}
+	items = append(memLeaks.list(), items...) // fugas de memória primeiro
 	b, err := json.Marshal(map[string]any{"ev": "cpu_hogs", "items": items})
 	if err != nil {
 		return
@@ -355,7 +360,7 @@ func (h *hub) feedCPUHogs(win []apNode, winOK bool, linux map[string][]apNode, p
 func (s *server) serveCPUHogs(w http.ResponseWriter, r *http.Request) {
 	sub := strings.TrimPrefix(r.URL.Path, "/api/cpu-hogs")
 	if sub == "" || sub == "/" {
-		writeJSON(w, http.StatusOK, map[string]any{"items": withTitles(cpuHogs.list(), s.hub.paneTitles()), "settings": settings.cpuHogs()})
+		writeJSON(w, http.StatusOK, map[string]any{"items": withTitles(append(memLeaks.list(), cpuHogs.list()...), s.hub.paneTitles()), "settings": settings.cpuHogs()})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -386,6 +391,24 @@ func (s *server) serveCPUHogs(w http.ResponseWriter, r *http.Request) {
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil || body.ID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
+		return
+	}
+	if strings.HasPrefix(body.ID, "mem|") { // fuga de memória (mem_leak.go)
+		it, ok := memLeaks.find(body.ID)
+		switch {
+		case !ok:
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "esse processo não está mais na lista"})
+			return
+		case sub == "/kill":
+			if err := chKill(it, apKey{}); err != nil {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			lifeLog("fuga de memória: encerrado a pedido do usuário: " + memLeakText(it))
+		}
+		memLeaks.drop(body.ID)
+		s.hub.publishCPUHogs(withTitles(cpuHogs.list(), s.hub.paneTitles()))
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
 	}
 	switch sub {

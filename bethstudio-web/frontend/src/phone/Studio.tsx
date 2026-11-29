@@ -8,6 +8,7 @@ import { AgentList } from "./AgentList";
 import { AgentChat } from "./AgentChat";
 import { cleanTitle, touchRecent, type Recent } from "./text";
 import { prefetchIds, rememberScreen } from "./screenCache";
+import { MemAlert } from "./MemAlert";
 
 const RECENT_KEY = "bethphone.recent";
 
@@ -146,7 +147,8 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
   }, [conn]);
 
   const info = paneId != null ? snap.panes?.find((p) => p.pane_id === paneId) : undefined;
-  const banner =
+  const memAlert = <MemAlert conn={conn} items={snap.cpuHogs} />;
+  const connBanner =
     snap.socket === "open" ? null : pcDown ? (
       <div className="p-banner p-banner--bad" role="status">
         O PC está desconectado do servidor. Tentando de novo…
@@ -156,6 +158,12 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
         Conectando ao PC…
       </div>
     );
+  const banner = (
+    <>
+      {connBanner}
+      {memAlert}
+    </>
+  );
 
   return (
     <div className="p-app">

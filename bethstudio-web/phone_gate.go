@@ -190,6 +190,32 @@ func (s *server) servePhoneAuthed(w http.ResponseWriter, r *http.Request, device
 			setPhoneCookie(w, c.Value, phoneCookieMaxAge)
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	case r.URL.Path == "/api/phone/hogs/kill" && r.Method == http.MethodPost:
+		// fuga de memória no PC (mem_leak.go): encerrar pelo celular
+		var body struct {
+			ID string `json:"id"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil || !strings.HasPrefix(body.ID, "mem|") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "pedido inválido"})
+			return
+		}
+		it, ok := memLeaks.find(body.ID)
+		if !ok {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "esse processo não está mais na lista"})
+			return
+		}
+		if strings.HasPrefix(strings.ToLower(it.Name), "bethstudio") {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "o Beth Studio não é encerrado por aqui"})
+			return
+		}
+		if err := chKill(it, apKey{}); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		lifeLog("fuga de memória: encerrado pelo celular (" + device + "): " + memLeakText(it))
+		memLeaks.drop(body.ID)
+		s.hub.publishCPUHogs(withTitles(cpuHogs.list(), s.hub.paneTitles()))
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case r.URL.Path == "/api/phone/names":
 		// Nomes que a pessoa deu às abas no Studio (pane id -> nome).
 		names := settings.snapshot().PaneNames
