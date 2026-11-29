@@ -1,6 +1,6 @@
 # Beth Studio
 
-**Site:** [rodrigo-mcu.github.io/beth-studio](https://rodrigo-mcu.github.io/beth-studio/) (English) · [Português](https://rodrigo-mcu.github.io/beth-studio/pt/) · **Download:** [Releases](https://github.com/rodrigo-mcu/beth-studio/releases/latest) · [README em português](README.pt-BR.md)
+**Site:** [bethstudio.dev](https://bethstudio.dev/) (English) · [Português](https://bethstudio.dev/pt/) · **Download:** [Releases](https://github.com/rodrigo-mcu/beth-studio/releases/latest) · [README em português](README.pt-BR.md)
 
 **Beth Studio** is a Windows terminal for people who work with many terminals at once and don't want to lose them when the interface freezes. A persistent host owns the terminals, the AI agents and the WSL sessions. The interface (tabs, splits, files, database, SSH, voice) is only a layer on top, and it is designed for the mouse.
 
