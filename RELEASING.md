@@ -62,6 +62,24 @@ In a clean folder, **without touching the installation you use**:
 
 On GitHub, open the draft, review the notes and click **Publish release**. Announce the link to the Releases page (not to the file), because it always shows the newest version.
 
+## 4b. macOS: signed and notarized .dmg (MCU's Mac only)
+
+The release on GitHub gets an unsigned `BethStudio-<version>-macos-arm64.dmg`
+from the `macos` job. To replace it with the signed and notarized one, on
+MCU's Mac, in a logged-in desktop session (not over ssh):
+
+```bash
+git checkout v<version>
+BETHSTUDIO_VERSION=<version> ./sign-bethstudio-macos.sh --upload v<version>
+```
+
+The script uses the "Developer ID Application" certificate from the login
+keychain and the App Store Connect API key from
+`~/credenciais-apple/apple-api.env`, both outside the repository. It prints
+the new SHA-256: replace the `.dmg` line in the release's `SHA256SUMS.txt`.
+Nothing about signing goes to GitHub (see "Secrets and signing" in
+`AGENTS.md`).
+
 ## 5. Afterwards
 
 - `git push` the wiki, if it changed (`docs/WIKI-PUBLICAR.md`).

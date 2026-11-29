@@ -76,6 +76,32 @@ agents:
 - If `frontend/tests/identity.test.ts` or `TestIdentityDefaultsStayClassic`
   fails, the change touched the default look: make it an option instead.
 
+## Secrets and signing (firm rule, 2026-11-28)
+
+Signing material and secrets never enter this repository or GitHub, not even
+as GitHub Actions secrets: certificates (`.p12`, `.pfx`, `.cer`), private keys
+(`.p8`, `.pem`, `.key`), provisioning profiles, API keys and tokens
+(Cloudflare, GitHub, Apple, AI providers), passwords, and IDs that are only
+useful with them. Rodrigo's rule: "essas coisas sobre assinaturas não podem
+entrar no github e as chaves também não podem".
+
+- **macOS:** CI builds an unsigned `.dmg`. The signed and notarized one is made
+  only on MCU's Mac with `sign-bethstudio-macos.sh`, in a logged-in desktop
+  session. The Developer ID certificate stays in that Mac's login keychain;
+  the notarization key is in `~/credenciais-apple/` (mode 600). The script
+  refuses a key path inside the repository.
+- **Windows:** same rule for any code-signing certificate, if one is added.
+- **Where credentials live:** MCU's private credentials repository and the
+  machines that sign. Never copy them into this tree, a commit message, an
+  issue, a log, the wiki or a test fixture. Tests use obviously fake values.
+- **Guards:** `.gitignore` blocks the file types; `tools/git-hooks/pre-commit`
+  blocks them and key/token patterns (enable once per clone with
+  `git config core.hooksPath tools/git-hooks`); the `secrets` job in
+  `ci.yml` runs gitleaks over the whole history. A finding that is a fake test
+  value goes in `.gitleaksignore` only after a person checks it.
+- If a secret is ever pushed: revoke it at the provider first, then clean the
+  history. Deleting the file is not enough.
+
 ## Live Terminals Rule (2026-09-23)
 
 The user's terminals, agents, and WSL sessions live in the running

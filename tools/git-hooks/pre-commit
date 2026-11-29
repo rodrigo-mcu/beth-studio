@@ -1,0 +1,24 @@
+#!/bin/sh
+# Blocks commits that carry signing material or secrets (see "Secrets and
+# signing" in AGENTS.md). Install once per clone:
+#   git config core.hooksPath tools/git-hooks
+# Bypass only for a false positive you checked by hand: git commit --no-verify
+
+files=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$files" ] && exit 0
+
+bad=$(printf '%s\n' "$files" | grep -iE '\.(p12|p8|pfx|cer|key|pem|mobileprovision|provisionprofile|keystore|jks|env)$|(^|/)(credenciais|credenciais-apple)/|apple-api\.env')
+if [ -n "$bad" ]; then
+  echo "pre-commit: signing material or secrets must not enter this repository:" >&2
+  printf '  %s\n' $bad >&2
+  exit 1
+fi
+
+pattern='BEGIN (RSA |EC |OPENSSH |ENCRYPTED |DSA )?PRIVATE KEY|cfat_[A-Za-z0-9]{20}|cfut_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{20}|AKIA[0-9A-Z]{16}|sk-ant-[A-Za-z0-9_-]{20}|sk-[A-Za-z0-9]{40}|xox[bp]-[A-Za-z0-9-]{10}|AIza[0-9A-Za-z_-]{35}'
+hits=$(git diff --cached -U0 --no-color -- $files | grep -E '^\+' | grep -E "$pattern" | grep -v 'abc' | head -5)
+if [ -n "$hits" ]; then
+  echo "pre-commit: this commit looks like it adds a key or token:" >&2
+  printf '%s\n' "$hits" | cut -c1-120 >&2
+  exit 1
+fi
+exit 0

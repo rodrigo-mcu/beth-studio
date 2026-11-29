@@ -91,3 +91,21 @@ nul
 
 # Documentacao interna de desenvolvimento (planos, anotacoes de maquinas): nunca vai ao Git.
 .interno/
+
+# Signing material and secrets: never in this repository (see "Secrets and
+# signing" in AGENTS.md). Signing happens only on MCU's Mac, with the keys
+# outside git.
+*.p12
+*.p8
+*.pfx
+*.cer
+*.key
+*.pem
+*.mobileprovision
+*.provisionprofile
+*.keystore
+*.jks
+*.env
+apple-api.env
+credenciais/
+credenciais-apple/

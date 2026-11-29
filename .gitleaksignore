@@ -1,0 +1,9 @@
+# Fake values in tests (checked by hand on 2026-11-28). gitleaks fingerprints.
+aa7b89086d378ab679dc12b88a7adbff0a8036a8:bethstudio-web/frontend/tests/vpsInstall.test.ts:private-key:61
+79fc86b6e6facc4581e34fcd3ff838ab35369054:bethstudio-web/phonelink/seen_test.go:generic-api-key:17
+a689cce14bc6282357a9267b84b8c5f7bdf4300e:bethterm-mobile/src/protocol/__tests__/client.test.ts:generic-api-key:39
+a689cce14bc6282357a9267b84b8c5f7bdf4300e:bethterm-mobile/src/protocol/__tests__/client.test.ts:generic-api-key:148
+a689cce14bc6282357a9267b84b8c5f7bdf4300e:bethterm-mobile/src/protocol/__tests__/parse.test.ts:generic-api-key:129
+a689cce14bc6282357a9267b84b8c5f7bdf4300e:bethterm-web/phonelink/proxy_test.go:generic-api-key:17
+a689cce14bc6282357a9267b84b8c5f7bdf4300e:bethterm-web/phonelink/proxy_test.go:generic-api-key:143
+a689cce14bc6282357a9267b84b8c5f7bdf4300e:bethterm-web/voice_test.go:generic-api-key:81

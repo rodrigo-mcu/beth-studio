@@ -115,6 +115,20 @@ cargo +nightly check -p wezterm -p wezterm-mux-server
 
 Manual Windows tests must use `run-bethstudio.cmd` (or `run-bethstudio-debug.cmd`), which start `bethstudio-web.exe` from this checkout, so a system WezTerm does not absorb the run. Build the Studio first with `powershell -File bethstudio-webuild.ps1`.
 
+## Secrets and signing
+
+Never commit certificates, private keys, provisioning profiles, API keys,
+tokens or passwords, and never add them as GitHub Actions secrets. Releases
+built on GitHub are unsigned; signing and notarization happen only on MCU's
+machines, with the keys kept outside this repository (`sign-bethstudio-macos.sh`
+for macOS). Turn on the local guard once per clone:
+
+```sh
+git config core.hooksPath tools/git-hooks
+```
+
+CI also scans every push with gitleaks. Use obviously fake values in tests.
+
 ## License of contributions
 
 By opening a PR you offer the change under the MIT License, the same as the rest of the tree. There is no CLA.
