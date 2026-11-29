@@ -12,6 +12,26 @@ type Screen = SessionState | "pairing" | "pairfail";
 // duas vezes (StrictMode), então a troca é guardada aqui.
 let pairing: Promise<PairResult> | null = null;
 
+const WAS_IN_KEY = "bethphone.wasIn";
+
+function wasIn(): boolean {
+  try {
+    return localStorage.getItem(WAS_IN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Guarda se a última checagem entrou; login e pareamento falho apagam. */
+function rememberIn(s: Screen) {
+  try {
+    if (s === "in") localStorage.setItem(WAS_IN_KEY, "1");
+    else if (s === "login" || s === "pairfail") localStorage.removeItem(WAS_IN_KEY);
+  } catch {
+    /* sem storage */
+  }
+}
+
 function startPairing(): Promise<PairResult> {
   if (pairing) return pairing;
   const token = parsePairFragment(location.hash);
@@ -21,7 +41,16 @@ function startPairing(): Promise<PairResult> {
 }
 
 export function PhoneApp() {
-  const [state, setState] = useState<Screen>(() => (hasPairFragment(location.hash) ? "pairing" : "checking"));
+  // Já entrou antes neste celular: abre o Studio na hora e confere a sessão
+  // em paralelo (o socket e a checagem saem juntos, sem esperar uma ida e
+  // volta ao PC). Se a senha venceu, a checagem leva ao login.
+  const [state, setStateRaw] = useState<Screen>(() =>
+    hasPairFragment(location.hash) ? "pairing" : wasIn() ? "in" : "checking",
+  );
+  const setState = useCallback((s: Screen) => {
+    rememberIn(s);
+    setStateRaw(s);
+  }, []);
   const [lastSeen, setLastSeen] = useState<Date | null>(null);
   const [pairError, setPairError] = useState("");
 

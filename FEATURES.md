@@ -339,7 +339,13 @@ ends the shell together with everything it started (patch 0203).
   (`frontend/phone.html`, `src/phone/`, output `dist/phone`) and the only
   thing the phone domain serves. It can be installed on the home screen
   (manifest, icons, service worker; opens even when the PC is offline and
-  says so). Theme: Automático (follows the phone), Claro or Escuro, plus
+  says so). Opening is quick even with the server far away (2026-11-28):
+  the saved page opens at once and updates in the background, a phone that
+  was already signed in connects without waiting for the session check,
+  the screens of agents waiting for you and of the terminals opened last
+  are fetched while the list is shown (one screen each, then it stops), and
+  a terminal opened before shows its last screen at once while the new one
+  arrives; coming back from the background reconnects at once. Theme: Automático (follows the phone), Claro or Escuro, plus
   Grafite, Nord, Dracula, Solarized escuro, Solarized claro and Alto
   contraste (each checked for text contrast), in the list menu and the text
   menu, saved on the phone. The message field uses the terminal's

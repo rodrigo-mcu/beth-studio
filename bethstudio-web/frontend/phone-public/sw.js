@@ -1,7 +1,7 @@
 // Beth Studio no celular: abre rápido e abre mesmo com o PC fora do ar.
 // Guarda só o app (HTML, JS, CSS, ícones). Nunca /api nem /ws: a tela dos
 // terminais e os textos não ficam no celular.
-const CACHE = "bethstudio-shell-v1";
+const CACHE = "bethstudio-shell-v2";
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./manifest.webmanifest", "./icons/icon-192.png"])).catch(() => undefined));
@@ -24,20 +24,20 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname === "/ws") return;
 
-  // Página: rede primeiro (versão nova); sem rede ou PC fora do ar, a guardada.
-  if (req.mode === "navigate") {
-    e.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            void caches.open(CACHE).then((c) => c.put("./", copy));
-            return res;
-          }
-          return caches.match("./").then((hit) => hit || res);
-        })
-        .catch(() => caches.match("./").then((hit) => hit || Response.error())),
-    );
+  // Página: a guardada abre na hora (o servidor fica longe e cada ida e
+  // volta custa); a rede atualiza a cópia em segundo plano para a próxima
+  // abertura. Sem cópia ainda, vai à rede como antes.
+  // Só a página do celular ("/"): /studio/ e o resto vão sempre à rede.
+  if (req.mode === "navigate" && (url.pathname === "/" || url.pathname === "/index.html")) {
+    const fresh = fetch(req).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        void caches.open(CACHE).then((c) => c.put("./", copy));
+      }
+      return res;
+    });
+    e.waitUntil(fresh.then(() => undefined, () => undefined));
+    e.respondWith(caches.match("./").then((hit) => hit || fresh.catch(() => Response.error())));
     return;
   }
 

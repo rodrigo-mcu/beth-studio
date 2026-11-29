@@ -7,6 +7,7 @@ import { offlineVerdict } from "./retry";
 import { AgentList } from "./AgentList";
 import { AgentChat } from "./AgentChat";
 import { cleanTitle, touchRecent, type Recent } from "./text";
+import { prefetchIds, rememberScreen } from "./screenCache";
 
 const RECENT_KEY = "bethphone.recent";
 
@@ -49,9 +50,38 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
     onSession(s);
   };
 
+  // Na lista: busca uma vez a tela dos agentes que esperam e dos abertos por
+  // último, para o toque mostrar algo na hora (ver screenCache.ts). Recebida
+  // a primeira tela de cada um (ou em 4 s), para de observar: nada de ficar
+  // recebendo telas de terminais que não estão abertos.
+  const paneIds = snap.panes?.map((p) => p.pane_id) ?? [];
+  const prefetch = prefetchIds({ panes: paneIds, waiting: Object.keys(snap.agents).map(Number), recent }).join(",");
   useEffect(() => {
-    conn.setWatched(paneId != null ? [paneId] : []);
-  }, [conn, paneId]);
+    if (paneId != null) {
+      conn.setWatched([paneId]);
+      return;
+    }
+    const ids = prefetch ? prefetch.split(",").map(Number) : [];
+    if (snap.socket !== "open" || !ids.length) {
+      conn.setWatched([]);
+      return;
+    }
+    const left = new Set(ids);
+    const done = () => conn.setWatched([]);
+    const stops = ids.map((id) =>
+      conn.onScreen(id, (ev) => {
+        rememberScreen(ev);
+        left.delete(id);
+        if (!left.size) done();
+      }),
+    );
+    conn.setWatched(ids);
+    const t = window.setTimeout(done, 4000);
+    return () => {
+      window.clearTimeout(t);
+      stops.forEach((s) => s());
+    };
+  }, [conn, paneId, prefetch, snap.socket]);
 
   // Voltar do Android/gesto do iPhone fecha o terminal em vez de sair do app.
   useEffect(() => {

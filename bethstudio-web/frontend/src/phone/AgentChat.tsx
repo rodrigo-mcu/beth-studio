@@ -7,6 +7,7 @@ import { nextScrollOffset, plainScreen } from "@/lib/phoneScreen";
 import { Composer } from "./Composer";
 import { ThemePicker } from "./theme";
 import { detectAgent, screenLines, waitedFor, type AgentKind } from "./text";
+import { cachedScreen, rememberScreen } from "./screenCache";
 
 interface ViewPrefs {
   size: number;
@@ -74,7 +75,14 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
   };
 
   useEffect(() => {
+    // Última tela guardada aparece já; a nova substitui quando chegar.
+    const cached = cachedScreen(info.pane_id);
+    if (cached && !cached.offset) {
+      setScreen(plainScreen(cached.text));
+      setScrollback(cached.scrollback ?? 0);
+    }
     return conn.onScreen(info.pane_id, (ev) => {
+      rememberScreen(ev);
       setScreen(plainScreen(ev.text));
       setOffset(ev.offset ?? 0);
       setScrollback(ev.scrollback ?? 0);
