@@ -1,16 +1,20 @@
-# Gera os arquivos de um release quando uma tag vX.Y.Z é enviada.
+# Builds the release files when a vX.Y.Z tag is pushed.
 #
 #   git tag -a v0.2.0 -m "Beth Studio 0.2.0" && git push origin v0.2.0
 #
-# O release nasce como RASCUNHO (draft): revise as notas e os arquivos no GitHub
-# e clique em "Publish release". Se a mensagem do commit da tag tiver
-# "[publicar]", o release já sai publicado. Versão com hífen (0.3.0-rc.1) sai
-# como pré-lançamento. Passo a passo e conferências: RELEASING.md.
+# The release starts as a DRAFT: review the notes and files on GitHub and click
+# "Publish release". If the tag's commit message contains "[publicar]", the
+# release is published right away. A version with a hyphen (0.3.0-rc.1) is a
+# pre-release. Step by step and checks: RELEASING.md.
+#
+# Run it by hand (Actions > Release > Run workflow) to build only the macOS
+# .dmg as a workflow artifact, without a release: useful to test the Mac build.
 name: Release
 
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -18,6 +22,7 @@ permissions:
 jobs:
   windows:
     name: Windows x64
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -53,6 +58,90 @@ jobs:
           $version = '${{ github.ref_name }}'.TrimStart('v')
           ./release.ps1 -Version $version
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/release/BethStudio-Setup.exe
+            dist/release/BethStudio-*-windows-x64.zip
+            dist/release/BethStudio-ui-*.zip
+            dist/release/SHA256SUMS.txt
+            dist/release/RELEASE_NOTES.md
+
+  macos:
+    name: macOS (Apple Silicon)
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bethstudio-web/go.mod
+          cache-dependency-path: bethstudio-web/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: dtolnay/rust-toolchain@nightly
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: upstream-wezterm
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Build .app and .dmg
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev"; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          BETHSTUDIO_VERSION="$v" ./pack-bethstudio-macos.sh
+          mv "dist/macos/BethStudio-macOS.dmg" "dist/macos/BethStudio-$v-macos-arm64.dmg"
+          ls -la dist/macos
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/macos/BethStudio-*-macos-arm64.dmg
+
+  release:
+    name: GitHub release
+    needs: [windows, macos]
+    # The Windows files are required; the Mac .dmg goes in when its build worked.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist/release
+
+      - uses: actions/download-artifact@v4
+        if: needs.macos.result == 'success'
+        with:
+          name: macos
+          path: dist/release
+
+      - name: Add the Mac file to the notes and checksums
+        run: |
+          cd dist/release
+          shopt -s nullglob
+          dmgs=(BethStudio-*-macos-arm64.dmg)
+          if (( ${#dmgs[@]} )); then
+            sha256sum "${dmgs[@]}" >> SHA256SUMS.txt
+            {
+              echo
+              echo "**macOS (Apple Silicon, macOS 14 or later):** download **${dmgs[0]}**, open it and drag **Beth Studio** to *Applications*."
+              echo "The app is not notarized by Apple yet. The first time, right-click **Beth Studio** in *Applications* and choose **Open**,"
+              echo "or run \`xattr -dr com.apple.quarantine \"/Applications/Beth Studio.app\"\` in Terminal."
+            } >> RELEASE_NOTES.md
+          else
+            echo "No Mac file in this release (the macOS build failed)." >&2
+          fi
+          ls -la
+
       - name: Draft GitHub release
         uses: softprops/action-gh-release@v2
         with:
@@ -64,4 +153,5 @@ jobs:
             dist/release/BethStudio-Setup.exe
             dist/release/BethStudio-*-windows-x64.zip
             dist/release/BethStudio-ui-*.zip
+            dist/release/BethStudio-*-macos-arm64.dmg
             dist/release/SHA256SUMS.txt

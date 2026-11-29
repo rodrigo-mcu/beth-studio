@@ -120,18 +120,18 @@ Remove-Item -Recurse -Force $uiStage
 Step "Notas e somas de verificacao"
 $cl = Get-Content (Join-Path $Root 'CHANGELOG.md') -Raw
 $m = [regex]::Match($cl, "(?ms)^## \[(?:$([regex]::Escape($Version))|Unreleased)\][^\n]*\n(.*?)(?=^## \[|\z)")
-$body = if ($m.Success) { $m.Groups[1].Value.Trim() } else { '(sem notas no CHANGELOG.md)' }
+$body = if ($m.Success) { $m.Groups[1].Value.Trim() } else { '(no notes in CHANGELOG.md)' }
 @"
 # Beth Studio $Version
 
 $body
 
-## Como instalar
+## Install
 
-Baixe **BethStudio-Setup.exe**, execute e clique em *Instalar*. Prefere sem instalador? Use o zip ``BethStudio-$Version-windows-x64.zip``: descompacte e abra ``bethstudio-web.exe``.
-Requer Windows 10/11 com o Microsoft Edge WebView2 Runtime (ja' vem no Windows atual).
+**Windows:** download **BethStudio-Setup.exe**, run it and click *Instalar* (Install). Prefer no installer? Use ``BethStudio-$Version-windows-x64.zip``: unzip it and open ``bethstudio-web.exe``.
+Requires Windows 10/11 with the Microsoft Edge WebView2 Runtime (already included in current Windows).
 
-Confira os arquivos com ``SHA256SUMS.txt``. Os avisos de licenca de terceiros estao em ``THIRD-PARTY-NOTICES.md`` e na pasta ``licenses``.
+Check the files against ``SHA256SUMS.txt``. Third-party license notices are in ``THIRD-PARTY-NOTICES.md`` and the ``licenses`` folder.
 "@ | Set-Content -Encoding UTF8 (Join-Path $out 'RELEASE_NOTES.md')
 
 $sums = Get-ChildItem $out -File | Where-Object { $_.Name -match '\.(exe|zip)$' } | Sort-Object Name | ForEach-Object {
