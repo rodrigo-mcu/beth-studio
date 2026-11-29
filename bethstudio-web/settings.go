@@ -90,6 +90,8 @@ type webSettings struct {
 	// Processos deixados pelos agentes (agent_procs.go).
 	AgentProcs *AgentProcSettings `json:"agent_procs,omitempty"`
 	CPUHogs    *CPUHogSettings    `json:"cpu_hogs,omitempty"`
+	// pastas de trabalho que o Studio adicionou às exclusões do Defender
+	DefenderFolders []string `json:"defender_folders,omitempty"`
 	// Atalhos para abrir agentes pelo celular (launchers.go).
 	Launchers *LauncherSettings `json:"launchers,omitempty"`
 	// Atalho da busca da barra lateral. Vazio = o padrão do sistema

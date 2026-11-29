@@ -36,6 +36,7 @@ type defenderView struct {
 	Antivirus []string       `json:"antivirus"`
 	Defender  bool           `json:"defender"`
 	Paths     []defenderPath `json:"paths"`
+	Work      []workFolder   `json:"work"`
 }
 
 // Codigos de saida do script elevado (e do PowerShell externo).
@@ -135,9 +136,17 @@ func (s *server) servePerfDefender(w http.ResponseWriter, r *http.Request, remot
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": msg})
 			return
 		}
-		writeJSON(w, http.StatusOK, defenderStatus())
+		v := defenderStatus()
+		var panes []PaneLite
+		if s.hub != nil {
+			panes = s.hub.sysmonPanes()
+		}
+		v.Work = workFolderSuggestions(panes, settings.defenderFolders())
+		writeJSON(w, http.StatusOK, v)
 	case "/api/perf/defender/apply", "/api/perf/defender/remove":
 		s.servePerfDefenderChange(w, r, remoteKey, r.URL.Path == "/api/perf/defender/remove")
+	case "/api/perf/defender/folders":
+		s.servePerfDefenderFolders(w, r, remoteKey)
 	case "/api/perf/defender/open-security":
 		if r.Method != http.MethodPost {
 			http.Error(w, "use POST", http.StatusMethodNotAllowed)

@@ -18,11 +18,18 @@ interface DefenderPath {
   path: string;
 }
 
+interface WorkFolder {
+  label: string;
+  path: string;
+  added: boolean;
+}
+
 interface DefenderView {
   supported: boolean;
   antivirus: string[];
   defender: boolean;
   paths: DefenderPath[];
+  work?: WorkFolder[];
 }
 
 const RENDERERS: { id: RendererPref; title: string; sub: string }[] = [
@@ -158,6 +165,8 @@ function DefenderBlock({ conn, onMessage }: { conn: Connection; onMessage: (m: s
         </p>
       )}
 
+      {view.defender && <WorkFoldersBlock conn={conn} work={view.work ?? []} onChanged={load} />}
+
       <details className="mt-3 text-[12px] text-text-2">
         <summary className="cursor-pointer text-text-1">Fazer à mão, passo a passo</summary>
         <ol className="mt-2 list-decimal space-y-1 pl-5">
@@ -168,6 +177,129 @@ function DefenderBlock({ conn, onMessage }: { conn: Connection; onMessage: (m: s
           <li>Para desfazer, volte aqui e remova a exclusão da mesma tela.</li>
         </ol>
       </details>
+    </div>
+  );
+}
+
+/**
+ * Pastas de trabalho (perf_defender_folders.go): repositórios e caches de build
+ * fora do exame em tempo real do Defender, com um UAC só para todas.
+ */
+function WorkFoldersBlock({ conn, work, onChanged }: { conn: Connection; work: WorkFolder[]; onChanged: () => void }) {
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [extra, setExtra] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<{ remove: boolean; paths: string[] } | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const added = work.filter((w) => w.added);
+  const offer = [...work.filter((w) => !w.added), ...extra.filter((e) => !work.some((w) => w.path.toLowerCase() === e.toLowerCase())).map((path) => ({ label: "Escolhida agora", path, added: false }))];
+  const chosen = offer.filter((w) => picked[w.path]).map((w) => w.path);
+
+  const browse = () =>
+    void conn
+      .api<{ picked: boolean; path?: string }>("/api/pick-folder", {})
+      .then((r) => {
+        if (r.picked && r.path) {
+          const p = r.path;
+          setExtra((x) => (x.includes(p) ? x : [...x, p]));
+          setPicked((m) => ({ ...m, [p]: true }));
+        }
+      })
+      .catch((e: Error) => setResult({ ok: false, text: e.message }));
+
+  const run = async (remove: boolean, paths: string[]) => {
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await conn.api<{ message: string }>("/api/perf/defender/folders", { confirm: true, remove, paths });
+      setResult({ ok: true, text: r.message });
+      setPicked({});
+      setExtra([]);
+      onChanged();
+    } catch (e) {
+      setResult({ ok: false, text: e instanceof Error ? e.message : "Não foi possível concluir." });
+    } finally {
+      setBusy(false);
+      setConfirming(null);
+    }
+  };
+
+  return (
+    <div className="mt-5">
+      <SettingsSectionLabel>Desempenho: pastas de trabalho no antivírus</SettingsSectionLabel>
+      <SettingsHint className="mb-2">
+        Compilar e testar grava milhares de arquivos, e o Defender examina cada um. Marque as pastas dos seus projetos e os caches de build que ele pode
+        deixar de examinar em tempo real. <strong>Só marque pastas com código em que você confia</strong>; pastas largas (disco inteiro, Windows, Downloads,
+        sua pasta de usuário) são recusadas.
+      </SettingsHint>
+      {offer.length > 0 && (
+        <SettingsGroup className="mb-2">
+          {offer.map((w) => (
+            <label key={w.path} className="flex cursor-pointer items-start gap-2 px-3 py-2 text-[13px]">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={!!picked[w.path]}
+                onChange={(e) => setPicked((m) => ({ ...m, [w.path]: e.target.checked }))}
+              />
+              <span className="min-w-0">
+                <span className="text-text-1">{w.label}</span>
+                <span className="block break-all font-mono text-[11px] text-text-3">{w.path}</span>
+              </span>
+            </label>
+          ))}
+        </SettingsGroup>
+      )}
+      {confirming ? (
+        <SettingsPanel className="space-y-2 border border-warn text-[12px] text-text-1">
+          <p>
+            O Windows vai pedir permissão de administrador (UAC) uma vez.{" "}
+            {confirming.remove ? "O Defender volta a examinar:" : "O Defender deixa de examinar em tempo real:"}
+          </p>
+          <ul className="list-disc pl-5 font-mono text-[11px]">
+            {confirming.paths.map((p) => (
+              <li key={p} className="break-all">
+                {p}
+              </li>
+            ))}
+          </ul>
+          <div className="flex gap-2">
+            <SettingsBtn tone="accent" disabled={busy} onClick={() => void run(confirming.remove, confirming.paths)}>
+              {busy ? "Aguardando o Windows…" : "Continuar e pedir permissão"}
+            </SettingsBtn>
+            <SettingsBtn disabled={busy} onClick={() => setConfirming(null)}>
+              Cancelar
+            </SettingsBtn>
+          </div>
+        </SettingsPanel>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <SettingsBtn tone="accent" disabled={chosen.length === 0} onClick={() => setConfirming({ remove: false, paths: chosen })}>
+            {chosen.length > 1 ? `Excluir ${chosen.length} pastas do exame` : "Excluir do exame"}
+          </SettingsBtn>
+          <SettingsBtn onClick={browse}>Escolher outra pasta…</SettingsBtn>
+        </div>
+      )}
+      {added.length > 0 && (
+        <>
+          <SettingsHint className="mb-1 mt-4">Pastas que o Beth Studio já tirou do exame:</SettingsHint>
+          <SettingsGroup>
+            {added.map((w) => (
+              <SettingsRow key={w.path} label={w.label} hint={<span className="break-all font-mono text-[11px]">{w.path}</span>}>
+                <SettingsBtn disabled={busy || !!confirming} onClick={() => setConfirming({ remove: true, paths: [w.path] })}>
+                  Remover
+                </SettingsBtn>
+              </SettingsRow>
+            ))}
+          </SettingsGroup>
+        </>
+      )}
+      {result && (
+        <p className={cn("mt-2 text-[12px]", result.ok ? "text-ok" : "text-err")} role="status">
+          {result.text}
+        </p>
+      )}
     </div>
   );
 }

@@ -185,6 +185,15 @@ and users can add their own entries in `%APPDATA%\bethstudio\shells.json`
   what is typed. Leaving the shell closes the tab; closing the tab ends the
   elevated shell. Not on the phone or the remote Studio. Not yet tested by
   hand with UAC.
+- 🟢 **Pastas de trabalho fora do exame do Defender** (Atualizado 2026-11-29).
+  Configurações → Desempenho lists the folders the terminals work in (for
+  example `C:\mcuepo`) and the build caches of Go, npm, pnpm and Rust;
+  tick them, or pick another folder, and one UAC adds them all to the
+  Defender exclusions (checked after, as for the Studio's own folders).
+  Folders that are too broad (a whole drive, Windows, Program Files, the
+  user folder, Downloads, Desktop, Documents, Temp) are refused. Windows
+  only shows the exclusion list to an administrator, so the Studio keeps
+  the ones it added and offers **Remover** for each.
 - 🟢 **Consumo alto de CPU** (Atualizado 2026-11-29). Every 15 s the Studio
   measures the CPU of each Windows process and of each process in the WSL
   distros already running. One that stays above the limit (default 1 core
