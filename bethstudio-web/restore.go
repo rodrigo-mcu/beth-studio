@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // restoreEnv: o que a restauração precisa do mundo de fora.
@@ -46,14 +47,19 @@ type initOutcome struct {
 	ExitCode     int
 	Err          string
 	ClosedByUser bool
-	TimedOut     bool
+	// TimedOut: o init passou do tempo máximo e o usuário mandou abrir os
+	// terminais assim mesmo (a restauração pergunta antes; não abre sozinha).
+	TimedOut bool
+	// Limit: o tempo máximo que valeu (para o resumo dizer "não terminou em 5 min").
+	Limit time.Duration
 }
 
-// warning: o aviso para o resumo da restauração ("" = nada a avisar).
+// warning: o aviso para o resumo da restauração ("" = nada a avisar). O tempo
+// esgotado não vira aviso solto: entra no próprio resumo (restoreResult.NoInit).
 func (o initOutcome) warning(distro string) string {
 	switch {
 	case o.TimedOut:
-		return fmt.Sprintf("O init do WSL (%s) passou do tempo máximo.", distro)
+		return ""
 	case o.Err != "":
 		return fmt.Sprintf("O init do WSL (%s) falhou: %s", distro, o.Err)
 	}
@@ -63,11 +69,22 @@ func (o initOutcome) warning(distro string) string {
 type restoreProgress struct {
 	Total   int    `json:"total"`
 	Done    int    `json:"done"`
-	Stage   string `json:"stage"` // start | wsl | ask_init | init | spawn | done
+	Stage   string `json:"stage"` // start | wsl | dirs | ask_init | init | init_timeout | spawn | done
 	Distro  string `json:"distro,omitempty"`
 	Message string `json:"message,omitempty"`
 	// Missing: as pastas que faltam (estágio ask_init).
 	Missing []string `json:"missing,omitempty"`
+	// Pane: o terminal do init (estágios init e init_timeout), para "Ver o terminal do init".
+	Pane int `json:"pane,omitempty"`
+	// TimeoutSec: o tempo máximo do init (estágio init_timeout).
+	TimeoutSec int `json:"timeout_sec,omitempty"`
+}
+
+// restoreNoInit: a distro cujos terminais abriram sem esperar o init, porque
+// ele não terminou no tempo máximo e o usuário mandou abrir assim mesmo.
+type restoreNoInit struct {
+	Distro     string `json:"distro"`
+	TimeoutSec int    `json:"timeout_sec"`
 }
 
 type restoreFailure struct {
@@ -97,6 +114,7 @@ type restoreResult struct {
 	Failed   []restoreFailure
 	Pending  []restorePending
 	Warnings []string
+	NoInit   []restoreNoInit
 }
 
 // wslDirSpec: terminal WSL com pasta de trabalho de verdade (a home não depende de montagem).
@@ -200,11 +218,24 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 	// (até 30 s) à VM fria antes de declarar a pasta ausente.
 	checkDirs := func(distro string, grace bool) []string {
 		var missing []string
-		for _, p := range dirsOf(distro) {
+		dirs := dirsOf(distro)
+		for i, p := range dirs {
+			report(restoreProgress{Stage: "dirs", Distro: distro, Message: fmt.Sprintf("Conferindo a pasta %s (%d de %d)…", p, i+1, len(dirs))}, false)
 			ok := gate.DirExists(ctx, distro, p)
 			setOK(distro, p, ok)
 			if !ok {
 				missing = append(missing, p)
+				// Com init configurado (sem folga), a primeira pasta que falta já
+				// basta para perguntar: as outras ficam para depois do init. Antes
+				// cada pasta de um disco desmontado esperava até 20 s e a pergunta
+				// levava minutos para aparecer (2026-11-29).
+				if !grace {
+					for _, rest := range dirs[i+1:] {
+						setOK(distro, rest, false)
+						missing = append(missing, rest)
+					}
+					break
+				}
 			}
 		}
 		if len(missing) == 0 || !grace || ctx.Err() != nil {
@@ -316,11 +347,14 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 			cfg, _ := env.InitConfig(d)
 			report(restoreProgress{Stage: "init", Distro: d, Message: fmt.Sprintf("Executando o init do WSL (%s)…", d)}, false)
 			out := env.RunInit(ctx, d, cfg)
+			mu.Lock()
 			if w := out.warning(d); w != "" {
-				mu.Lock()
 				res.Warnings = append(res.Warnings, w)
-				mu.Unlock()
 			}
+			if out.TimedOut {
+				res.NoInit = append(res.NoInit, restoreNoInit{Distro: d, TimeoutSec: int(out.Limit / time.Second)})
+			}
+			mu.Unlock()
 			checkDirs(d, true) // o init costuma montar o disco: reconfere com folga
 		}
 		spawnAll(late)

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actOnPending, answerRestoreInit, restoreBanner, type RestoreEvent } from "../src/lib/restoreBanner.ts";
+import { actOnPending, answerRestoreInit, RESTORE_STEPS, restoreBanner, type RestoreEvent } from "../src/lib/restoreBanner.ts";
 
 const ev = (p: Partial<RestoreEvent>): RestoreEvent => ({ ev: "restore", stage: "spawn", total: 22, done: 0, ...p });
 
@@ -9,15 +9,20 @@ test("sem evento não mostra nada", () => {
 });
 
 test("progresso: conta os terminais", () => {
-  assert.deepEqual(restoreBanner(ev({ done: 3 })), { text: "Restaurando terminais (3 de 22)…", busy: true, details: [] });
+  assert.deepEqual(restoreBanner(ev({ done: 3 })), {
+    text: "Recriando os terminais (3 de 22)…",
+    busy: true,
+    details: [],
+    steps: { labels: RESTORE_STEPS, current: 3 },
+  });
   // o contador nunca passa do total
-  assert.equal(restoreBanner(ev({ done: 30 }))?.text, "Restaurando terminais (22 de 22)…");
+  assert.equal(restoreBanner(ev({ done: 30 }))?.text, "Recriando os terminais (22 de 22)…");
   assert.equal(restoreBanner(ev({ total: 0, stage: "start" }))?.text, "Restaurando terminais…");
 });
 
 test("espera do WSL cita a distro", () => {
   const b = restoreBanner(ev({ stage: "wsl", distro: "Debian", message: "Aguardando o WSL (Debian)…" }));
-  assert.deepEqual(b, { text: "Aguardando o WSL (Debian)…", busy: true, details: [] });
+  assert.deepEqual(b, { text: "Aguardando o WSL (Debian)…", busy: true, details: [], steps: { labels: RESTORE_STEPS, current: 0 } });
   assert.equal(restoreBanner(ev({ stage: "wsl", distro: "Ubuntu" }))?.text, "Aguardando o WSL (Ubuntu)…");
 });
 
@@ -42,7 +47,13 @@ test("pergunta do init sem lista de pastas ainda faz sentido", () => {
 
 test("init em andamento: espera com o tempo corrido", () => {
   const b = restoreBanner(ev({ stage: "init", distro: "Debian", message: "Aguardando o init do WSL (Debian)… 42 s" }));
-  assert.deepEqual(b, { text: "Aguardando o init do WSL (Debian)… 42 s", busy: true, details: [], init: { distro: "Debian" } });
+  assert.deepEqual(b, {
+    text: "Aguardando o init do WSL (Debian)… 42 s",
+    busy: true,
+    details: [],
+    init: { distro: "Debian" },
+    steps: { labels: RESTORE_STEPS, current: 2 },
+  });
   assert.equal(restoreBanner(ev({ stage: "init", distro: "Ubuntu" }))?.text, "Executando o init do WSL (Ubuntu)…");
 });
 
@@ -120,4 +131,33 @@ test("WSL caiu sem memória: sugere aumentar", () => {
   const b = restoreBanner({ ev: "restore", stage: "ask_reopen", total: 3, done: 0, distro: "Debian", low_mem: true, message: "Antes de cair, o WSL tinha só 0,5 GB livres de 16,0 GB." });
   assert.match(b!.text, /0,5 GB livres/);
   assert.match(b!.text, /aumentar a memória do WSL/);
+});
+
+test("etapas: conferindo as pastas mostra a etapa 2 e a pasta", () => {
+  const b = restoreBanner({ ev: "restore", stage: "dirs", total: 17, done: 0, distro: "Debian", message: "Conferindo a pasta /mnt/k/a (1 de 14)…" });
+  assert.equal(b!.steps!.current, 1);
+  assert.match(b!.text, /Conferindo a pasta/);
+});
+
+test("init passou do tempo: pergunta, sem abrir sozinho, com as três ações", () => {
+  const b = restoreBanner(ev({ stage: "init_timeout", distro: "Debian", pane: 41, timeout_sec: 300, total: 17, done: 3 }));
+  assert.equal(b!.text, "O init do WSL (Debian) não terminou em 5 min. Os terminais dele ainda não abriram.");
+  assert.equal(b!.busy, false);
+  assert.deepEqual(b!.initTimeout, { distro: "Debian", pane: 41 });
+  assert.equal(b!.steps!.current, 2);
+  assert.equal(b!.init, undefined);
+  assert.match(restoreBanner(ev({ stage: "init_timeout", distro: "Debian", timeout_sec: 90 }))!.text, /não terminou em 90 s/);
+});
+
+test("abriu sem esperar o init: uma frase só, sem parecer que falhou", () => {
+  const b = restoreBanner(
+    ev({ stage: "finished", total: 17, done: 17, no_init: [{ distro: "Debian", timeout_sec: 300 }] }),
+    1_000_000,
+    1,
+  );
+  assert.equal(b!.text, "17 de 17 terminais restaurados, sem esperar o init do WSL Debian (não terminou em 5 min).");
+  assert.deepEqual(b!.details, []);
+  // com falhas também, as partes seguem depois
+  const c = restoreBanner(ev({ stage: "finished", total: 5, done: 4, failed: [{ pane_id: 2, reason: "x" }], no_init: [{ distro: "Debian", timeout_sec: 300 }] }));
+  assert.equal(c!.text, "4 de 5 terminais restaurados, sem esperar o init do WSL Debian (não terminou em 5 min), 1 não voltou.");
 });

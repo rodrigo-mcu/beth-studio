@@ -115,6 +115,20 @@ func TestRestoreAnswerEndpoint(t *testing.T) {
 	if run := <-ch; run {
 		t.Fatal("skip deveria entregar run=false")
 	}
+	// "Esperar mais": só com init em andamento
+	if code := post(`{"distro":"Debian","action":"wait"}`); code != http.StatusNotFound {
+		t.Fatalf("esperar mais sem init = %d, quero 404", code)
+	}
+	more := h.awaitInitMore("Debian")
+	if code := post(`{"distro":"debian","action":"wait"}`); code != http.StatusOK {
+		t.Fatalf("esperar mais = %d", code)
+	}
+	select {
+	case <-more:
+	default:
+		t.Fatal("o pedido de esperar mais não chegou")
+	}
+	h.dropInitMore("Debian")
 	if code := post(`{"distro":"Debian","action":"dança"}`); code != http.StatusBadRequest {
 		t.Fatalf("ação inválida = %d", code)
 	}
@@ -143,6 +157,7 @@ type fakeInitTerm struct {
 	aliveChecks int
 	skip        chan struct{}
 	order       []string
+	onSleep     func()
 }
 
 func newFakeInitTerm() *fakeInitTerm {
@@ -184,7 +199,12 @@ func (f *fakeInitTerm) Run(_ context.Context, _ time.Duration, name string, args
 	return nil, errors.New("comando inesperado: " + key)
 }
 func (f *fakeInitTerm) Now() time.Time        { return f.clk }
-func (f *fakeInitTerm) Sleep(d time.Duration) { f.clk = f.clk.Add(d) }
+func (f *fakeInitTerm) Sleep(d time.Duration) {
+	f.clk = f.clk.Add(d)
+	if f.onSleep != nil {
+		f.onSleep()
+	}
+}
 func (f *fakeInitTerm) Skip() <-chan struct{} { return f.skip }
 
 func TestRunInitOutcomes(t *testing.T) {
@@ -194,7 +214,7 @@ func TestRunInitOutcomes(t *testing.T) {
 	t.Run("código 0: fecha o terminal, tudo registrado, marcador removido antes", func(t *testing.T) {
 		f := newFakeInitTerm()
 		f.markerAfter, f.markerBody = 2, "0\n"
-		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, nil)
+		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, initHooks{})
 		if !out.Ran || out.ExitCode != 0 || out.Err != "" || out.TimedOut || out.ClosedByUser {
 			t.Fatalf("outcome = %+v", out)
 		}
@@ -212,7 +232,7 @@ func TestRunInitOutcomes(t *testing.T) {
 	t.Run("código diferente de zero: deixa o terminal aberto e dá o motivo", func(t *testing.T) {
 		f := newFakeInitTerm()
 		f.markerAfter, f.markerBody = 0, "2"
-		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, nil)
+		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, initHooks{})
 		if !out.Ran || out.ExitCode != 2 || !strings.Contains(out.Err, "código 2") {
 			t.Fatalf("outcome = %+v", out)
 		}
@@ -224,7 +244,7 @@ func TestRunInitOutcomes(t *testing.T) {
 	t.Run("o usuário fecha o terminal", func(t *testing.T) {
 		f := newFakeInitTerm()
 		f.alive = func(n int) bool { return n <= 2 } // existia, depois sumiu
-		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, nil)
+		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, initHooks{})
 		if !out.ClosedByUser || out.TimedOut || len(f.killed) != 0 {
 			t.Fatalf("outcome = %+v killed=%v", out, f.killed)
 		}
@@ -233,7 +253,7 @@ func TestRunInitOutcomes(t *testing.T) {
 	t.Run("estoura o tempo máximo e deixa o terminal aberto", func(t *testing.T) {
 		f := newFakeInitTerm()
 		ticks := 0
-		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, func(time.Duration) { ticks++ })
+		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, initHooks{Tick: func(time.Duration, int) { ticks++ }})
 		if !out.TimedOut || len(f.killed) != 0 {
 			t.Fatalf("outcome = %+v killed=%v", out, f.killed)
 		}
@@ -245,10 +265,86 @@ func TestRunInitOutcomes(t *testing.T) {
 		}
 	})
 
+	t.Run("restauração: passou do tempo, pergunta e não segue sozinha", func(t *testing.T) {
+		f := newFakeInitTerm()
+		asked, askedPane := 0, 0
+		var hooks initHooks
+		hooks.OnTimeout = func(_ time.Duration, pane int) {
+			asked++
+			askedPane = pane
+		}
+		// a pergunta fica aberta 10 min (o relógio é falso); depois o usuário manda abrir
+		f.onSleep = func() {
+			if asked > 0 && f.clk.Sub(time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)) > 10*time.Minute {
+				select {
+				case <-f.skip:
+				default:
+					close(f.skip)
+				}
+			}
+		}
+		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, hooks)
+		if asked != 1 || askedPane != 77 {
+			t.Fatalf("a pergunta deveria abrir uma vez com o terminal do init: asked=%d pane=%d", asked, askedPane)
+		}
+		if waited := f.clk.Sub(time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)); waited < 10*time.Minute {
+			t.Fatalf("seguiu sozinho depois de %v, sem a resposta", waited)
+		}
+		if !out.Ran || !out.TimedOut || out.Limit != 20*time.Second || len(f.killed) != 0 {
+			t.Fatalf("abrir assim mesmo = %+v killed=%v", out, f.killed)
+		}
+	})
+
+	t.Run("restauração: o init termina com a pergunta aberta e segue normalmente", func(t *testing.T) {
+		f := newFakeInitTerm()
+		f.markerAfter, f.markerBody = 20, "0" // ~40 s: depois do prazo de 20 s
+		asked := 0
+		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, initHooks{OnTimeout: func(time.Duration, int) { asked++ }})
+		if asked != 1 {
+			t.Fatalf("a pergunta deveria ter aberto: %d", asked)
+		}
+		if !out.Ran || out.TimedOut || out.Err != "" || len(f.killed) != 1 {
+			t.Fatalf("init terminou durante a pergunta = %+v killed=%v", out, f.killed)
+		}
+	})
+
+	t.Run("restauração: esperar mais dá outro prazo igual", func(t *testing.T) {
+		f := newFakeInitTerm()
+		more := make(chan struct{}, 1)
+		var asks []time.Duration
+		hooks := initHooks{More: more, OnTimeout: func(el time.Duration, _ int) {
+			asks = append(asks, el)
+			if len(asks) == 1 {
+				more <- struct{}{} // "Esperar mais"
+			} else {
+				close(f.skip)
+			}
+		}}
+		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, hooks)
+		if len(asks) != 2 || asks[1]-asks[0] < 20*time.Second || asks[1]-asks[0] > 30*time.Second {
+			t.Fatalf("perguntas em %v, quero a segunda ~20 s depois da primeira", asks)
+		}
+		if !out.TimedOut {
+			t.Fatalf("outcome = %+v", out)
+		}
+	})
+
+	t.Run("esperar mais fora da pergunta não vale para a próxima", func(t *testing.T) {
+		f := newFakeInitTerm()
+		more := make(chan struct{}, 1)
+		more <- struct{}{}
+		asked := 0
+		hooks := initHooks{More: more, OnTimeout: func(time.Duration, int) { asked++; close(f.skip) }}
+		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, hooks)
+		if asked != 1 || !out.TimedOut {
+			t.Fatalf("asked=%d outcome=%+v", asked, out)
+		}
+	})
+
 	t.Run("continuar assim mesmo: segue sem esperar e sem fechar", func(t *testing.T) {
 		f := newFakeInitTerm()
 		close(f.skip)
-		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, nil)
+		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, initHooks{})
 		if !out.Ran || out.Err != "" || out.TimedOut || len(f.killed) != 0 {
 			t.Fatalf("outcome = %+v", out)
 		}
@@ -257,7 +353,7 @@ func TestRunInitOutcomes(t *testing.T) {
 	t.Run("não conseguiu abrir o terminal", func(t *testing.T) {
 		f := newFakeInitTerm()
 		f.openErr = errors.New("o host não respondeu")
-		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, nil)
+		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, initHooks{})
 		if out.Ran || !strings.Contains(out.Err, "o host não respondeu") {
 			t.Fatalf("outcome = %+v", out)
 		}
@@ -267,7 +363,7 @@ func TestRunInitOutcomes(t *testing.T) {
 		f := newFakeInitTerm()
 		c, cancel := context.WithCancel(ctx)
 		cancel()
-		out := runInitTerminal(c, f, "Debian", "b1", cfg, nil)
+		out := runInitTerminal(c, f, "Debian", "b1", cfg, initHooks{})
 		if out.TimedOut {
 			t.Fatalf("outcome = %+v", out)
 		}

@@ -21,7 +21,7 @@ export interface RestorePendingItem {
 
 export interface RestoreEvent {
   ev: "restore";
-  stage: "start" | "wsl" | "ask_init" | "ask_reopen" | "init" | "spawn" | "done" | "finished";
+  stage: "start" | "wsl" | "dirs" | "ask_init" | "ask_reopen" | "init" | "init_timeout" | "spawn" | "done" | "finished";
   total: number;
   done: number;
   distro?: string;
@@ -33,6 +33,12 @@ export interface RestoreEvent {
   warnings?: string[];
   /** ask_reopen: o WSL estava quase sem memória antes de cair */
   low_mem?: boolean;
+  /** init e init_timeout: o terminal do init */
+  pane?: number;
+  /** init_timeout: o tempo máximo do init, em segundos */
+  timeout_sec?: number;
+  /** finished: distros cujos terminais abriram sem esperar o init (passou do tempo) */
+  no_init?: { distro: string; timeout_sec: number }[];
 }
 
 export interface RestoreBannerInfo {
@@ -45,13 +51,45 @@ export interface RestoreBannerInfo {
   ask?: { distro: string; missing: string[] };
   /** init em andamento: "continuar assim mesmo" */
   init?: { distro: string };
+  /** o init passou do tempo: "Esperar mais", "Abrir os terminais assim mesmo", "Ver o terminal do init" */
+  initTimeout?: { distro: string; pane?: number };
   /** terminais aguardando a pasta (so' presente quando ha algum) */
   pending?: RestorePendingItem[];
   /** o WSL caiu com o host no ar: "reabrir os terminais WSL?" */
   reopen?: { distro: string; count: number };
+  /** etapas da restauração e a atual (para a pessoa ver que está andando) */
+  steps?: { labels: string[]; current: number };
+}
+
+/** As etapas que a faixa mostra, na ordem. */
+export const RESTORE_STEPS = ["Ligar o WSL", "Conferir as pastas", "Montar o disco (init)", "Recriar os terminais", "Retomar as sessões"];
+
+/** Em que etapa a restauração está (-1 = nenhuma). */
+export function restoreStep(stage: RestoreEvent["stage"]): number {
+  switch (stage) {
+    case "start":
+    case "wsl":
+      return 0;
+    case "dirs":
+      return 1;
+    case "ask_init":
+    case "init":
+    case "init_timeout":
+      return 2;
+    case "spawn":
+      return 3;
+    case "done":
+      return 4;
+  }
+  return -1;
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** "5 min" (minutos inteiros) ou "90 s". */
+export function initLimitText(sec: number): string {
+  return sec > 0 && sec % 60 === 0 ? `${sec / 60} min` : `${sec} s`;
+}
 
 /** O que mostrar (null = nada). `now` e `finishedAt` deixam o resumo sumir sozinho. */
 export function restoreBanner(r: RestoreEvent | null, now = Date.now(), finishedAt = 0): RestoreBannerInfo | null {
@@ -78,26 +116,46 @@ export function restoreBanner(r: RestoreEvent | null, now = Date.now(), finished
         : missing.length === 1
           ? `A pasta ${missing[0]} não existe no WSL ${distro}.`
           : `A pasta ${missing[0]} (e mais ${missing.length - 1}) não existe no WSL ${distro}.`;
-    return { text: `${what} Executar o script de inicialização?`, busy: false, details: [], ask: { distro, missing } };
+    return { text: `${what} Executar o script de inicialização?`, busy: false, details: [], ask: { distro, missing }, steps: { labels: RESTORE_STEPS, current: 2 } };
   }
   if (r.stage === "init") {
     const distro = r.distro ?? "";
-    return { text: r.message || `Executando o init do WSL (${distro})…`, busy: true, details: [], init: { distro } };
+    return { text: r.message || `Executando o init do WSL (${distro})…`, busy: true, details: [], init: { distro }, steps: { labels: RESTORE_STEPS, current: 2 } };
+  }
+  if (r.stage === "init_timeout") {
+    const distro = r.distro ?? "";
+    const out: RestoreBannerInfo = {
+      text: `O init do WSL (${distro}) não terminou em ${initLimitText(r.timeout_sec ?? 0)}. Os terminais dele ainda não abriram.`,
+      busy: false,
+      details: [],
+      initTimeout: { distro },
+      steps: { labels: RESTORE_STEPS, current: 2 },
+    };
+    if (r.pane) out.initTimeout!.pane = r.pane;
+    return out;
   }
   if (r.stage !== "finished") {
-    if (r.stage === "wsl" && r.distro) return { text: r.message || `Aguardando o WSL (${r.distro})…`, busy: true, details: [] };
-    if (r.total > 0) return { text: `Restaurando terminais (${Math.min(r.done, r.total)} de ${r.total})…`, busy: true, details: [] };
-    return { text: "Restaurando terminais…", busy: true, details: [] };
+    const steps = { labels: RESTORE_STEPS, current: restoreStep(r.stage) };
+    if ((r.stage === "wsl" || r.stage === "dirs") && r.distro) return { text: r.message || `Aguardando o WSL (${r.distro})…`, busy: true, details: [], steps };
+    if (r.total > 0) return { text: `Recriando os terminais (${Math.min(r.done, r.total)} de ${r.total})…`, busy: true, details: [], steps };
+    return { text: r.message || "Restaurando terminais…", busy: true, details: [], steps };
   }
   const failed = r.failed ?? [];
   const pending = r.pending ?? [];
   const warnings = r.warnings ?? [];
-  if (failed.length === 0 && pending.length === 0 && warnings.length === 0) {
+  const noInit = r.no_init ?? [];
+  if (failed.length === 0 && pending.length === 0 && warnings.length === 0 && noInit.length === 0) {
     // tudo certo: um aviso curto que some em 8 s
     if (finishedAt && now - finishedAt > 8000) return null;
     return { text: `${r.done} ${r.done === 1 ? "terminal restaurado" : "terminais restaurados"}.`, busy: false, details: [] };
   }
-  const parts = [`${r.done} de ${r.total} restaurados`];
+  // abriu sem esperar o init: uma frase só, para não parecer que falhou
+  const parts = noInit.length
+    ? [
+        `${r.done} de ${r.total} ${plural(r.total, "terminal restaurado", "terminais restaurados")}, sem esperar o init do WSL ` +
+          noInit.map((n) => `${n.distro} (não terminou em ${initLimitText(n.timeout_sec)})`).join(" e "),
+      ]
+    : [`${r.done} de ${r.total} restaurados`];
   if (failed.length) parts.push(`${failed.length} não ${plural(failed.length, "voltou", "voltaram")}`);
   if (pending.length) parts.push(`${pending.length} aguardando a pasta`);
   const details = [...failed.map((f) => `${f.title || `Terminal ${f.pane_id}`}: ${f.reason}`), ...warnings];
@@ -106,10 +164,10 @@ export function restoreBanner(r: RestoreEvent | null, now = Date.now(), finished
   return out;
 }
 
-export type InitAnswer = "run" | "skip" | "continue" | "reopen" | "discard";
+export type InitAnswer = "run" | "skip" | "continue" | "wait" | "reopen" | "discard";
 export type PendingAction = "retry" | "default" | "keep" | "discard";
 
-/** Responde a pergunta do init ("run" / "skip") ou manda seguir sem esperar o init ("continue"). */
+/** Responde a pergunta do init ("run" / "skip"), manda seguir sem esperar o init ("continue") ou pede mais tempo para ele ("wait"). */
 export async function answerRestoreInit(conn: Connection, distro: string, action: InitAnswer): Promise<void> {
   await conn.api("/api/restore/answer", { distro, action });
 }

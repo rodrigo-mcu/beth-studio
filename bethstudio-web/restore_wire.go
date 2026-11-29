@@ -104,6 +104,7 @@ func (e *hubRestoreEnv) Progress(p restoreProgress) {
 	e.lastMu.Unlock()
 	e.h.setRestore(map[string]any{
 		"stage": p.Stage, "total": p.Total, "done": p.Done, "distro": p.Distro, "message": p.Message, "missing": p.Missing,
+		"pane": p.Pane, "timeout_sec": p.TimeoutSec,
 	})
 }
 
@@ -281,7 +282,7 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 	lifeLog(fmt.Sprintf("restauração terminou: %d recriados, %d falharam, %d aguardando a pasta", len(res.Map), len(res.Failed), len(res.Pending)))
 	h.setRestore(map[string]any{
 		"stage": "finished", "total": len(file.Specs), "done": len(res.Map),
-		"failed": res.Failed, "pending": res.Pending, "warnings": res.Warnings,
+		"failed": res.Failed, "pending": res.Pending, "warnings": res.Warnings, "no_init": res.NoInit,
 	})
 	if len(res.Pending) > 0 {
 		h.startPendingRetry()

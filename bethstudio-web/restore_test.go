@@ -520,3 +520,24 @@ func TestRestoreCancelKeepsUnspawnedTerminalsAsPending(t *testing.T) {
 		}
 	}
 }
+
+// O init passou do tempo e o usuário mandou abrir assim mesmo: os terminais
+// abrem e o resumo diz que abriram sem esperar o init (não vira aviso solto).
+func TestRestoreInitTimedOutOpenedAnywayGoesToSummary(t *testing.T) {
+	env, gate := newFakeEnv(), newFakeGate()
+	env.cfg["Debian"] = initCfg()
+	env.askRun["Debian"] = true
+	env.initOut = initOutcome{Ran: true, TimedOut: true, Limit: 300 * time.Second}
+	gate.dirOK["Debian|/home/dev"], gate.dirOK["Ubuntu|/srv"] = true, true
+	env.onInit = func(string) { gate.mu.Lock(); gate.dirOK["Debian|/mnt/data/app"] = true; gate.mu.Unlock() }
+	res := runRestore(context.Background(), specsForTest(), env, gate, 1)
+	if len(res.Map) != 5 || len(res.Pending) != 0 {
+		t.Fatalf("resultado = %+v", res)
+	}
+	if len(res.Warnings) != 0 {
+		t.Fatalf("o tempo esgotado não deveria virar aviso solto: %v", res.Warnings)
+	}
+	if len(res.NoInit) != 1 || res.NoInit[0].Distro != "Debian" || res.NoInit[0].TimeoutSec != 300 {
+		t.Fatalf("NoInit = %+v", res.NoInit)
+	}
+}

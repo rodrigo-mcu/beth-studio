@@ -6,13 +6,24 @@ const BTN = "shrink-0 rounded bg-bg-hover px-2 py-0.5 text-text-1 hover:bg-borde
 const BTN_MAIN = "shrink-0 rounded bg-accent px-2 py-0.5 font-semibold text-white hover:bg-accent-hover disabled:opacity-50";
 
 /** Faixa no alto do Studio durante e depois da restauração dos terminais. */
-export function RestoreBanner({ conn, info, onDismiss }: { conn: Connection; info: RestoreBannerInfo; onDismiss: () => void }) {
+export function RestoreBanner({
+  conn,
+  info,
+  onDismiss,
+  onShowPane,
+}: {
+  conn: Connection;
+  info: RestoreBannerInfo;
+  onDismiss: () => void;
+  /** foca um terminal (o do init, quando ele passou do tempo) */
+  onShowPane?: (pane: number) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [working, setWorking] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const failed = info.details.length > 0;
   const pending = info.pending ?? [];
-  const attention = failed || pending.length > 0 || !!info.ask || !!info.reopen;
+  const attention = failed || pending.length > 0 || !!info.ask || !!info.reopen || !!info.initTimeout;
 
   /** Uma ação por vez: o botão fica parado até a resposta, e o erro aparece na faixa. */
   const run = (f: () => Promise<unknown>) => {
@@ -33,6 +44,27 @@ export function RestoreBanner({ conn, info, onDismiss }: { conn: Connection; inf
         (attention ? "border-status-warn/40 bg-status-warn/10" : "border-border bg-bg-card")
       }
     >
+      {info.steps && info.steps.current >= 0 && (
+        <ol className="mb-1 flex flex-wrap items-center gap-1 text-[11px]" aria-label="Etapas da restauração">
+          {info.steps.labels.map((l, i) => {
+            const cur = info.steps!.current;
+            const state = i < cur ? "done" : i === cur ? "now" : "next";
+            return (
+              <li
+                key={l}
+                className={
+                  "flex items-center gap-1 rounded-full px-2 py-0.5 " +
+                  (state === "done" ? "bg-status-ok/15 text-status-ok" : state === "now" ? "bg-accent/15 font-semibold text-accent-text" : "bg-bg-hover text-text-3")
+                }
+                aria-current={state === "now" ? "step" : undefined}
+              >
+                {state === "done" ? "✓" : state === "now" ? <span className="h-2 w-2 animate-pulse rounded-full bg-accent" /> : i + 1}
+                {l}
+              </li>
+            );
+          })}
+        </ol>
+      )}
       <div className="flex items-center gap-3">
         {info.busy && <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-text-3/30 border-t-accent" />}
         <span className="min-w-0 flex-1">{info.text}</span>
@@ -66,12 +98,37 @@ export function RestoreBanner({ conn, info, onDismiss }: { conn: Connection; inf
             Continuar assim mesmo
           </button>
         )}
+        {info.initTimeout && (
+          <>
+            <button
+              className={BTN_MAIN}
+              disabled={working}
+              title="Espera o init de novo pelo mesmo tempo; os terminais abrem quando ele terminar"
+              onClick={() => answer(info.initTimeout!.distro, "wait")}
+            >
+              Esperar mais
+            </button>
+            <button
+              className={BTN}
+              disabled={working}
+              title="Abre os terminais WSL agora, sem esperar o init terminar"
+              onClick={() => answer(info.initTimeout!.distro, "continue")}
+            >
+              Abrir os terminais assim mesmo
+            </button>
+            {info.initTimeout.pane !== undefined && onShowPane && (
+              <button className={BTN} disabled={working} title="Mostra o terminal em que o init está rodando" onClick={() => onShowPane(info.initTimeout!.pane!)}>
+                Ver o terminal do init
+              </button>
+            )}
+          </>
+        )}
         {failed && (
           <button className="shrink-0 text-accent hover:underline" onClick={() => setOpen((v) => !v)}>
             {open ? "Esconder detalhes" : "Ver detalhes"}
           </button>
         )}
-        {!info.busy && !info.ask && !info.reopen && (
+        {!info.busy && !info.ask && !info.reopen && !info.initTimeout && (
           <button className="shrink-0 text-text-2 hover:text-text-1" onClick={onDismiss}>
             Fechar
           </button>

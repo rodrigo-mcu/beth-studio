@@ -67,11 +67,24 @@ type initTerm interface {
 	Skip() <-chan struct{} // "Continuar assim mesmo"
 }
 
+// initHooks: o que a restauração acompanha do init (todos opcionais).
+type initHooks struct {
+	// Tick: o tempo corrido, a cada leitura do marcador.
+	Tick func(elapsed time.Duration, pane int)
+	// OnTimeout: o init passou do tempo máximo. Com ele, runInitTerminal NÃO
+	// segue sozinho: pergunta e continua esperando até o init terminar, o
+	// usuário mandar abrir assim mesmo (Skip), pedir mais tempo (More) ou
+	// fechar o terminal. Sem ele (o "Testar agora"), o tempo esgotado encerra.
+	OnTimeout func(elapsed time.Duration, pane int)
+	// More: "Esperar mais" (outro prazo igual ao tempo máximo).
+	More <-chan struct{}
+}
+
 // runInitTerminal abre o terminal de inicialização, digita o comando e espera:
 // marcador com o código de saída, o usuário fechar o terminal, "continuar
 // assim mesmo" ou o tempo máximo. Código 0 fecha o terminal; erro ou tempo
 // esgotado o deixam aberto para o usuário ver o que houve.
-func runInitTerminal(ctx context.Context, t initTerm, distro, bootID string, cfg WSLInitCfg, tick func(elapsed time.Duration)) initOutcome {
+func runInitTerminal(ctx context.Context, t initTerm, distro, bootID string, cfg WSLInitCfg, hooks initHooks) initOutcome {
 	marker := initMarkerPath(bootID)
 	_, _ = t.Run(ctx, wslCmdTimeout, "wsl.exe", "-d", distro, "--exec", "rm", "-f", marker)
 	pane, err := t.Open(ctx, distro)
@@ -88,32 +101,47 @@ func runInitTerminal(ctx context.Context, t initTerm, distro, bootID string, cfg
 	start := t.Now()
 	deadline := start.Add(timeout)
 	seenAlive := false
+	asking := false // a pergunta "o init não terminou" está aberta
 	for {
 		if ctx.Err() != nil {
-			return initOutcome{Ran: true, Err: "cancelado"}
+			return initOutcome{Ran: true, Err: "cancelado", Limit: timeout}
 		}
 		if code, ok := pollInitMarker(ctx, t.Run, distro, marker); ok {
+			// terminou, mesmo com a pergunta aberta: segue normalmente
 			if code == 0 {
 				t.Kill(pane)
-				return initOutcome{Ran: true}
+				return initOutcome{Ran: true, Limit: timeout}
 			}
-			return initOutcome{Ran: true, ExitCode: code, Err: fmt.Sprintf("o comando saiu com código %d", code)}
+			return initOutcome{Ran: true, ExitCode: code, Err: fmt.Sprintf("o comando saiu com código %d", code), Limit: timeout}
 		}
 		select {
 		case <-t.Skip():
-			return initOutcome{Ran: true}
+			// com a pergunta aberta é o "Abrir os terminais assim mesmo"
+			return initOutcome{Ran: true, TimedOut: asking, Limit: timeout}
+		default:
+		}
+		select {
+		case <-hooks.More:
+			if asking { // fora da pergunta o pedido não vale (não guarda para a próxima)
+				asking = false
+				deadline = t.Now().Add(timeout)
+			}
 		default:
 		}
 		if t.Alive(pane) {
 			seenAlive = true
 		} else if seenAlive || t.Now().Sub(start) > initNeverSeenAfter {
-			return initOutcome{Ran: true, ClosedByUser: true}
+			return initOutcome{Ran: true, ClosedByUser: true, Limit: timeout}
 		}
-		if !t.Now().Before(deadline) {
-			return initOutcome{Ran: true, TimedOut: true}
+		if !asking && !t.Now().Before(deadline) {
+			if hooks.OnTimeout == nil {
+				return initOutcome{Ran: true, TimedOut: true, Limit: timeout}
+			}
+			asking = true
+			hooks.OnTimeout(t.Now().Sub(start), pane)
 		}
-		if tick != nil {
-			tick(t.Now().Sub(start))
+		if !asking && hooks.Tick != nil {
+			hooks.Tick(t.Now().Sub(start), pane)
 		}
 		t.Sleep(initPollEvery)
 	}
@@ -175,6 +203,39 @@ func (h *hub) dropInitSkip(distro string) {
 	h.mu.Unlock()
 }
 
+// awaitInitMore registra o init em andamento e devolve o canal de "Esperar mais".
+func (h *hub) awaitInitMore(distro string) chan struct{} {
+	ch := make(chan struct{}, 1)
+	h.mu.Lock()
+	if h.initMore == nil {
+		h.initMore = map[string]chan struct{}{}
+	}
+	h.initMore[lowerKey(distro)] = ch
+	h.mu.Unlock()
+	return ch
+}
+
+func (h *hub) dropInitMore(distro string) {
+	h.mu.Lock()
+	delete(h.initMore, lowerKey(distro))
+	h.mu.Unlock()
+}
+
+// moreInit: "Esperar mais" quando o init passou do tempo; false se não há init em andamento.
+func (h *hub) moreInit(distro string) bool {
+	h.mu.Lock()
+	ch := h.initMore[lowerKey(distro)]
+	h.mu.Unlock()
+	if ch == nil {
+		return false
+	}
+	select {
+	case ch <- struct{}{}:
+	default: // já há um pedido esperando
+	}
+	return true
+}
+
 // skipInit: "continuar assim mesmo" durante o init; false se não há init em andamento.
 func (h *hub) skipInit(distro string) bool {
 	h.mu.Lock()
@@ -188,7 +249,7 @@ func (h *hub) skipInit(distro string) bool {
 	return true
 }
 
-// restoreAnswerHandler: POST /api/restore/answer {"distro","action":"run"|"skip"|"continue"}.
+// restoreAnswerHandler: POST /api/restore/answer {"distro","action":"run"|"skip"|"continue"|"wait"}.
 func restoreAnswerHandler(h *hub, readOnly bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -231,6 +292,8 @@ func restoreAnswerHandler(h *hub, readOnly bool) http.Handler {
 			found = h.answerInit(req.Distro, false)
 		case "continue":
 			found = h.skipInit(req.Distro)
+		case "wait":
+			found = h.moreInit(req.Distro)
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ação inválida"})
 			return
@@ -267,7 +330,7 @@ func (e *hubRestoreEnv) TestInit(ctx context.Context, distro string, cfg WSLInit
 	if g := e.h.wslGate; g != nil {
 		boot = g.BootID(ctx, distro)
 	}
-	return runInitTerminal(ctx, &hubInitTerm{e: e, skip: make(chan struct{})}, distro, initTestBoot(boot), cfg, nil)
+	return runInitTerminal(ctx, &hubInitTerm{e: e, skip: make(chan struct{})}, distro, initTestBoot(boot), cfg, initHooks{})
 }
 
 // RunInit roda o init num terminal visível e espera terminar.
@@ -278,15 +341,30 @@ func (e *hubRestoreEnv) RunInit(ctx context.Context, distro string, cfg WSLInitC
 	}
 	skip := e.h.awaitInitSkip(distro)
 	defer e.h.dropInitSkip(distro)
+	more := e.h.awaitInitMore(distro)
+	defer e.h.dropInitMore(distro)
 	start := time.Now()
 	lifeLog(fmt.Sprintf("init do WSL (%s): iniciado", distro))
-	out := runInitTerminal(ctx, &hubInitTerm{e: e, skip: skip}, distro, boot, cfg, func(el time.Duration) {
-		p := e.lastProgress()
-		p.Stage, p.Distro = "init", distro
-		p.Message = fmt.Sprintf("Aguardando o init do WSL (%s)… %d s", distro, int(el.Seconds()))
-		e.Progress(p)
+	out := runInitTerminal(ctx, &hubInitTerm{e: e, skip: skip}, distro, boot, cfg, initHooks{
+		Tick: func(el time.Duration, pane int) {
+			p := e.lastProgress()
+			p.Stage, p.Distro, p.Pane, p.TimeoutSec = "init", distro, pane, 0
+			p.Message = fmt.Sprintf("Aguardando o init do WSL (%s)… %d s", distro, int(el.Seconds()))
+			e.Progress(p)
+		},
+		// passou do tempo: a faixa pergunta; os terminais da distro não abrem sozinhos
+		OnTimeout: func(el time.Duration, pane int) {
+			lifeLog(fmt.Sprintf("init do WSL (%s): passou do tempo máximo (%d s); perguntando antes de abrir os terminais", distro, int(el.Seconds())))
+			p := e.lastProgress()
+			p.Stage, p.Distro, p.Pane, p.TimeoutSec, p.Message = "init_timeout", distro, pane, cfg.TimeoutSec, ""
+			if p.TimeoutSec <= 0 {
+				p.TimeoutSec = wslInitDefaultTimeoutSec
+			}
+			e.Progress(p)
+		},
+		More: more,
 	})
-	lifeLog(fmt.Sprintf("init do WSL (%s): terminou em %d s (código %d, erro %q, tempo esgotado %v, fechado pelo usuário %v)",
+	lifeLog(fmt.Sprintf("init do WSL (%s): terminou em %d s (código %d, erro %q, aberto sem esperar o init %v, fechado pelo usuário %v)",
 		distro, int(time.Since(start).Seconds()), out.ExitCode, out.Err, out.TimedOut, out.ClosedByUser))
 	return out
 }

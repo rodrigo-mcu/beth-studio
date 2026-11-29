@@ -300,6 +300,14 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   recipe) now use the default distro's name, so the restore also waits for
   WSL, checks their folders and asks to run the WSL init (`init-wsl2`)
   before opening them; before, they opened in `/` without the disk mounted.
+  The banner shows the restore steps (WSL, folders, init, terminals,
+  sessions) and asks about the init as soon as the first folder is missing.
+  When the WSL init passes its time limit, the WSL terminals no longer open
+  on their own: the banner asks "O init do WSL (Debian) não terminou em
+  5 min." with **Esperar mais** (same limit again), **Abrir os terminais
+  assim mesmo** and **Ver o terminal do init**; if the init ends meanwhile,
+  the restore goes on as usual. The summary then reads "17 de 17 terminais
+  restaurados, sem esperar o init do WSL Debian (não terminou em 5 min)."
 - 🟢 **Consumo alto de CPU** (Atualizado 2026-11-29). Every 15 s the Studio
   measures the CPU of each Windows process and of each process in the WSL
   distros already running. One that stays above the limit (default 1 core

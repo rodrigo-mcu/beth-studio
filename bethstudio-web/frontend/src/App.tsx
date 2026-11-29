@@ -18,6 +18,7 @@ import { SysMeter } from "@/components/SysMeter";
 import { HostBanner } from "@/components/HostBanner";
 import { hostBanner } from "@/lib/hostBanner";
 import { RestoreBanner } from "@/components/RestoreBanner";
+import { createLayoutSaver } from "@/lib/layoutSave";
 import { ResumeBanner } from "@/components/ResumeBanner";
 import { AgentProcsBell } from "@/components/AgentProcsBanner";
 import { CpuHogsBell } from "@/components/CpuHogsBell";
@@ -150,11 +151,37 @@ function useWebLayout(settings: SettingsEvent | null, panes: PaneInfo[] | null, 
   const loadLogged = useRef(false);
   const serverJSON = useRef(""); // a organização que o servidor tem agora
   serverJSON.current = settings?.layout ? JSON.stringify(settings.layout) : "";
+  // Em erro de rede tenta de novo (1 s, 3 s, 10 s), sempre com a organização
+  // mais recente; o aviso só aparece se todas falharem (lib/layoutSave.ts).
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const saver = useMemo(
+    () =>
+      createLayoutSaver<L.Layout, SettingsEvent>({
+        send: (body) => conn.api<SettingsEvent>("/api/layout", { layout: body }),
+        onSaved: (s, last) => {
+          if (!last) return;
+          pending.current = 0;
+          conn.setSettings(s);
+        },
+        onError: (m) => {
+          pending.current = saverRef.current?.busy() ? 1 : 0;
+          onErrorRef.current(m);
+        },
+        onSettled: () => {
+          pending.current = 0;
+        },
+      }),
+    [conn],
+  );
+  const saverRef = useRef(saver);
+  saverRef.current = saver;
+  useEffect(() => () => saver.dispose(), [saver]);
   const save = useCallback(
     (l: L.Layout) => {
       const body = L.stripPlaceholders(l);
       // igual ao que o servidor já tem: nada a gravar
-      if (serverJSON.current && JSON.stringify(body) === serverJSON.current) {
+      if (serverJSON.current && JSON.stringify(body) === serverJSON.current && !saver.busy()) {
         localOnly.current = false;
         return;
       }
@@ -164,19 +191,10 @@ function useWebLayout(settings: SettingsEvent | null, panes: PaneInfo[] | null, 
         logLayout(conn, `gravado: ${sum}`);
       }
       localOnly.current = false;
-      pending.current++;
-      conn
-        .api<SettingsEvent>("/api/layout", { layout: body })
-        .then((s) => {
-          pending.current--;
-          if (pending.current === 0) conn.setSettings(s);
-        })
-        .catch((e: Error) => {
-          pending.current--;
-          onError(`Não foi possível salvar a organização: ${e.message}`);
-        });
+      pending.current = 1;
+      saver.save(body);
     },
-    [onError, conn],
+    [saver, conn],
   );
 
   /** delay: 0 = grava ja'; >0 = agrupa (arrastar divisoria); -1 = so' local */
@@ -1658,7 +1676,7 @@ export function App() {
               tabTerminal={tabTerminal}
             />
           )}
-          {!restoreDismissed && restoreInfo && <RestoreBanner conn={conn} info={restoreInfo} onDismiss={() => setRestoreDismissed(true)} />}
+          {!restoreDismissed && restoreInfo && <RestoreBanner conn={conn} info={restoreInfo} onDismiss={() => setRestoreDismissed(true)} onShowPane={(p) => act?.open(p)} />}
           {snap.resumeOffers.length > 0 && <ResumeBanner conn={conn} offers={snap.resumeOffers} nameOf={(id) => storedName(id) || undefined} />}
           <div className={cn("bt-stage flex min-h-0 flex-1", (filesOpen || filesKeep || rightOverlay) && "bt-stage-files")}>
           <div className={origStyle ? "flex min-h-0 min-w-0 flex-1 flex-col p-2" : "bt-term-frame flex min-h-0 min-w-0 flex-1 flex-col bg-bg-term"}>

@@ -62,6 +62,7 @@ type hub struct {
 	// andamento por distro, para "continuar assim mesmo" (restore_init.go)
 	initAsk  map[string]chan bool
 	initSkip map[string]chan struct{}
+	initMore map[string]chan struct{} // "Esperar mais" quando o init passou do tempo
 	// pendingRetry: retentativa automática dos terminais pendentes (restore_pending.go)
 	pendingRetry pendingRetryState
 	// rawList: ultima lista da ponte SEM os tipos (para reclassificar
