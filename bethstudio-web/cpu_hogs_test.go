@@ -101,3 +101,25 @@ func TestCPUHogAlertText(t *testing.T) {
 		t.Fatalf("texto: %q", text)
 	}
 }
+
+func TestTooManyProcsWarnsOncePerHour(t *testing.T) {
+	w := &procCountWatch{}
+	now := time.Unix(1_000_000, 0)
+	few := make([]apNode, 100)
+	if _, _, ok := w.check(few, now); ok {
+		t.Fatal("100 processos não avisa")
+	}
+	many := make([]apNode, 300)
+	for i := 0; i < 110; i++ {
+		many[i].Name = "conhost"
+	}
+	if _, text, ok := w.check(many, now); !ok || text == "" {
+		t.Fatal("110 consoles devia avisar")
+	}
+	if _, _, ok := w.check(many, now.Add(30*time.Minute)); ok {
+		t.Fatal("no máximo uma vez por hora")
+	}
+	if _, _, ok := w.check(many, now.Add(61*time.Minute)); !ok {
+		t.Fatal("depois de 1 h avisa de novo")
+	}
+}

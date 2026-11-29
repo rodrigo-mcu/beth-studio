@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"sync"
@@ -157,6 +159,9 @@ func (e *hubRestoreEnv) Spawn(ctx context.Context, s paneSpec, cwd string) (int,
 
 var distroRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
+// restoreMarkerPath: a receita da restauração em andamento (some ao terminar).
+func restoreMarkerPath() string { return filepath.Join(dataDir(), "restore-pending-recipe.json") }
+
 // newHubRestore monta o coordenador de verdade para este hub.
 func newHubRestore(h *hub) *restoreCoordinator {
 	var c *restoreCoordinator
@@ -178,6 +183,16 @@ func newHubRestore(h *hub) *restoreCoordinator {
 			return st != "" && st != hostGUIManaged
 		},
 		start: func(file specsFile) { h.runRestoreJob(file, c) },
+		// a receita que está sendo restaurada fica guardada até a restauração
+		// terminar, e uma cópia da receita fica ao lado para recuperar à mão
+		loadMarker: func() (specsFile, bool) { return loadSpecs(restoreMarkerPath()) },
+		saveMarker: func(f specsFile) error {
+			if cur, ok := loadSpecs(specsPath()); ok && len(cur.Specs) > 0 {
+				_ = saveSpecs(filepath.Join(dataDir(), "pane-specs.before-restore.json"), cur)
+			}
+			return saveSpecs(restoreMarkerPath(), f)
+		},
+		clearMarker: func() { _ = os.Remove(restoreMarkerPath()) },
 	}
 	c = newRestoreCoordinator(d)
 	h.pendingRetry.kick = h.startPendingRetry // "Continuar tentando" recomeça a retentativa automática

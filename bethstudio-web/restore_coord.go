@@ -28,6 +28,11 @@ type coordDeps struct {
 	active func() bool
 	// start roda a restauração (em goroutine própria) e chama finished() no fim
 	start func(file specsFile)
+	// marcador da restauração em andamento (restore-pending-recipe.json): se o
+	// Studio sair no meio, o próximo continua de onde parou. Opcionais (testes antigos).
+	loadMarker  func() (specsFile, bool)
+	saveMarker  func(specsFile) error
+	clearMarker func()
 }
 
 type pendingSave struct {
@@ -48,6 +53,7 @@ type restoreCoordinator struct {
 	maxRetries int
 
 	mu         sync.Mutex
+	resumed    bool   // já tentou continuar uma restauração interrompida
 	lastNote   string // ultima decisao registrada no log (nao repete a cada lista)
 	retries    int    // reavaliacoes feitas esperando a identidade do host
 	pendFrozen bool   // o reconcile foi congelado so' esperando a identidade do host
@@ -139,6 +145,14 @@ func (c *restoreCoordinator) onList(list []byte) {
 	wasPending := c.pendFrozen
 	c.retries = 0
 	c.mu.Unlock()
+	// Restauração interrompida (o Studio saiu no meio, em 2026-11-29 depois de
+	// recriar 1 de 27): recria o que ainda falta, uma vez por processo.
+	if !restore {
+		if rest, ok := c.interrupted(list); ok {
+			file = rest
+			restore = true
+		}
+	}
 	if restore {
 		c.mu.Lock()
 		if c.running {
@@ -155,6 +169,11 @@ func (c *restoreCoordinator) onList(list []byte) {
 		c.pendFrozen = false // o job de restauracao passa a ser o dono do congelamento
 		c.mu.Unlock()
 		c.d.freeze(true)
+		if c.d.saveMarker != nil {
+			if err := c.d.saveMarker(file); err != nil {
+				log.Printf("restore: não gravei o marcador da restauração: %v", err)
+			}
+		}
 		c.wg.Add(1)
 		go func() {
 			defer c.wg.Done()
@@ -282,6 +301,82 @@ func (c *restoreCoordinator) finished() {
 	c.running = false
 	c.lastKey = ""
 	c.mu.Unlock()
+	if c.d.clearMarker != nil {
+		c.d.clearMarker()
+	}
+}
+
+// markerMaxAge: depois disso uma restauração interrompida não é retomada (a
+// pessoa já pode ter fechado terminais de propósito).
+const markerMaxAge = 2 * time.Hour
+
+// interrupted: há uma restauração que não terminou (o marcador ficou). Devolve
+// a receita só com os terminais que ainda não existem neste host.
+func (c *restoreCoordinator) interrupted(list []byte) (specsFile, bool) {
+	if c.d.loadMarker == nil {
+		return specsFile{}, false
+	}
+	c.mu.Lock()
+	if c.resumed {
+		c.mu.Unlock()
+		return specsFile{}, false
+	}
+	c.resumed = true
+	c.mu.Unlock()
+	m, ok := c.d.loadMarker()
+	if !ok {
+		return specsFile{}, false
+	}
+	t, err := time.Parse(time.RFC3339, m.SavedAt)
+	if err != nil || c.d.now().Sub(t) > markerMaxAge {
+		if c.d.clearMarker != nil {
+			c.d.clearMarker()
+		}
+		return specsFile{}, false
+	}
+	var have []paneSpec
+	if countPanes(list) > 0 {
+		have = c.d.buildSpecs(list)
+	}
+	rest := missingSpecs(m.Specs, have)
+	if len(rest) == 0 {
+		if c.d.clearMarker != nil {
+			c.d.clearMarker()
+		}
+		return specsFile{}, false
+	}
+	log.Printf("restore: a restauração anterior não terminou; recriando os %d terminais que faltam", len(rest))
+	lifeLog(fmt.Sprintf("restauração anterior interrompida; recriando os %d terminais que faltam", len(rest)))
+	m.Specs = rest
+	return m, true
+}
+
+// specKey: o que identifica um terminal da receita entre dois hosts.
+func specKey(s paneSpec) string {
+	cwd := strings.ToLower(strings.TrimRight(strings.ReplaceAll(s.Cwd, `\`, "/"), "/"))
+	tool := ""
+	if s.Tool != nil {
+		tool = s.Tool.Kind + ":" + s.Tool.ID
+	}
+	return s.Kind + "|" + strings.ToLower(s.Distro) + "|" + cwd + "|" + tool
+}
+
+// missingSpecs: os da receita que ainda não têm um terminal igual (contando repetidos).
+func missingSpecs(want, have []paneSpec) []paneSpec {
+	count := map[string]int{}
+	for _, h := range have {
+		count[specKey(h)]++
+	}
+	var out []paneSpec
+	for _, w := range want {
+		k := specKey(w)
+		if count[k] > 0 {
+			count[k]--
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
 }
 
 // waitIdle espera as goroutines de restauração (testes).

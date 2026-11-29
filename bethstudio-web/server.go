@@ -125,6 +125,15 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveTempClean(w, r, remoteKey)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/api/debug/pprof/") {
+		// perfil de CPU e memória do próprio Studio (só no PC, com o token)
+		if remoteKey != "" {
+			http.NotFound(w, r)
+			return
+		}
+		servePprof(w, r)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/api/db/") {
 		s.serveDB(w, r)
 		return

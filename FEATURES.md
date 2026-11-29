@@ -206,6 +206,18 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   user folder, Downloads, Desktop, Documents, Temp) are refused. Windows
   only shows the exclusion list to an administrator, so the Studio keeps
   the ones it added and offers **Remover** for each.
+- 🟢 **Aviso de processos demais** (Atualizado 2026-11-29). When Windows has
+  550 processes or 100 consoles (conhost + OpenConsole), a tray notification
+  says so, at most once an hour. On 2026-11-29, at 676 processes and 95
+  conhost, programs started failing (0xc0000142), the host died and the PC
+  froze.
+- 🟢 **Restauração que continua depois de interrompida** (Atualizado 2026-11-29).
+  While the Studio recreates terminals after a host crash, the recipe being
+  restored is kept in `restore-pending-recipe.json` (removed when it ends)
+  and the previous recipe is copied to `pane-specs.before-restore.json`. A
+  Studio that starts while that file exists (less than 2 h old) recreates
+  only the terminals still missing, instead of saving the partial host as the
+  new recipe.
 - 🟢 **Consumo alto de CPU** (Atualizado 2026-11-29). Every 15 s the Studio
   measures the CPU of each Windows process and of each process in the WSL
   distros already running. One that stays above the limit (default 1 core

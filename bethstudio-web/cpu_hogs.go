@@ -319,6 +319,12 @@ func (h *hub) feedCPUHogs(win []apNode, winOK bool, linux map[string][]apNode, p
 		return
 	}
 	now := time.Now()
+	if winOK {
+		if title, text, ok := tooManyProcs.check(win, now); ok {
+			trayBalloon(title, text)
+			lifeLog("processos: " + text)
+		}
+	}
 	var fresh []CPUHog
 	if winOK {
 		fresh = append(fresh, cpuHogs.update("windows", "", win, now, cfg, pane)...)
@@ -404,4 +410,44 @@ func (s *server) serveCPUHogs(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.publishCPUHogs(withTitles(cpuHogs.list(), s.hub.paneTitles()))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// --- processos demais ---------------------------------------------------------
+//
+// Em 2026-11-29 o PC tinha 676 processos, 95 conhost e 27 OpenConsole; o
+// Windows ficou sem memória para janelas de console (programas falhando com
+// 0xc0000142), o host morreu e depois o PC travou. O aviso vem antes disso.
+
+const (
+	procsWarn    = 550 // processos no Windows
+	consolesWarn = 100 // conhost + OpenConsole
+)
+
+type procCountWatch struct {
+	mu   sync.Mutex
+	last time.Time
+}
+
+var tooManyProcs = &procCountWatch{}
+
+// check: avisa no máximo uma vez por hora enquanto passar do limite.
+func (w *procCountWatch) check(win []apNode, now time.Time) (title, text string, ok bool) {
+	consoles := 0
+	for _, n := range win {
+		if n.Name == "conhost" || n.Name == "openconsole" {
+			consoles++
+		}
+	}
+	if len(win) < procsWarn && consoles < consolesWarn {
+		return "", "", false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.last.IsZero() && now.Sub(w.last) < time.Hour {
+		return "", "", false
+	}
+	w.last = now
+	return "Processos demais abertos",
+		fmt.Sprintf("%d processos e %d consoles abertos. Perto disso o Windows começa a falhar e pode travar. Feche terminais parados e veja no Beth Studio os processos deixados pelos agentes.", len(win), consoles),
+		true
 }

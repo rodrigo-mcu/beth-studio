@@ -64,7 +64,7 @@ func remoteBlocked(sub, method string) bool {
 		return true
 	}
 	// Exclusões do antivírus deste PC (pede UAC no PC): nunca pelo Studio remoto.
-	if strings.HasPrefix(sub, "/api/perf/") {
+	if strings.HasPrefix(sub, "/api/perf/") || strings.HasPrefix(sub, "/api/debug/") {
 		return true
 	}
 	// GET /api/about lista os arquivos; POST abre o Explorer no PC.

@@ -97,7 +97,8 @@ export function CpuHogsBell({ conn, items }: { conn: Connection; items: CpuHog[]
                         · {hogWhere(h)} · PID {h.pid} · {coresText(h.cpu)} {runningFor(h.since)} · {memText(h.mem)}
                       </span>
                     </span>
-                    {h.side === "windows" && (
+                    {h.name.startsWith("bethstudio") && <span className="text-[12px] text-text-2">é o próprio Beth Studio</span>}
+                    {h.side === "windows" && !h.name.startsWith("bethstudio") && (
                       <button
                         className={BTN_KILL}
                         disabled={working === h.id}
