@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- Old program copies no longer pile up in the install folder. An update with the Studio open renames the program in use to `<name>.<n>.running`; the setup now deletes the earlier copies that are no longer in use, and Beth Studio deletes them (and `bethstudio*.exe.old`) at start and every 30 minutes. A copy still in use stays until the next round (patch 0209).
+
 ## [0.4.1] - 2026-11-24
 
 Studio update only (the host is unchanged; no need to restart it).

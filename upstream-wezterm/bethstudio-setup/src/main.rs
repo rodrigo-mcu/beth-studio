@@ -575,6 +575,9 @@ fn place_extracted(tmp: &Path, out: &Path) -> Result<bool> {
         return Ok(true);
     }
 
+    // Patch 0209: drop earlier asides of this file that are no longer in
+    // use, so the copies do not pile up. One still running stays.
+    remove_stale_asides(out, &name);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -594,6 +597,41 @@ fn place_extracted(tmp: &Path, out: &Path) -> Result<bool> {
         return Err(err).with_context(|| format!("mover {}", out.display()));
     }
     Ok(false)
+}
+
+/// True for `{name}.<digits>.running` (case-insensitive), the exact name
+/// `place_extracted` gives a file it renames aside.
+fn is_stale_aside(file: &str, name: &str) -> bool {
+    let file = file.to_ascii_lowercase();
+    let Some(rest) = file.strip_prefix(name).and_then(|r| r.strip_prefix('.')) else {
+        return false;
+    };
+    let Some(digits) = rest.strip_suffix(".running") else {
+        return false;
+    };
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Delete `{name}.<digits>.running` next to `out`. A copy still in use
+/// cannot be deleted on Windows; that error is ignored.
+fn remove_stale_asides(out: &Path, name: &str) {
+    let Some(dir) = out.parent() else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if !kind.is_file() {
+            continue;
+        }
+        if let Some(file) = entry.file_name().to_str() {
+            if is_stale_aside(file, name) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
 }
 
 const HOST_TIED: &[&str] = &["bethstudio-host.exe", "OpenConsole.exe", "conpty.dll"];
@@ -1769,5 +1807,55 @@ mod ui {
     }
     pub fn error(msg: &str) {
         eprintln!("{msg}");
+    }
+}
+
+#[cfg(test)]
+mod aside_tests {
+    use super::*;
+
+    #[test]
+    fn stale_aside_names() {
+        let name = "bethstudio-web.exe";
+        assert!(is_stale_aside("bethstudio-web.exe.17959.running", name));
+        assert!(is_stale_aside("BethStudio-Web.exe.1.running", name));
+        assert!(!is_stale_aside("bethstudio-web.exe", name));
+        assert!(!is_stale_aside("bethstudio-web.exe..running", name));
+        assert!(!is_stale_aside("bethstudio-web.exe.12a.running", name));
+        assert!(!is_stale_aside("bethstudio-web.exe.12.running.txt", name));
+        assert!(!is_stale_aside("bethstudio.exe.12.running", name));
+        assert!(!is_stale_aside("bethstudio-web.exe.bak", name));
+    }
+
+    #[test]
+    fn removes_only_asides_of_that_file() {
+        let dir = std::env::temp_dir().join(format!("bethstudio-aside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for f in [
+            "bethstudio-web.exe",
+            "bethstudio-web.exe.1.running",
+            "bethstudio-web.exe.2.running",
+            "bethstudio.exe.3.running",
+            "bethstudio-web.exe.bak",
+        ] {
+            fs::write(dir.join(f), b"x").unwrap();
+        }
+        remove_stale_asides(&dir.join("bethstudio-web.exe"), "bethstudio-web.exe");
+        let mut left: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(
+            left,
+            [
+                "bethstudio-web.exe",
+                "bethstudio-web.exe.bak",
+                "bethstudio.exe.3.running"
+            ]
+        );
     }
 }

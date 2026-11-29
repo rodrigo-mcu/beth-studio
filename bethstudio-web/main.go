@@ -190,6 +190,7 @@ func main() {
 	// Ponte de agentes (ponte.go): publica <dados>\ponte.json se estiver ligada.
 	ponteSetAddr(dataDir(), base, token)
 	startTempClean()
+	startStaleCopiesClean() // stale_copies.go: *.running / *.exe.old da instalação
 	defer ponteUnpublish()
 	fmt.Fprintln(os.Stdout, url)
 
