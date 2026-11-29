@@ -63,10 +63,9 @@ func TestDefenderFoldersAddRemove(t *testing.T) {
 	if l := settings.defenderFolders(); len(l) != 1 || l[0] != proj {
 		t.Fatalf("lista: %v", l)
 	}
-	// remover só o que o Studio adicionou
-	other := t.TempDir()
-	if code, _ := perfCall(s, http.MethodPost, "/api/perf/defender/folders", "", `{"confirm":true,"remove":true,"paths":[`+jsonQuote(other)+`]}`); code != http.StatusBadRequest {
-		t.Fatalf("remover alheia: %d", code)
+	// remover: qualquer caminho completo (só aumenta a proteção); relativo não
+	if code, _ := perfCall(s, http.MethodPost, "/api/perf/defender/folders", "", `{"confirm":true,"remove":true,"paths":["relativa"]}`); code != http.StatusBadRequest {
+		t.Fatalf("remover relativa: %d", code)
 	}
 	if code, _ := perfCall(s, http.MethodPost, "/api/perf/defender/folders", "", `{"confirm":true,"remove":true,"paths":[`+jsonQuote(proj)+`]}`); code != http.StatusOK {
 		t.Fatalf("remover: %d", code)
@@ -88,3 +87,10 @@ func TestDefenderFoldersAddRemove(t *testing.T) {
 }
 
 func jsonQuote(s string) string { return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"` }
+
+func TestParseDefenderLog(t *testing.T) {
+	got := parseDefenderLog("A|C:\\a\r\nA|C:\\b\nR|C:\\A\nA|C:\\c\nlixo\n")
+	if len(got) != 2 || got[0] != `C:\b` || got[1] != `C:\c` {
+		t.Fatalf("got %v", got)
+	}
+}

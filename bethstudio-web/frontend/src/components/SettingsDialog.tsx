@@ -15,6 +15,7 @@ import {
   Mic,
   Monitor,
   PanelLeft,
+  ShieldCheck,
   Settings,
   Smartphone,
   TerminalSquare,
@@ -41,6 +42,7 @@ import { VpsInstallWizard } from "./VpsInstallWizard";
 import { RemoteStudioSection } from "./RemoteStudioSection";
 import { UpdateSection } from "./UpdateSection";
 import { PerformanceSection } from "./PerformanceSection";
+import { AntivirusSection } from "./AntivirusSection";
 import { TempCleanSection } from "./TempCleanSection";
 import { PonteSection } from "./PonteSection";
 import { LaunchersSection } from "./LaunchersSection";
@@ -71,6 +73,7 @@ export type SettingsSection =
   | "ponte"
   | "retomar"
   | "temp"
+  | "antivirus"
   | "banco"
   | "uso"
   | "barra"
@@ -120,6 +123,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { id: "terminais", label: "Terminais", icon: <TerminalSquare size={14} /> },
       { id: "retomar", label: "Sessões e processos", icon: <History size={14} /> },
       { id: "temp", label: "Arquivos temporários", icon: <Eraser size={14} /> },
+      { id: "antivirus", label: "Antivírus", icon: <ShieldCheck size={14} />, macHide: true },
     ],
   },
   {
@@ -153,6 +157,7 @@ const PAGE_TITLE: Record<SettingsSection, { title: string; subtitle?: string }> 
   provedores: { title: "Provedores de IA", subtitle: "Chaves e contas usadas pelo Studio." },
   ponte: { title: "Ponte de agentes", subtitle: "Como o Studio fala com os agentes neste PC." },
   retomar: { title: "Sessões e processos", subtitle: "Retomar o que ficou aberto depois de uma queda." },
+  antivirus: { title: "Antivírus", subtitle: "Pastas que o Windows Defender deixa de examinar, para o PC não ficar lento." },
   temp: { title: "Arquivos temporários", subtitle: "Limpeza automática de colagens e ditados." },
   banco: { title: "Banco de dados", subtitle: "Assistente e opções das conexões." },
   uso: { title: "Uso e custos", subtitle: "Histórico e gasto das chamadas de IA." },
@@ -302,6 +307,14 @@ export function SettingsDialog(p: Props) {
                 <SettingsPage title={page.title} subtitle={page.subtitle}>
                   <AgentResumeSection conn={p.conn} onMessage={p.onMessage} />
                   <CpuHogsSection conn={p.conn} onMessage={p.onMessage} />
+                </SettingsPage>
+              ))}
+            {sec === "antivirus" &&
+              (isRemote() ? (
+                remoteOnly("O antivírus se configura só no Studio do PC.")
+              ) : (
+                <SettingsPage title={page.title} subtitle={page.subtitle}>
+                  <AntivirusSection conn={p.conn} onMessage={p.onMessage} />
                 </SettingsPage>
               ))}
             {sec === "temp" &&

@@ -186,8 +186,14 @@ and users can add their own entries in `%APPDATA%\bethstudio\shells.json`
   elevated shell. Not on the phone or the remote Studio. Not yet tested by
   hand with UAC.
 - 🟢 **Pastas de trabalho fora do exame do Defender** (Atualizado 2026-11-29).
-  Configurações → Desempenho lists the folders the terminals work in (for
-  example `C:\mcuepo`) and the build caches of Go, npm, pnpm and Rust;
+  Own page, Configurações → **Antivírus**: one list with the Studio's folders,
+  the project folders and build caches, and any folder picked with
+  **Adicionar pasta…**, each with a switch showing whether it is excluded now
+  (read from the Defender event log, event 5007, which needs no admin).
+  **Aplicar** asks UAC once for what goes out and once for what comes back.
+  It lists the folders the terminals work in (for
+  example `C:\mcu
+epo`) and the build caches of Go, npm, pnpm and Rust;
   tick them, or pick another folder, and one UAC adds them all to the
   Defender exclusions (checked after, as for the Studio's own folders).
   Folders that are too broad (a whole drive, Windows, Program Files, the

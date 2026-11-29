@@ -67,3 +67,20 @@ func runDefenderElevated(ctx context.Context, inner string) (int, error) {
 func openWindowsSecurity() error {
 	return exec.Command("cmd", "/c", "start", "", "windowsdefender://threatsettings").Start()
 }
+
+// defenderLogScript: cada mudança de exclusão de pasta no log do Defender (evento
+// 5007, legível sem administrador), da mais velha para a mais nova:
+// "A|<pasta>" adicionada, "R|<pasta>" removida.
+const defenderLogScript = `Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -FilterXPath '*[System[EventID=5007]]' -ErrorAction SilentlyContinue | Sort-Object TimeCreated | ForEach-Object { foreach ($l in ($_.Message -split "` + "`" + `n")) { if ($l -match 'Exclusions\\Paths\\(.+?) = 0x0') { $p = $matches[1]; if ($l -match '(?i)(antigo|old value|ancienne|anterior)') { "R|$p" } else { "A|$p" } } } }`
+
+// defenderLogExclusions: as pastas que o log mostra como excluídas agora (o
+// Windows só mostra a lista a um administrador). ok=false se não deu para ler.
+func defenderLogExclusions() ([]string, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, err := psCommand(ctx, defenderLogScript).Output()
+	if err != nil {
+		return nil, false
+	}
+	return parseDefenderLog(string(out)), true
+}

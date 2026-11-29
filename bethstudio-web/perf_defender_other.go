@@ -14,3 +14,5 @@ func runDefenderElevated(context.Context, string) (int, error) {
 }
 
 func openWindowsSecurity() error { return errors.New("só no Windows") }
+
+func defenderLogExclusions() ([]string, bool) { return nil, false }

@@ -36,6 +36,9 @@ func newPerfFake(t *testing.T) (*perfFake, string, string) {
 	perfExecutable = func() (string, error) { return filepath.Join(exeDir, "bethstudio-web.exe"), nil }
 	perfDataDir = func() string { return data }
 	perfOpenSecurity = func() error { f.opened++; return nil }
+	pl := perfDefenderLog
+	perfDefenderLog = func() ([]string, bool) { return nil, true }
+	t.Cleanup(func() { perfDefenderLog = pl })
 	t.Cleanup(func() { perfAntivirus, perfElevate, perfExecutable, perfDataDir, perfOpenSecurity = pa, pe, pd, pf, po })
 	return f, exeDir, data
 }

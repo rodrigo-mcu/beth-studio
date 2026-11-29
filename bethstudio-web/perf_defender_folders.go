@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -122,6 +123,14 @@ func workFolderSuggestions(panes []PaneLite, added []string) []workFolder {
 			return
 		}
 		v, err := validWorkFolder(p)
+		if err != nil {
+			// já excluída por fora (ex. pela Segurança do Windows): aparece para poder remover
+			for _, a := range added {
+				if sameFolder(a, p) {
+					v, err = filepath.Clean(p), nil
+				}
+			}
+		}
 		if err != nil || seen[strings.ToLower(v)] {
 			return
 		}
@@ -133,6 +142,9 @@ func workFolderSuggestions(panes []PaneLite, added []string) []workFolder {
 			}
 		}
 		out = append(out, w)
+	}
+	for _, d := range defenderPaths() {
+		add(d.Label, d.Path)
 	}
 	roots := map[string]bool{}
 	for _, pn := range panes {
@@ -164,7 +176,7 @@ func workFolderSuggestions(panes []PaneLite, added []string) []workFolder {
 		add("Pacotes do pnpm", filepath.Join(local, "pnpm", "store"))
 	}
 	for _, a := range added {
-		add("Adicionada por você", a)
+		add("Outra pasta excluída", a)
 	}
 	return out
 }
@@ -195,18 +207,12 @@ func (s *server) servePerfDefenderFolders(w http.ResponseWriter, r *http.Request
 	var paths []string
 	for _, p := range body.Paths {
 		if body.Remove {
-			// remover: só o que o Studio adicionou
-			ok := false
-			for _, a := range settings.defenderFolders() {
-				if sameFolder(a, p) {
-					ok = true
-					paths = append(paths, a)
-				}
-			}
-			if !ok {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": p + " não foi adicionada pelo Beth Studio. Nada foi alterado."})
+			// remover: qualquer pasta com caminho completo (tirar uma exclusão só aumenta a proteção)
+			if !filepath.IsAbs(p) || strings.ContainsAny(p, "\r\n'") {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "caminho inválido. Nada foi alterado."})
 				return
 			}
+			paths = append(paths, filepath.Clean(p))
 			continue
 		}
 		v, err := validWorkFolder(p)
@@ -264,6 +270,77 @@ func (s *server) servePerfDefenderFolders(w http.ResponseWriter, r *http.Request
 		msg = "Pronto: o Defender não examina mais essas pastas em tempo real."
 	}
 	_ = settings.setDefenderFolders(list)
+	excludedNow(true)
 	lifeLog("defender: " + map[bool]string{true: "removidas", false: "adicionadas"}[body.Remove] + " exclusões de pasta: " + strings.Join(paths, "; "))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": msg})
 }
+
+// parseDefenderLog: linhas "A|pasta" / "R|pasta" em ordem -> pastas excluídas.
+func parseDefenderLog(out string) []string {
+	state := map[string]string{} // minúsculas -> como veio
+	order := []string{}
+	for _, l := range strings.Split(strings.ReplaceAll(out, "\r", ""), "\n") {
+		l = strings.TrimSpace(l)
+		if len(l) < 3 || l[1] != '|' {
+			continue
+		}
+		p := strings.TrimSpace(l[2:])
+		k := strings.ToLower(filepath.Clean(p))
+		switch l[0] {
+		case 'A':
+			if _, ok := state[k]; !ok {
+				order = append(order, k)
+			}
+			state[k] = p
+		case 'R':
+			delete(state, k)
+		}
+	}
+	var res []string
+	for _, k := range order {
+		if p, ok := state[k]; ok {
+			res = append(res, p)
+		}
+	}
+	return res
+}
+
+var defenderLogCache struct {
+	sync.Mutex
+	at   time.Time
+	list []string
+	ok   bool
+}
+
+// excludedNow: o que o log do Defender mostra (cache de 15 s) somado ao que o
+// Studio adicionou.
+func excludedNow(fresh bool) []string {
+	defenderLogCache.Lock()
+	if fresh || time.Since(defenderLogCache.at) > 15*time.Second {
+		defenderLogCache.list, defenderLogCache.ok = perfDefenderLog()
+		defenderLogCache.at = time.Now()
+	}
+	list := append([]string(nil), defenderLogCache.list...)
+	ok := defenderLogCache.ok
+	defenderLogCache.Unlock()
+	if !ok {
+		list = nil
+	}
+	for _, a := range settings.defenderFolders() {
+		dup := false
+		for _, x := range list {
+			if sameFolder(a, x) {
+				dup = true
+			}
+		}
+		if !dup && ok {
+			continue // o log é a fonte: se ele não mostra, alguém tirou por fora
+		}
+		if !dup {
+			list = append(list, a)
+		}
+	}
+	return list
+}
+
+var perfDefenderLog = defenderLogExclusions

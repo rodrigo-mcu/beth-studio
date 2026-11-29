@@ -141,7 +141,7 @@ func (s *server) servePerfDefender(w http.ResponseWriter, r *http.Request, remot
 		if s.hub != nil {
 			panes = s.hub.sysmonPanes()
 		}
-		v.Work = workFolderSuggestions(panes, settings.defenderFolders())
+		v.Work = workFolderSuggestions(panes, excludedNow(r.URL.Query().Get("fresh") == "1"))
 		writeJSON(w, http.StatusOK, v)
 	case "/api/perf/defender/apply", "/api/perf/defender/remove":
 		s.servePerfDefenderChange(w, r, remoteKey, r.URL.Path == "/api/perf/defender/remove")
