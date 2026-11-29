@@ -148,9 +148,17 @@ function useWebLayout(settings: SettingsEvent | null, panes: PaneInfo[] | null, 
 
   const lastSaved = useRef(""); // resumo do último layout gravado (registro de diagnóstico)
   const loadLogged = useRef(false);
+  const serverJSON = useRef(""); // a organização que o servidor tem agora
+  serverJSON.current = settings?.layout ? JSON.stringify(settings.layout) : "";
   const save = useCallback(
     (l: L.Layout) => {
-      const sum = L.layoutSummary(L.stripPlaceholders(l));
+      const body = L.stripPlaceholders(l);
+      // igual ao que o servidor já tem: nada a gravar
+      if (serverJSON.current && JSON.stringify(body) === serverJSON.current) {
+        localOnly.current = false;
+        return;
+      }
+      const sum = L.layoutSummary(body);
       if (sum !== lastSaved.current) {
         lastSaved.current = sum;
         logLayout(conn, `gravado: ${sum}`);
@@ -158,7 +166,7 @@ function useWebLayout(settings: SettingsEvent | null, panes: PaneInfo[] | null, 
       localOnly.current = false;
       pending.current++;
       conn
-        .api<SettingsEvent>("/api/layout", { layout: L.stripPlaceholders(l) })
+        .api<SettingsEvent>("/api/layout", { layout: body })
         .then((s) => {
           pending.current--;
           if (pending.current === 0) conn.setSettings(s);
@@ -1603,7 +1611,7 @@ export function App() {
                 return info ? paneIdentity({ title: info.title, kind_label: info.kind_label, tool: info.tool, agent: info.agent_name, stored: L.leaves(t.root).find((l) => l.leaf.pane === p)?.leaf.tool, screen: paneTools[p] ?? conn.lastScreenText(p) }, paneLabel(info)).name : undefined;
               }, focus[t.id] ?? null)}
               paneScreen={(pane) => paneTools[pane] ?? conn.lastScreenText(pane)}
-              onTool={(tabId, tool) => commit(L.setTabTool(layout, tabId, tool))}
+              onTool={(tabId, tool) => commit(L.setTabTool(getLayout() ?? layout, tabId, tool))}
               tabIdentity={(t) => {
                 const ls = L.leaves(t.root).filter((l) => !l.leaf.gone);
                 const pick = ls.find((l) => l.leaf.pane === focus[t.id]) ?? ls[0];

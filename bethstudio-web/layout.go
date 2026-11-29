@@ -27,6 +27,10 @@ type LayoutNode struct {
 	Title    string        `json:"title,omitempty"`
 	Cwd      string        `json:"cwd,omitempty"`
 	HostID   string        `json:"host_id,omitempty"`
+	// Tool: o programa reconhecido no terminal (claude, codex…), para o ícone
+	// da aba. Sem ele aqui o Go o descartava, a aba carimbava de novo e a
+	// organização era regravada sem parar (2026-11-29).
+	Tool     string        `json:"tool,omitempty"`
 	Dir      string        `json:"dir,omitempty"` // row | col
 	Sizes    []float64     `json:"sizes,omitempty"`
 	Children []*LayoutNode `json:"children,omitempty"`
@@ -40,6 +44,8 @@ type LayoutTab struct {
 	// terminais dela estao encerrados (some 14 dias depois).
 	ClosedAt  string `json:"closed_at,omitempty"`
 	GoneSince string `json:"gone_since,omitempty"`
+	// FilesOpen: a pasta da aba aberta (layout.ts setTabFilesOpen).
+	FilesOpen bool `json:"files_open,omitempty"`
 }
 
 type WebLayout struct {
@@ -91,7 +97,7 @@ func sanitizeLayout(in *WebLayout) (*WebLayout, error) {
 				seenPane[n.Pane] = true
 			}
 			leavesTotal++
-			return &LayoutNode{Type: "leaf", Pane: n.Pane, Gone: n.Gone, Title: clip(n.Title, 300), Cwd: clip(n.Cwd, 1000), HostID: clip(n.HostID, 80)}
+			return &LayoutNode{Type: "leaf", Pane: n.Pane, Gone: n.Gone, Title: clip(n.Title, 300), Cwd: clip(n.Cwd, 1000), HostID: clip(n.HostID, 80), Tool: cleanTool(n.Tool)}
 		case "split":
 			if n.Dir != "row" && n.Dir != "col" {
 				return nil
@@ -139,7 +145,7 @@ func sanitizeLayout(in *WebLayout) (*WebLayout, error) {
 		seenTab[t.ID] = true
 		// Nome vazio = a aba acompanha o titulo do terminal (a UI decide).
 		name := clip(strings.TrimSpace(t.Name), 60)
-		out.Tabs = append(out.Tabs, LayoutTab{ID: t.ID, Name: name, Root: node(t.Root, 0)})
+		out.Tabs = append(out.Tabs, LayoutTab{ID: t.ID, Name: name, Root: node(t.Root, 0), FilesOpen: t.FilesOpen})
 	}
 	if len(out.Tabs) == 0 {
 		return nil, errors.New("layout sem abas válidas")
@@ -169,6 +175,19 @@ func sanitizeLayout(in *WebLayout) (*WebLayout, error) {
 		}
 	}
 	return out, nil
+}
+
+// cleanTool: nome curto de ferramenta (letras minúsculas, números, - e _); o resto vira "".
+func cleanTool(s string) string {
+	if len(s) > 32 {
+		return ""
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return ""
+		}
+	}
+	return s
 }
 
 func normSizes(s []float64) []float64 {

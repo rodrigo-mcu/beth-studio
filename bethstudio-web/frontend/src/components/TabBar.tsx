@@ -168,6 +168,20 @@ export function TabBar({
     window.addEventListener("mousedown", close);
     return () => window.removeEventListener("mousedown", close);
   }, [moreOpen]);
+  // Carimba o programa reconhecido (claude, codex…) na aba, para o ícone ao
+  // reabrir. Fora do render e uma vez por aba e programa: chamado no render,
+  // cada resposta do servidor sem o carimbo disparava outra gravação, várias
+  // vezes por segundo (2026-11-29).
+  const stamped = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!onTool) return;
+    for (const t of layout.tabs) {
+      const tool = tabIdentity?.(t)?.tool;
+      if (!tool || stamped.current.get(t.id) === tool) continue;
+      stamped.current.set(t.id, tool);
+      if (leaves(t.root).map((l) => l.leaf.tool).find((s) => s) !== tool) onTool(t.id, tool);
+    }
+  });
 
   const acts: StudioAction[] = hideActions ? [] : buildStudioActions({ onSearch, onGeneral, onTaskManager, onDatabase, onTools, onNewFile, onSpeak });
   // o que fica fixo: icone, recolher, minimo das abas, "Nova aba", area de arraste, LED, botoes da janela
@@ -297,8 +311,6 @@ export function TabBar({
             >
               {(() => {
                 const id = tabIdentity?.(t);
-                const stored = leaves(t.root).map((l) => l.leaf.tool).find((s) => s);
-                if (id?.tool && id.tool !== stored) onTool?.(t.id, id.tool);
                 const name = tabLabel(t.name, id, tabTitle(t, i));
                 return (
                   <>

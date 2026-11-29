@@ -754,9 +754,23 @@ func (st *settingsStore) setLayout(in *WebLayout) (SettingsSnapshot, error) {
 			resolveLeaves(l, st.live, st.hostID(), &refreshed)
 			dropEndedOpenTabs(l)
 		}
+		// Igual ao que já está gravado: não regrava o arquivo (defesa contra
+		// uma interface que manda a mesma organização em laço, 2026-11-29).
+		if sameLayout(st.s.Layout, l) {
+			return nil
+		}
 		st.s.Layout = l
 		return st.saveLocked()
 	})
+}
+
+func sameLayout(a, b *WebLayout) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	ja, err1 := json.Marshal(a)
+	jb, err2 := json.Marshal(b)
+	return err1 == nil && err2 == nil && bytes.Equal(ja, jb)
 }
 
 // legacyUIMode: modos gravados por versoes anteriores tinham um prefixo

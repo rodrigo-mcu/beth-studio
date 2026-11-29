@@ -264,3 +264,50 @@ func TestSidebarEditorMode(t *testing.T) {
 		t.Fatal("invalid editor mode accepted")
 	}
 }
+
+// O carimbo do programa e a pasta aberta voltam do servidor; sem isso a aba
+// carimbava de novo a cada resposta e a organização era regravada em laço.
+func TestLayoutKeepsToolAndFilesOpen(t *testing.T) {
+	l, err := sanitizeLayout(mustLayout(t, `{"active":"a","tabs":[{"id":"a","name":"A","files_open":true,"root":{"type":"leaf","pane":1,"tool":"claude"}},{"id":"b","name":"B","root":{"type":"leaf","pane":2,"tool":"rm -rf /"}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Tabs[0].Root.Tool != "claude" || !l.Tabs[0].FilesOpen {
+		t.Fatalf("aba A = %+v / %+v", l.Tabs[0], l.Tabs[0].Root)
+	}
+	if l.Tabs[1].Root.Tool != "" || l.Tabs[1].FilesOpen {
+		t.Fatalf("ferramenta inválida passou: %+v", l.Tabs[1].Root)
+	}
+}
+
+// A mesma organização outra vez não regrava o arquivo.
+func TestSetLayoutSameLayoutDoesNotRewrite(t *testing.T) {
+	dir := t.TempDir()
+	st := &settingsStore{}
+	st.load(dir)
+	js := `{"active":"a","tabs":[{"id":"a","name":"A","root":{"type":"leaf","pane":1,"tool":"claude"}}]}`
+	if _, err := st.setLayout(mustLayout(t, js)); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, webSettingsFile)
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.setLayout(mustLayout(t, js)); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.ModTime().After(old.Add(time.Minute)) {
+		t.Fatal("a mesma organização regravou o arquivo")
+	}
+	if _, err := st.setLayout(mustLayout(t, `{"active":"a","tabs":[{"id":"a","name":"Outra","root":{"type":"leaf","pane":1}}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(path); !fi.ModTime().After(old.Add(time.Minute)) {
+		t.Fatal("a organização nova não foi gravada")
+	}
+}
