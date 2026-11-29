@@ -30,6 +30,11 @@ interface PonteView {
   tool_path: string;
   distros: string[];
   commands: { windows: string; wsl: string; windows_push: string; wsl_push: string };
+  /** agentes do WSL pelo servidor Linux (ponte_wsl_listen.go) */
+  wsl_linux?: boolean;
+  wsl_linux_path?: string;
+  wsl_url?: string;
+  wsl_error?: string;
 }
 
 interface SetupResult {
@@ -313,6 +318,10 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
             )}
           </div>
 
+          {view.distros.length > 0 && view.wsl_linux_path && (
+            <WSLLinuxCard conn={conn} view={view} distro={distro || view.distros[0]} onDone={load} />
+          )}
+
           <div>
             <SettingsSectionLabel>2. Abra o Claude nos dois lados</SettingsSectionLabel>
             <SettingsHint>
@@ -398,6 +407,63 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
           </details>
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * Agentes do WSL pela ponte Linux: um servidor MCP Linux fala com o Studio
+ * pela placa do WSL, sem um bethstudio-tool.exe do Windows (e o console e o
+ * wslhost dele) por agente. Precisa de uma regra de entrada no firewall.
+ */
+function WSLLinuxCard({ conn, view, distro, onDone }: { conn: Connection; view: PonteView; distro: string; onDone: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const act = (action: string) => {
+    setBusy(action);
+    setMsg(null);
+    conn
+      .api<{ ok: boolean; message: string }>("/api/ponte/wsl-linux", { action, distro })
+      .then((r) => setMsg({ ok: r.ok, text: r.message }))
+      .catch((e: Error) => setMsg({ ok: false, text: e.message }))
+      .finally(() => {
+        setBusy(null);
+        onDone();
+      });
+  };
+  return (
+    <div className="space-y-2">
+      <SettingsSectionLabel>Agentes do WSL pelo Linux (menos processos no Windows)</SettingsSectionLabel>
+      <SettingsHint>
+        Hoje cada Claude do WSL roda a ponte como programa do Windows, e cada um leva um processo, um console e um <code>wslhost</code> a mais no Windows. Ligando
+        aqui, a ponte do WSL roda dentro do Linux e fala com o Studio pela placa de rede do WSL (porta 47920, só a rede do WSL, com o token do Studio). Precisa de
+        uma regra no firewall do Windows, criada uma vez com permissão de administrador. Vale para as sessões abertas depois de ligar.
+      </SettingsHint>
+      <SettingsGroup>
+        <SettingsRow
+          label={view.wsl_linux ? "Ligado" : "Desligado"}
+          hint={view.wsl_error ? <span className="text-status-err">{view.wsl_error}</span> : view.wsl_url ? `Ouvindo em ${view.wsl_url}` : undefined}
+        >
+          <div className="flex flex-wrap gap-2">
+            <SettingsBtn disabled={!!busy} onClick={() => act("firewall")}>
+              {busy === "firewall" ? "Aguardando o Windows…" : "Liberar no firewall"}
+            </SettingsBtn>
+            <SettingsBtn disabled={!!busy} onClick={() => act("check")}>
+              {busy === "check" ? "Testando…" : "Testar"}
+            </SettingsBtn>
+            {view.wsl_linux ? (
+              <SettingsBtn disabled={!!busy} onClick={() => act("off")}>
+                Desligar
+              </SettingsBtn>
+            ) : (
+              <SettingsBtn tone="accent" disabled={!!busy} onClick={() => act("on")}>
+                {busy === "on" ? "Ligando…" : "Ligar"}
+              </SettingsBtn>
+            )}
+          </div>
+        </SettingsRow>
+      </SettingsGroup>
+      {msg && <p className={cn("text-[12px]", msg.ok ? "text-status-ok" : "text-status-err")}>{msg.text}</p>}
     </div>
   );
 }

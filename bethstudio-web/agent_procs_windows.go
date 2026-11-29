@@ -199,6 +199,14 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 		}
 		return 0, false
 	})
+	if werr == nil {
+		var st SysStat
+		readMemory(&st)
+		if title, text, ok := lowMemory.check(st.CommitUsed, st.CommitLimit, winByPID, now); ok {
+			trayBalloon(title, text)
+			lifeLog("memória: " + text)
+		}
+	}
 
 	cfg := settings.agentProcs()
 	if cfg.Off || now.Sub(*lastMonitor) < apEvery-time.Second {

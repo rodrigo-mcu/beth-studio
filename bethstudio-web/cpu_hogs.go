@@ -587,3 +587,71 @@ func upperFirst(s string) string {
 	r := []rune(s)
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
+
+// --- memória comprometida quase no fim ------------------------------------------
+//
+// Em 2026-11-29 a memória comprometida (RAM + arquivo de paginação, 80 GB)
+// ficou no limite das 15:24 às 16:10: o host do Studio morreu e depois o PC
+// travou, com RAM física sobrando. O WSL (vmmem) segurava 28 GB e o resto
+// estava espalhado por 676 processos. O aviso diz quem mais usa.
+
+const memWarnPct = 85
+
+type memWatch struct {
+	mu   sync.Mutex
+	last time.Time
+}
+
+var lowMemory = &memWatch{}
+
+// memTop: os programas com mais memória privada (commit), somados por nome.
+func memTop(procs map[int]*procInfo, n int) []string {
+	type agg struct {
+		name  string
+		bytes uint64
+		count int
+	}
+	by := map[string]*agg{}
+	for _, p := range procs {
+		k := strings.ToLower(p.Name)
+		a := by[k]
+		if a == nil {
+			a = &agg{name: p.Name}
+			by[k] = a
+		}
+		a.bytes += p.Private
+		a.count++
+	}
+	list := make([]*agg, 0, len(by))
+	for _, a := range by {
+		list = append(list, a)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].bytes > list[j].bytes })
+	var out []string
+	for i := 0; i < len(list) && i < n; i++ {
+		a := list[i]
+		s := fmt.Sprintf("%s %.1f GB", a.name, float64(a.bytes)/(1<<30))
+		if a.count > 1 {
+			s = fmt.Sprintf("%s (%d) %.1f GB", a.name, a.count, float64(a.bytes)/(1<<30))
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// check: avisa (no máximo a cada 30 min) quando o commit passa de memWarnPct.
+func (w *memWatch) check(used, limit uint64, procs map[int]*procInfo, now time.Time) (title, text string, ok bool) {
+	if limit == 0 || used*100 < limit*memWarnPct {
+		return "", "", false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.last.IsZero() && now.Sub(w.last) < 30*time.Minute {
+		return "", "", false
+	}
+	w.last = now
+	return "Memória quase no fim",
+		fmt.Sprintf("%.0f de %.0f GB de memória comprometidos (%d%%). Perto do limite o Windows começa a fechar programas e pode travar. Quem mais usa: %s.",
+			float64(used)/(1<<30), float64(limit)/(1<<30), used*100/limit, strings.Join(memTop(procs, 5), "; ")),
+		true
+}

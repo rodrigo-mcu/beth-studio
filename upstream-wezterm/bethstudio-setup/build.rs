@@ -73,6 +73,8 @@ fn pack_dist(dist: &Path, dest: &Path) -> anyhow::Result<usize> {
         "bethstudio-host.exe",
         "bethstudio-web.exe",
         "bethstudio-tool.exe",
+        // servidor MCP da ponte para os agentes do WSL (programa Linux)
+        "bethstudio-ponte-linux-amd64",
         "OpenConsole.exe",
         "conpty.dll",
         // texto das licenças das dependências (tools/collect-licenses.py)

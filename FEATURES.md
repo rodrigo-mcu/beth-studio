@@ -206,6 +206,29 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   user folder, Downloads, Desktop, Documents, Temp) are refused. Windows
   only shows the exclusion list to an administrator, so the Studio keeps
   the ones it added and offers **Remover** for each.
+- 🟢 **Aviso de memória quase no fim** (Atualizado 2026-11-29). When committed
+  memory (RAM + page file) passes 85% of the limit, a tray notification names
+  the programs using the most, summed by name (for example "vmmem 28 GB;
+  node.exe (12) 6 GB"), at most every 30 min, and the line goes to
+  `host-life.log`. On 2026-11-29 the limit (80 GB) stayed full from 15:24 to
+  16:10 with free RAM: WSL held 28 GB and the rest was spread over 676
+  processes; the host died and the PC froze.
+- 🟢 **Sessão com histórico gigante não é retomada sozinha** (Atualizado 2026-11-29).
+  With "Retomar sessões" on automatic, a Claude session whose history file is
+  over 300 MB is left as an offer (with its size) instead of being resumed,
+  since resuming reads the whole history into memory (a 1.3 GB one exhausted
+  the PC's memory on 2026-11-29).
+- 🟡 **Ponte dos agentes do WSL pelo Linux** (Atualizado 2026-11-29). Optional,
+  in Configurações → Ponte de agentes: WSL agents run the bridge's MCP server
+  as a Linux program (`bethstudio-ponte-linux-amd64`, built from the same
+  `ponte_mcp.go`) instead of `bethstudio-tool.exe` through interop, so each
+  agent no longer adds a Windows process, a console and a `wslhost`. The
+  Studio listens on the Windows address of the WSL network (port 47920,
+  agent routes only, Studio token required, follows the address after a
+  reboot) and writes `ponte-wsl.json`; **Liberar no firewall** creates the
+  inbound rule (UAC, TCP 47920 from 172.16.0.0/12 only), **Testar** connects
+  from the distro, **Ligar** re-registers the bridge in the WSL Claude. Off by
+  default. Not yet tested end to end.
 - 🟢 **Aviso de processos demais** (Atualizado 2026-11-29). When Windows has
   550 processes or 100 consoles (conhost + OpenConsole), a tray notification
   says so, at most once an hour. On 2026-11-29, at 676 processes and 95

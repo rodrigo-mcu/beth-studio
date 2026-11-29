@@ -322,6 +322,35 @@ type resumeOffer struct {
 	Agent     string `json:"agent"`
 	SessionID string `json:"session_id"`
 	Ended     bool   `json:"ended,omitempty"`
+	// HistoryMB: tamanho do histórico da sessão quando passa do limite; o
+	// Studio não a retoma sozinho (retomar lê o histórico inteiro na memória).
+	HistoryMB int `json:"history_mb,omitempty"`
+}
+
+// resumeBigHistory: acima disso a sessão não é retomada sozinha. Em
+// 2026-11-29 retomar uma sessão com histórico de 1,3 GB esgotou a memória do
+// Windows (80 GB com o arquivo de paginação) e travou o PC.
+const resumeBigHistory = 300 << 20
+
+// sessionHistorySize: o tamanho do .jsonl da sessão do Claude (0 se não achar).
+var sessionHistorySize = func(sessionID string) int64 {
+	var globs []string
+	if h := windowsHomeDir(); h != "" {
+		globs = append(globs, filepath.Join(h, ".claude", "projects", "*", sessionID+".jsonl"))
+	}
+	for _, d := range listWSLDistros() {
+		if safeDistroName(d) {
+			globs = append(globs, `\\wsl.localhost\`+d+`\home\*\.claude\projects\*\`+sessionID+".jsonl")
+		}
+	}
+	for _, g := range globs {
+		if m, _ := filepath.Glob(g); len(m) > 0 {
+			if st, err := os.Stat(m[0]); err == nil {
+				return st.Size()
+			}
+		}
+	}
+	return 0
 }
 
 // resumeOffers monta as ofertas a partir da receita e do mapa velho -> novo.
@@ -416,9 +445,15 @@ func (h *hub) afterRestoreResume(specs []paneSpec, m map[int]int) {
 		for _, o := range offers {
 			if o.Ended {
 				rest = append(rest, o)
-			} else {
-				run = append(run, o)
+				continue
 			}
+			if n := sessionHistorySize(o.SessionID); n > resumeBigHistory {
+				o.HistoryMB = int(n >> 20)
+				lifeLog(fmt.Sprintf("retomar: sessão %s não retomada sozinha (histórico de %d MB); fica como oferta", o.SessionID, o.HistoryMB))
+				rest = append(rest, o)
+				continue
+			}
+			run = append(run, o)
 		}
 		h.setResumeOffers(rest)
 		go func() {

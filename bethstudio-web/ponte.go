@@ -36,6 +36,9 @@ const (
 // PonteSettings fica em web-settings.json ("ponte").
 type PonteSettings struct {
 	Enabled bool `json:"enabled"`
+	// WSLLinux: os agentes do WSL usam o servidor MCP Linux pela placa do WSL
+	// (ponte_wsl_listen.go), em vez do .exe do Windows pelo interop.
+	WSLLinux bool `json:"wsl_linux,omitempty"`
 }
 
 func (st *settingsStore) ponte() PonteSettings {
@@ -494,6 +497,19 @@ func ponteToolPath() string {
 	return ""
 }
 
+// ponteLinuxPath: o servidor MCP Linux (bethstudio-ponte-linux-amd64) ao lado deste programa.
+func ponteLinuxPath() string {
+	self, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	p := filepath.Join(filepath.Dir(self), "bethstudio-ponte-linux-amd64")
+	if st, err := os.Stat(p); err == nil && !st.IsDir() {
+		return p
+	}
+	return ""
+}
+
 func shSingleQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func winQuote(s string) string { return `"` + s + `"` }
@@ -504,6 +520,11 @@ func ponteCommands(tool string) (win, wsl, wslPush, winPush string) {
 	// WSLENV: sem isto o .exe do Windows não recebe o id da sessão do Claude do WSL
 	// (e, com ele, o nome da sessão e o "ouvir sozinho" não funcionam).
 	wsl = "claude mcp add --scope user " + ponteServerName + " -e WSLENV=CLAUDE_CODE_SESSION_ID -- " + shSingleQuote(windowsPathToWSLMount(tool)) + " ponte-mcp --lado wsl"
+	// Servidor Linux pela placa do WSL: sem processo do Windows por agente.
+	if lin := ponteLinuxPath(); lin != "" && settings.ponte().WSLLinux {
+		wsl = "claude mcp add --scope user " + ponteServerName + " -e BETHSTUDIO_PONTE_DIR=" + shSingleQuote(windowsPathToWSLMount(dataDir())) +
+			" -- " + shSingleQuote(windowsPathToWSLMount(lin)) + " ponte-mcp --lado wsl"
+	}
 	winPush = "claude --dangerously-load-development-channels server:" + ponteServerName
 	wslPush = winPush
 	return
@@ -658,6 +679,11 @@ func ponteCleanBashNoise(s string) string {
 
 type ponteView struct {
 	Enabled  bool              `json:"enabled"`
+	// ponte dos agentes do WSL pelo Linux (ponte_wsl_listen.go)
+	WSLLinux     bool   `json:"wsl_linux"`
+	WSLLinuxPath string `json:"wsl_linux_path,omitempty"`
+	WSLURL       string `json:"wsl_url,omitempty"`
+	WSLError     string `json:"wsl_error,omitempty"`
 	Agents   []ponteAgent      `json:"agents"`
 	ToolPath string            `json:"tool_path"`
 	Distros  []string          `json:"distros"`
@@ -679,7 +705,9 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		if distros == nil {
 			distros = []string{}
 		}
+		wurl, werr := ponteWSLStatus()
 		writeJSON(w, http.StatusOK, ponteView{
+			WSLLinux: settings.ponte().WSLLinux, WSLLinuxPath: ponteLinuxPath(), WSLURL: wurl, WSLError: werr,
 			Enabled: settings.ponte().Enabled, Agents: ponte.list(), ToolPath: tool, Distros: distros,
 			Commands: map[string]string{"windows": win, "wsl": wsl, "windows_push": winPush, "wsl_push": wslPush},
 		})
@@ -692,12 +720,31 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
 			return
 		}
-		if err := settings.setPonte(PonteSettings{Enabled: body.Enabled}); err != nil {
+		cur := settings.ponte()
+		cur.Enabled = body.Enabled
+		if err := settings.setPonte(cur); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		ponteSync(body.Enabled)
 		writeJSON(w, http.StatusOK, map[string]bool{"enabled": body.Enabled})
+		return
+	case "/wsl-linux":
+		// POST {action: "firewall"|"check"|"on"|"off", distro}
+		if s.hub != nil && s.hub.readOnly {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "modo somente leitura"})
+			return
+		}
+		var body struct {
+			Action string `json:"action"`
+			Distro string `json:"distro"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
+			return
+		}
+		ok, msg := ponteWSLAction(r.Context(), body.Action, body.Distro)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "message": msg})
 		return
 	case "/setup":
 		if s.hub != nil && s.hub.readOnly {

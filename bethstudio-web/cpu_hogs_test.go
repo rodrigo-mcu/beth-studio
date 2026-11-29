@@ -183,3 +183,24 @@ func TestProcOwnersGroupsByTerminal(t *testing.T) {
 		t.Fatalf("%+v", owners)
 	}
 }
+
+func TestLowMemoryNamesTopUsers(t *testing.T) {
+	w := &memWatch{}
+	procs := map[int]*procInfo{
+		1: {PID: 1, Name: "vmmem", Private: 28 << 30},
+		2: {PID: 2, Name: "node.exe", Private: 1 << 30},
+		3: {PID: 3, Name: "node.exe", Private: 1 << 30},
+		4: {PID: 4, Name: "simplewall.exe", Private: 2 << 30},
+	}
+	now := time.Unix(1_000_000, 0)
+	if _, _, ok := w.check(50<<30, 80<<30, procs, now); ok {
+		t.Fatal("62% não avisa")
+	}
+	title, text, ok := w.check(70<<30, 80<<30, procs, now)
+	if !ok || title == "" || !strings.Contains(text, "vmmem 28.0 GB") || !strings.Contains(text, "node.exe (2) 2.0 GB") {
+		t.Fatalf("aviso: %q", text)
+	}
+	if _, _, ok := w.check(70<<30, 80<<30, procs, now.Add(10*time.Minute)); ok {
+		t.Fatal("no máximo a cada 30 min")
+	}
+}

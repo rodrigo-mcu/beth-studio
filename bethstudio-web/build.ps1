@@ -91,6 +91,15 @@ try {
     # -H windowsgui), para os terminais de ferramenta (--ssh / --serial) que o
     # host cria; vai na mesma pasta do bethstudio.exe.
     Invoke-Checked 'go build (tool)' { go build -p $goP -trimpath -ldflags "-s -w -X main.buildTime=$(Get-Date -Format s)$verFlag" -o bethstudio-tool.exe . }
+    # Servidor MCP da ponte para os agentes do WSL, como programa Linux
+    # (ponte_linux_shim.go): fala com o Studio pela placa do WSL, sem um .exe
+    # do Windows por agente. Vai na mesma pasta do Studio.
+    $env:CGO_ENABLED = '0'; $env:GOOS = 'linux'; $env:GOARCH = 'amd64'
+    try {
+        Invoke-Checked 'go build (ponte linux)' { go build -p $goP -trimpath -tags ponteshim -ldflags "-s -w" -o bethstudio-ponte-linux-amd64 ponte_mcp.go ponte_linux_shim.go }
+    } finally {
+        Remove-Item Env:\CGO_ENABLED, Env:\GOOS, Env:\GOARCH -ErrorAction SilentlyContinue
+    }
 } finally {
     Pop-Location
 }

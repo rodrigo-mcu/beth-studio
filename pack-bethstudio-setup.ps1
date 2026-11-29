@@ -26,7 +26,7 @@ foreach ($name in @('bethstudio.exe', 'bethstudio-host.exe')) {
 }
 
 $webDir = Join-Path $Root 'bethstudio-web'
-foreach ($name in @('bethstudio-web.exe', 'bethstudio-tool.exe')) {
+foreach ($name in @('bethstudio-web.exe', 'bethstudio-tool.exe', 'bethstudio-ponte-linux-amd64')) {
     $src = Join-Path $webDir $name
     if (-not (Test-Path -LiteralPath $src)) {
         throw "Missing $src. Build Beth Studio first (bethstudio-web\build.ps1)."

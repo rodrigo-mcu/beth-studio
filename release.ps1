@@ -90,7 +90,7 @@ Copy-Item (Join-Path $Root 'dist\BethStudio-Setup.exe') (Join-Path $out 'BethStu
 Step "Montando o zip portatil"
 $stage = Join-Path $out "BethStudio-$Version"
 New-Item -ItemType Directory -Force $stage | Out-Null
-foreach ($n in 'bethstudio.exe', 'bethstudio-host.exe', 'bethstudio-web.exe', 'bethstudio-tool.exe', 'OpenConsole.exe', 'conpty.dll') {
+foreach ($n in 'bethstudio.exe', 'bethstudio-host.exe', 'bethstudio-web.exe', 'bethstudio-tool.exe', 'bethstudio-ponte-linux-amd64', 'OpenConsole.exe', 'conpty.dll') {
     $p = Join-Path $dist $n
     if (-not (Test-Path $p)) { throw "Falta $p" }
     Copy-Item $p $stage
