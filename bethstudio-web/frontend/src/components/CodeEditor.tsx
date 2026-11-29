@@ -28,6 +28,7 @@ export function CodeEditor({
   lang,
   wrap,
   fontPx,
+  numbers = true,
   label,
   textareaRef,
 }: {
@@ -36,6 +37,7 @@ export function CodeEditor({
   lang: string;
   wrap: boolean;
   fontPx: number;
+  numbers?: boolean;
   label: string;
   textareaRef: React.RefObject<HTMLTextAreaElement>;
 }) {
@@ -56,7 +58,7 @@ export function CodeEditor({
 
   return (
     <div className="absolute inset-0 flex bt-preview-code bg-[#1e1e1e]">
-      <div ref={gutterRef} className="w-fit shrink-0 overflow-hidden border-r border-white/10 py-3 pl-2 pr-2 text-right font-mono text-[#858585] select-none" style={text}>
+      <div ref={gutterRef} className={numbers ? "w-fit shrink-0 overflow-hidden border-r border-white/10 py-3 pl-2 pr-2 text-right font-mono text-[#858585] select-none" : "hidden"} style={text}>
         {Array.from({ length: lines }, (_, n) => (
           <div key={n}>{n + 1}</div>
         ))}
@@ -103,13 +105,13 @@ export function CodeEditor({
   );
 }
 
-export function CodeView({ value, lang, wrap, fontPx }: { value: string; lang: string; wrap: boolean; fontPx: number }) {
+export function CodeView({ value, lang, wrap, fontPx, numbers = true }: { value: string; lang: string; wrap: boolean; fontPx: number; numbers?: boolean }) {
   const segs = useMemo(() => highlightCode(value, lang), [value, lang]);
   const lines = Math.max(1, value.split("\n").length);
   const text = { fontSize: fontPx, lineHeight: "1.55", tabSize: 2 } as const;
   return (
     <div className="flex min-h-full bt-preview-code bg-[#1e1e1e]">
-      <div className="w-fit shrink-0 border-r border-white/10 py-0 pr-2 text-right font-mono text-[#858585] select-none" style={text}>
+      <div className={numbers ? "w-fit shrink-0 border-r border-white/10 py-0 pr-2 text-right font-mono text-[#858585] select-none" : "hidden"} style={text}>
         {Array.from({ length: lines }, (_, n) => (
           <div key={n}>{n + 1}</div>
         ))}

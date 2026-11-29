@@ -790,6 +790,13 @@ ends the shell together with everything it started (patch 0203).
   on a row deletes it after an inline "Apagar esta nota?". Opening another
   note or file saves the current note first. If saving fails, the text
   still goes to **Recuperar**.
+- 🟢 **Números de linha no editor** (Atualizado 2026-11-29). Notas, `.md`
+  and `.txt` show line numbers in a gutter on the left of the text, while
+  editing and in the plain-text source view (not in the formatted Markdown
+  view). With **Quebra de linha** on, a wrapped line keeps one number at its
+  top. The number of the cursor line is highlighted. They follow the A↓/A↑
+  font size. The **Números de linha** button next to Quebra de linha turns
+  them on or off for every file (code files too); on by default, remembered.
 - 🟢 **Painel de arquivo/notas** (2026-10-02; encaixe na pasta da guia 2026-11-25):
   opened from **Arquivos**, a terminal path or **Novo arquivo**, it replaces
   the right sidebar (same height as the terminal, slides in from the right

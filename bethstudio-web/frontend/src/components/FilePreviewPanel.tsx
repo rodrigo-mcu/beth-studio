@@ -13,6 +13,7 @@ import {
   FilePlus,
   FolderOpen,
   Link,
+  ListOrdered,
   Maximize2,
   Minimize2,
   NotebookText,
@@ -41,6 +42,7 @@ import { notesApi, noteWhen, type NoteInfo } from "@/lib/notes";
 import { FileKindIcon } from "./FileKindIcon";
 import { GlassMenu, MenuItem } from "./GlassMenu";
 import { CodeEditor, CodeView } from "./CodeEditor";
+import { NumberedEditor, NumberedView } from "./NumberedText";
 import { langOf } from "@/lib/codeHighlight";
 import { clampRect, defaultRect, dockRect, isRect, moveRect, resizeRect, type Edge, type Rect } from "@/lib/panelRect";
 
@@ -88,6 +90,7 @@ type Doc =
 
 const PREF_FONT = "bt.preview.font";
 const PREF_WRAP = "bt.preview.wrap";
+const PREF_LINES = "bt.preview.lines";
 const PREF_SIZE = "bt.preview.size";
 const PREF_RECT = "bt.preview.rect";
 const PREF_NOTES = "bt.preview.notes";
@@ -132,6 +135,7 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [view, setView] = useState<PreviewView>("rendered");
   const [wrap, setWrap] = useState(() => loadPref(PREF_WRAP, true, isBool));
+  const [numbers, setNumbers] = useState(() => loadPref(PREF_LINES, true, isBool));
   const [font, setFont] = useState(() => loadPref(PREF_FONT, FONT_DEFAULT, isNum));
   const [zoom, setZoom] = useState<number | "fit">("fit");
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -383,7 +387,8 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
       textareaRef.current.select();
       return;
     }
-    const el = contentRef.current;
+    // com números de linha, seleciona só o texto (a calha fica de fora)
+    const el = contentRef.current?.querySelector<HTMLElement>("[data-bt-text]") ?? contentRef.current;
     if (el && doc.phase === "text") window.getSelection()?.selectAllChildren(el);
   };
   const copyPath = async () => flash((await copyText(path)) ? "Caminho copiado" : "Não foi possível copiar");
@@ -503,6 +508,11 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
     setWrap((w) => {
       savePref(PREF_WRAP, !w);
       return !w;
+    });
+  const toggleNumbers = () =>
+    setNumbers((v) => {
+      savePref(PREF_LINES, !v);
+      return !v;
     });
   const effectiveZoom = (): number => {
     if (zoom !== "fit") return zoom;
@@ -850,6 +860,9 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
               <IconButton label={wrap ? "Quebra de linha: ligada" : "Quebra de linha: desligada"} onClick={toggleWrap} active={wrap}>
                 <WrapText size={15} />
               </IconButton>
+              <IconButton label="Números de linha" onClick={toggleNumbers} active={numbers}>
+                <ListOrdered size={15} />
+              </IconButton>
               <IconButton label="Diminuir a fonte" onClick={() => changeFont(-1)}>
                 <AArrowDown size={15} />
               </IconButton>
@@ -1001,9 +1014,12 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
                     lang={codeLang}
                     wrap={wrap}
                     fontPx={font}
+                    numbers={numbers}
                     label={`Editar ${name}`}
                     textareaRef={textareaRef}
                   />
+                ) : showSource && draft !== null && numbers ? (
+                  <NumberedEditor value={draft} onChange={setDraft} wrap={wrap} fontPx={font} label={`Editar ${name}`} textareaRef={textareaRef} />
                 ) : showSource && draft !== null ? (
                   <textarea
                     ref={textareaRef}
@@ -1016,7 +1032,9 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
                     aria-label={`Editar ${name}`}
                   />
                 ) : showSource && !markdown ? (
-                  <CodeView value={doc.raw} lang={codeLang} wrap={wrap} fontPx={font} />
+                  <CodeView value={doc.raw} lang={codeLang} wrap={wrap} fontPx={font} numbers={numbers} />
+                ) : showSource && numbers ? (
+                  <NumberedView value={doc.raw} wrap={wrap} fontPx={font} />
                 ) : showSource ? (
                   <pre
                     className={cn("font-mono text-text-1", wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre")}
