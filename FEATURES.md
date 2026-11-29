@@ -206,6 +206,16 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   user folder, Downloads, Desktop, Documents, Temp) are refused. Windows
   only shows the exclusion list to an administrator, so the Studio keeps
   the ones it added and offers **Remover** for each.
+- 🟢 **Limites para o que os agentes deixam rodando** (Atualizado 2026-11-29).
+  Leftovers of an agent that already exited (automation Chrome/Edge with
+  `--remote-debugging`/Playwright/Puppeteer, MCP servers, Git Bash `tail`/`grep`,
+  the Claude command `bash`) are ended on their own after 15 min, with a line
+  in `host-life.log`; a live agent is never touched (Configurações → Sessões e
+  processos → **Encerrar sozinho as sobras de agente**, on by default). An
+  agent whose tree passes 4 GB gets a tray notice with its terminal and what
+  weighs most. Inside WSL, when Linux `MemAvailable` falls under 10%, a notice
+  names the biggest programs there. The recipe now keeps the session's
+  folder for a WSL terminal whose shell reported only `/`.
 - 🟢 **Aviso de memória quase no fim** (Atualizado 2026-11-29). When committed
   memory (RAM + page file) passes 85% of the limit, a tray notification names
   the programs using the most, summed by name (for example "vmmem 28 GB;

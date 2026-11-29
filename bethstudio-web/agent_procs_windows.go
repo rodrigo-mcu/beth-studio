@@ -135,9 +135,12 @@ func apLinuxNodes(distro string) ([]apNode, error) {
 	if !still {
 		return nil, errors.New("parada")
 	}
-	o, err := runHiddenOutput(10*time.Second, system32("wsl.exe"), "-d", distro, "-e", "sh", "-c", apLinuxScript)
+	o, err := runHiddenOutput(10*time.Second, system32("wsl.exe"), "-d", distro, "-e", "sh", "-c", apLinuxScript+apLinuxMemScript)
 	if err != nil && len(o) == 0 {
 		return nil, err
+	}
+	if m, ok := parseLinuxMem(string(o)); ok {
+		wslMemNow.Store(distro, m)
 	}
 	return parseLinuxProcs(string(o)), nil
 }
@@ -207,6 +210,38 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 			lifeLog("memória: " + text)
 		}
 	}
+	// memória por agente (Windows e WSL) e a memória de dentro do WSL
+	titles := h.paneTitles()
+	paneLabel := func(a apNode, where string) string {
+		l := "agente " + a.Name
+		if a.HasPane {
+			if t := titles[a.Pane]; t != "" {
+				return l + " no terminal " + t
+			}
+			return l + " no terminal " + strconv.Itoa(a.Pane)
+		}
+		if a.Cwd != "" {
+			return l + " em " + ponteFolderBase(a.Cwd) + where
+		}
+		return l + where
+	}
+	var use []agentMem
+	if werr == nil {
+		use = append(use, agentMemUse(win, func(a apNode) string { return paneLabel(a, "") })...)
+	}
+	for d, nodes := range linux {
+		use = append(use, agentMemUse(nodes, func(a apNode) string { return paneLabel(a, " (WSL)") })...)
+		if v, ok := wslMemNow.Load(d); ok {
+			if title, text, ok := checkWSLMem(d, v.(linuxMemInfo), nodes, now); ok {
+				trayBalloon(title, text)
+				lifeLog("memória do WSL: " + text)
+			}
+		}
+	}
+	if title, text, ok := checkAgentMem(use, now); ok {
+		trayBalloon(title, text)
+		lifeLog("memória por agente: " + text)
+	}
 
 	cfg := settings.agentProcs()
 	if cfg.Off || now.Sub(*lastMonitor) < apEvery-time.Second {
@@ -243,6 +278,14 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 	agentProcs.items = keep
 	agentProcs.mu.Unlock()
 	items = agentProcs.list()
+	if cfg.autoKill() {
+		for _, it := range autoKillOrphans(items, now, func(it AgentProc) error { return apKill(it, nil) }) {
+			lifeLog(fmt.Sprintf("processos de agente: encerrado sozinho %s (PID %d, %s%s), sobra de agente que já saiu, rodando %s: %s",
+				it.Name, it.PID, it.Side, apWhere(it), runningForText(it.Started, now), it.Cmd))
+			agentProcs.drop(it.ID, 0)
+		}
+		items = agentProcs.list()
+	}
 	h.publishAgentProcs(items)
 	if len(fresh) > 0 {
 		title, text := apAlertText(fresh, minutes)

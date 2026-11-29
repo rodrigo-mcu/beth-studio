@@ -276,6 +276,17 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
             >
               <SettingsSwitch on={!procs.off} onChange={(on) => saveProcs({ ...procs, off: !on })} label="Avisar sobre processos" />
             </SettingsRow>
+            <SettingsRow
+              label="Encerrar sozinho as sobras de agente"
+              hint="O que um agente abriu e continuou rodando depois que ele saiu (navegador de automação, servidor MCP, node, tail) é encerrado depois de 15 min, com registro no host-life.log. Agente aberto nunca é tocado."
+            >
+              <SettingsSwitch
+                on={!procs.off && !procs.keep_orphans}
+                disabled={procs.off}
+                onChange={(on) => saveProcs({ ...procs, keep_orphans: !on })}
+                label="Encerrar sozinho as sobras de agente"
+              />
+            </SettingsRow>
           </SettingsGroup>
         </div>
       )}

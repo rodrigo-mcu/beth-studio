@@ -191,6 +191,15 @@ func sameCwd(a, b string) bool {
 func attachAgentSessions(specs []paneSpec, recs []agentRecord) []paneSpec {
 	set := func(i int, r agentRecord) {
 		specs[i].Resume = &resumeSpec{Agent: r.Agent, SessionID: r.SessionID, Ended: r.Ended != 0, At: r.At}
+		// O shell só avisa a pasta no prompt: com `cd pasta && claude --resume`
+		// numa linha, ou com o terminal aberto em "/" antes do disco montar, a
+		// receita ficava com "/" e o terminal voltava fora da pasta do agente
+		// (2026-11-29). A pasta que a sessão do agente registrou vale mais.
+		if specs[i].Kind == "wsl" && r.Side == "wsl" && r.Cwd != "" && strings.HasPrefix(r.Cwd, "/") {
+			if c := strings.TrimRight(specs[i].Cwd, "/"); c == "" || c == "~" {
+				specs[i].Cwd = r.Cwd
+			}
+		}
 	}
 	byPane := map[int]agentRecord{}
 	var loose []agentRecord

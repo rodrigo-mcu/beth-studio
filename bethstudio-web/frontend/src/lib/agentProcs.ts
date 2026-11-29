@@ -30,6 +30,8 @@ export interface AgentProcsEvent {
 export interface AgentProcSettings {
   off?: boolean;
   minutes: number;
+  /** não encerrar sozinho as sobras de agente (o agente já saiu) */
+  keep_orphans?: boolean;
 }
 
 /** "há 3 h 20 min", "há 45 min", "há 2 d 4 h" */

@@ -334,6 +334,20 @@ func (m *agentProcMonitor) setHoldLocked(k apKey, f func(*apHold)) {
 type AgentProcSettings struct {
 	Off     bool `json:"off,omitempty"`
 	Minutes int  `json:"minutes,omitempty"`
+	// KeepOrphans: não encerrar sozinho as sobras de agente (o agente já saiu).
+	// Padrão (false): encerra depois de 15 min.
+	KeepOrphans bool `json:"keep_orphans,omitempty"`
+}
+
+func (a AgentProcSettings) autoKill() bool { return !a.Off && !a.KeepOrphans }
+
+// runningForText: "2 h 10 min" desde started (unix).
+func runningForText(started int64, now time.Time) string {
+	m := (now.Unix() - started) / 60
+	if m < 60 {
+		return strconv.FormatInt(m, 10) + " min"
+	}
+	return fmt.Sprintf("%d h %d min", m/60, m%60)
 }
 
 func (a AgentProcSettings) normalized() AgentProcSettings {
@@ -733,7 +747,24 @@ func parseLinuxProcs(out string) []apNode {
 // temporária do Claude Code; "" = não é de agente.
 func apOrphanKind(n apNode) string {
 	low := strings.ToLower(strings.ReplaceAll(n.Cmd, `\`, "/"))
-	if low == "" || apSkip(n) {
+	if low == "" {
+		return ""
+	}
+	// Servidor MCP de agente (node/npx ... *-mcp) ou o navegador que ele abriu
+	// (Chrome/Edge de automação), órfãos: o agente caiu e eles ficaram. Com o
+	// agente vivo eles não são órfãos e ficam de fora (apSkip).
+	switch n.Name {
+	case "node", "npx", "npm", "bun", "deno", "python", "python3", "uvx":
+		if strings.Contains(low, "mcp") {
+			return "tool"
+		}
+	case "chrome", "msedge", "chromium", "chrome-headless-shell", "headless_shell":
+		if strings.Contains(low, "--remote-debugging") || strings.Contains(low, "ms-playwright") ||
+			strings.Contains(low, "puppeteer") || strings.Contains(low, "agent-browser") || strings.Contains(low, "--headless") {
+			return "tool"
+		}
+	}
+	if apSkip(n) {
 		return ""
 	}
 	if apShells[n.Name] {
