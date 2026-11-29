@@ -1,7 +1,7 @@
 import { isRemote } from "@/lib/remote";
 import { FolderBrowser } from "./FolderBrowser";
 import { useEffect, useState } from "react";
-import { AppWindow, Bot, Box, Cable, FileText, FolderOpen, Globe, Loader2, PanelTop, Server, SquareArrowOutUpRight, SquareTerminal, Terminal, TerminalSquare } from "lucide-react";
+import { AppWindow, Bot, Box, ShieldAlert, Cable, FileText, FolderOpen, Globe, Loader2, PanelTop, Server, SquareArrowOutUpRight, SquareTerminal, Terminal, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo, ShellInfo } from "@/lib/types";
 import { cwdFromPickedFolder, explorerStart, shellKind, spawnCwd, type ShellKind } from "@/lib/agents";
@@ -18,6 +18,7 @@ import {
   SettingsHint,
   SettingsRow,
   SettingsSectionLabel,
+  SettingsSwitch,
 } from "./settings/SettingsUI";
 
 export const SHELL_ICON: Record<ShellKind, typeof Terminal> = {
@@ -78,6 +79,10 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
   const [inPage, setInPage] = useState(false);
+  // "Como administrador" (admin_shell_windows.go): só PowerShell e cmd, no PC com Windows.
+  const [admin, setAdmin] = useState(false);
+  const canAdmin = !!shell && !isRemote() && !isMacOS() && (shellKind(shell.id) === "powershell" || shell.id === "cmd");
+  const asAdmin = admin && canAdmin;
   const [error, setError] = useState<string | null>(null);
   const [agents, setAgents] = useState<InstalledAgent[] | null>(null);
   const [agent, setAgent] = useState<InstalledAgent | null>(null);
@@ -128,10 +133,20 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
       .finally(() => setPicking(false));
   };
 
-  const create = () => {
+  const create = async () => {
     if (!shell) return;
     setBusy(true);
     setError(null);
+    let adminCmd: string | undefined;
+    if (asAdmin) {
+      try {
+        adminCmd = (await conn.api<{ cmd: string }>(`/api/admin-shell?shell=${encodeURIComponent(shell.id)}`)).cmd;
+      } catch (e) {
+        setBusy(false);
+        setError((e as Error).message);
+        return;
+      }
+    }
     // Janela nova: nasce na mux do foco (se houver) e o Studio abre a janela destacada.
     const windowId = focused?.window_id;
     conn
@@ -144,13 +159,15 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
         const tab =
           nameTouched && name.trim() && name.trim() !== shell.label
             ? name.trim()
-            : agent
-              ? agent.name
-              : "";
+            : adminCmd
+              ? `${shell.label} (administrador)`
+              : agent
+                ? agent.name
+                : "";
         onCreated(ev.pane_id, tab, {
           detach: where === "new",
-          agentCmd: agent?.command,
-          agentName: agent?.name,
+          agentCmd: adminCmd ?? agent?.command,
+          agentName: adminCmd ? undefined : agent?.name,
         });
         onClose();
       })
@@ -181,7 +198,7 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
             <div className="flex-1" />
             <SettingsBtn onClick={onClose}>Cancelar</SettingsBtn>
             {!readOnly && (
-              <SettingsBtn tone="accent" disabled={!shell || busy} onClick={create}>
+              <SettingsBtn tone="accent" disabled={!shell || busy} onClick={() => void create()}>
                 {busy && <Loader2 size={13} className="animate-spin" />}
                 {agent ? `Abrir ${agent.name}` : "Criar terminal"}
               </SettingsBtn>
@@ -238,7 +255,25 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
               </div>
             </div>
 
-            {shell && agents && agents.length > 0 && (
+            {canAdmin && (
+              <div>
+                <SettingsSectionLabel>
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldAlert size={13} /> Administrador
+                  </span>
+                </SettingsSectionLabel>
+                <SettingsGroup>
+                  <SettingsRow
+                    label="Abrir como administrador"
+                    hint="O Windows pede a permissão (UAC). Só este terminal fica com privilégio de administrador; o Beth Studio continua sem. Ao sair do shell, a aba fecha."
+                  >
+                    <SettingsSwitch on={admin} onChange={setAdmin} label="Abrir como administrador" />
+                  </SettingsRow>
+                </SettingsGroup>
+              </div>
+            )}
+
+            {shell && !asAdmin && agents && agents.length > 0 && (
               <div>
                 <SettingsSectionLabel>
                   <span className="inline-flex items-center gap-1.5">

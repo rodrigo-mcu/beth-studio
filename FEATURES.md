@@ -173,6 +173,18 @@ and users can add their own entries in `%APPDATA%\bethstudio\shells.json`
   `host-life.log`. **Ignorar** and **Lembrar em 1 h** are saved
   (`agent-procs-hold.json`) and survive restarting the Studio while the same
   process lives; a process already announced is not announced again.
+- 🟡 **PowerShell ou cmd como administrador numa aba** (Atualizado 2026-11-29).
+  Nova aba → PowerShell or cmd → **Abrir como administrador**. Windows asks
+  for UAC once; only that terminal is elevated, the Studio and its host are
+  not. The tab runs `bethstudio-tool.exe --admin-shell`, which starts an
+  elevated copy of itself that runs the shell in its own ConPTY and talks to
+  the tab over a private named pipe (current user and SYSTEM only, one
+  instance, no network). Each side checks the other: same
+  `bethstudio-tool.exe`, the agreed PID, the elevated token and a random
+  secret, so a normal program cannot type into the elevated shell or read
+  what is typed. Leaving the shell closes the tab; closing the tab ends the
+  elevated shell. Not on the phone or the remote Studio. Not yet tested by
+  hand with UAC.
 - 🟢 **Consumo alto de CPU** (Atualizado 2026-11-29). Every 15 s the Studio
   measures the CPU of each Windows process and of each process in the WSL
   distros already running. One that stays above the limit (default 1 core

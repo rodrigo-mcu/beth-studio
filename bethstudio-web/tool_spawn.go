@@ -46,6 +46,13 @@ func toolHelperMain(args []string) (code int, handled bool) {
 	if len(args) >= 1 && args[0] == agentHookFlag {
 		return agentHookMain(args[1:], os.Stdin), true
 	}
+	// "PowerShell (administrador)" (admin_shell_windows.go).
+	if len(args) >= 1 && args[0] == adminShellFlag {
+		return adminShellClientMain(args[1:]), true
+	}
+	if len(args) >= 1 && args[0] == adminShellServerFlag {
+		return adminShellServerMain(args[1:]), true
+	}
 	if len(args) != 2 {
 		return 0, false
 	}

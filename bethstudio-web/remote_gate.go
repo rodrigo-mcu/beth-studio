@@ -23,6 +23,7 @@ var remoteOnlyOnPC = map[string]bool{
 	"/api/phone/setup":                  true,
 	"/api/phone/cloudflare":             true,
 	"/api/phone/totp":                   true,
+	"/api/admin-shell":                  true,
 	"/api/phone/devices":                true,
 	"/api/phone/devices/pairing":        true,
 	"/api/phone/devices/pairing/cancel": true,
