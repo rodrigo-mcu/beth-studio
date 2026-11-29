@@ -20,6 +20,7 @@ import { hostBanner } from "@/lib/hostBanner";
 import { RestoreBanner } from "@/components/RestoreBanner";
 import { ResumeBanner } from "@/components/ResumeBanner";
 import { AgentProcsBell } from "@/components/AgentProcsBanner";
+import { CpuHogsBell } from "@/components/CpuHogsBell";
 import { CpuLimitButton } from "@/components/CpuLimitButton";
 import { RamLimitButton } from "@/components/RamLimitButton";
 import { restoreBanner } from "@/lib/restoreBanner";
@@ -1641,6 +1642,7 @@ export function App() {
                   <CpuLimitButton conn={conn} limit={snap.cpuLimit} />
                   <RamLimitButton conn={conn} limit={snap.ramLimit} />
                   <AgentProcsBell conn={conn} items={snap.agentProcs} />
+                  <CpuHogsBell conn={conn} items={snap.cpuHogs} />
                 </>
               }
               status={sidebarCollapsed ? connLed : undefined}

@@ -15,3 +15,5 @@ func apKill(it AgentProc, _ []apNode) error { return errors.New("só no Windows"
 func serveWSLRunning(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"running": []string{}})
 }
+
+func chKill(it CPUHog, _ apKey) error { return errors.New("só no Windows") }

@@ -89,6 +89,7 @@ type webSettings struct {
 	AgentResume *AgentResumeSettings `json:"agent_resume,omitempty"`
 	// Processos deixados pelos agentes (agent_procs.go).
 	AgentProcs *AgentProcSettings `json:"agent_procs,omitempty"`
+	CPUHogs    *CPUHogSettings    `json:"cpu_hogs,omitempty"`
 	// Atalhos para abrir agentes pelo celular (launchers.go).
 	Launchers *LauncherSettings `json:"launchers,omitempty"`
 	// Atalho da busca da barra lateral. Vazio = o padrão do sistema
@@ -166,7 +167,7 @@ type SettingsSnapshot struct {
 	// pane id -> nome de aba dado pelo usuario (so' os do host atual)
 	PaneNames map[string]string `json:"pane_names"`
 	// Atalho da busca. Vazio = padrão do sistema.
-	SearchShortcut string `json:"search_shortcut,omitempty"`
+	SearchShortcut string            `json:"search_shortcut,omitempty"`
 	Shortcuts      map[string]string `json:"shortcuts,omitempty"`
 	// Pré-visualizar imagem antes de colar. Ausente no JSON antigo = ligado.
 	PasteImagePreview bool `json:"paste_image_preview"`

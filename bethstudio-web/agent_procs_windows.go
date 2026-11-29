@@ -162,7 +162,7 @@ func (h *hub) runAgentProcs(ctx context.Context) {
 
 func (h *hub) scanProcesses(lastMonitor *time.Time) {
 	now := time.Now()
-	win, _, werr := apWindowsNodes()
+	win, winByPID, werr := apWindowsNodes()
 	running := apRunningDistros()
 	linux := map[string][]apNode{}
 	for _, d := range running {
@@ -186,6 +186,12 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 	}
 
 	h.publishPaneAgents(agents)
+	h.feedCPUHogs(win, werr == nil, linux, func(n apNode) (int, bool) {
+		if p := winByPID[n.PID]; p != nil && apUnix(p.Created) == n.Start {
+			return apPaneEnv(p)
+		}
+		return 0, false
+	})
 
 	cfg := settings.agentProcs()
 	if cfg.Off || now.Sub(*lastMonitor) < apEvery-time.Second {
@@ -319,4 +325,28 @@ func serveWSLRunning(w http.ResponseWriter, _ *http.Request) {
 		r = []string{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"running": r})
+}
+
+// chKill: encerra só o processo de consumo alto (Windows), conferindo que é o
+// mesmo (PID reciclado não é encerrado). No WSL, só avisa.
+func chKill(it CPUHog, _ apKey) error {
+	if it.Side != "windows" {
+		return errors.New("no WSL, encerre pelo terminal (kill " + strconv.Itoa(it.PID) + ")")
+	}
+	if it.PID <= 4 || it.PID == os.Getpid() || it.PID == int(hostPIDFromFile()) || strings.HasPrefix(it.Name, "bethstudio") {
+		return errors.New("este processo é do Beth Studio ou do Windows e não é encerrado por aqui")
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(it.PID))
+	if err != nil {
+		return fmt.Errorf("não consegui encerrar: %w", err)
+	}
+	defer windows.CloseHandle(h)
+	var c, e, k, u windows.Filetime
+	if windows.GetProcessTimes(h, &c, &e, &k, &u) != nil || apUnix(int64(c.Nanoseconds()/100)+116444736000000000) != it.Started {
+		return errors.New("o processo já terminou")
+	}
+	if err := windows.TerminateProcess(h, 1); err != nil {
+		return fmt.Errorf("não consegui encerrar: %w", err)
+	}
+	return nil
 }

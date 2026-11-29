@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-11-27.
+Atualizado: 2026-11-29.
 
 ---
 
@@ -173,6 +173,17 @@ and users can add their own entries in `%APPDATA%\bethstudio\shells.json`
   `host-life.log`. **Ignorar** and **Lembrar em 1 h** are saved
   (`agent-procs-hold.json`) and survive restarting the Studio while the same
   process lives; a process already announced is not announced again.
+- 🟢 **Consumo alto de CPU** (Atualizado 2026-11-29). Every 15 s the Studio
+  measures the CPU of each Windows process and of each process in the WSL
+  distros already running. One that stays above the limit (default 1 core
+  for 10 min) shows a Windows notification from the tray and a red gauge
+  with the count in the tab bar; the list gives the process, the Studio
+  terminal it came from (by `WEZTERM_PANE`), cores, how long, memory and
+  command line, with **Encerrar** (Windows only, just that process, start
+  time checked; never the Studio, its host or Windows), **Ignorar** and
+  **Lembrar em 1 h**. Short bursts do not count. Configurações → **Sessões e
+  processos** turns it off or changes cores and minutes. Made after a
+  terminal's `wsl.exe` spun 2 cores for 41 h without anyone seeing it.
   Commands a Windows agent sends to WSL (`wsl.exe -e bash -lc "find / …"`)
   count too: in Linux they hang off the WSL relay, not off an agent, so they
   used to be invisible (a `find /` could run for hours). They show on the

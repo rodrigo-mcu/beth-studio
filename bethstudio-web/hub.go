@@ -51,11 +51,12 @@ type hub struct {
 	resumeMsg  []byte
 	// processos deixados pelos agentes (agent_procs.go)
 	agentProcsMsg []byte
+	cpuHogsMsg    []byte
 	// agente de cada terminal (agent_ident.go)
 	paneAgentsMsg []byte
 	cpuLimitMsg   []byte
 	ramLimitMsg   []byte
-	spawnWait  map[string]chan spawnResult
+	spawnWait     map[string]chan spawnResult
 	// initAsk: pergunta "executar o init do WSL?" aberta por distro; initSkip: init em
 	// andamento por distro, para "continuar assim mesmo" (restore_init.go)
 	initAsk  map[string]chan bool
@@ -135,6 +136,7 @@ func (h *hub) add() *client {
 	restoreMsg := h.restoreMsg
 	resumeMsg := h.resumeMsg
 	agentProcsMsg := h.agentProcsMsg
+	cpuHogsMsg := h.cpuHogsMsg
 	paneAgentsMsg := h.paneAgentsMsg
 	cpuLimitMsg := h.cpuLimitMsg
 	ramLimitMsg := h.ramLimitMsg
@@ -151,6 +153,9 @@ func (h *hub) add() *client {
 	}
 	if agentProcsMsg != nil {
 		c.enqueue(agentProcsMsg)
+	}
+	if cpuHogsMsg != nil {
+		c.enqueue(cpuHogsMsg)
 	}
 	if paneAgentsMsg != nil {
 		c.enqueue(paneAgentsMsg)

@@ -217,6 +217,7 @@ export type ServerEvent =
   | import("./restoreBanner").RestoreEvent
   | import("./agentResume").AgentResumeEvent
   | import("./agentProcs").AgentProcsEvent
+  | import("./cpuHogs").CpuHogsEvent
   | import("./cpuLimit").CpuLimitEvent
   | import("./ramLimit").RamLimitEvent
   | { ev: "pane_agents"; agents: Record<string, string> }

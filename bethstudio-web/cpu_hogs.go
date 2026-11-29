@@ -1,0 +1,407 @@
+package main
+
+// cpu_hogs.go — "Consumo alto de CPU".
+//
+// Um processo que fica gastando pelo menos um núcleo inteiro por muito tempo
+// (padrão: 1 núcleo por 10 min) deixa o PC e o Studio lentos sem a pessoa
+// saber de onde vem. Em 2026-11-29 um wsl.exe de um terminal travou num laço e
+// gastou 2 núcleos por 41 h; o Studio demorava 3 s para ecoar uma tecla.
+//
+// A cada leitura de processos (runAgentProcs, 15 s) o Studio calcula a CPU de
+// cada processo do Windows e das distros do WSL já ligadas. Quem passa do
+// limite pelo tempo configurado vai para o sino da barra de abas e para um
+// aviso na bandeja, com o terminal do Studio de onde ele veio quando se sabe.
+// Nada é encerrado sem a pessoa pedir.
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// CPUHog: um processo com consumo alto, para o sino e a API.
+type CPUHog struct {
+	ID      string  `json:"id"`
+	Side    string  `json:"side"` // windows | wsl
+	Distro  string  `json:"distro,omitempty"`
+	PID     int     `json:"pid"`
+	Name    string  `json:"name"`
+	Cmd     string  `json:"cmd,omitempty"`
+	CPU     float64 `json:"cpu"`   // núcleos, média recente
+	Since   int64   `json:"since"` // unix (s): desde quando está alto
+	Mem     uint64  `json:"mem"`
+	Pane    *int    `json:"pane,omitempty"` // terminal do Studio de onde veio
+	Title   string  `json:"title,omitempty"`
+	Started int64   `json:"started"`
+}
+
+// CPUHogSettings: Configurações > Consumo alto de CPU.
+type CPUHogSettings struct {
+	Off     bool    `json:"off,omitempty"`
+	Cores   float64 `json:"cores,omitempty"`   // limite em núcleos
+	Minutes int     `json:"minutes,omitempty"` // tempo acima do limite
+}
+
+func (c CPUHogSettings) normalized() CPUHogSettings {
+	if c.Cores < 0.5 || c.Cores > 64 {
+		c.Cores = 1
+	}
+	if c.Minutes < 2 || c.Minutes > 24*60 {
+		c.Minutes = 10
+	}
+	return c
+}
+
+func (st *settingsStore) cpuHogs() CPUHogSettings {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.s.CPUHogs == nil {
+		return CPUHogSettings{}.normalized()
+	}
+	return st.s.CPUHogs.normalized()
+}
+
+func (st *settingsStore) setCPUHogs(c CPUHogSettings) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	c = c.normalized()
+	st.s.CPUHogs = &c
+	return st.saveLocked()
+}
+
+// chSkip: o que não adianta avisar (contas do próprio Windows).
+func chSkip(n apNode) bool {
+	if n.PID <= 4 {
+		return true // Idle e System
+	}
+	switch n.Name {
+	case "system", "idle", "registry", "memory compression", "secure system", "vmmem", "vmmemwsl":
+		return true // o vmmem é a soma do WSL; os processos de lá aparecem um por um
+	}
+	return false
+}
+
+type chTrack struct {
+	cpuSec  float64
+	at      time.Time
+	ewma    float64 // núcleos, média móvel (~1 min)
+	since   time.Time
+	alerted bool
+}
+
+type cpuHogMonitor struct {
+	mu    sync.Mutex
+	track map[apKey]*chTrack
+	holds map[apKey]time.Time // ignorado (zero = para sempre) ou lembrar depois
+	items map[apKey]CPUHog
+}
+
+var cpuHogs = &cpuHogMonitor{track: map[apKey]*chTrack{}, holds: map[apKey]time.Time{}, items: map[apKey]CPUHog{}}
+
+// chEWMA: peso da leitura nova para uma média de ~1 min com leituras a cada dt.
+func chEWMA(dt time.Duration) float64 {
+	a := dt.Seconds() / 60
+	if a > 1 {
+		a = 1
+	}
+	return a
+}
+
+// update recebe a leitura de um lado e devolve os itens que acabaram de passar
+// do limite (para o aviso da bandeja). pane diz de que terminal veio um
+// processo do Windows (0, false quando não se sabe).
+func (m *cpuHogMonitor) update(side, distro string, nodes []apNode, now time.Time, cfg CPUHogSettings, pane func(apNode) (int, bool)) (fresh []CPUHog) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seen := map[apKey]bool{}
+	limit := time.Duration(cfg.Minutes) * time.Minute
+	for _, n := range nodes {
+		if chSkip(n) {
+			continue
+		}
+		k := apKey{Side: side, Distro: distro, PID: n.PID, Start: n.Start}
+		seen[k] = true
+		t := m.track[k]
+		if t == nil {
+			m.track[k] = &chTrack{cpuSec: n.CPUSec, at: now}
+			continue
+		}
+		dt := now.Sub(t.at)
+		if dt <= 0 {
+			continue
+		}
+		cores := (n.CPUSec - t.cpuSec) / dt.Seconds()
+		if cores < 0 {
+			cores = 0
+		}
+		a := chEWMA(dt)
+		t.ewma = a*cores + (1-a)*t.ewma
+		t.cpuSec, t.at = n.CPUSec, now
+		switch {
+		case t.ewma >= cfg.Cores:
+			if t.since.IsZero() {
+				t.since = now
+			}
+		case t.ewma < cfg.Cores*0.8: // folga para não piscar na borda
+			t.since, t.alerted = time.Time{}, false
+			delete(m.items, k)
+		}
+		if t.since.IsZero() || now.Sub(t.since) < limit {
+			continue
+		}
+		if h, held := m.holds[k]; held && (h.IsZero() || now.Before(h)) {
+			continue
+		}
+		it := CPUHog{ID: k.id(), Side: side, Distro: distro, PID: n.PID, Name: n.Name, Cmd: n.Cmd,
+			CPU: round1(t.ewma), Since: t.since.Unix(), Mem: n.Mem, Started: n.Start}
+		if pane != nil {
+			if p, ok := pane(n); ok {
+				it.Pane = &p
+			}
+		}
+		m.items[k] = it
+		if !t.alerted {
+			t.alerted = true
+			fresh = append(fresh, it)
+		}
+	}
+	for k := range m.track {
+		if k.Side == side && k.Distro == distro && !seen[k] {
+			delete(m.track, k)
+			delete(m.items, k)
+			delete(m.holds, k)
+		}
+	}
+	return fresh
+}
+
+// dropSide: a distro parou; os itens dela somem.
+func (m *cpuHogMonitor) keepSides(alive map[string]bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k := range m.track {
+		if k.Side == "wsl" && !alive[k.Distro] {
+			delete(m.track, k)
+			delete(m.items, k)
+		}
+	}
+}
+
+func (m *cpuHogMonitor) list() []CPUHog {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]CPUHog, 0, len(m.items))
+	for _, it := range m.items {
+		out = append(out, it)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CPU != out[j].CPU {
+			return out[i].CPU > out[j].CPU
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+func (m *cpuHogMonitor) find(id string) (CPUHog, apKey, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, it := range m.items {
+		if it.ID == id {
+			return it, k, true
+		}
+	}
+	return CPUHog{}, apKey{}, false
+}
+
+// hold: ignorar (for = 0) ou lembrar depois.
+func (m *cpuHogMonitor) hold(id string, d time.Duration, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, it := range m.items {
+		if it.ID != id {
+			continue
+		}
+		if d == 0 {
+			m.holds[k] = time.Time{}
+		} else {
+			m.holds[k] = now.Add(d)
+			if t := m.track[k]; t != nil {
+				t.alerted = false // avisa de novo depois do prazo
+			}
+		}
+		delete(m.items, k)
+	}
+}
+
+func (m *cpuHogMonitor) clear() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.items = map[apKey]CPUHog{}
+	for _, t := range m.track {
+		t.since, t.alerted = time.Time{}, false
+	}
+}
+
+// --- textos e eventos --------------------------------------------------------
+
+func coresText(c float64) string {
+	s := strings.Replace(fmt.Sprintf("%.1f", c), ".", ",", 1)
+	if c < 1.95 {
+		return s + " núcleo"
+	}
+	return s + " núcleos"
+}
+
+func chWhere(it CPUHog) string {
+	switch {
+	case it.Title != "":
+		return " no terminal " + it.Title
+	case it.Side == "wsl":
+		return " no WSL " + it.Distro
+	}
+	return ""
+}
+
+func chAlertText(fresh []CPUHog, minutes int) (title, text string) {
+	if len(fresh) == 1 {
+		p := fresh[0]
+		return "Consumo alto de CPU",
+			fmt.Sprintf("%s (PID %d)%s usa %s há mais de %d min. Abra o Beth Studio para ver.", p.Name, p.PID, chWhere(p), coresText(p.CPU), minutes)
+	}
+	return "Consumo alto de CPU",
+		fmt.Sprintf("%d processos usam muita CPU há mais de %d min. Abra o Beth Studio para ver.", len(fresh), minutes)
+}
+
+// withTitles põe o nome do terminal do Studio em cada item que tem pane.
+func withTitles(items []CPUHog, titles map[int]string) []CPUHog {
+	for i := range items {
+		if items[i].Pane != nil {
+			items[i].Title = titles[*items[i].Pane]
+		}
+	}
+	return items
+}
+
+func (h *hub) paneTitles() map[int]string {
+	out := map[int]string{}
+	for _, p := range h.sysmonPanes() {
+		out[p.ID] = normalizeTitle(p.Title)
+	}
+	return out
+}
+
+func (h *hub) publishCPUHogs(items []CPUHog) {
+	if items == nil {
+		items = []CPUHog{}
+	}
+	b, err := json.Marshal(map[string]any{"ev": "cpu_hogs", "items": items})
+	if err != nil {
+		return
+	}
+	h.mu.Lock()
+	h.cpuHogsMsg = b
+	cs := h.clientsLocked()
+	h.mu.Unlock()
+	for _, c := range cs {
+		c.enqueue(b)
+	}
+}
+
+// feedCPUHogs: chamado a cada leitura de processos (agent_procs_*.go).
+func (h *hub) feedCPUHogs(win []apNode, winOK bool, linux map[string][]apNode, pane func(apNode) (int, bool)) {
+	cfg := settings.cpuHogs()
+	if cfg.Off {
+		return
+	}
+	now := time.Now()
+	var fresh []CPUHog
+	if winOK {
+		fresh = append(fresh, cpuHogs.update("windows", "", win, now, cfg, pane)...)
+	}
+	alive := map[string]bool{}
+	for d, nodes := range linux {
+		alive[d] = true
+		fresh = append(fresh, cpuHogs.update("wsl", d, nodes, now, cfg, nil)...)
+	}
+	cpuHogs.keepSides(alive)
+	titles := h.paneTitles()
+	h.publishCPUHogs(withTitles(cpuHogs.list(), titles))
+	if len(fresh) > 0 {
+		title, text := chAlertText(withTitles(fresh, titles), cfg.Minutes)
+		trayBalloon(title, text)
+		lifeLog("consumo alto: " + text)
+	}
+}
+
+// --- API -----------------------------------------------------------------------
+
+// GET  /api/cpu-hogs                  -> {items, settings}
+// POST /api/cpu-hogs/kill    {id}     (só Windows: o processo, conferindo o início)
+// POST /api/cpu-hogs/ignore  {id}
+// POST /api/cpu-hogs/snooze  {id}     (1 h)
+// POST /api/cpu-hogs/settings {off, cores, minutes}
+func (s *server) serveCPUHogs(w http.ResponseWriter, r *http.Request) {
+	sub := strings.TrimPrefix(r.URL.Path, "/api/cpu-hogs")
+	if sub == "" || sub == "/" {
+		writeJSON(w, http.StatusOK, map[string]any{"items": withTitles(cpuHogs.list(), s.hub.paneTitles()), "settings": settings.cpuHogs()})
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "use POST", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.hub.readOnly {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "modo somente leitura"})
+		return
+	}
+	if sub == "/settings" {
+		var body CPUHogSettings
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
+			return
+		}
+		if err := settings.setCPUHogs(body); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		cpuHogs.clear()
+		s.hub.publishCPUHogs(nil)
+		writeJSON(w, http.StatusOK, map[string]any{"settings": settings.cpuHogs()})
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil || body.ID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
+		return
+	}
+	switch sub {
+	case "/ignore":
+		cpuHogs.hold(body.ID, 0, time.Now())
+	case "/snooze":
+		cpuHogs.hold(body.ID, time.Hour, time.Now())
+	case "/kill":
+		it, k, ok := cpuHogs.find(body.ID)
+		if !ok {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "esse processo não está mais na lista"})
+			return
+		}
+		if err := chKill(it, k); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		lifeLog(fmt.Sprintf("consumo alto: encerrado %s (PID %d, %s) a pedido do usuário", it.Name, it.PID, it.Side))
+		cpuHogs.hold(body.ID, 0, time.Now())
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	s.hub.publishCPUHogs(withTitles(cpuHogs.list(), s.hub.paneTitles()))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}

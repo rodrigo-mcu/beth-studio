@@ -7,6 +7,7 @@ import type { HostEvent } from "./hostBanner";
 import type { RestoreEvent } from "./restoreBanner";
 import type { ResumeOffer } from "./agentResume";
 import type { AgentProc } from "./agentProcs";
+import type { CpuHog } from "./cpuHogs";
 import type { CpuLimit } from "./cpuLimit";
 import type { RamLimit } from "./ramLimit";
 import { withAgentNames } from "./agentNames";
@@ -39,6 +40,8 @@ export interface ConnectionSnapshot {
   resumeOffers: ResumeOffer[];
   /** processos deixados pelos agentes rodando há muito tempo (agent_procs.go) */
   agentProcs: AgentProc[];
+  /** processos com consumo alto de CPU há muito tempo (cpu_hogs.go) */
+  cpuHogs: CpuHog[];
   /** limite de CPU dos terminais (cpu_limit.go; null = ainda sem informação) */
   cpuLimit: CpuLimit | null;
   /** limite de RAM dos terminais (ram_limit.go; null = ainda sem informação) */
@@ -92,6 +95,7 @@ export class Connection {
     restoreFinishedAt: 0,
     resumeOffers: [],
     agentProcs: [],
+    cpuHogs: [],
     cpuLimit: null,
     ramLimit: null,
   };
@@ -318,6 +322,9 @@ export class Connection {
           break;
         case "agent_procs":
           this.patch({ agentProcs: ev.items ?? [] });
+          break;
+        case "cpu_hogs":
+          this.patch({ cpuHogs: ev.items ?? [] });
           break;
         case "cpu_limit":
           this.patch({ cpuLimit: ev.limit });
