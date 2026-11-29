@@ -7,6 +7,7 @@ type PhoneSetup = {
   configured: boolean;
   link: "off" | "connecting" | "up" | "down";
   detail: string;
+  mode?: "proxy" | "cloudflare";
 };
 
 function applySetup(s: PhoneSetup, set: { domain: (v: string) => void; configured: (v: boolean) => void; link: (v: PhoneSetup["link"]) => void; detail: (v: string) => void }) {
@@ -25,6 +26,7 @@ export function PhoneRemoteSection({ conn, onMessage }: { conn: Connection; onMe
   const [link, setLink] = useState<PhoneSetup["link"]>("off");
   const [detail, setDetail] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<PhoneSetup["mode"]>("proxy");
 
   useEffect(() => {
     let stop = false;
@@ -33,6 +35,7 @@ export function PhoneRemoteSection({ conn, onMessage }: { conn: Connection; onMe
         .api<PhoneSetup>("/api/phone/setup")
         .then((s) => {
           if (stop) return;
+          setMode(s.mode ?? "proxy");
           applySetup(s, { domain: setDomain, configured: setConfigured, link: setLink, detail: setDetail });
         })
         .catch(() => undefined);
@@ -65,7 +68,9 @@ export function PhoneRemoteSection({ conn, onMessage }: { conn: Connection; onMe
 
   const up = link === "up";
   const busyLink = link === "connecting";
-  const statusText = !configured
+  const statusText = mode === "cloudflare"
+    ? "Fora de uso: o celular está indo pela Cloudflare. Salvar a linha abaixo volta a usar o servidor."
+    : !configured
     ? "Cole a linha do servidor"
     : up
       ? "Conectado"
@@ -78,7 +83,7 @@ export function PhoneRemoteSection({ conn, onMessage }: { conn: Connection; onMe
   return (
     <div className="space-y-5">
       <div>
-        <SettingsSectionLabel>Acesso pelo celular</SettingsSectionLabel>
+        <SettingsSectionLabel>Celular pelo seu servidor (VPS)</SettingsSectionLabel>
         <SettingsHint className="mb-2">
           No servidor, copie a linha que começa com bethstudio://link e cole abaixo. A senha é a que você digita no celular. Mínimo de 8 caracteres. Deixe a senha em
           branco para manter a atual.
@@ -88,13 +93,13 @@ export function PhoneRemoteSection({ conn, onMessage }: { conn: Connection; onMe
             label={statusText}
             hint={
               <>
-                {configured && domain && <>No celular, abra https://{domain}</>}
-                {configured && link === "down" && <span className="block">O computador tenta de novo sozinho.</span>}
+                {mode !== "cloudflare" && configured && domain && <>No celular, abra https://{domain}</>}
+                {mode !== "cloudflare" && configured && link === "down" && <span className="block">O computador tenta de novo sozinho.</span>}
               </>
             }
           >
             <span
-              className={`h-2 w-2 shrink-0 rounded-full ${up ? "bg-status-ok" : busyLink ? "animate-pulse bg-status-busy" : configured ? "bg-status-err" : "bg-text-3"}`}
+              className={`h-2 w-2 shrink-0 rounded-full ${mode === "cloudflare" ? "bg-text-3" : up ? "bg-status-ok" : busyLink ? "animate-pulse bg-status-busy" : configured ? "bg-status-err" : "bg-text-3"}`}
             />
           </SettingsRow>
         </SettingsGroup>

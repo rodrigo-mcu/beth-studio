@@ -455,6 +455,23 @@ ends the shell together with everything it started (patch 0203).
   is created on the same screen. The remote page
   only reads agents and sends text or audio. Database, SSH and files stay
   on the Studio window.
+- 🟡 **Celular pela Cloudflare, sem servidor** (2026-11-28) — Configurações →
+  Celular → "Celular pela Cloudflare (sem servidor)": type a Cloudflare API
+  token (Account › Cloudflare Tunnel › Edit, Zone › DNS › Edit, Zone › Zone ›
+  Read) and the address you want (e.g. `celular.seudominio.com.br`, a
+  subdomain of a domain whose DNS is on Cloudflare), plus the phone password.
+  The Studio creates the tunnel and the DNS record through the Cloudflare
+  API, downloads the official `cloudflared` (only if its digital signature is
+  Cloudflare's), and keeps it running with the Studio, reconnecting when it
+  drops and when the Studio opens again. It only connects out from this PC to
+  Cloudflare: no router port, no VPN. Phone requests reach the Studio on a
+  port only this PC sees; password, pairing and devices work as with the
+  server. Free, and the phone uses the nearest Cloudflare data center. The
+  API token can be kept (encrypted) to remove or reconfigure later;
+  **Remover** deletes only the tunnel and DNS record the Studio created.
+  Saving a server line in the section below switches back to the server.
+  Same code as the Cardea tunnel (`bethstudio-web/tunel/`). Not yet tested
+  with a real Cloudflare account.
 - 🟢 **Instalar servidor** (Configurações → Celular): a wizard that sets up
   the phone server on a clean, dedicated Debian/Ubuntu VPS with no terminal.
   It has two independent parts. Part 1, optional, "Endereço (DNS)": a

@@ -174,6 +174,7 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go web.(*server).runPhoneLink(ctx)
+	go web.(*server).runPhoneCloudflare(ctx)
 	go func() {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Printf("http: %v", err)

@@ -62,6 +62,9 @@ func (s *phoneLinkState) get() (string, string) {
 }
 
 func phoneLinkView() (string, string) {
+	if phoneCFMode() {
+		return phoneCF.linkView()
+	}
 	link, detail := phoneLink.get()
 	if link == "off" {
 		if _, ok := phone.configured(); ok {

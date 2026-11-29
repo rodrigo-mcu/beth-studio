@@ -334,10 +334,11 @@ func (s *server) servePhoneSetup(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-	} else if _, ok := phone.configured(); !ok {
+	} else if !phone.hasPassword() {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "crie a senha do celular"})
 		return
 	}
+	phoneCF.leaveForProxy()
 	if err := phone.setLink(code.Domain, code.Secret); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -350,5 +351,5 @@ func (s *server) servePhoneSetup(w http.ResponseWriter, r *http.Request) {
 func phoneSetupView() map[string]any {
 	domain, ok := phone.configured()
 	link, detail := phoneLinkView()
-	return map[string]any{"domain": domain, "configured": ok, "link": link, "detail": detail}
+	return map[string]any{"domain": domain, "configured": ok, "link": link, "detail": detail, "mode": map[bool]string{true: "cloudflare", false: "proxy"}[phoneCFMode()]}
 }

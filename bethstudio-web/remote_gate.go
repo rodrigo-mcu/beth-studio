@@ -21,6 +21,7 @@ import (
 // Só no PC: configurar o acesso e o que abre algo na tela do PC.
 var remoteOnlyOnPC = map[string]bool{
 	"/api/phone/setup":                  true,
+	"/api/phone/cloudflare":             true,
 	"/api/phone/devices":                true,
 	"/api/phone/devices/pairing":        true,
 	"/api/phone/devices/pairing/cancel": true,

@@ -22,6 +22,7 @@ type phoneAuth struct {
 	dir      string
 	domain   string
 	secret   string
+	cf       bool // túnel da Cloudflare no lugar do bethstudio-proxy (phone_cloudflare.go)
 	hash     []byte
 	limit    *loginLimiter // nil = tunnelLogins
 	now      func() time.Time
@@ -65,9 +66,11 @@ func (a *phoneAuth) load() {
 	domain, _ := secrets.get("phone_domain", nil)
 	secret, _ := secrets.get("phone_link_secret", nil)
 	hash, _ := secrets.get("phone_password_hash", nil)
+	mode, _ := secrets.get("phone_mode", nil)
 	a.mu.Lock()
 	a.domain = domain
 	a.secret = secret
+	a.cf = mode == phoneModeCloudflare
 	a.hash = []byte(hash)
 	if a.dir == "" {
 		a.dir = dataDir()
@@ -85,7 +88,7 @@ func (a *phoneAuth) creds() (domain, secret string) {
 func (a *phoneAuth) configured() (domain string, ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.domain, a.domain != "" && a.secret != "" && len(a.hash) > 0
+	return a.domain, a.domain != "" && (a.secret != "" || a.cf) && len(a.hash) > 0
 }
 
 func (a *phoneAuth) setLink(domain, secret string) error {
