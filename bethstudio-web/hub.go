@@ -57,7 +57,11 @@ type hub struct {
 	adminPanes    []int // terminais com shell de administrador
 	// agente de cada terminal (agent_ident.go)
 	paneAgentsMsg []byte
-	cpuLimitMsg   []byte
+	// CPU e memória de cada terminal (pane_usage.go)
+	paneUsageMsg []byte
+	// clearWait: request_id -> espera pelo "cleared" da ponte (pane_clear.go)
+	clearWait   map[string]chan string
+	cpuLimitMsg []byte
 	ramLimitMsg   []byte
 	spawnWait     map[string]chan spawnResult
 	// initAsk: pergunta "executar o init do WSL?" aberta por distro; initSkip: init em
@@ -145,6 +149,7 @@ func (h *hub) add() *client {
 	agentProcsMsg := h.agentProcsMsg
 	cpuHogsMsg := h.cpuHogsMsg
 	paneAgentsMsg := h.paneAgentsMsg
+	paneUsageMsg := h.paneUsageMsg
 	cpuLimitMsg := h.cpuLimitMsg
 	ramLimitMsg := h.ramLimitMsg
 	h.mu.Unlock()
@@ -166,6 +171,9 @@ func (h *hub) add() *client {
 	}
 	if paneAgentsMsg != nil {
 		c.enqueue(paneAgentsMsg)
+	}
+	if paneUsageMsg != nil {
+		c.enqueue(paneUsageMsg)
 	}
 	if cpuLimitMsg != nil {
 		c.enqueue(cpuLimitMsg)
@@ -355,6 +363,11 @@ func (h *hub) fromBridge(line []byte) (ev bridgeEvent) {
 				defer h.refreshKinds(true)
 			}
 			h.notifySpawn(sp.RequestID, spawnResult{PaneID: sp.PaneID})
+		}
+	}
+	if ev.Ev == "cleared" || (ev.Ev == "error" && strings.Contains(ev.Message, "clear_scrollback")) {
+		if h.clearDone(line, ev) {
+			return ev
 		}
 	}
 	if ev.Ev == "scrollback" {

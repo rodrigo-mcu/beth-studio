@@ -33,6 +33,8 @@ func (h *hub) runAgentProcs(ctx context.Context) {
 		}
 		if nodes, err := apDarwinNodes(); err == nil {
 			h.publishPaneAgents(paneAgents(nodes, nil))
+			// CPU e memória de cada terminal (pane_usage.go): no Mac, a árvore do agente
+			h.feedPaneUsage([]paneSide{{Side: "mac", Nodes: nodes, At: paneAtEnv}}, time.Now())
 		}
 		t.Reset(apIdentEvery)
 	}

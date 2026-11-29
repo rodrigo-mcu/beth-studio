@@ -44,6 +44,7 @@ type apNode struct {
 	Pane      int     // WEZTERM_PANE do processo (só dos agentes), se HasPane
 	HasPane   bool
 	TTY       string // Linux: o terminal do agente (/dev/pts/N); vazio = sem terminal
+	Session   string // Windows: a sessão do claude no registro do próprio Claude
 }
 
 // apKey identifica um processo sem confundir PIDs reciclados.
@@ -673,7 +674,7 @@ func (s *server) serveAgentProcs(w http.ResponseWriter, r *http.Request) {
 // --- Linux: saída do ps ----------------------------------------------------
 
 // apLinuxScript: uma linha por processo e a pasta de cada claude.
-const apLinuxScript = `now=$(date +%s); echo NOW $now; ps -eo pid=,ppid=,etimes=,times=,rss=,comm=,args= 2>/dev/null; ps -eo pid=,args= 2>/dev/null | grep -iE 'claude|codex|opencode|cursor-agent|grok|gemini' | while read p rest; do e=$(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^WEZTERM_PANE=//p'); t=$(readlink /proc/$p/fd/0 2>/dev/null); echo "AG $p ${e:--} ${t:--} $(readlink /proc/$p/cwd 2>/dev/null)"; done`
+const apLinuxScript = `now=$(date +%s); echo NOW $now; ps -eo pid=,ppid=,etimes=,times=,rss=,comm=,args= 2>/dev/null; ps -eo pid=,args= 2>/dev/null | grep -iE 'claude|codex|opencode|cursor-agent|grok|gemini|^ *[0-9]+ -[a-z]*sh( |$)' | while read p rest; do e=$(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^WEZTERM_PANE=//p'); t=$(readlink /proc/$p/fd/0 2>/dev/null); echo "AG $p ${e:--} ${t:--} $(readlink /proc/$p/cwd 2>/dev/null)"; done`
 
 // parseLinuxProcs lê a saída de apLinuxScript.
 func parseLinuxProcs(out string) []apNode {

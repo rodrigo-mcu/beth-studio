@@ -28,6 +28,10 @@
 //!   {"op":"scrollback","pane_id":N,"request_id":"..."?}  full scrollback
 //!       + viewport as plain text (patch 0188); answers
 //!       {"ev":"scrollback","request_id":"...","pane_id":N,"text":"..."}
+//!   {"op":"clear_scrollback","pane_id":N,"viewport":B?,"request_id":"..."?}
+//!       erase the host scrollback (and the screen except the cursor line
+//!       when viewport is true), like ClearScrollback in the GUI (patch
+//!       0210); answers {"ev":"cleared","request_id":"...","pane_id":N}
 //!   {"op":"palette","pane_id":N,"background":"#fff","foreground":"#111",
 //!    "cursor":"#..."?,"ansi":["#000",...16]?}  Studio theme → OSC 10/11
 //!       (patch 0189) so Codex/Cursor detect light themes
@@ -273,6 +277,14 @@ enum Request {
     Kill {
         pane_id: PaneId,
     },
+    /// Patch 0210: erase the host scrollback of a pane ("Limpar histórico").
+    ClearScrollback {
+        pane_id: PaneId,
+        #[serde(default)]
+        viewport: bool,
+        #[serde(default)]
+        request_id: Option<String>,
+    },
     /// Patch 0204: a mouse event for a program that grabbed the mouse.
     Mouse {
         pane_id: PaneId,
@@ -367,6 +379,11 @@ enum Event<'a> {
         pane_id: PaneId,
         tab_id: mux::tab::TabId,
         window_id: mux::window::WindowId,
+    },
+    /// Patch 0210: the host erased the scrollback of the pane.
+    Cleared {
+        request_id: &'a str,
+        pane_id: PaneId,
     },
     /// Beth Studio (patch 0188): full scrollback as plain text.
     Scrollback {
@@ -808,6 +825,34 @@ impl Bridge {
                             last_list = None;
                             list_due = std::time::Instant::now();
                         }
+                        Ok(Request::ClearScrollback {
+                            pane_id,
+                            viewport,
+                            request_id,
+                        }) => {
+                            let request_id = request_id.unwrap_or_default();
+                            let erase_mode = if viewport {
+                                config::keyassignment::ScrollbackEraseMode::ScrollbackAndViewport
+                            } else {
+                                config::keyassignment::ScrollbackEraseMode::ScrollbackOnly
+                            };
+                            match client
+                                .erase_scrollback(codec::EraseScrollbackRequest {
+                                    pane_id,
+                                    erase_mode,
+                                })
+                                .await
+                            {
+                                Ok(_) => emit(&Event::Cleared {
+                                    request_id: &request_id,
+                                    pane_id,
+                                }),
+                                Err(err) => emit_error(&format!(
+                                    "clear_scrollback pane {pane_id} (request {request_id}): {err:#}"
+                                )),
+                            }
+                            last_screen.remove(&pane_id);
+                        }
                         Ok(Request::Resize {
                             pane_id,
                             cols,
@@ -1126,6 +1171,23 @@ mod background_poll_tests {
             }
             _ => panic!("not watch"),
         }
+    }
+
+    #[test]
+    fn clear_scrollback_parses() {
+        let r: Request =
+            serde_json::from_str(r#"{"op":"clear_scrollback","pane_id":3,"viewport":true,"request_id":"c1"}"#)
+                .unwrap();
+        match r {
+            Request::ClearScrollback { pane_id, viewport, request_id } => {
+                assert_eq!(pane_id, 3);
+                assert!(viewport);
+                assert_eq!(request_id.as_deref(), Some("c1"));
+            }
+            _ => panic!("not clear_scrollback"),
+        }
+        let r: Request = serde_json::from_str(r#"{"op":"clear_scrollback","pane_id":4}"#).unwrap();
+        assert!(matches!(r, Request::ClearScrollback { viewport: false, request_id: None, .. }));
     }
 }
 

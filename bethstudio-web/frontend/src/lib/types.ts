@@ -220,6 +220,7 @@ export type ServerEvent =
   | import("./agentResume").AgentResumeEvent
   | import("./agentProcs").AgentProcsEvent
   | import("./cpuHogs").CpuHogsEvent
+  | import("./paneUsage").PaneUsageEvent
   | import("./cpuLimit").CpuLimitEvent
   | import("./ramLimit").RamLimitEvent
   | { ev: "pane_agents"; agents: Record<string, string>; admin?: number[] }

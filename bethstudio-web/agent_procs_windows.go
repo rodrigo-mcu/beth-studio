@@ -76,9 +76,11 @@ func apWindowsNodes() ([]apNode, map[int]*procInfo, error) {
 	name := func(p *procInfo) string { return strings.TrimSuffix(strings.ToLower(p.Name), ".exe") }
 	// pasta de cada claude.exe: o registro de sessões do próprio Claude
 	cwd := map[int]string{}
+	sess := map[int]string{}
 	if h := windowsHomeDir(); h != "" {
 		for _, s := range readClaudeSessions(filepath.Join(h, ".claude", "sessions")) {
 			cwd[s.PID] = s.Cwd
+			sess[s.PID] = s.SessionID
 		}
 	}
 	nodes := make([]apNode, 0, len(ps))
@@ -98,6 +100,7 @@ func apWindowsNodes() ([]apNode, map[int]*procInfo, error) {
 		}
 		if n.Name == "claude" {
 			n.Cwd = cwd[n.PID]
+			n.Session = sess[n.PID]
 		}
 		// o terminal de cada agente: WEZTERM_PANE no ambiente do processo
 		if agentOfNode(n) != "" {
@@ -197,12 +200,22 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 	h.adminPanes = adminShellPanes(win, winByPID)
 	h.mu.Unlock()
 	h.publishPaneAgents(agents)
-	h.feedCPUHogs(win, werr == nil, linux, func(n apNode) (int, bool) {
+	winPane := func(n apNode) (int, bool) {
 		if p := winByPID[n.PID]; p != nil && apUnix(p.Created) == n.Start {
 			return apPaneEnv(p)
 		}
 		return 0, false
-	})
+	}
+	h.feedCPUHogs(win, werr == nil, linux, winPane)
+	// CPU e memória de cada terminal (pane_usage.go)
+	var sides []paneSide
+	if werr == nil {
+		sides = append(sides, paneSide{Side: "windows", Nodes: win, At: paneAtWindows(winPane, ourHostPID())})
+	}
+	for d, nodes := range linux {
+		sides = append(sides, paneSide{Side: "wsl", Distro: d, Nodes: nodes, At: paneAtEnv})
+	}
+	h.feedPaneUsage(sides, now)
 	if werr == nil {
 		var st SysStat
 		readMemory(&st)

@@ -8,6 +8,7 @@ import type { RestoreEvent } from "./restoreBanner";
 import type { ResumeOffer } from "./agentResume";
 import type { AgentProc } from "./agentProcs";
 import type { CpuHog } from "./cpuHogs";
+import type { PaneUsage } from "./paneUsage";
 import type { CpuLimit } from "./cpuLimit";
 import type { RamLimit } from "./ramLimit";
 import { withAgentNames } from "./agentNames";
@@ -111,6 +112,21 @@ export class Connection {
   private errorListeners = new Set<(msg: string) => void>();
   private termDragListeners = new Set<(e: TermDragEvent) => void>();
   private uiOpenListeners = new Set<(what: string) => void>();
+  /** CPU e memória de cada terminal (pane_usage, a cada 15 s); fora do snapshot para não redesenhar o App inteiro */
+  private paneUsageMap: Record<string, PaneUsage> = {};
+  private paneUsageListeners = new Set<() => void>();
+
+  /** CPU e memória do terminal (pane_usage.go); undefined = ainda sem leitura. */
+  paneUsage(paneId: number): PaneUsage | undefined {
+    return this.paneUsageMap[String(paneId)];
+  }
+
+  onPaneUsage(fn: () => void) {
+    this.paneUsageListeners.add(fn);
+    return () => {
+      this.paneUsageListeners.delete(fn);
+    };
+  }
 
   /** A bandeja pede para abrir uma tela do Studio (ex.: o gerenciador de tarefas). */
   onUiOpen(fn: (what: string) => void) {
@@ -330,6 +346,10 @@ export class Connection {
           break;
         case "cpu_hogs":
           this.patch({ cpuHogs: ev.items ?? [] });
+          break;
+        case "pane_usage":
+          this.paneUsageMap = ev.panes ?? {};
+          this.paneUsageListeners.forEach((fn) => fn());
           break;
         case "cpu_limit":
           this.patch({ cpuLimit: ev.limit });

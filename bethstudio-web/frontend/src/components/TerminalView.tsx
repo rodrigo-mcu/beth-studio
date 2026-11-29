@@ -1,7 +1,7 @@
 import { download, downloadName, isRemote } from "@/lib/remote";
 import { wheelGoesToApp } from "@/lib/termWheel";
 import { pinTermBoxScroll, shouldForceScrollResend } from "@/lib/termScroll";
-import { useCallback, useEffect, useRef, useState, type DragEvent as RDragEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as RDragEvent, type ReactNode } from "react";
 import { Terminal } from "@xterm/xterm";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import {
@@ -10,6 +10,7 @@ import {
   AppWindow,
   ClipboardPaste,
   Copy,
+  Eraser,
   ExternalLink,
   FileText,
   FolderOpen,
@@ -23,6 +24,7 @@ import {
   PanelTopOpen,
   Power,
   RefreshCw,
+  RotateCw,
   Save,
   ScrollText,
   TextSelect,
@@ -53,7 +55,9 @@ import { MOUSE_OFF, MOUSE_ON, parseSgrMouse, wantMouse } from "@/lib/termMouse";
 import { type PaneLinkCtx } from "@/lib/localFile";
 import { markScreen } from "@/lib/startup";
 import { fallbackLinksTouching, linkHoverHint, routeActions, routeSelection, routeTermLink, shouldActivateLink, suppressAppMouseDown, type CellLike, type LinkRoute, type LinkRow } from "@/lib/termLinks";
-import { reasonLabel, type AgentInfo } from "@/lib/agents";
+import { reasonLabel, screenLooksWorking, type AgentInfo } from "@/lib/agents";
+import { agentTitle, clearHistory, isHeavy, type PaneUsage } from "@/lib/paneUsage";
+import { PaneUsageBadge, RestartSessionDialog } from "./PaneUsageBadge";
 import { IMAGE_TYPES, MAX_PENDING_IMAGES, filesFromTransfer, isImageFile, planUpload, uploadURL } from "@/lib/pasteMedia";
 import { PANE_MIME } from "@/lib/dnd";
 import { fixedFontFor, fontSizeLabel, nextFontSize, smallGridHint } from "@/lib/fontStep";
@@ -443,6 +447,33 @@ export function TerminalView({
     setToast(msg);
     window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 1400);
   }, []);
+
+  // CPU e memória do terminal (pane_usage.go, a cada 15 s)
+  const [usage, setUsage] = useState<PaneUsage | undefined>(() => conn.paneUsage(paneId));
+  useEffect(() => {
+    let last = "";
+    const read = () => {
+      const u = conn.paneUsage(paneId);
+      const sig = JSON.stringify(u ?? null);
+      if (sig === last) return;
+      last = sig;
+      setUsage(u);
+    };
+    read();
+    return conn.onPaneUsage(read);
+  }, [conn, paneId]);
+  // trabalhando (tela): com a resposta em andamento, CPU alta é normal
+  const usageWorking = useMemo(() => (usage?.agent ? screenLooksWorking(conn.lastScreenText(paneId)) : false), [usage, conn, paneId]);
+  const usageHeavy = isHeavy(usage, usageWorking);
+  const [restartOpen, setRestartOpen] = useState(false);
+  const doClearHistory = useCallback(async () => {
+    try {
+      const r = await clearHistory(conn, paneId);
+      flash(r.ok ? "Histórico limpo" : `Não limpei: ${r.error ?? "erro"}`);
+    } catch (e) {
+      flash(`Não limpei: ${(e as Error).message}`);
+    }
+  }, [conn, paneId, flash]);
 
   // A- / A+: grava so' a fonte DESTE terminal (o padrao geral nao muda).
   const stepFont = useCallback(
@@ -1518,6 +1549,9 @@ Arraste para outra aba ou para a borda de outro terminal`
             )}
           </span>
         )}
+        {usage && (
+          <PaneUsageBadge usage={usage} heavy={usageHeavy} readOnly={readOnly} onRestart={() => setRestartOpen(true)} />
+        )}
         <div className="bt-termbar">
         {size && (
           <span
@@ -1976,6 +2010,32 @@ Arraste para outra aba ou para a borda de outro terminal`
               void doSaveShot();
             }}
           />
+          {!readOnly && (
+            <>
+              <MenuRule />
+              <MenuItem
+                icon={<Eraser size={14} />}
+                symbol="trash"
+                label="Limpar histórico"
+                title="Apaga o histórico (o que rolou para cima) deste terminal no Beth Studio. A tela visível fica; para limpá-la, cls ou clear no shell."
+                onClick={() => {
+                  setMenu(null);
+                  void doClearHistory();
+                }}
+              />
+              {usage?.agent?.resume && (
+                <MenuItem
+                  icon={<RotateCw size={14} />}
+                  symbol="rotate-cw"
+                  label={`Reiniciar sessão do ${agentTitle(usage.agent.agent)}…`}
+                  onClick={() => {
+                    setMenu(null);
+                    setRestartOpen(true);
+                  }}
+                />
+              )}
+            </>
+          )}
           {onAskSeparate && !aloneInHost && (
             <MenuItem
               icon={<Maximize2 size={14} />}
@@ -2015,6 +2075,20 @@ Arraste para outra aba ou para a borda de outro terminal`
             />
           )}
         </GlassMenu>
+      )}
+
+      {restartOpen && (
+        <RestartSessionDialog
+          conn={conn}
+          pane={paneId}
+          usage={usage}
+          working={usageWorking}
+          onDone={(msg) => flash(msg)}
+          onClose={() => {
+            setRestartOpen(false);
+            termRef.current?.focus();
+          }}
+        />
       )}
 
       {pasteOpen && (

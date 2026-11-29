@@ -327,6 +327,30 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   even after the `wsl.exe` on Windows has gone; the `wsl.exe` itself is no
   longer listed. Studio terminals (`-bash`) and the VS Code/Cursor server
   are left out.
+- 🟢 **CPU e memória de cada terminal, Reiniciar sessão e Limpar histórico**
+  (Atualizado 2026-11-29). The header of each terminal shows a small
+  "112% · 610 MB": the CPU (in % of one core, like `top`) and memory of the
+  whole process tree of that terminal, Windows and WSL, refreshed with the
+  15 s process reading (no new scan). The tooltip details the agent and the
+  heaviest programs ("claude.exe: 105% CPU, 530 MB · total do terminal: 112%,
+  610 MB"). When the terminal's agent is heavy — its process at 1 GB or more,
+  or at 50% CPU or more in two readings in a row (30 s) while it is idle
+  (working, high CPU is normal) — the indicator turns yellow and, when the
+  Studio knows the Claude session of that terminal (the "Retomar sessões"
+  hook, or Claude's own session file on Windows), offers **Reiniciar
+  sessão**, also in the terminal's right-click menu for any terminal with a
+  known Claude session. It types `/exit` (Esc first, after a warning, if the
+  agent is working), waits up to 10 s for the process to end, asks before
+  forcing it, clears the terminal (screen and history) and types `claude
+  --resume <id>` (the command from Configurações) in the session's folder.
+  Nothing restarts without a click; `host-life.log` records it. Other agents
+  (Codex, Cursor...) get the indicator and the highlight, without restart.
+  The right-click menu also has **Limpar histórico** for any terminal: it
+  erases the terminal's history (the lines scrolled off the top) in the host
+  (patch 0210); the visible screen stays (erasing it behind ConPTY's back
+  would put the next text in the middle of the screen). Made after a Claude Code open for 3 h
+  spent 105–130% CPU idle and slowed typing; after `/exit` and
+  `claude --resume` the same conversation ran at 6.6%.
 - 🟢 **Limitar CPU dos terminais** (Atualizado 2026-11-25). A ceiling in % of the PC's
   CPU (5–95%) for the host and everything it opened (shells, agents,
   builds), without ending anything: they only run slower, and the Studio
