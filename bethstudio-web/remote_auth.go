@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -408,7 +409,7 @@ func (a *phoneAuth) checkPassword(pw string) bool {
 		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(pw))
 		return false
 	}
-	return bcrypt.CompareHashAndPassword(hash, []byte(pw)) == nil
+	return bcrypt.CompareHashAndPassword(hash, []byte(strings.TrimSpace(pw))) == nil
 }
 
 // --- registro de acessos -------------------------------------------------

@@ -137,7 +137,9 @@ func (a *phoneAuth) login(ip, ua, password string) (string, error) {
 	if len(hash) == 0 {
 		return "", errors.New("a senha do celular ainda não foi criada neste PC")
 	}
-	if bcrypt.CompareHashAndPassword(hash, []byte(password)) != nil {
+	// A senha é gravada sem espaços nas pontas (setPassword); o teclado do
+	// celular costuma pôr um espaço depois da palavra.
+	if bcrypt.CompareHashAndPassword(hash, []byte(strings.TrimSpace(password))) != nil {
 		if lim.fail(ip) {
 			remoteLog("celular: senha errada, ip travado ip=%s", ip)
 		} else {
