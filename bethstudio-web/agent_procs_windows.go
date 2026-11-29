@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -185,6 +186,9 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 		}
 	}
 
+	h.mu.Lock()
+	h.adminPanes = adminShellPanes(win, winByPID)
+	h.mu.Unlock()
 	h.publishPaneAgents(agents)
 	h.feedCPUHogs(win, werr == nil, linux, func(n apNode) (int, bool) {
 		if p := winByPID[n.PID]; p != nil && apUnix(p.Created) == n.Start {
@@ -349,4 +353,34 @@ func chKill(it CPUHog, _ apKey) error {
 		return fmt.Errorf("não consegui encerrar: %w", err)
 	}
 	return nil
+}
+
+// adminShellPanes: terminais onde roda o cliente do shell de administrador
+// (bethstudio-tool --admin-shell), pelo WEZTERM_PANE do processo.
+func adminShellPanes(win []apNode, byPID map[int]*procInfo) []int {
+	var out []int
+	for _, n := range win {
+		if n.Name != "bethstudio-tool" {
+			continue
+		}
+		p := byPID[n.PID]
+		if p == nil {
+			continue
+		}
+		cmd := n.Cmd
+		if cmd == "" {
+			cmd = apCmdline(p)
+		}
+		if !strings.Contains(cmd, adminShellFlag+" ") && !strings.HasSuffix(cmd, adminShellFlag) {
+			continue
+		}
+		if strings.Contains(cmd, adminShellServerFlag) {
+			continue
+		}
+		if pane, ok := apPaneEnv(p); ok {
+			out = append(out, pane)
+		}
+	}
+	sort.Ints(out)
+	return out
 }

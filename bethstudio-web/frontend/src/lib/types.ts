@@ -34,6 +34,8 @@ export interface PaneInfo {
   agent?: boolean;
   /** agente que roda no terminal, pelo processo (agent_ident.go): claude | codex | opencode | cursor | grok | gemini */
   agent_name?: string;
+  /** shell de administrador (admin_shell_windows.go), pelo processo */
+  admin?: boolean;
   /** grok | cursor | claude | codex, quando o pane é uma dessas ferramentas */
   tool?: string;
   kind_source?: "gui" | "web" | "heuristic";
@@ -220,7 +222,7 @@ export type ServerEvent =
   | import("./cpuHogs").CpuHogsEvent
   | import("./cpuLimit").CpuLimitEvent
   | import("./ramLimit").RamLimitEvent
-  | { ev: "pane_agents"; agents: Record<string, string> }
+  | { ev: "pane_agents"; agents: Record<string, string>; admin?: number[] }
   | { ev: "term_drag"; pane: number; x: number; y: number; end: boolean; attach?: boolean }
   | import("./agents").AgentEvent;
 

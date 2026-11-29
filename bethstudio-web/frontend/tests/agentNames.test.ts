@@ -21,3 +21,12 @@ test("rótulos", () => {
   assert.equal(agentLabel("x"), null);
   assert.equal(agentLabel(undefined), null);
 });
+
+test("marca os terminais de administrador", () => {
+  const panes = [pane(1), pane(2)];
+  const out = withAgentNames(panes, {}, [2])!;
+  assert.equal(out[0], panes[0]);
+  assert.equal(out[1].admin, true);
+  assert.equal(withAgentNames(out, {}, [2]), out);
+  assert.equal(withAgentNames(out, {}, [])![1].admin, undefined);
+});

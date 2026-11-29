@@ -1,5 +1,5 @@
 import { agentLabel } from "@/lib/agentNames";
-import { Bot, Box, Cable, GitBranch, Globe, HelpCircle, SquareTerminal, Terminal, TerminalSquare } from "lucide-react";
+import { Bot, Box, Cable, GitBranch, Globe, HelpCircle, ShieldAlert, SquareTerminal, Terminal, TerminalSquare } from "lucide-react";
 import type { PaneInfo } from "@/lib/types";
 import { kindGroup } from "@/lib/kinds";
 import { cn } from "@/lib/utils";
@@ -10,10 +10,18 @@ export function KindIcon({
   size = 13,
   className,
 }: {
-  pane: Pick<PaneInfo, "kind" | "kind_label" | "kind_source">;
+  pane: Pick<PaneInfo, "kind" | "kind_label" | "kind_source"> & { admin?: boolean };
   size?: number;
   className?: string;
 }) {
+  // Shell de administrador: o escudo no lugar do ícone do tipo.
+  if (pane.admin) {
+    return (
+      <span className={cn("inline-flex shrink-0 text-status-warn", className)} title={`${pane.kind_label || "Terminal"} como administrador`}>
+        <ShieldAlert size={size} />
+      </span>
+    );
+  }
   const g = kindGroup(pane);
   const Icon =
     g === "wsl" || g === "container"

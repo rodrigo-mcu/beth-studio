@@ -170,7 +170,11 @@ func (h *hub) publishPaneAgents(m map[int]string) {
 	for k, v := range m {
 		obj[strconv.Itoa(k)] = v
 	}
-	b, err := json.Marshal(map[string]any{"ev": "pane_agents", "agents": obj})
+	h.mu.Lock()
+	admin := append([]int{}, h.adminPanes...)
+	h.mu.Unlock()
+	// admin: terminais com shell de administrador (admin_shell_windows.go)
+	b, err := json.Marshal(map[string]any{"ev": "pane_agents", "agents": obj, "admin": admin})
 	if err != nil {
 		return
 	}

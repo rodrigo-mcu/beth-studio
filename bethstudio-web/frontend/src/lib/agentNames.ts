@@ -22,14 +22,15 @@ export function agentLabel(name: string | undefined): AgentLabel | null {
 }
 
 /** Junta o agente de cada terminal na lista (o evento pane_agents vem à parte). */
-export function withAgentNames(panes: PaneInfo[] | null, agents: Record<string, string>): PaneInfo[] | null {
+export function withAgentNames(panes: PaneInfo[] | null, agents: Record<string, string>, admin: number[] = []): PaneInfo[] | null {
   if (!panes) return panes;
   let changed = false;
   const out = panes.map((p) => {
     const a = agents[String(p.pane_id)];
-    if (p.agent_name === a) return p;
+    const adm = admin.includes(p.pane_id) || undefined;
+    if (p.agent_name === a && p.admin === adm) return p;
     changed = true;
-    return { ...p, agent_name: a };
+    return { ...p, agent_name: a, admin: adm };
   });
   return changed ? out : panes;
 }

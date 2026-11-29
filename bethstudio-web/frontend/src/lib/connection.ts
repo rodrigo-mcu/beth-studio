@@ -103,6 +103,8 @@ export class Connection {
   private watchPaused = false;
   /** agente de cada terminal (pane_agents), juntado em cada lista */
   private paneAgentNames: Record<string, string> = {};
+  /** terminais com shell de administrador (vem no pane_agents) */
+  private adminPanes: number[] = [];
   private separations = new Pending<number>();
   private errorListeners = new Set<(msg: string) => void>();
   private termDragListeners = new Set<(e: TermDragEvent) => void>();
@@ -257,11 +259,12 @@ export class Connection {
           break;
         }
         case "list":
-          this.patch({ panes: withAgentNames(ev.panes, this.paneAgentNames) });
+          this.patch({ panes: withAgentNames(ev.panes, this.paneAgentNames, this.adminPanes) });
           break;
         case "pane_agents":
           this.paneAgentNames = ev.agents ?? {};
-          this.patch({ panes: withAgentNames(this.snapshot.panes, this.paneAgentNames) });
+          this.adminPanes = ev.admin ?? [];
+          this.patch({ panes: withAgentNames(this.snapshot.panes, this.paneAgentNames, this.adminPanes) });
           break;
         case "status": {
           // ponte pronta: some qualquer aviso antigo de conexao/ponte

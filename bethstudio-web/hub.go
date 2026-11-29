@@ -52,6 +52,7 @@ type hub struct {
 	// processos deixados pelos agentes (agent_procs.go)
 	agentProcsMsg []byte
 	cpuHogsMsg    []byte
+	adminPanes    []int // terminais com shell de administrador
 	// agente de cada terminal (agent_ident.go)
 	paneAgentsMsg []byte
 	cpuLimitMsg   []byte

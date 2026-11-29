@@ -173,7 +173,7 @@ and users can add their own entries in `%APPDATA%\bethstudio\shells.json`
   `host-life.log`. **Ignorar** and **Lembrar em 1 h** are saved
   (`agent-procs-hold.json`) and survive restarting the Studio while the same
   process lives; a process already announced is not announced again.
-- 🟡 **PowerShell ou cmd como administrador numa aba** (Atualizado 2026-11-29).
+- 🟢 **PowerShell ou cmd como administrador numa aba** (Atualizado 2026-11-29).
   Nova aba → PowerShell or cmd → **Abrir como administrador**. Windows asks
   for UAC once; only that terminal is elevated, the Studio and its host are
   not. The tab runs `bethstudio-tool.exe --admin-shell`, which starts an
@@ -183,8 +183,9 @@ and users can add their own entries in `%APPDATA%\bethstudio\shells.json`
   `bethstudio-tool.exe`, the agreed PID, the elevated token and a random
   secret, so a normal program cannot type into the elevated shell or read
   what is typed. Leaving the shell closes the tab; closing the tab ends the
-  elevated shell. Not on the phone or the remote Studio. Not yet tested by
-  hand with UAC.
+  elevated shell. An admin terminal shows a shield instead of its kind icon
+  (header, sidebar), found from the process tree. Not on the phone or the
+  remote Studio. Two one-way pipes (one synchronous duplex pipe deadlocked).
 - 🟢 **Pastas de trabalho fora do exame do Defender** (Atualizado 2026-11-29).
   Own page, Configurações → **Antivírus**: one list with the Studio's folders,
   the project folders and build caches, and any folder picked with
