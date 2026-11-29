@@ -173,6 +173,11 @@ and users can add their own entries in `%APPDATA%\bethstudio\shells.json`
   `host-life.log`. **Ignorar** and **Lembrar em 1 h** are saved
   (`agent-procs-hold.json`) and survive restarting the Studio while the same
   process lives; a process already announced is not announced again.
+  Since 2026-11-29 it also finds leftovers whose parent is already gone
+  (Windows does not end children when the parent exits): the bash that
+  Claude Code runs each command in (it sources `.claude/shell-snapshots`)
+  and Git Bash tools such as `tail -F` / `grep --line-buffered` watching a
+  task's output. They show as "o agente já saiu".
 - 🟢 **PowerShell ou cmd como administrador numa aba** (Atualizado 2026-11-29).
   Nova aba → PowerShell or cmd → **Abrir como administrador**. Windows asks
   for UAC once; only that terminal is elevated, the Studio and its host are

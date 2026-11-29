@@ -117,6 +117,24 @@ func apCandidates(nodes []apNode) map[int]int {
 		}
 	}
 	out := map[int]int{} // pid -> pid do agente (ou do shell do wsl.exe)
+	// Órfãos (o pai já não existe): o shell de comando do Claude Code e os
+	// utilitários do Git Bash que um agente deixou (tail -F de saída de tarefa,
+	// grep --line-buffered). O Windows não encerra os filhos quando o pai sai.
+	for _, n := range nodes {
+		if p, ok := byPID[n.PPID]; ok && p.Start <= n.Start+2 {
+			continue
+		}
+		switch apOrphanKind(n) {
+		case "shell":
+			before := len(out)
+			apWalkShell(n, n.PID, kids, out, 0)
+			if len(out) == before && len(kids[n.PID]) == 0 {
+				out[n.PID] = n.PID // o próprio shell, parado sem filhos
+			}
+		case "tool":
+			out[n.PID] = n.PID
+		}
+	}
 	for _, a := range nodes {
 		if !apIsAgent(a) {
 			if apIsWSLExec(a, byPID[a.PPID]) {
@@ -232,6 +250,7 @@ type apSeen struct {
 	key      apKey
 	agentCwd string
 	via      string
+	orphan   bool // já era órfão quando foi visto (apOrphanKind)
 	lastCPU  float64
 	lastAt   time.Time
 }
@@ -394,10 +413,11 @@ func (m *agentProcMonitor) update(side, distro string, nodes []apNode, now time.
 		}
 		k := apKey{side, distro, pid, byPID[pid].Start}
 		via := ""
-		if !apIsAgent(byPID[agent]) {
+		orphan := agent == pid || apOrphanKind(byPID[agent]) == "shell"
+		if !orphan && !apIsAgent(byPID[agent]) {
 			via = "wsl.exe"
 		}
-		m.seen[k.id()] = &apSeen{key: k, agentCwd: byPID[agent].Cwd, via: via}
+		m.seen[k.id()] = &apSeen{key: k, agentCwd: byPID[agent].Cwd, via: via, orphan: orphan}
 		for _, h := range m.holds { // decisão de antes de reiniciar o Studio
 			if h.is(k) {
 				m.ignored[k.id()] = h.Ignored
@@ -433,7 +453,7 @@ func (m *agentProcMonitor) update(side, distro string, nodes []apNode, now time.
 		}
 		_, agentAlive := cands[s.key.PID]
 		it := AgentProc{ID: id, Side: side, Distro: distro, PID: n.PID, Name: n.Name, Cmd: apShortCmd(n.Cmd), Started: s.key.Start,
-			CPU: round1(cpu), Mem: n.Mem, AgentCwd: s.agentCwd, Orphan: !agentAlive && s.via == "", Via: s.via}
+			CPU: round1(cpu), Mem: n.Mem, AgentCwd: s.agentCwd, Orphan: s.orphan || (!agentAlive && s.via == ""), Via: s.via}
 		keep = append(keep, it)
 		if !m.alerted[id] {
 			m.alerted[id] = true
@@ -705,4 +725,25 @@ func parseLinuxProcs(out string) []apNode {
 		}
 	}
 	return nodes
+}
+
+// apOrphanKind: o que um processo órfão é, pela linha de comando.
+// "shell" = o bash com que o Claude Code roda cada comando (fonte o snapshot
+// do shell); "tool" = utilitário do Git Bash ou algo que aponta para a pasta
+// temporária do Claude Code; "" = não é de agente.
+func apOrphanKind(n apNode) string {
+	low := strings.ToLower(strings.ReplaceAll(n.Cmd, `\`, "/"))
+	if low == "" || apSkip(n) {
+		return ""
+	}
+	if apShells[n.Name] {
+		if strings.Contains(low, "/.claude/shell-snapshots/snapshot-") {
+			return "shell"
+		}
+		return ""
+	}
+	if strings.Contains(low, "/git/usr/bin/") || strings.Contains(low, "/temp/claude/") {
+		return "tool"
+	}
+	return ""
 }
