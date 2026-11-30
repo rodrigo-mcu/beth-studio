@@ -16,7 +16,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,22 +38,29 @@ const ponteInstructions = `Ponte de agentes do Beth Studio: liga este Claude Cod
 - Não mande segredos (senhas, tokens, chaves) pela ponte. Não mande "ok/recebido": cada mensagem faz o outro agente trabalhar.`
 
 type ponteClient struct {
-	file   string
-	http   *http.Client
-	regMu  sync.Mutex
+	file  string
+	http  *http.Client
+	regMu sync.Mutex
 	// autoName: o nome veio da pasta (o Studio pode trocar pelo da sessão).
-	// nameFn relê o nome da sessão no registro do Claude ("" se não achar).
 	autoName bool
-	nameFn   func() string
-	mu       sync.Mutex
-	disc   ponteDiscovery
-	id     string
-	name   string
-	side   string
-	cwd    string
-	inbox  []ponteInboxMsg
-	notify chan struct{}
-	out    *ponteOut
+	// sessFn: id atual da sessão do Claude e o nome dela, no registro do
+	// Claude (full = pode varrer a pasta; senão só o arquivo do pid).
+	sessFn func(full bool) (sid, name string)
+	// alive: o Claude que abriu este servidor ainda existe? (nil = não sabe)
+	alive         func() bool
+	onOrphan      func()
+	session       string
+	rawName       string
+	lastDelivered int64
+	mu            sync.Mutex
+	disc          ponteDiscovery
+	id            string
+	name          string
+	side          string
+	cwd           string
+	inbox         []ponteInboxMsg
+	notify        chan struct{}
+	out           *ponteOut
 }
 
 type ponteInboxMsg struct {
@@ -100,7 +109,121 @@ func ponteRawSessionID(explicit string) string {
 	return sid
 }
 
+// errPonteSuperseded: o Studio diz que outro servidor da ponte assumiu esta
+// sessão do Claude (HTTP 409). Este para de entrar na ponte.
+var errPonteSuperseded = errors.New("outro servidor da ponte assumiu esta sessão do Claude")
 
+// ponteClaudePID: o pid do Claude Code que abriu este servidor (0 = não sabe).
+// CLAUDE_PID; senão o nome do socket de mensagens do Claude
+// (".../cc-socks/<pid>.sock", que chega ao .exe do Windows pelo WSLENV);
+// senão o processo pai (no Linux e no Windows nativo é o próprio Claude).
+func ponteClaudePID(side string) int {
+	if p, err := strconv.Atoi(strings.TrimSpace(os.Getenv("CLAUDE_PID"))); err == nil && p > 0 {
+		return p
+	}
+	if s := strings.TrimSpace(os.Getenv("CLAUDE_CODE_MESSAGING_SOCKET")); s != "" {
+		b := strings.TrimSuffix(path.Base(strings.ReplaceAll(s, `\`, "/")), ".sock")
+		if p, err := strconv.Atoi(b); err == nil && p > 0 {
+			return p
+		}
+	}
+	if runtime.GOOS == "linux" || (runtime.GOOS == "windows" && side == "windows") {
+		return os.Getppid()
+	}
+	return 0
+}
+
+// ponteSessionRec: o que interessa do registro de sessões do Claude Code
+// (~/.claude/sessions/<pid>.json).
+type ponteSessionRec struct {
+	PID       int    `json:"pid"`
+	SessionID string `json:"sessionId"`
+	Name      string `json:"name"`
+}
+
+// ponteSessionRecord acha o registro da sessão: pelo pid do Claude (o arquivo
+// <pid>.json, que traz o id ATUAL da sessão, mesmo depois de --resume ou
+// /clear) ou, sem pid, varrendo a pasta pelo id da sessão.
+func ponteSessionRecord(dirs []string, pid int, sid string) (ponteSessionRec, bool) {
+	read := func(f string) (ponteSessionRec, bool) {
+		var r ponteSessionRec
+		st, err := os.Stat(f)
+		if err != nil || st.IsDir() || st.Size() > 64<<10 {
+			return r, false
+		}
+		b, err := os.ReadFile(f)
+		if err != nil || json.Unmarshal(b, &r) != nil || r.SessionID == "" {
+			return r, false
+		}
+		return r, true
+	}
+	for _, d := range dirs {
+		if pid > 0 {
+			if r, ok := read(filepath.Join(d, strconv.Itoa(pid)+".json")); ok && (r.PID == 0 || r.PID == pid) {
+				return r, true
+			}
+		}
+	}
+	if pid > 0 || sid == "" {
+		return ponteSessionRec{}, false
+	}
+	for _, d := range dirs {
+		files, _ := filepath.Glob(filepath.Join(d, "*.json"))
+		for _, f := range files {
+			if r, ok := read(f); ok && r.SessionID == sid {
+				return r, true
+			}
+		}
+	}
+	return ponteSessionRec{}, false
+}
+
+// ponteWSLRoot: "\\wsl.localhost\Debian\home\u" -> "\\wsl.localhost\Debian".
+func ponteWSLRoot(cwd string) string {
+	l := strings.ReplaceAll(cwd, "/", `\`)
+	for _, pre := range []string{`\\wsl.localhost\`, `\\wsl$\`} {
+		if strings.HasPrefix(strings.ToLower(l), pre) {
+			rest := l[len(pre):]
+			if i := strings.IndexByte(rest, '\\'); i > 0 {
+				rest = rest[:i]
+			}
+			if rest == "" {
+				return ""
+			}
+			return l[:len(pre)] + rest
+		}
+	}
+	return ""
+}
+
+// ponteClaudeAlive diz se o Claude (pid no Linux do WSL) ainda existe, pelo
+// /proc do WSL. nil quando não dá para saber (Windows nativo: o stdin fecha
+// sozinho quando o claude.exe sai). Só "não existe" conta como morto.
+func ponteClaudeAlive(side, cwd string, pid int) func() bool {
+	if pid <= 0 || side != "wsl" {
+		return nil
+	}
+	var proc string
+	switch {
+	case runtime.GOOS == "linux":
+		proc = "/proc"
+	case runtime.GOOS == "windows":
+		root := ponteWSLRoot(cwd)
+		if root == "" {
+			return nil
+		}
+		proc = root + `\proc`
+	default:
+		return nil
+	}
+	return func() bool {
+		if _, err := os.Stat(filepath.Join(proc, "1")); err != nil {
+			return true // o /proc não respondeu: não dá para afirmar nada
+		}
+		_, err := os.Stat(filepath.Join(proc, strconv.Itoa(pid)))
+		return !os.IsNotExist(err)
+	}
+}
 
 // ponteDetectSide: --lado; senão WSL_DISTRO_NAME; senão pasta UNC do WSL.
 func ponteDetectSide(flagSide, cwd string) string {
@@ -117,9 +240,12 @@ func ponteDetectSide(flagSide, cwd string) string {
 	return "windows"
 }
 
+// ponteDefaultName: "wsl-<pasta>". Não usa filepath.Base: no servidor Linux
+// ele não separa em "\" e o nome virava o caminho inteiro
+// ("wsl-\usr\local\mcu\repo\x").
 func ponteDefaultName(side, cwd string) string {
-	base := filepath.Base(strings.TrimRight(strings.ReplaceAll(cwd, "/", `\`), `\`))
-	if base == "" || base == "." || base == `\` || strings.HasSuffix(base, ":") {
+	base := ponteFolderBase(cwd)
+	if base == "" || base == "." || strings.HasSuffix(base, ":") {
 		return side
 	}
 	return side + "-" + strings.ToLower(base)
@@ -185,6 +311,9 @@ func (c *ponteClient) call(ctx context.Context, path string, body, out any) erro
 		if code == http.StatusGone {
 			return errPonteUnknown
 		}
+		if code == http.StatusConflict {
+			return errPonteSuperseded
+		}
 		return errors.New(e.Error)
 	}
 	if out != nil {
@@ -198,7 +327,7 @@ func (c *ponteClient) register(ctx context.Context) error {
 	c.regMu.Lock()
 	defer c.regMu.Unlock()
 	c.mu.Lock()
-	body := map[string]any{"id": c.id, "name": c.name, "side": c.side, "cwd": c.cwd, "pid": os.Getpid(), "auto_name": c.autoName}
+	body := map[string]any{"id": c.id, "name": c.name, "side": c.side, "cwd": c.cwd, "pid": os.Getpid(), "auto_name": c.autoName, "session": c.session}
 	c.mu.Unlock()
 	var a ponteAgent
 	if err := c.call(ctx, "/register", body, &a); err != nil {
@@ -214,21 +343,39 @@ func (c *ponteClient) register(ctx context.Context) error {
 func (c *ponteClient) loop(ctx context.Context) {
 	backoff := time.Second
 	registered := false
+	dead := 0
 	for turn := 0; ctx.Err() == nil; turn++ {
-		// acompanha um /rename da sessão (a cada ~3 min)
-		if registered && turn%9 == 0 && c.nameFn != nil {
+		// O Claude que abriu este servidor morreu (processo órfão): sai da ponte.
+		if c.alive != nil && turn > 0 && !c.alive() {
+			if dead++; dead >= 2 {
+				c.leave()
+				if c.onOrphan != nil {
+					c.onOrphan()
+				}
+				return
+			}
+		} else {
+			dead = 0
+		}
+		// acompanha a sessão atual (--resume, /clear) e um /rename
+		if registered && c.sessFn != nil {
+			sid, n := c.sessFn(turn%9 == 0)
 			c.mu.Lock()
-			cur := c.name
-			c.mu.Unlock()
-			if n := c.nameFn(); n != "" && n != cur && !strings.EqualFold(n, cur) {
-				c.mu.Lock()
-				c.name, c.autoName = n, false
-				c.mu.Unlock()
+			if sid != "" && sid != c.session {
+				c.session = sid
 				registered = false
 			}
+			if n != "" && n != c.rawName {
+				c.rawName, c.name, c.autoName = n, n, false
+				registered = false
+			}
+			c.mu.Unlock()
 		}
 		if !registered {
 			if err := c.register(ctx); err != nil {
+				if errors.Is(err, errPonteSuperseded) {
+					return // outro servidor atende esta sessão agora
+				}
 				select {
 				case <-ctx.Done():
 					return
@@ -247,7 +394,10 @@ func (c *ponteClient) loop(ctx context.Context) {
 		var r struct {
 			Messages []ponteMsg `json:"messages"`
 		}
-		if err := c.call(ctx, "/wait", map[string]any{"id": id, "timeout_ms": 20000}, &r); err != nil {
+		if err := c.call(ctx, "/wait", map[string]any{"id": id, "pid": os.Getpid(), "timeout_ms": 20000}, &r); err != nil {
+			if errors.Is(err, errPonteSuperseded) {
+				return
+			}
 			registered = false // Studio reiniciou, ponte desligada ou agente expirou
 			continue
 		}
@@ -255,6 +405,19 @@ func (c *ponteClient) loop(ctx context.Context) {
 			c.deliver(m)
 		}
 	}
+}
+
+// leave: sai da ponte (/bye).
+func (c *ponteClient) leave() {
+	c.mu.Lock()
+	id := c.id
+	c.mu.Unlock()
+	if id == "" {
+		return
+	}
+	bctx, bc := context.WithTimeout(context.Background(), 2*time.Second)
+	_ = c.call(bctx, "/bye", map[string]any{"id": id}, nil)
+	bc()
 }
 
 func ponteFormat(m ponteMsg) string {
@@ -266,6 +429,9 @@ func ponteFormat(m ponteMsg) string {
 func (c *ponteClient) deliver(m ponteMsg) {
 	c.mu.Lock()
 	c.inbox = append(c.inbox, ponteInboxMsg{ponteMsg: m, pushed: true})
+	if m.ID > c.lastDelivered {
+		c.lastDelivered = m.ID
+	}
 	c.mu.Unlock()
 	select {
 	case c.notify <- struct{}{}:
@@ -283,25 +449,29 @@ func (c *ponteClient) deliver(m ponteMsg) {
 	})
 }
 
-// take espera até `wait` por mensagens na caixa local e as retira.
-func (c *ponteClient) take(ctx context.Context, wait time.Duration) []ponteInboxMsg {
+// take espera até `wait` por mensagens na caixa local e as retira. read = a
+// maior mensagem já entregue a esta caixa: com a caixa vazia, todas até ela
+// já foram lidas pelo modelo (agora ou antes).
+func (c *ponteClient) take(ctx context.Context, wait time.Duration) (q []ponteInboxMsg, read int64) {
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
-	for {
+	snap := func() ([]ponteInboxMsg, int64) {
 		c.mu.Lock()
-		if len(c.inbox) > 0 {
-			q := c.inbox
-			c.inbox = nil
-			c.mu.Unlock()
-			return q
+		defer c.mu.Unlock()
+		q := c.inbox
+		c.inbox = nil
+		return q, c.lastDelivered
+	}
+	for {
+		if q, read := snap(); len(q) > 0 {
+			return q, read
 		}
-		c.mu.Unlock()
 		select {
 		case <-c.notify:
 		case <-deadline.C:
-			return nil
+			return snap()
 		case <-ctx.Done():
-			return nil
+			return snap()
 		}
 	}
 }
@@ -415,23 +585,27 @@ func (c *ponteClient) tool(ctx context.Context, name string, args map[string]any
 		if secs > 600 {
 			secs = 600
 		}
-		msgs := c.take(ctx, time.Duration(secs)*time.Second)
+		msgs, read := c.take(ctx, time.Duration(secs)*time.Second)
+		// O modelo leu tudo o que chegou a esta caixa (mesmo vazia agora): o
+		// hook "ouvir sozinho" não precisa mais acordar a sessão.
+		for _, m := range msgs {
+			if m.ID > read {
+				read = m.ID
+			}
+		}
+		if read > 0 {
+			c.mu.Lock()
+			aid := c.id
+			c.mu.Unlock()
+			_ = c.call(ctx, "/ack", map[string]any{"id": aid, "upto": read}, nil)
+		}
 		if len(msgs) == 0 {
 			return ponteResult(fmt.Sprintf("Nenhuma mensagem em %d s.", secs), false)
 		}
 		parts := make([]string, 0, len(msgs))
-		var upto int64
 		for _, m := range msgs {
 			parts = append(parts, ponteFormat(m.ponteMsg))
-			if m.ID > upto {
-				upto = m.ID
-			}
 		}
-		// o modelo leu: o hook "ouvir sozinho" não precisa mais acordar a sessão
-		c.mu.Lock()
-		aid := c.id
-		c.mu.Unlock()
-		_ = c.call(ctx, "/ack", map[string]any{"id": aid, "upto": upto}, nil)
 		return ponteResult(strings.Join(parts, "\n\n=====\n\n"), false)
 	}
 	return ponteResult("ferramenta desconhecida: "+name, true)
@@ -473,24 +647,30 @@ func ponteMCPMain(args []string, in io.Reader, out io.Writer) int {
 	// Nome do agente: o que a pessoa escolheu (--nome); senão o nome da sessão
 	// do Claude (o que ela conhece, ex. "MOBI VMS"); senão o da pasta.
 	explicitName := nome != ""
-	nameFn := func() string { return "" }
+	// Sessão atual do Claude e o nome dela, pelo registro do Claude: o arquivo
+	// do pid do Claude traz o id que o hook "ouvir sozinho" recebe, mesmo numa
+	// sessão retomada (--resume) ou depois de /clear, quando o
+	// CLAUDE_CODE_SESSION_ID deste servidor já é outro.
+	envSid := ponteRawSessionID(sessao)
+	cpid := ponteClaudePID(side)
+	sessFn := func(full bool) (string, string) {
+		dirs := claudeSessionDirs(side, cwd)
+		rec, ok := ponteSessionRecord(dirs, cpid, "")
+		if !ok && full && envSid != "" {
+			rec, ok = ponteSessionRecord(dirs, 0, envSid)
+		}
+		if !ok {
+			return "", ""
+		}
+		n := ""
+		if !explicitName {
+			n = strings.TrimSpace(rec.Name)
+		}
+		return rec.SessionID, n
+	}
+	session, rawName := sessFn(true)
 	if !explicitName {
-		sid := ponteRawSessionID(sessao)
-		cpid, _ := strconv.Atoi(os.Getenv("CLAUDE_PID"))
-		if cpid == 0 && side == "windows" {
-			cpid = os.Getppid() // no Windows o pai do servidor é o próprio claude.exe
-		}
-		nameFn = func() string {
-			dirs := claudeSessionDirs(side, cwd)
-			if n := claudeSessionName(dirs, sid, 0); n != "" {
-				return n
-			}
-			if sid == "" && side == "windows" {
-				return claudeSessionName(dirs, "", cpid)
-			}
-			return ""
-		}
-		nome = nameFn()
+		nome = rawName
 	}
 	autoName := nome == ""
 	if nome == "" {
@@ -503,8 +683,11 @@ func ponteMCPMain(args []string, in io.Reader, out io.Writer) int {
 	c := &ponteClient{
 		file: file, http: &http.Client{Timeout: 60 * time.Second},
 		id:   ponteAgentID(sessao), // sessão retomada ou reconectada reaproveita nome e fila
-		name: nome, side: side, cwd: cwd, autoName: autoName, nameFn: nameFn,
-		notify: make(chan struct{}, 1), out: &ponteOut{w: out},
+		name: nome, side: side, cwd: cwd, autoName: autoName, sessFn: sessFn,
+		session: session, rawName: rawName,
+		alive:    ponteClaudeAlive(side, cwd, cpid),
+		onOrphan: func() { os.Exit(0) },
+		notify:   make(chan struct{}, 1), out: &ponteOut{w: out},
 	}
 	_ = c.loadDisc()
 	ctx, cancel := context.WithCancel(context.Background())

@@ -240,6 +240,14 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   inbound rule (UAC, TCP 47920 from 172.16.0.0/12 only), **Testar** connects
   from the distro, **Ligar** re-registers the bridge in the WSL Claude. Off by
   default. Not yet tested end to end.
+  On both paths the agent now shows its Claude session name (or just the
+  folder, never `wsl-\usr\local\...`), and the bridge follows the session the
+  Claude is actually in (read from Claude's session registry by its pid), so
+  after `--resume` or `/clear` the **Ouvir sozinho** hook and `ponte_aguardar`
+  use the same queue. A bridge server left behind by a Claude that died, or by
+  the session before a resume, leaves the list and hands its queue and name to
+  the new one. The hook wakes a session at most twice for the same unread
+  message, so a message nobody can read no longer loops.
 - 🟢 **Aviso de processos demais** (Atualizado 2026-11-29). When Windows has
   550 processes or 100 consoles (conhost + OpenConsole), a tray notification
   says so, at most once an hour. On 2026-11-29, at 676 processes and 95

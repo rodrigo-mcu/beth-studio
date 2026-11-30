@@ -132,7 +132,7 @@ func TestPonteCommandsForBothSides(t *testing.T) {
 	if win != `claude mcp add --scope user beth-ponte -- "C:\Users\Public\BethStudio\bethstudio-tool.exe" ponte-mcp` {
 		t.Fatalf("windows: %s", win)
 	}
-	if wsl != `claude mcp add --scope user beth-ponte -e WSLENV=CLAUDE_CODE_SESSION_ID -- '/mnt/c/Users/Public/BethStudio/bethstudio-tool.exe' ponte-mcp --lado wsl` {
+	if wsl != `claude mcp add --scope user beth-ponte -e WSLENV=CLAUDE_CODE_SESSION_ID:CLAUDE_CODE_MESSAGING_SOCKET -- '/mnt/c/Users/Public/BethStudio/bethstudio-tool.exe' ponte-mcp --lado wsl` {
 		t.Fatalf("wsl: %s", wsl)
 	}
 }
@@ -173,6 +173,9 @@ func startPonteStudio(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("BETHSTUDIO_DATA_DIR", dir)
+	// o pid do Claude que roda os testes não pode vazar para os servidores MCP
+	t.Setenv("CLAUDE_PID", "")
+	t.Setenv("CLAUDE_CODE_MESSAGING_SOCKET", "")
 	settings.load(dir)
 	if err := settings.setPonte(PonteSettings{Enabled: true}); err != nil {
 		t.Fatal(err)
@@ -199,6 +202,9 @@ func TestPonteMCPEndToEnd(t *testing.T) {
 	t.Cleanup(func() { ponteRegisterDelay = oldDelay })
 	dir := t.TempDir()
 	t.Setenv("BETHSTUDIO_DATA_DIR", dir)
+	// o pid do Claude que roda os testes não pode vazar para os servidores MCP
+	t.Setenv("CLAUDE_PID", "")
+	t.Setenv("CLAUDE_CODE_MESSAGING_SOCKET", "")
 	settings.load(dir)
 	if err := settings.setPonte(PonteSettings{Enabled: true}); err != nil {
 		t.Fatal(err)

@@ -78,23 +78,63 @@ type ponteAgent struct {
 	PID   int    `json:"pid"`
 	Since int64  `json:"since"`
 	Seen  int64  `json:"seen"`
-	queue []ponteMsg
-	wake  chan struct{}
+	// Session: id ATUAL da sessão do Claude que este servidor atende (lido no
+	// registro do Claude pelo pid). Pode diferir do id do agente: numa sessão
+	// retomada (--resume) ou depois de /clear, o Claude passa ao servidor MCP
+	// um id e ao hook outro. O hook procura por este campo.
+	Session string `json:"session,omitempty"`
+	queue   []ponteMsg
+	wake    chan struct{}
 	// maior id de mensagem entregue a este agente e maior já lida pelo modelo
 	// (ponte_aguardar avisa por /ack). Entregue > lida = há mensagem não lida:
 	// é o que o hook "ouvir sozinho" espera para acordar a sessão.
 	lastSent, lastRead int64
+	// quantas vezes o hook já acordou a sessão pela mesma mensagem não lida
+	wokeFor int64
+	wakes   int
+}
+
+// ponteMaxWakes: o hook acorda a sessão no máximo esta quantidade de vezes
+// pela mesma mensagem. Se o modelo não a lê (identidade trocada, servidor
+// antigo), o aviso não vira um laço que gasta tokens a cada resposta.
+const ponteMaxWakes = 2
+
+// ponteGoneFor: por quanto tempo um processo substituído não volta à ponte.
+const ponteGoneFor = 12 * time.Hour
+
+type ponteGone struct {
+	pid   int
+	until int64
 }
 
 type ponteHub struct {
 	mu     sync.Mutex
 	agents map[string]*ponteAgent
-	seq    int64
-	now    func() time.Time
+	// gone: id -> processo substituído por outro da mesma sessão. Um servidor
+	// órfão (o Claude dele morreu, o processo do Windows ficou) não entra de novo.
+	gone map[string]ponteGone
+	seq  int64
+	now  func() time.Time
 }
 
 func newPonteHub() *ponteHub {
-	return &ponteHub{agents: map[string]*ponteAgent{}, now: time.Now}
+	return &ponteHub{agents: map[string]*ponteAgent{}, gone: map[string]ponteGone{}, now: time.Now}
+}
+
+// ponteFixFolderName: o servidor Linux antigo montava o nome com o caminho
+// inteiro ("wsl-\usr\local\mcu\repo\x"); fica só a pasta ("wsl-x").
+func ponteFixFolderName(name, side string) string {
+	if !strings.HasPrefix(name, side+"-") {
+		return name
+	}
+	rest := name[len(side)+1:]
+	if !strings.ContainsAny(rest, `\/`) {
+		return name
+	}
+	if b := ponteFolderBase(rest); b != "" && !strings.HasSuffix(b, ":") {
+		return side + "-" + strings.ToLower(b)
+	}
+	return side
 }
 
 // ponteDefaultish: nome gerado pela pasta ("windows", "wsl-mobi-server").
@@ -131,15 +171,48 @@ func (h *ponteHub) nameTakenLocked(name, exceptID string) bool {
 // register entra na ponte. Com o id de antes (o Studio reiniciou ou o laço
 // voltou) mantém a fila e, se der, o mesmo nome.
 func (h *ponteHub) register(id, name, side, cwd string, pid int) *ponteAgent {
+	a, _ := h.join(ponteJoin{ID: id, Name: name, Side: side, Cwd: cwd, PID: pid})
+	return a
+}
+
+type ponteJoin struct {
+	ID, Name, Side, Cwd string
+	PID                 int
+	Session             string // id atual da sessão do Claude ("" = não sabe)
+}
+
+// validSessionID: o mesmo filtro do id que vem do Claude.
+func validSessionID(s string) bool {
+	return s != "" && len(s) <= 80 && !strings.ContainsAny(s, " \t\r\n/\\")
+}
+
+// join entra na ponte. Um servidor novo que diz atender a sessão S assume o
+// lugar de qualquer outro que atendia S (servidor órfão de um Claude que
+// morreu, ou o anterior a um --resume): herda a fila e, se for o caso, o nome;
+// o processo antigo não volta (errPonteSuperseded).
+func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.pruneLocked()
-	side = normSide(side)
-	name = cleanAgentName(name)
+	now := h.now().UnixMilli()
+	for gid, g := range h.gone {
+		if g.until < now {
+			delete(h.gone, gid)
+		}
+	}
+	id, pid := r.ID, r.PID
+	if g, ok := h.gone[id]; ok && id != "" && pid != 0 && g.pid == pid {
+		return nil, errPonteSuperseded
+	}
+	side := normSide(r.Side)
+	name := cleanAgentName(ponteFixFolderName(strings.TrimSpace(r.Name), side))
 	if name == "" {
 		name = side
 	}
-	now := h.now().UnixMilli()
+	session := strings.TrimSpace(r.Session)
+	if !validSessionID(session) {
+		session = ""
+	}
 	a := h.agents[id]
 	if id == "" || a == nil {
 		if id == "" {
@@ -147,15 +220,63 @@ func (h *ponteHub) register(id, name, side, cwd string, pid int) *ponteAgent {
 		}
 		a = &ponteAgent{ID: id, Since: now, wake: make(chan struct{}, 1)}
 		h.agents[id] = a
+	} else if a.PID != 0 && pid != 0 && a.PID != pid {
+		// mesmo id, outro processo: o novo é o que vale
+		h.gone[id] = ponteGone{pid: a.PID, until: now + ponteGoneFor.Milliseconds()}
+	}
+	if session != "" {
+		for oid, o := range h.agents {
+			if oid == id || !(o.Session == session || (o.Session == "" && oid == "cc-"+session)) {
+				continue
+			}
+			for _, m := range o.queue {
+				a.queue = append(a.queue, m)
+				if m.ID > a.lastSent {
+					a.lastSent = m.ID
+				}
+			}
+			sort.Slice(a.queue, func(i, j int) bool { return a.queue[i].ID < a.queue[j].ID })
+			if ponteDefaultish(name, side) && !ponteDefaultish(o.Name, o.Side) {
+				name = o.Name // o nome que os outros agentes já usam
+			}
+			if o.PID != 0 {
+				h.gone[oid] = ponteGone{pid: o.PID, until: now + ponteGoneFor.Milliseconds()}
+			}
+			delete(h.agents, oid)
+		}
+		if len(a.queue) > 0 {
+			select {
+			case a.wake <- struct{}{}:
+			default:
+			}
+		}
 	}
 	base, n := name, 2
 	for h.nameTakenLocked(name, id) {
 		name = fmt.Sprintf("%s %d", base, n)
 		n++
 	}
-	a.Name, a.Side, a.Cwd, a.PID, a.Seen = name, side, cwd, pid, now
+	a.Name, a.Side, a.Cwd, a.PID, a.Seen, a.Session = name, side, r.Cwd, pid, now, session
 	cp := *a
-	return &cp
+	cp.queue, cp.wake = nil, nil
+	return &cp, nil
+}
+
+// findForSessionLocked: o agente que atende a sessão do hook ("cc-<sessão>"):
+// primeiro quem declarou essa sessão como atual, senão o de id igual.
+func (h *ponteHub) findForSessionLocked(id string) *ponteAgent {
+	if s := strings.TrimPrefix(id, "cc-"); s != id && s != "" {
+		var best *ponteAgent
+		for _, a := range h.agents {
+			if a.Session == s && (best == nil || a.Seen > best.Seen) {
+				best = a
+			}
+		}
+		if best != nil {
+			return best
+		}
+	}
+	return h.agents[id]
 }
 
 func (h *ponteHub) bye(id string) {
@@ -346,10 +467,11 @@ func (h *ponteHub) ack(id string, upto int64) {
 
 // unread: registered=false se o agente não está na ponte; n = mensagens
 // entregues ainda não lidas pelo modelo (0 ou 1: só importa se há alguma).
+// O id pode ser o do hook ("cc-<sessão atual>"): ver findForSessionLocked.
 func (h *ponteHub) unread(id string) (registered bool, n int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	a := h.agents[id]
+	a := h.findForSessionLocked(id)
 	if a == nil {
 		return false, 0
 	}
@@ -357,6 +479,28 @@ func (h *ponteHub) unread(id string) (registered bool, n int) {
 		return true, 1
 	}
 	return true, 0
+}
+
+// wakeCheck é o unread do hook: cada resposta "não lida" acorda a sessão uma
+// vez; pela mesma mensagem, no máximo ponteMaxWakes vezes.
+func (h *ponteHub) wakeCheck(id string) (registered bool, n int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	a := h.findForSessionLocked(id)
+	if a == nil {
+		return false, 0
+	}
+	if a.lastSent <= a.lastRead {
+		return true, 0
+	}
+	if a.wokeFor != a.lastSent {
+		a.wokeFor, a.wakes = a.lastSent, 0
+	}
+	if a.wakes >= ponteMaxWakes {
+		return true, 0
+	}
+	a.wakes++
+	return true, 1
 }
 
 // notifyWait espera até `timeout` por mensagem não lida (sem consumir nada e
@@ -367,7 +511,7 @@ func (h *ponteHub) notifyWait(ctx context.Context, id string, timeout time.Durat
 	tick := time.NewTicker(400 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		reg, n := h.unread(id)
+		reg, n := h.wakeCheck(id)
 		if !reg || n > 0 {
 			return reg, n
 		}
@@ -383,14 +527,28 @@ func (h *ponteHub) notifyWait(ctx context.Context, id string, timeout time.Durat
 
 // wait devolve a fila do agente; vazia, espera até timeout ou ctx.
 func (h *ponteHub) wait(ctx context.Context, id string, timeout time.Duration) ([]ponteMsg, error) {
+	return h.waitAs(ctx, id, 0, timeout)
+}
+
+// waitAs: pid = o processo que pede (0 = servidor antigo, não diz). Um
+// processo substituído por outro da mesma sessão não recebe mais nada.
+func (h *ponteHub) waitAs(ctx context.Context, id string, pid int, timeout time.Duration) ([]ponteMsg, error) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	for {
 		h.mu.Lock()
+		if g, ok := h.gone[id]; ok && pid != 0 && g.pid == pid {
+			h.mu.Unlock()
+			return nil, errPonteSuperseded
+		}
 		a := h.agents[id]
 		if a == nil {
 			h.mu.Unlock()
 			return nil, errPonteUnknown
+		}
+		if pid != 0 && a.PID != 0 && a.PID != pid {
+			h.mu.Unlock()
+			return nil, errPonteSuperseded
 		}
 		a.Seen = h.now().UnixMilli()
 		if len(a.queue) > 0 {
@@ -518,8 +676,10 @@ func winQuote(s string) string { return `"` + s + `"` }
 func ponteCommands(tool string) (win, wsl, wslPush, winPush string) {
 	win = "claude mcp add --scope user " + ponteServerName + " -- " + winQuote(tool) + " ponte-mcp"
 	// WSLENV: sem isto o .exe do Windows não recebe o id da sessão do Claude do WSL
-	// (e, com ele, o nome da sessão e o "ouvir sozinho" não funcionam).
-	wsl = "claude mcp add --scope user " + ponteServerName + " -e WSLENV=CLAUDE_CODE_SESSION_ID -- " + shSingleQuote(windowsPathToWSLMount(tool)) + " ponte-mcp --lado wsl"
+	// (e, com ele, o nome da sessão e o "ouvir sozinho" não funcionam). O socket
+	// de mensagens traz o pid do Claude: com ele o servidor acha a sessão atual
+	// (--resume, /clear) e percebe quando o Claude morreu.
+	wsl = "claude mcp add --scope user " + ponteServerName + " -e WSLENV=CLAUDE_CODE_SESSION_ID:CLAUDE_CODE_MESSAGING_SOCKET -- " + shSingleQuote(windowsPathToWSLMount(tool)) + " ponte-mcp --lado wsl"
 	// Servidor Linux pela placa do WSL: sem processo do Windows por agente.
 	if lin := ponteLinuxPath(); lin != "" && settings.ponte().WSLLinux {
 		wsl = "claude mcp add --scope user " + ponteServerName + " -e BETHSTUDIO_PONTE_DIR=" + shSingleQuote(windowsPathToWSLMount(dataDir())) +
@@ -678,16 +838,16 @@ func ponteCleanBashNoise(s string) string {
 // ---------------------------------------------------------------------------
 
 type ponteView struct {
-	Enabled  bool              `json:"enabled"`
+	Enabled bool `json:"enabled"`
 	// ponte dos agentes do WSL pelo Linux (ponte_wsl_listen.go)
-	WSLLinux     bool   `json:"wsl_linux"`
-	WSLLinuxPath string `json:"wsl_linux_path,omitempty"`
-	WSLURL       string `json:"wsl_url,omitempty"`
-	WSLError     string `json:"wsl_error,omitempty"`
-	Agents   []ponteAgent      `json:"agents"`
-	ToolPath string            `json:"tool_path"`
-	Distros  []string          `json:"distros"`
-	Commands map[string]string `json:"commands"`
+	WSLLinux     bool              `json:"wsl_linux"`
+	WSLLinuxPath string            `json:"wsl_linux_path,omitempty"`
+	WSLURL       string            `json:"wsl_url,omitempty"`
+	WSLError     string            `json:"wsl_error,omitempty"`
+	Agents       []ponteAgent      `json:"agents"`
+	ToolPath     string            `json:"tool_path"`
+	Distros      []string          `json:"distros"`
+	Commands     map[string]string `json:"commands"`
 }
 
 func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey string) {
@@ -788,6 +948,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		TimeoutMS int    `json:"timeout_ms"`
 		Upto      int64  `json:"upto"`
 		AutoName  bool   `json:"auto_name"` // o nome veio da pasta, não de uma escolha
+		Session   string `json:"session"`   // id atual da sessão do Claude (registro do Claude)
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, ponteMaxText*4+64<<10)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON inválido ou grande demais"})
@@ -804,7 +965,12 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 				name = n
 			}
 		}
-		writeJSON(w, http.StatusOK, ponte.register(req.ID, name, side, req.Cwd, req.PID))
+		a, err := ponte.join(ponteJoin{ID: req.ID, Name: name, Side: side, Cwd: req.Cwd, PID: req.PID, Session: req.Session})
+		if err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, a)
 	case "/agents":
 		writeJSON(w, http.StatusOK, map[string]any{"agents": ponte.list()})
 	case "/send":
@@ -823,7 +989,11 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		if d <= 0 || d > ponteMaxWait {
 			d = ponteMaxWait
 		}
-		msgs, err := ponte.wait(r.Context(), req.ID, d)
+		msgs, err := ponte.waitAs(r.Context(), req.ID, req.PID, d)
+		if errors.Is(err, errPonteSuperseded) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
 		if err != nil {
 			writeJSON(w, http.StatusGone, map[string]string{"error": err.Error()})
 			return
