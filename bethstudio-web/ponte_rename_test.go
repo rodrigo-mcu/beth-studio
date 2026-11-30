@@ -198,6 +198,60 @@ func TestPonteHTTPSendRereadsNames(t *testing.T) {
 	}
 }
 
+// Studio reiniciado: todos os servidores pelo interop entram juntos. Cada um
+// acha o pid do Claude pela mesma varredura de /proc, inclusive a sessão
+// retomada cujo id do agente (f2ab…) não é mais o da sessão (de3a…, M4013),
+// sem confundir com o outro agente da mesma pasta (M3962).
+func TestPonteInteropLookupsTogether(t *testing.T) {
+	sess := t.TempDir()
+	write := func(pid int, sid, name string) {
+		b, _ := json.Marshal(map[string]any{"pid": pid, "sessionId": sid, "name": name, "nameSource": "user"})
+		if err := os.WriteFile(filepath.Join(sess, itoa(pid)+".json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(215220, "de3ab502-atual", "M4013")
+	write(15542, "813b4f75-x", "M3962")
+	var mu sync.Mutex
+	scans := 0
+	oldScan, oldDirs, oldHomes := ponteScanFn, ponteWSLDirsFn, agentHomes
+	ponteScanFn = func(root string) map[string]int {
+		mu.Lock()
+		scans++
+		mu.Unlock()
+		time.Sleep(100 * time.Millisecond) // varredura lenta: os outros chegam no meio
+		return map[string]int{"f2ab761a-test": 215220, "813b4f75-x": 15542}
+	}
+	ponteWSLDirsFn = func(string) []string { return []string{sess} }
+	agentHomes = func(string, string) []string { return nil }
+	t.Cleanup(func() { ponteScanFn, ponteWSLDirsFn, agentHomes = oldScan, oldDirs, oldHomes })
+	ponteNames.mu.Lock()
+	delete(ponteNames.scanAt, "PonteTeste")
+	ponteNames.mu.Unlock()
+
+	cwd := `\\wsl.localhost\PonteTeste\mnt\kingston\mcu\repo\controladoras`
+	reqs := []ponteNameReq{
+		{ID: "cc-f2ab761a-test", Side: "wsl", Cwd: cwd, PID: 55872},
+		{ID: "cc-813b4f75-x", Side: "wsl", Cwd: cwd, PID: 73936},
+	}
+	got := make([]ponteNameInfo, len(reqs))
+	var wg sync.WaitGroup
+	for i, r := range reqs {
+		wg.Add(1)
+		go func(i int, r ponteNameReq) {
+			defer wg.Done()
+			got[i] = ponteSessionLookup(r)
+		}(i, r)
+	}
+	wg.Wait()
+	if got[0].Name != "M4013" || got[1].Name != "M3962" {
+		t.Fatalf("nomes: %+v", got)
+	}
+	if scans != 1 {
+		t.Fatalf("varreduras: %d", scans)
+	}
+}
+
 // O registro do Claude no Windows: o claude.exe é o pai do servidor da ponte.
 func TestPonteSessionLookupWindowsRegistry(t *testing.T) {
 	dir := t.TempDir()

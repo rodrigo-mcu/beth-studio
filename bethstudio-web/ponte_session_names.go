@@ -124,10 +124,8 @@ func ponteProcPPid(root string, pid int) int {
 // id da sessão (CLAUDE_CODE_SESSION_ID no ambiente) ao pid do Claude (o pai).
 func ponteScanInterop(root string) map[string]int {
 	out := map[string]int{}
-	ents, err := os.ReadDir(root + `\proc`)
-	if err != nil {
-		return out
-	}
+	// um processo que some no meio da listagem pode dar erro: vale o que veio
+	ents, _ := os.ReadDir(root + `\proc`)
 	for _, e := range ents {
 		pid, err := strconv.Atoi(e.Name())
 		if err != nil || pid <= 1 {
@@ -187,8 +185,23 @@ func ponteAgentSessionID(r ponteNameReq) string {
 	return ""
 }
 
+// ponteLookupMu: uma busca de cada vez. Depois de o Studio reiniciar, todos os
+// servidores entram juntos na ponte; sem isto, a busca de um agente pelo
+// interop via a varredura de /proc "já feita" (a de outro agente, ainda em
+// andamento), não achava o pid do Claude e só tentava de novo 2 min depois
+// (defeito de 2026-11-29, controladoras-e2 / M4013).
+var ponteLookupMu sync.Mutex
+
+// variáveis para os testes
+var (
+	ponteScanFn    = ponteScanInterop
+	ponteWSLDirsFn = ponteWSLSessionDirs
+)
+
 // ponteSessionLookup: o nome atual da sessão do Claude do agente.
 func ponteSessionLookup(r ponteNameReq) ponteNameInfo {
+	ponteLookupMu.Lock()
+	defer ponteLookupMu.Unlock()
 	key := r.ID + "|" + strconv.Itoa(r.PID)
 	now := time.Now()
 	sid := ponteAgentSessionID(r)
@@ -226,7 +239,7 @@ func ponteSessionLookup(r ponteNameReq) ponteNameInfo {
 			return ponteNameInfo{}
 		}
 		root := `\\wsl.localhost\` + distro
-		dirs = ponteWSLSessionDirs(distro)
+		dirs = ponteWSLDirsFn(distro)
 		homes = agentHomes("wsl", distro)
 		if cpid == 0 && retry {
 			cached.at = now
@@ -246,7 +259,7 @@ func ponteSessionLookup(r ponteNameReq) ponteNameInfo {
 				}
 				ponteNames.mu.Unlock()
 				if scan {
-					found := ponteScanInterop(root)
+					found := ponteScanFn(root)
 					ponteNames.mu.Lock()
 					for s, p := range found {
 						ponteNames.sidClaud[distro+"|"+s] = p
