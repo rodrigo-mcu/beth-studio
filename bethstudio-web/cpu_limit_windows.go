@@ -85,26 +85,22 @@ func hostTree() ([]uint32, error) {
 	if err != nil {
 		return nil, err
 	}
-	root := uint32(pid64)
-	kids := map[uint32][]*procInfo{}
-	var rootInfo *procInfo
-	for _, p := range procs {
-		if p.PID == root {
-			rootInfo = p
-		}
-		kids[p.PPID] = append(kids[p.PPID], p)
-	}
-	if rootInfo == nil || !strings.EqualFold(rootInfo.Name, "bethstudio-host.exe") {
+	return hostTreeOf(uint32(pid64), procs)
+}
+
+// hostTreeOf: o host e os descendentes, pela árvore que descarta pai mais novo
+// que o filho e não repete processo. O Studio que iniciou o host já pode ter
+// saído: se um programa de um terminal recebe o PID dele, o host vira
+// "descendente" de si mesmo e a lista crescia sem fim (patch 0211).
+func hostTreeOf(root uint32, procs []*procInfo) ([]uint32, error) {
+	t := buildTree(procs)
+	host := t.byPID[root]
+	if host == nil || !strings.EqualFold(host.Name, "bethstudio-host.exe") {
 		return nil, errors.New("o host não está rodando")
 	}
-	out := []uint32{root}
-	for i := 0; i < len(out); i++ {
-		for _, k := range kids[out[i]] {
-			// pid reaproveitado: o filho tem de ter nascido depois do pai
-			if k.PID != out[i] && k.Created >= rootInfo.Created {
-				out = append(out, k.PID)
-			}
-		}
+	var out []uint32
+	for _, p := range t.subtree(host) {
+		out = append(out, p.PID)
 	}
 	return out, nil
 }

@@ -22,6 +22,9 @@ use winapi::um::tlhelp32::*;
 use winapi::um::winbase::{LocalFree, QueryFullProcessImageNameW};
 use winapi::um::winnt::{HANDLE, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
 
+/// Callers walk, clone and drop the result recursively (patch 0211).
+const MAX_DEPTH: usize = 64;
+
 /// Manages a Toolhelp32 snapshot handle
 struct Snapshot(HANDLE);
 
@@ -277,7 +280,9 @@ impl ProcHandle {
             return None;
         }
 
+        // Patch 0211: an odd length would write one byte past `buf`.
         let mut buf = vec![0u16; byte_size / 2];
+        let byte_size = buf.len() * 2;
         let mut bytes_read = 0;
 
         let res = unsafe {
@@ -382,59 +387,223 @@ impl LocalProcessInfo {
         let procs = Snapshot::shared_entries();
         log::trace!("Got snapshot");
 
-        fn build_proc(info: &PROCESSENTRY32W, procs: &[PROCESSENTRY32W]) -> LocalProcessInfo {
-            let mut children = HashMap::new();
+        Self::from_entries(pid, &procs)
+    }
 
-            for kid in procs {
-                if kid.th32ParentProcessID == info.th32ProcessID {
-                    children.insert(kid.th32ProcessID, build_proc(kid, procs));
-                }
+    /// Patch 0211: the parent id of a process is only a number. Once the
+    /// parent is gone Windows gives that number to another process, and the
+    /// chain of parents can close on itself: the host outlives the Studio
+    /// that started it, and a program in one of its own terminals may get the
+    /// old Studio's pid. The previous version recursed with no guard and such
+    /// a cycle overflowed the stack, which ends the whole host.
+    ///
+    /// Each process is taken once, never this process, never one created
+    /// before its would-be parent, and not below `MAX_DEPTH`.
+    fn from_entries(pid: u32, procs: &[PROCESSENTRY32W]) -> Option<Self> {
+        Self::from_entries_with(pid, procs, unsafe { GetCurrentProcessId() }, Self::one_proc)
+    }
+
+    /// One process, without its children. `start_time` is 0 when unknown.
+    fn one_proc(info: &PROCESSENTRY32W) -> LocalProcessInfo {
+        let mut executable = None;
+        let mut start_time = 0;
+        let mut cwd = PathBuf::new();
+        let mut argv = vec![];
+        let mut console = 0;
+
+        if let Some(proc) = ProcHandle::new(info.th32ProcessID) {
+            if let Some(exe) = proc.executable() {
+                executable.replace(exe);
             }
-
-            let mut executable = None;
-            let mut start_time = 0;
-            let mut cwd = PathBuf::new();
-            let mut argv = vec![];
-            let mut console = 0;
-
-            if let Some(proc) = ProcHandle::new(info.th32ProcessID) {
-                if let Some(exe) = proc.executable() {
-                    executable.replace(exe);
-                }
-                if let Some(params) = proc.get_params() {
-                    cwd = params.cwd;
-                    argv = params.argv;
-                    console = params.console as _;
-                }
-                if let Some(start) = proc.start_time() {
-                    start_time = start;
-                }
+            if let Some(params) = proc.get_params() {
+                cwd = params.cwd;
+                argv = params.argv;
+                console = params.console as _;
             }
+            if let Some(start) = proc.start_time() {
+                start_time = start;
+            }
+        }
 
-            let executable = executable.unwrap_or_else(|| wstr_to_path(&info.szExeFile));
-            let name = match executable.file_name() {
-                Some(name) => name.to_string_lossy().into_owned(),
-                None => String::new(),
+        let executable = executable.unwrap_or_else(|| wstr_to_path(&info.szExeFile));
+        let name = match executable.file_name() {
+            Some(name) => name.to_string_lossy().into_owned(),
+            None => String::new(),
+        };
+
+        LocalProcessInfo {
+            pid: info.th32ProcessID,
+            ppid: info.th32ParentProcessID,
+            name,
+            executable,
+            cwd,
+            argv,
+            start_time,
+            status: LocalProcessStatus::Run,
+            children: HashMap::new(),
+            console,
+        }
+    }
+
+    fn from_entries_with(
+        pid: u32,
+        procs: &[PROCESSENTRY32W],
+        own_pid: u32,
+        read: impl Fn(&PROCESSENTRY32W) -> LocalProcessInfo,
+    ) -> Option<Self> {
+        let root = procs.iter().find(|info| info.th32ProcessID == pid)?;
+        // (process, index of its parent in this list, depth); parents always
+        // come before their children.
+        let mut found = vec![(read(root), 0, 0)];
+        let mut seen = HashSet::from([pid]);
+        let mut next = 0;
+        while next < found.len() {
+            let (parent_pid, parent_start, depth) = {
+                let (proc, _, depth) = &found[next];
+                (proc.pid, proc.start_time, *depth)
             };
-
-            LocalProcessInfo {
-                pid: info.th32ProcessID,
-                ppid: info.th32ParentProcessID,
-                name,
-                executable,
-                cwd,
-                argv,
-                start_time,
-                status: LocalProcessStatus::Run,
-                children,
-                console,
+            if depth < MAX_DEPTH {
+                for info in procs {
+                    let kid_pid = info.th32ProcessID;
+                    if info.th32ParentProcessID != parent_pid
+                        || kid_pid == own_pid
+                        || seen.contains(&kid_pid)
+                    {
+                        continue;
+                    }
+                    let kid = read(info);
+                    if kid.start_time != 0 && parent_start != 0 && kid.start_time < parent_start {
+                        continue;
+                    }
+                    seen.insert(kid_pid);
+                    found.push((kid, next, depth + 1));
+                }
             }
+            next += 1;
         }
+        while found.len() > 1 {
+            let (kid, parent, _) = found.pop()?;
+            found[parent].0.children.insert(kid.pid, kid);
+        }
+        found.pop().map(|(proc, _, _)| proc)
+    }
+}
 
-        if let Some(info) = procs.iter().find(|info| info.th32ProcessID == pid) {
-            Some(build_proc(info, &procs))
-        } else {
-            None
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(pid: u32, ppid: u32) -> PROCESSENTRY32W {
+        let mut e: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+        e.th32ProcessID = pid;
+        e.th32ParentProcessID = ppid;
+        e
+    }
+
+    #[test]
+    fn cycle_child() {
+        if std::env::var_os("PROCINFO_CYCLE_CHILD").is_none() {
+            return;
         }
+        // ids that are not a multiple of 4 never name a real process
+        let procs = [entry(1001, 1005), entry(1005, 1001)];
+        let t = std::thread::spawn(move || LocalProcessInfo::from_entries(1005, &procs).is_some());
+        assert!(t.join().unwrap());
+    }
+
+    /// (pid, ppid, start); reads no real process.
+    fn tree(root: u32, own: u32, list: &[(u32, u32, u64)]) -> Option<LocalProcessInfo> {
+        let procs: Vec<_> = list.iter().map(|(p, pp, _)| entry(*p, *pp)).collect();
+        LocalProcessInfo::from_entries_with(root, &procs, own, |info| LocalProcessInfo {
+            pid: info.th32ProcessID,
+            ppid: info.th32ParentProcessID,
+            name: String::new(),
+            executable: PathBuf::new(),
+            cwd: PathBuf::new(),
+            argv: vec![],
+            start_time: list.iter().find(|(p, ..)| *p == info.th32ProcessID).unwrap().2,
+            status: LocalProcessStatus::Run,
+            children: HashMap::new(),
+            console: 0,
+        })
+    }
+
+    fn pids(proc: &LocalProcessInfo) -> Vec<u32> {
+        let mut all = vec![proc.pid];
+        for kid in proc.children.values() {
+            all.extend(pids(kid));
+        }
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn normal_tree_is_kept() {
+        let list = [(1, 0, 1), (10, 1, 5), (12, 10, 6), (14, 12, 7), (16, 10, 8), (99, 1, 9)];
+        let t = tree(10, 1, &list).unwrap();
+        assert_eq!(pids(&t), vec![10, 12, 14, 16]);
+        assert_eq!(t.children[&12].children[&14].ppid, 12);
+    }
+
+    /// The host (4) was started by a Studio with pid 8 that is gone; a
+    /// program in its terminal 10 got pid 8 again.
+    #[test]
+    fn host_parent_pid_reused_inside_its_own_terminal() {
+        let list = [(4, 8, 100), (10, 4, 200), (12, 10, 300), (8, 12, 400), (20, 4, 210)];
+        assert_eq!(pids(&tree(10, 4, &list).unwrap()), vec![8, 10, 12]);
+        // seen from another process, creation times alone are enough
+        assert_eq!(pids(&tree(10, 1, &list).unwrap()), vec![8, 10, 12]);
+        // and with no creation time at all it still ends
+        let unknown: Vec<_> = list.iter().map(|(p, pp, _)| (*p, *pp, 0)).collect();
+        assert_eq!(pids(&tree(10, 1, &unknown).unwrap()), vec![4, 8, 10, 12, 20]);
+    }
+
+    #[test]
+    fn older_process_is_not_a_child() {
+        assert_eq!(pids(&tree(10, 1, &[(10, 1, 100), (20, 10, 90)]).unwrap()), vec![10]);
+    }
+
+    #[test]
+    fn own_parent_and_long_chain_end() {
+        assert_eq!(pids(&tree(10, 1, &[(10, 10, 1)]).unwrap()), vec![10]);
+        let chain: Vec<_> = (0..5000).map(|i| (i + 2, i + 1, 0)).collect();
+        assert_eq!(pids(&tree(2, 1, &chain).unwrap()).len(), MAX_DEPTH + 1);
+        assert!(tree(10, 1, &[(12, 10, 1)]).is_none());
+    }
+
+    #[test]
+    fn real_process_tree_is_read() {
+        let mut kid = std::process::Command::new("cmd.exe")
+            .args(["/c", "pause"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let t = LocalProcessInfo::from_entries(kid.id(), &Snapshot::entries());
+        let me = LocalProcessInfo::from_entries(std::process::id(), &Snapshot::entries());
+        kid.kill().unwrap();
+        kid.wait().unwrap();
+        let t = t.unwrap();
+        assert_eq!(t.name.to_ascii_lowercase(), "cmd.exe");
+        assert!(t.start_time > 0);
+        assert!(me.unwrap().children.contains_key(&kid.id()));
+    }
+
+    #[test]
+    fn pid_cycle_does_not_overflow_the_stack() {
+        // SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX, inherited by the
+        // child: a crash there opens no window.
+        unsafe { winapi::um::errhandlingapi::SetErrorMode(0x8003) };
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "windows::tests::cycle_child", "--nocapture"])
+            .env("PROCINFO_CYCLE_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{:?} {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 }

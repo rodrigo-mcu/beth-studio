@@ -18,11 +18,13 @@ wezterm-dynamic = { workspace=true, optional = true, features=["std"]}
 [target."cfg(windows)".dependencies]
 ntapi.workspace = true
 winapi = { workspace=true, features = [
+    "errhandlingapi",
     "handleapi",
     "memoryapi",
     "psapi",
     "processthreadsapi",
     "shellapi",
     "tlhelp32",
+    "winbase",
 ]}
 
