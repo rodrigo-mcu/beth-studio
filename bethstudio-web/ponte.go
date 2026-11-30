@@ -875,6 +875,41 @@ func ponteLinuxPath() string {
 	return ""
 }
 
+// ponteLinuxLauncher: o Claude do WSL não executa o bethstudio-ponte-linux-amd64
+// direto do /mnt/c. Este sh copia o arquivo (lendo com read()) para
+// ~/.cache/bethstudio-ponte/ponte-<sha256> no disco do Linux e faz exec de lá.
+//
+// Por quê (2026-11-30): no WSL2 o /mnt/c (drvfs, 9p) guarda as páginas de um
+// executável pelo caminho enquanto algum processo ainda o tem mapeado. Ao
+// trocar o arquivo por uma versão nova com o mesmo nome, os servidores da ponte
+// que ainda rodavam a versão velha deixaram no cache páginas das duas versões
+// misturadas: o mmap do arquivo novo diferia do read() em 868 páginas e todo
+// servidor novo morria com SIGSEGV antes do main (Claude: "CONNECTION_CLOSED").
+// Com outro nome ou fora do /mnt/c o mesmo arquivo funcionava. O nome no cache
+// depende do conteúdo, então cada versão tem o seu e nunca herda páginas velhas.
+//
+// O exec mantém o pid: o pai do servidor continua sendo o Claude (o servidor
+// acha a sessão por ele). Se a cópia falhar, roda o arquivo do /mnt/c como antes.
+// Guarda as 3 cópias mais novas (fora a que vai rodar). Sem "${...}": o Claude
+// Code expande essa forma nos argumentos do servidor MCP antes do sh.
+const ponteLinuxLauncher = `src=$1; shift
+d=$XDG_CACHE_HOME; [ -n "$d" ] || d=$HOME/.cache; d=$d/bethstudio-ponte
+h=$(sha256sum "$src" 2>/dev/null | cut -c1-16)
+b=$d/ponte-$h
+if [ -n "$h" ] && { [ -x "$b" ] || { mkdir -p "$d" && cp "$src" "$b.$$" && chmod 755 "$b.$$" && mv -f "$b.$$" "$b"; }; }; then
+  ls -1t "$d" | grep '^ponte-[0-9a-f]*$' | grep -v "^ponte-$h\$" | tail -n +4 | while read -r o; do rm -f "$d/$o"; done
+  exec "$b" "$@"
+fi
+rm -f "$b.$$"
+exec "$src" "$@"`
+
+// ponteWSLLinuxCommand: o registro do servidor Linux da ponte no Claude do WSL
+// (caminhos já no formato /mnt/c/...). Ver ponteLinuxLauncher.
+func ponteWSLLinuxCommand(dataDirWSL, linWSL string) string {
+	return "claude mcp add --scope user " + ponteServerName + " -e BETHSTUDIO_PONTE_DIR=" + shSingleQuote(dataDirWSL) +
+		" -- sh -c " + shSingleQuote(ponteLinuxLauncher) + " bethstudio-ponte " + shSingleQuote(linWSL) + " ponte-mcp --lado wsl"
+}
+
 func shSingleQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func winQuote(s string) string { return `"` + s + `"` }
@@ -889,8 +924,7 @@ func ponteCommands(tool string) (win, wsl, wslPush, winPush string) {
 	wsl = "claude mcp add --scope user " + ponteServerName + " -e WSLENV=CLAUDE_CODE_SESSION_ID:CLAUDE_CODE_MESSAGING_SOCKET -- " + shSingleQuote(windowsPathToWSLMount(tool)) + " ponte-mcp --lado wsl"
 	// Servidor Linux pela placa do WSL: sem processo do Windows por agente.
 	if lin := ponteLinuxPath(); lin != "" && settings.ponte().WSLLinux {
-		wsl = "claude mcp add --scope user " + ponteServerName + " -e BETHSTUDIO_PONTE_DIR=" + shSingleQuote(windowsPathToWSLMount(dataDir())) +
-			" -- " + shSingleQuote(windowsPathToWSLMount(lin)) + " ponte-mcp --lado wsl"
+		wsl = ponteWSLLinuxCommand(windowsPathToWSLMount(dataDir()), windowsPathToWSLMount(lin))
 	}
 	winPush = "claude --dangerously-load-development-channels server:" + ponteServerName
 	wslPush = winPush
