@@ -138,6 +138,7 @@ func main() {
 	if !*noWindow || *supervise {
 		ctl := newHostCtl()
 		hub.sup = newSupervisor(ctl, newRestartLimiter(3, 10*time.Minute), time.Now, hub.setHost)
+		hub.sup.onRunning = newHostWatch().ensure
 		go hub.sup.Run(ctx)
 		// Restauracao dos terminais depois de uma queda (restore*.go) e gate do WSL.
 		hub.wslGate = newWSLGate(execRunner)

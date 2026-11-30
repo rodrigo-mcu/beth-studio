@@ -524,7 +524,9 @@ func (h *hub) stormScan(win []apNode, winByPID map[int]*procInfo, winOK bool, li
 		return 0, false
 	}
 	changed := false
+	quiet := stormQuiet.quiet(now)
 	handle := func(side, distro string, gs []stormGroup) {
+		gs = quietFilter(gs, quiet)
 		var keep []stormGroup
 		for _, g := range gs {
 			if g.Total >= stormBrake && stormCanBrake(g) {

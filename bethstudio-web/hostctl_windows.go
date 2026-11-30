@@ -59,6 +59,11 @@ func (c realHostCtl) Start() error {
 		HideWindow:    true,
 		CreationFlags: windows.CREATE_NO_WINDOW | windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
 	}
+	// o stderr do host (abort de panic do Rust) vai para host-stderr.log
+	if f := openHostStderr(dataDir()); f != nil {
+		cmd.Stderr = f
+		defer f.Close()
+	}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("não foi possível iniciar o host: %w", err)
 	}

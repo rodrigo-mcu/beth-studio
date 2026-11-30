@@ -28,6 +28,8 @@ type supervisor struct {
 	lim     *restartLimiter
 	now     func() time.Time
 	onState func(hostState, string)
+	// onRunning: chamado quando o host está no ar (guarda o handle dele, host_exit.go).
+	onRunning func()
 
 	mu        sync.Mutex
 	state     hostState
@@ -94,6 +96,9 @@ func (s *supervisor) Tick() {
 	now := s.now()
 	if s.ctl.Running() {
 		s.set(hostRunning, "")
+		if s.onRunning != nil {
+			s.onRunning()
+		}
 		return
 	}
 
@@ -120,6 +125,9 @@ func (s *supervisor) Tick() {
 	}
 	lifeLog("host iniciado")
 	s.set(hostRunning, "")
+	if s.onRunning != nil {
+		s.onRunning()
+	}
 }
 
 // Run avalia a cada 2 s até ctx terminar.

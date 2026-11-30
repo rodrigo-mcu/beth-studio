@@ -45,6 +45,67 @@ func stormTestLike(n apNode) bool {
 		strings.Contains(low, "/appdata/local/temp/") || strings.HasPrefix(low, "/tmp/")
 }
 
+// stormQuietGrace: depois de uma restauração (ou de uma retomada de sessão), as
+// cópias de agente e de WSL são filhas dos terminais recriados, não enxurrada.
+const stormQuietGrace = 3 * time.Minute
+
+// stormQuiet: restauração em andamento ou terminada há menos de stormQuietGrace.
+// Em 2026-11-30 a restauração de 37 terminais retomou 25 sessões do Claude de
+// uma vez e o Studio avisou "25 cópias de claude / mobichat-mcp / sessionleader".
+type stormQuietGate struct {
+	mu     sync.Mutex
+	active int
+	until  time.Time
+}
+
+var stormQuiet = &stormQuietGate{}
+
+func (q *stormQuietGate) begin() {
+	q.mu.Lock()
+	q.active++
+	q.mu.Unlock()
+}
+
+// end: a restauração acabou; a folga conta daqui.
+func (q *stormQuietGate) end(now time.Time) {
+	q.mu.Lock()
+	if q.active > 0 {
+		q.active--
+	}
+	q.until = now.Add(stormQuietGrace)
+	q.mu.Unlock()
+}
+
+// touch: uma sessão foi retomada agora; estende a folga.
+func (q *stormQuietGate) touch(now time.Time) {
+	q.mu.Lock()
+	if t := now.Add(stormQuietGrace); t.After(q.until) {
+		q.until = t
+	}
+	q.mu.Unlock()
+}
+
+func (q *stormQuietGate) quiet(now time.Time) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.active > 0 || now.Before(q.until)
+}
+
+// quietFilter: em período de restauração, só ficam as enxurradas de teste
+// temporário (o freio dessas continua valendo).
+func quietFilter(gs []stormGroup, quiet bool) []stormGroup {
+	if !quiet {
+		return gs
+	}
+	var out []stormGroup
+	for _, g := range gs {
+		if g.Test {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
 type stormGroup struct {
 	Name    string
 	Side    string

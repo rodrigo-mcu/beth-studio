@@ -241,6 +241,8 @@ func newHubRestore(h *hub) *restoreCoordinator {
 func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 	defer c.finished()
 	defer settings.setFrozen(false)
+	stormQuiet.begin() // cópias dos terminais recriados não são enxurrada (proc_storm.go)
+	defer func() { stormQuiet.end(time.Now()) }()
 	// uma hora: a pergunta do init espera o usuário (que pode estar longe do PC) e o init tem até 30 min
 	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 	defer cancel()

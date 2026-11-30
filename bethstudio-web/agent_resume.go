@@ -344,25 +344,49 @@ type resumeOffer struct {
 // Windows (80 GB com o arquivo de paginação) e travou o PC.
 const resumeBigHistory = 300 << 20
 
-// sessionHistorySize: o tamanho do .jsonl da sessão do Claude (0 se não achar).
-var sessionHistorySize = func(sessionID string) int64 {
+// sessionHistoryStat: o .jsonl da sessão do Claude (Windows e WSL): tamanho e
+// se existe. O Claude Code só grava o arquivo depois da primeira mensagem: uma
+// sessão aberta e fechada sem conversa não tem arquivo e `claude --resume` dela
+// responde "No conversation found with session ID" (2026-11-30).
+var sessionHistoryStat = func(sessionID string) (int64, bool) {
 	var globs []string
 	if h := windowsHomeDir(); h != "" {
 		globs = append(globs, filepath.Join(h, ".claude", "projects", "*", sessionID+".jsonl"))
 	}
 	for _, d := range listWSLDistros() {
 		if safeDistroName(d) {
-			globs = append(globs, `\\wsl.localhost\`+d+`\home\*\.claude\projects\*\`+sessionID+".jsonl")
+			globs = append(globs, `\wsl.localhost\`+d+`\home\*\.claude\projects\*\`+sessionID+".jsonl",
+				`\wsl.localhost\`+d+`\root\.claude\projects\*\`+sessionID+".jsonl")
 		}
 	}
 	for _, g := range globs {
 		if m, _ := filepath.Glob(g); len(m) > 0 {
 			if st, err := os.Stat(m[0]); err == nil {
-				return st.Size()
+				return st.Size(), true
 			}
 		}
 	}
-	return 0
+	return 0, false
+}
+
+// sessionHistorySize: o tamanho do .jsonl da sessão do Claude (0 se não achar).
+var sessionHistorySize = func(sessionID string) int64 {
+	n, _ := sessionHistoryStat(sessionID)
+	return n
+}
+
+// dropEmptySessions tira das ofertas as sessões sem conversa gravada (sem
+// .jsonl): não se oferece nem se digita o comando. Não troca por outra sessão.
+func dropEmptySessions(offers []resumeOffer, exists func(string) bool, logf func(string)) []resumeOffer {
+	var out []resumeOffer
+	for _, o := range offers {
+		if !exists(o.SessionID) {
+			logf(fmt.Sprintf("retomar: sessão %s sem conversa gravada; não retomada (terminal #%d)", o.SessionID, o.PaneID))
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 // resumeOffers monta as ofertas a partir da receita e do mapa velho -> novo.
@@ -437,6 +461,7 @@ func (h *hub) resumeIn(o resumeOffer, tmpl string) error {
 	if err := h.bridge.write(map[string]any{"op": "send", "pane_id": o.PaneID, "data": "\r"}); err != nil {
 		return err
 	}
+	stormQuiet.touch(time.Now())
 	lifeLog(fmt.Sprintf("retomar: sessão %s do %s no terminal #%d (era #%d)", o.SessionID, o.Agent, o.PaneID, o.OldPane))
 	return nil
 }
@@ -447,7 +472,7 @@ func (h *hub) afterRestoreResume(specs []paneSpec, m map[int]int) {
 	if cfg.Mode == "off" {
 		return
 	}
-	offers := resumeOffers(specs, m)
+	offers := dropEmptySessions(resumeOffers(specs, m), func(id string) bool { _, ok := sessionHistoryStat(id); return ok }, lifeLog)
 	if len(offers) == 0 {
 		return
 	}

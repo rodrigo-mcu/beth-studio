@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-11-29.
+Atualizado: 2026-11-30.
 
 ---
 
@@ -229,6 +229,15 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   over 300 MB is left as an offer (with its size) instead of being resumed,
   since resuming reads the whole history into memory (a 1.3 GB one exhausted
   the PC's memory on 2026-11-29).
+  **Atualizado 2026-11-30:** a session with no recorded conversation (Claude was
+  opened and closed without a message, so there is no `.jsonl` file; `claude
+  --resume` would answer "No conversation found") is not offered and not typed
+  in the terminal; the Studio logs "sessão X sem conversa gravada; não retomada".
+- 🟢 **Por que o host saiu** (2026-11-30). The Studio keeps a read-only handle on
+  the host and, when it exits, writes in `host-life.log` the exit code (hex,
+  with its meaning: killed, Rust abort, out of memory, DLL init failure) and the
+  state of Windows at that moment (processes, consoles, commit, free RAM). The
+  host's stderr goes to `host-stderr.log` (rotated at 1 MB).
 - 🟡 **Ponte dos agentes do WSL pelo Linux** (Atualizado 2026-11-29). Optional,
   in Configurações → Ponte de agentes: WSL agents run the bridge's MCP server
   as a Linux program (`bethstudio-ponte-linux-amd64`, built from the same
@@ -280,6 +289,11 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   logs it. On 2026-11-29 a Go test re-ran itself in a chain: hundreds of
   50 MB copies until Windows memory ran out and the PC froze three times; no
   single process grew, so the leak check did not see it.
+  **Atualizado 2026-11-30:** while a restore is running, and for 3 min after it
+  (and after each resumed session), copies of agents and of WSL are not
+  reported or stopped: they are children of the restored terminals (restoring
+  37 terminals resumed 25 Claude sessions at once and raised a false alarm).
+  The brake for tests from the temp folder stays on.
 - 🟡 **Memória do WSL nas Configurações** (Atualizado 2026-11-29). Configurações →
   Terminais → **Memória do WSL** reads and writes `memory=` in the `[wsl2]`
   section of `%USERPROFILE%\.wslconfig` (copy in `.wslconfig.bak-studio`),

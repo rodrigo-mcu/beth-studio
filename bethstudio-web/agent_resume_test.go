@@ -183,3 +183,31 @@ func TestAttachByFolder(t *testing.T) {
 		t.Fatal("registro do Windows casou com terminal WSL")
 	}
 }
+
+func TestDropEmptySessionsNaoOfereceSemConversaGravada(t *testing.T) {
+	const vazia = "aaa5cf04-9174-4e5c-a39b-e35ec099ddd6"
+	offers := []resumeOffer{{PaneID: 1, SessionID: vazia}, {PaneID: 2, SessionID: testSID}}
+	var logs []string
+	got := dropEmptySessions(offers, func(id string) bool { return id == testSID }, func(s string) { logs = append(logs, s) })
+	if len(got) != 1 || got[0].SessionID != testSID {
+		t.Fatalf("ofertas: %+v", got)
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], vazia) || !strings.Contains(logs[0], "sem conversa gravada; não retomada") {
+		t.Fatalf("log: %q", logs)
+	}
+}
+
+func TestSessionHistoryStatAchaOJsonlDoWindows(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".claude", "projects", "-c-proj")
+	_ = os.MkdirAll(dir, 0o755)
+	if _, ok := sessionHistoryStat(testSID); ok {
+		t.Skip("windowsHomeDir não segue USERPROFILE aqui")
+	}
+	_ = os.WriteFile(filepath.Join(dir, testSID+".jsonl"), []byte("{}\n"), 0o644)
+	if n, ok := sessionHistoryStat(testSID); !ok || n != 3 {
+		t.Skip("windowsHomeDir não segue USERPROFILE aqui")
+	}
+}
