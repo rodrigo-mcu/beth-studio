@@ -58,6 +58,17 @@ pub fn descendants(root: u32, procs: &[ProcEntry]) -> Vec<ProcEntry> {
     out
 }
 
+/// Patch 0212: the host, the Studio or the bridge naming a parent inside the
+/// tree that is about to end: `descendants` leaves them alone, and the log
+/// says they were there.
+pub fn spared<'a>(root: u32, found: &[ProcEntry], procs: &'a [ProcEntry]) -> Vec<&'a ProcEntry> {
+    procs
+        .iter()
+        .filter(|p| is_protected(&p.name))
+        .filter(|p| p.ppid == root || found.iter().any(|f| f.pid == p.ppid))
+        .collect()
+}
+
 #[cfg(windows)]
 mod imp {
     use super::{descendants, ProcEntry};
@@ -129,9 +140,17 @@ mod imp {
     /// Ends every descendant of `root` (not `root` itself). Repeats while new
     /// ones show up, so a parent that spawns a child mid-kill is followed.
     pub fn kill_descendants(root: u32) -> usize {
+        // Patch 0212: the life log names at most this many processes.
+        const NAMED: usize = 40;
         let mut ended = 0;
         for _ in 0..3 {
-            let found = descendants(root, &snapshot());
+            let procs = snapshot();
+            let found = descendants(root, &procs);
+            for p in super::spared(root, &found, &procs) {
+                crate::lifelog::note(|| {
+                    format!("kill_tree: spared {} pid {} in the tree of {root}", p.name, p.pid)
+                });
+            }
             if found.is_empty() {
                 break;
             }
@@ -139,9 +158,23 @@ mod imp {
                 if terminate(p) {
                     log::info!("kill_tree: ended {} pid {} (pane root {})", p.name, p.pid, root);
                     ended += 1;
+                    if ended <= NAMED {
+                        crate::lifelog::note(|| {
+                            let own = if p.pid == std::process::id() {
+                                " (THIS HOST)"
+                            } else {
+                                ""
+                            };
+                            format!(
+                                "kill_tree: ended {} pid {} (tree of {root}){own}",
+                                p.name, p.pid
+                            )
+                        });
+                    }
                 }
             }
         }
+        crate::lifelog::note(|| format!("kill_tree: {ended} process(es) ended in the tree of {root}"));
         ended
     }
 }
@@ -204,6 +237,20 @@ mod tests {
             p(13, 10, 130, "node.exe"),
         ];
         assert_eq!(pids(descendants(10, &procs)), vec![13]);
+    }
+
+    #[test]
+    fn host_whose_parent_pid_was_reused_in_the_tree_is_spared_and_named() {
+        let procs = vec![
+            p(4, 12, 50, "bethstudio-host.exe"),
+            p(10, 4, 100, "pwsh.exe"),
+            p(12, 10, 120, "node.exe"),
+        ];
+        let found = descendants(10, &procs);
+        let named = spared(10, &found, &procs);
+        assert_eq!(named.len(), 1);
+        assert_eq!(named[0].pid, 4);
+        assert_eq!(pids(found), vec![12]);
     }
 
     #[test]

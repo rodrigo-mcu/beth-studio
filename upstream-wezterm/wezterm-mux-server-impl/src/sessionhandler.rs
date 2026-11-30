@@ -482,6 +482,9 @@ impl SessionHandler {
                             let pane = mux
                                 .get_pane(pane_id)
                                 .ok_or_else(|| anyhow!("no such pane {}", pane_id))?;
+                            mux::lifelog::note(|| {
+                                format!("pane {pane_id}: a client asked to close it (KillPane)")
+                            });
                             pane.kill_tree();
                             mux.remove_pane(pane_id);
                             maybe_push_pane_changes(&pane, sender, per_pane)?;
@@ -1055,16 +1058,34 @@ fn schedule_domain_spawn_v2<SND>(
 ) where
     SND: Fn(anyhow::Result<Pdu>) + 'static,
 {
-    promise::spawn::spawn(async move { send_response(domain_spawn_v2(spawn, client_id).await) })
-        .detach();
+    promise::spawn::spawn(async move {
+        let result = domain_spawn_v2(spawn, client_id).await;
+        note_spawn_error(&result);
+        send_response(result)
+    })
+    .detach();
 }
 
 fn schedule_split_pane<SND>(split: SplitPane, send_response: SND, client_id: Option<Arc<ClientId>>)
 where
     SND: Fn(anyhow::Result<Pdu>) + 'static,
 {
-    promise::spawn::spawn(async move { send_response(split_pane(split, client_id).await) })
-        .detach();
+    promise::spawn::spawn(async move {
+        let result = split_pane(split, client_id).await;
+        note_spawn_error(&result);
+        send_response(result)
+    })
+    .detach();
+}
+
+/// Beth Studio (patch 0212): a terminal that could not be opened (ConPTY).
+fn note_spawn_error(result: &anyhow::Result<Pdu>) {
+    if let Err(err) = result {
+        mux::lifelog::note(|| {
+            let err = mux::lifelog::redact(&format!("{err:#}"));
+            format!("could not open a terminal: {err}")
+        });
+    }
 }
 
 async fn split_pane(split: SplitPane, client_id: Option<Arc<ClientId>>) -> anyhow::Result<Pdu> {

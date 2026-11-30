@@ -67,11 +67,28 @@ struct Opt {
 
 fn main() {
     if let Err(err) = run() {
+        note_exit(|| {
+            format!(
+                "error, exit code 1: {}",
+                mux::lifelog::redact(&format!("{err:#}"))
+            )
+        });
         wezterm_blob_leases::clear_storage();
         log::error!("{:#}", err);
         std::process::exit(1);
     }
+    note_exit(|| "main returned, exit code 0".to_string());
     wezterm_blob_leases::clear_storage();
+}
+
+/// Beth Studio (patch 0212): only for the process that owns the PTYs, not
+/// for a second host that just found one running.
+static OWNER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn note_exit(reason: impl FnOnce() -> String) {
+    if OWNER.load(std::sync::atomic::Ordering::Relaxed) {
+        wtinator::host_diag::note_exit(&reason());
+    }
 }
 
 fn run() -> anyhow::Result<()> {
@@ -202,11 +219,10 @@ fn run() -> anyhow::Result<()> {
             log::info!("bethstudio-host already running; exiting");
             return Ok(());
         }
-        let prev = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            wtinator::host::note_life(&format!("panic: {info}"));
-            prev(info);
-        }));
+        OWNER.store(true, std::sync::atomic::Ordering::Relaxed);
+        // Patch 0212: exits, faults, panics, session end and the notes of
+        // mux::lifelog go to host-life.log.
+        wtinator::host_diag::start();
         wtinator::host::start_quit_watcher();
     }
 
@@ -335,6 +351,12 @@ async fn async_run(cmd: Option<CommandBuilder>) -> anyhow::Result<()> {
 
 fn terminate_with_error(err: anyhow::Error) -> ! {
     log::error!("{:#}; terminating", err);
+    note_exit(|| {
+        format!(
+            "startup error, exit code 1: {}",
+            mux::lifelog::redact(&format!("{err:#}"))
+        )
+    });
     std::process::exit(1);
 }
 

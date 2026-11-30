@@ -37,6 +37,7 @@ pub mod activity;
 pub mod client;
 pub mod connui;
 pub mod domain;
+pub mod lifelog;
 pub mod localpane;
 pub mod pane;
 pub mod proctree;
@@ -325,6 +326,7 @@ fn read_from_pane_pty(
             }
             Err(err) => {
                 error!("read_pty failed: pane {} {:?}", pane_id, err);
+                lifelog::note(|| format!("pane {pane_id}: reading the pty failed: {err}"));
                 break;
             }
             Ok(size) => {

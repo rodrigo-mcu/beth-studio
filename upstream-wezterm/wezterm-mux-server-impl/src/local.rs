@@ -22,8 +22,13 @@ impl LocalListener {
             match stream {
                 Ok(stream) => {
                     spawn_into_main_thread(async move {
+                        let _client = mux::lifelog::ClientGuard::new();
                         crate::dispatch::process(stream).await.map_err(|e| {
                             log::error!("{:#}", e);
+                            mux::lifelog::note(|| {
+                                let e = mux::lifelog::redact(&format!("{e:#}"));
+                                format!("client connection ended with an error: {e}")
+                            });
                             e
                         })
                     })
@@ -31,6 +36,9 @@ impl LocalListener {
                 }
                 Err(err) => {
                     log::error!("accept failed: {}", err);
+                    mux::lifelog::note(|| {
+                        format!("accept failed, the host takes no more clients: {err}")
+                    });
                     return;
                 }
             }

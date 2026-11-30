@@ -616,6 +616,16 @@ impl Domain for LocalDomain {
             self.name
         );
         let child_result = pair.slave.spawn_command(cmd);
+        match &child_result {
+            Ok(child) => {
+                let pid = child.process_id();
+                crate::lifelog::note(|| format!("pane {pane_id}: shell started (pid {pid:?})"));
+            }
+            Err(err) => crate::lifelog::note(|| {
+                let err = crate::lifelog::redact(&format!("{err:#}"));
+                format!("pane {pane_id}: could not start its shell: {err}")
+            }),
+        }
         let mut writer = WriterWrapper::new(pair.master.take_writer()?);
 
         let mut terminal = wezterm_term::Terminal::new(

@@ -321,7 +321,7 @@ pub fn exit_when_emptied(mux: &mux::Mux) {
                             .map(|m| m.iter_panes().is_empty())
                             .unwrap_or(true);
                         if empty {
-                            note_life("last terminal closed; window host exiting");
+                            crate::host_diag::note_exit("last terminal closed; window host exiting");
                             let _ = std::fs::remove_file(socket_path());
                             let _ = std::fs::remove_file(pid_path_for(current_id()));
                             std::process::exit(0);
@@ -485,8 +485,23 @@ pub fn start_quit_watcher() {
 /// to disk. `process::exit` and `TerminateProcess` skip the normal
 /// logger, so this file is the record of why the host ended.
 pub fn note_life(message: &str) {
+    write_life(&[(life_stamp(), message.to_string())]);
+}
+
+/// Patch 0212: where `note_life` writes.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn life_log_path() -> Option<PathBuf> {
+    Some(crate::session::session_dir().ok()?.join("host-life.log"))
+}
+
+/// Patch 0212: several `(stamp, message)` lines with a single flush.
+pub(crate) fn write_life(lines: &[(String, String)]) {
     let pid = std::process::id();
-    let line = format!("{} pid={pid} {} {message}\n", life_stamp(), life_role());
+    let role = life_role();
+    let text: String = lines
+        .iter()
+        .map(|(stamp, message)| format!("{stamp} pid={pid} {role} {message}\n"))
+        .collect();
     let Ok(dir) = crate::session::session_dir() else {
         return;
     };
@@ -501,11 +516,13 @@ pub fn note_life(message: &str) {
         .open(&path)
     {
         use std::io::Write;
-        let _ = file.write_all(line.as_bytes());
+        let _ = file.write_all(text.as_bytes());
         let _ = file.flush();
         let _ = file.sync_all();
     }
-    log::info!("bethstudio life: {message}");
+    for (_, message) in lines {
+        log::info!("bethstudio life: {message}");
+    }
 }
 
 const LIFE_LOG_MAX: u64 = 4 * 1024 * 1024;
@@ -876,6 +893,7 @@ fn spawn_quit_watcher() -> Result<()> {
                 note_life(&format!(
                     "{when}; host exiting on purpose (no crash), closing {panes} pane(s); {who}"
                 ));
+                crate::host_diag::exit_explained();
                 std::process::exit(0);
             }
             note_life(&format!("quit watcher wait ended rc={rc}; host not exiting"));
@@ -887,13 +905,7 @@ fn spawn_quit_watcher() -> Result<()> {
 fn spawn_alive_heartbeat() {
     let _ = std::thread::Builder::new()
         .name("bethstudio-host-alive".into())
-        .spawn(|| {
-            loop {
-                std::thread::sleep(Duration::from_secs(60));
-                let panes = mux::Mux::try_get().map(|m| m.iter_panes().len()).unwrap_or(0);
-                note_life(&format!("alive panes={panes}"));
-            }
-        });
+        .spawn(crate::host_diag::heartbeat_loop);
 }
 
 pub(crate) fn life_stamp() -> String {

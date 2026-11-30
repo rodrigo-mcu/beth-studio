@@ -276,8 +276,15 @@ impl Pane for LocalPane {
         );
         match &mut *proc {
             ProcessState::Running {
-                signaller, killed, ..
+                signaller,
+                killed,
+                pid,
+                ..
             } => {
+                let pane_id = self.pane_id;
+                crate::lifelog::note(|| {
+                    format!("pane {pane_id}: TerminateProcess on its shell (pid {pid:?})")
+                });
                 let _ = signaller.kill();
                 *killed = true;
             }
@@ -294,6 +301,9 @@ impl Pane for LocalPane {
             _ => None,
         };
         if let Some(pid) = pid {
+            crate::lifelog::note(|| {
+                format!("pane {}: ending its process tree (shell pid {pid})", self.pane_id)
+            });
             let n = crate::proctree::kill_descendants(pid);
             log::info!("kill_tree: pane {} pid {}: {} descendant(s) ended", self.pane_id, pid, n);
         }
@@ -326,6 +336,14 @@ impl Pane for LocalPane {
                 };
 
                 if let Some(status) = status {
+                    let (pane_id, by_host) = (self.pane_id, *killed);
+                    crate::lifelog::note(|| {
+                        format!(
+                            "pane {pane_id}: shell ended, exit code {:#x}{}",
+                            status.exit_code(),
+                            if by_host { " (the host ended it)" } else { "" }
+                        )
+                    });
                     let success = match status.success() {
                         true => true,
                         false => configuration()
@@ -1344,7 +1362,19 @@ impl Drop for LocalPane {
     fn drop(&mut self) {
         // Avoid lingering zombies if we can, but don't block forever.
         // <https://github.com/wezterm/wezterm/issues/558>
-        if let ProcessState::Running { signaller, .. } = &mut *self.process.lock() {
+        if let ProcessState::Running {
+            signaller,
+            killed,
+            pid,
+            ..
+        } = &mut *self.process.lock()
+        {
+            let pane_id = self.pane_id;
+            if !*killed {
+                crate::lifelog::note(|| {
+                    format!("pane {pane_id}: removed; ending its shell if still running (pid {pid:?})")
+                });
+            }
             let _ = signaller.kill();
         }
     }

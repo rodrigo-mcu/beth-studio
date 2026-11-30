@@ -15,6 +15,7 @@ path = "src/lib.rs"
 # (the root Cargo.toml of this repo IS upstream-wezterm/Cargo.toml,
 # after the Option C restructure documented in IMPLEMENTATION.md).
 mux = { workspace = true }
+promise = { workspace = true }
 chrono = { workspace = true }
 config = { workspace = true }
 wezterm-client = { workspace = true }
@@ -76,6 +77,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_Storage_Xps",
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
+    "Win32_System_Console",
+    "Win32_System_ProcessStatus",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Kernel",

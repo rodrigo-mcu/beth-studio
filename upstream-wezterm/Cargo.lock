@@ -6306,6 +6306,7 @@ dependencies = [
  "image",
  "log",
  "mux",
+ "promise",
  "reqwest",
  "serde",
  "serde_json",
