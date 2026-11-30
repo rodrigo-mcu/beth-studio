@@ -176,6 +176,7 @@ func main() {
 	go web.(*server).runPhoneLink(ctx)
 	go web.(*server).runPhoneCloudflare(ctx)
 	go web.(*server).runPonteWSL(ctx) // ponte dos agentes do WSL pela placa do WSL
+	go runPonteNames(ctx)             // nome atual das sessões (/rename) na ponte
 	go func() {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Printf("http: %v", err)

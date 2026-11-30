@@ -46,6 +46,8 @@ type ponteAgent struct {
 	PID   int    `json:"pid"`
 	Since int64  `json:"since"`
 	Seen  int64  `json:"seen"`
+	// nomes que o agente já teve (antes de um /rename)
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 type ponteDiscovery struct {

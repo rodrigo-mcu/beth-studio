@@ -545,7 +545,11 @@ func (c *ponteClient) tool(ctx context.Context, name string, args map[string]any
 			if a.ID == id {
 				me = "  ← você"
 			}
-			fmt.Fprintf(&b, "- %s (%s) — %s%s\n", a.Name, a.Side, ponteFolderBase(a.Cwd), me)
+			antes := ""
+			if len(a.Aliases) > 0 {
+				antes = " [antes: " + strings.Join(a.Aliases, ", ") + "]"
+			}
+			fmt.Fprintf(&b, "- %s (%s) — %s%s%s\n", a.Name, a.Side, ponteFolderBase(a.Cwd), antes, me)
 		}
 		if b.Len() == 0 {
 			return ponteResult("Ninguém na ponte ainda.", false)

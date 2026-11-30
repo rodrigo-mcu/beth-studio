@@ -247,6 +247,8 @@ func claudeSessionDirs(side, cwd string) []string {
 
 func claudeSessionName(dirs []string, sid string, pid int) string { return "" }
 
+func ponteSessionLookup(r ponteNameReq) ponteNameInfo { return ponteNameInfo{} }
+
 func windowsParentPID(pid int) int { return 0 }
 
 func ponteDataDir() string { return dataDir() }
