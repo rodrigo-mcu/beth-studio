@@ -351,6 +351,24 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   would put the next text in the middle of the screen). Made after a Claude Code open for 3 h
   spent 105–130% CPU idle and slowed typing; after `/exit` and
   `claude --resume` the same conversation ran at 6.6%.
+- 🟢 **Sugerir o nome da aba pelo nome da sessão do agente** (Atualizado
+  2026-11-29). When a terminal runs Claude Code, Codex or Cursor
+  (`cursor-agent`) and the session has a name, the Studio offers it as the
+  tab name; it never renames on its own. Double-click the tab (or
+  "Renomear…"): a button under the field says "Usar nome da sessão:
+  <nome>" (click uses it, Tab puts it in the field to edit, Enter keeps what
+  is typed). The tab's right-click menu has "Usar nome da sessão do Claude
+  (<nome>)" for each agent of the tab, the focused terminal first. Where
+  the name comes from: Claude — the `/rename` name (`custom-title` in the
+  session's `.jsonl`, or `name` in `~/.claude/sessions/<pid>.json` on
+  Windows), else the title Claude gives the session (`ai-title`); Codex —
+  `thread_name` in `~/.codex/session_index.jsonl`; Cursor — `title` in
+  `~/.cursor/chats/<md5 da pasta>/<id>/meta.json`. Windows and WSL. It
+  goes with the 15 s process reading (only the end of the `.jsonl`, cached
+  by file date, each terminal at most every 30 s). Codex and Cursor are
+  matched by folder and start time; with two of the same agent in the same
+  folder and no session id on the command line, nothing is suggested.
+  Agents with no session name (Grok, Gemini, OpenCode): no suggestion.
 - 🟢 **Limitar CPU dos terminais** (Atualizado 2026-11-25). A ceiling in % of the PC's
   CPU (5–95%) for the host and everything it opened (shells, agents,
   builds), without ending anything: they only run slower, and the Studio

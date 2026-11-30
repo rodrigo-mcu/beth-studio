@@ -72,7 +72,9 @@ type claudeSession struct {
 	PID       int    `json:"pid"`
 	SessionID string `json:"sessionId"`
 	Name      string `json:"name"`
-	Cwd       string `json:"cwd"`
+	// NameSource: "user" quando a pessoa deu o nome (/rename, --name).
+	NameSource string `json:"nameSource"`
+	Cwd        string `json:"cwd"`
 }
 
 func readClaudeSessions(dir string) []claudeSession {

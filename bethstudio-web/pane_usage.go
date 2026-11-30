@@ -64,6 +64,13 @@ type paneAgentUse struct {
 	Cwd     string  `json:"cwd,omitempty"`
 	// Resume: o Studio sabe retomar esta sessão (hoje: Claude com id conhecido).
 	Resume bool `json:"resume,omitempty"`
+	// Title: o nome da sessão do agente (agent_title.go), para a interface
+	// sugerir como nome da aba; TitleSource: "user" (/rename) ou "ai".
+	Title       string `json:"title,omitempty"`
+	TitleSource string `json:"title_source,omitempty"`
+
+	cmd      string // linha de comando (não vai para a interface)
+	sessName string // Claude no Windows: "name" do registro do processo
 }
 
 // PaneUsage: o consumo de um terminal.
@@ -280,7 +287,7 @@ func (t *paneUsageTracker) update(sides []paneSide, now time.Time, keep func(pan
 			t.hot[k] = hot
 			hotSeen[k] = true
 			au := &paneAgentUse{Agent: agentOfNode(n), Name: n.Name, PID: n.PID, Start: n.Start, Side: a.aSide.Side,
-				Distro: a.aSide.Distro, CPU: round1(cpu), Mem: n.Mem, Hot: hot, Cwd: n.Cwd}
+				Distro: a.aSide.Distro, CPU: round1(cpu), Mem: n.Mem, Hot: hot, Cwd: n.Cwd, cmd: n.Cmd, sessName: n.SessName}
 			if session != nil && au.Agent == "claude" {
 				if id, cwd := session(pn, n, a.aSide.Side); id != "" {
 					au.Session, au.Resume = id, true
@@ -302,6 +309,58 @@ func (t *paneUsageTracker) update(sides []paneSide, now time.Time, keep func(pan
 	}
 	t.last = out
 	return out
+}
+
+// withTitles põe o nome da sessão no agente de cada terminal (cópias: a
+// leitura anterior pode estar com outra goroutine).
+func (t *paneUsageTracker) withTitles(titles map[int]sessionTitle) map[int]PaneUsage {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make(map[int]PaneUsage, len(t.last))
+	for pn, u := range t.last {
+		if tt, ok := titles[pn]; ok && u.Agent != nil {
+			a := *u.Agent
+			a.Title, a.TitleSource = tt.Title, tt.Source
+			u.Agent = &a
+		}
+		out[pn] = u
+	}
+	t.last = out
+	return out
+}
+
+// titleRequests: o que procurar para cada terminal com agente. A pasta do
+// agente, ou a do terminal quando o processo não diz (Codex e Cursor no
+// Windows).
+func titleRequests(m map[int]PaneUsage, paneCwd map[int]string) []agentTitleReq {
+	var reqs []agentTitleReq
+	for pn, u := range m {
+		a := u.Agent
+		if a == nil {
+			continue
+		}
+		r := agentTitleReq{Pane: pn, Agent: a.Agent, Side: a.Side, Distro: a.Distro, PID: a.PID, Start: a.Start,
+			Session: a.Session, Cwd: a.Cwd, Cmd: a.cmd, Fallback: a.sessName}
+		if r.Cwd == "" {
+			r.Cwd = paneCwd[pn]
+		}
+		switch r.Agent {
+		case "claude":
+			if r.Session == "" && r.Fallback == "" {
+				continue
+			}
+		case "codex", "cursor":
+			if r.Cwd == "" {
+				continue
+			}
+		default:
+			continue // os outros agentes não guardam nome de sessão
+		}
+		reqs = append(reqs, r)
+	}
+	sort.Slice(reqs, func(i, j int) bool { return reqs[i].Pane < reqs[j].Pane })
+	markAmbiguous(reqs)
+	return reqs
 }
 
 func (t *paneUsageTracker) get(pane int) (PaneUsage, bool) {
@@ -365,13 +424,22 @@ func ourHostPID() int {
 func (h *hub) feedPaneUsage(sides []paneSide, now time.Time) {
 	recs := agentRecordsFor(agentSessionsDir(), settings.hostID())
 	var known map[int]bool
+	paneCwd := map[int]string{}
 	if panes := h.sysmonPanes(); len(panes) > 0 {
 		known = map[int]bool{}
 		for _, p := range panes {
 			known[p.ID] = true
+			if p.Kind == "wsl" {
+				paneCwd[p.ID] = wslLinuxCwd(p.CWD)
+			} else {
+				paneCwd[p.ID] = windowsCwd(p.CWD)
+			}
 		}
 	}
 	m := paneUsage.update(sides, now, func(pane int) bool { return known == nil || known[pane] },
 		func(pane int, a apNode, _ string) (string, string) { return sessionForPane(recs, pane, a) })
+	if reqs := titleRequests(m, paneCwd); len(reqs) > 0 {
+		m = paneUsage.withTitles(agentTitles.resolve(reqs, now))
+	}
 	h.publishPaneUsage(m)
 }

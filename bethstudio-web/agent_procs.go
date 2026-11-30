@@ -45,6 +45,7 @@ type apNode struct {
 	HasPane   bool
 	TTY       string // Linux: o terminal do agente (/dev/pts/N); vazio = sem terminal
 	Session   string // Windows: a sessão do claude no registro do próprio Claude
+	SessName  string // Windows: o nome que a pessoa deu à sessão (registro do Claude)
 }
 
 // apKey identifica um processo sem confundir PIDs reciclados.

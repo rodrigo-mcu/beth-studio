@@ -13,6 +13,7 @@ import { Sidebar, type SidebarMode } from "@/components/Sidebar";
 import { TerminalView } from "@/components/TerminalView";
 import { IconButton } from "@/components/IconButton";
 import { TabBar } from "@/components/TabBar";
+import { sessionNameSuggestions } from "@/lib/tabSessionName";
 import { buildStudioActions } from "@/components/StudioActions";
 import { SysMeter } from "@/components/SysMeter";
 import { HostBanner } from "@/components/HostBanner";
@@ -624,6 +625,13 @@ export function App() {
               : "Só dá para reiniciar PowerShell, pwsh, cmd, WSL, Git Bash e MobaXterm",
         };
       };
+  // Nome da sessão do agente de cada terminal da aba (pane_usage), para
+  // sugerir no "Renomear" e no menu da aba. Só sugere.
+  const tabSessionNames = (tabId: string) => {
+    const t = layout ? L.tabById(layout, tabId) : undefined;
+    if (!t) return [];
+    return sessionNameSuggestions(L.tabPanes(t), tabFocusedPane(tabId), (p) => conn.paneUsage(p), t.name ?? "");
+  };
   const matarDone = (pane: number) => {
     const l = getLayout();
     if (l) commit(L.detachPaneClosingEmpty(l, pane));
@@ -1677,6 +1685,7 @@ export function App() {
               status={sidebarCollapsed ? connLed : undefined}
               onNewTab={() => setNewTab(true)}
               tabTerminal={tabTerminal}
+              tabSessionNames={readOnly ? undefined : tabSessionNames}
             />
           )}
           {!restoreDismissed && restoreInfo && <RestoreBanner conn={conn} info={restoreInfo} onDismiss={() => setRestoreDismissed(true)} onShowPane={(p) => act?.open(p)} />}

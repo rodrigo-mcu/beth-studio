@@ -28,6 +28,10 @@ export interface PaneAgentUse {
   cwd?: string;
   /** o Studio sabe retomar a sessão (Claude com id conhecido) */
   resume?: boolean;
+  /** nome da sessão do agente (agent_title.go), para sugerir como nome da aba */
+  title?: string;
+  /** "user" = /rename no agente; "ai" = título dado pelo agente */
+  title_source?: "user" | "ai";
 }
 
 export interface PaneUsage {

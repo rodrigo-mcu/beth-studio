@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent as RDragEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronLeft,
   ChevronRight,
@@ -10,6 +11,7 @@ import {
   RotateCcw,
   Pencil,
   Plus,
+  Bot,
   Power,
   RotateCw,
   Type,
@@ -26,6 +28,7 @@ import { PANE_MIME, TAB_MIME, dragEndedOutside, draggedPane, endDrag, startTabDr
 import { ToolIcon } from "./ToolIcon";
 import { cn } from "@/lib/utils";
 import { useOriginalStyle } from "@/lib/uiStyle";
+import { sessionNameLabel, type SessionNameSuggestion } from "@/lib/tabSessionName";
 
 interface Props {
   layout: Layout;
@@ -84,6 +87,11 @@ interface Props {
    * (null = aba sem terminal vivo ou somente leitura). `restartBlocked`: por que nao da' para reiniciar.
    */
   tabTerminal?: (tabId: string) => { onKill: () => void; onRestart?: () => void; restartBlocked?: string } | null;
+  /**
+   * Nomes das sessões dos agentes (Claude, Codex, Cursor) dos terminais da
+   * aba, o do terminal em foco primeiro. Só sugestão: nada muda sem clique.
+   */
+  tabSessionNames?: (tabId: string) => SessionNameSuggestion[];
 }
 
 /** Abas do web (so' do web: nao mudam nada no Beth Studio). */
@@ -119,6 +127,7 @@ export function TabBar({
   onSpeak,
   hideActions,
   tabTerminal,
+  tabSessionNames,
 }: Props) {
   const drag = useDrag();
   const [editing, setEditing] = useState<string | null>(null);
@@ -318,6 +327,7 @@ export function TabBar({
                     {editing === t.id ? (
                       <RenameBox
                         initial={t.name || name}
+                        suggestion={tabSessionNames?.(t.id)[0]}
                         onDone={(v) => {
                           setEditing(null);
                           if (v === null) return;
@@ -510,6 +520,20 @@ export function TabBar({
               onClick={() => { onRename(menu.id, ""); setMenu(null); }}
             />
           )}
+          {tabSessionNames?.(menu.id).map((sg) => (
+            <MenuItem
+              key={sg.pane}
+              icon={<Bot size={14} />}
+              symbol="sparkles"
+              label={sessionNameLabel(sg)}
+              title={
+                sg.source === "user"
+                  ? `A aba passa a se chamar "${sg.title}", o nome que você deu à sessão do ${sg.agent}`
+                  : `A aba passa a se chamar "${sg.title}", o título que o ${sg.agent} deu à sessão`
+              }
+              onClick={() => { onRename(menu.id, sg.title); setMenu(null); }}
+            />
+          ))}
           <MenuItem icon={<X size={14} />} symbol="x" label="Fechar aba" onClick={() => { onClose(menu.id); setMenu(null); }} />
           {(() => {
             const term = tabTerminal?.(menu.id);
@@ -554,26 +578,72 @@ export function TabBar({
   );
 }
 
-function RenameBox({ initial, onDone }: { initial: string; onDone: (v: string | null) => void }) {
+function RenameBox({
+  initial,
+  suggestion,
+  onDone,
+}: {
+  initial: string;
+  /** nome da sessão do agente: oferecido logo abaixo do campo */
+  suggestion?: SessionNameSuggestion;
+  onDone: (v: string | null) => void;
+}) {
   const [v, setV] = useState(initial);
   const ref = useRef<HTMLInputElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
     ref.current?.focus();
     ref.current?.select();
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setAt({ x: r.left, y: r.bottom + 4 });
   }, []);
+  // uma resposta só: o clique na sugestão tira o campo, e o blur viria depois
+  const finished = useRef(false);
+  const done = (x: string | null) => {
+    if (finished.current) return;
+    finished.current = true;
+    onDone(x);
+  };
+  const offer = suggestion && suggestion.title !== v.trim() ? suggestion : undefined;
   return (
+    <>
+    {offer &&
+      at &&
+      createPortal(
+        <button
+          type="button"
+          className="fixed z-[200] max-w-[360px] truncate rounded-md border border-border bg-bg-panel px-2 py-1 text-left text-[12px] text-text-1 shadow-lg hover:bg-bg-hover"
+          style={{ left: at.x, top: at.y }}
+          title={`Nome da sessão do ${offer.agent}. Clique para usar; Tab põe no campo para editar; Enter grava o que está no campo`}
+          // mousedown: antes de o campo perder o foco (o blur grava o campo)
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            done(offer.title);
+          }}
+        >
+          Usar nome da sessão: <b>{offer.title}</b>
+        </button>,
+        document.body,
+      )}
     <input
       ref={ref}
       value={v}
       maxLength={60}
       onChange={(e) => setV(e.target.value)}
       onClick={(e) => e.stopPropagation()}
-      onBlur={() => onDone(v)}
+      onBlur={() => done(v)}
       onKeyDown={(e) => {
-        if (e.key === "Enter") onDone(v);
-        if (e.key === "Escape") onDone(null);
+        if (e.key === "Enter") done(v);
+        if (e.key === "Escape") done(null);
+        // Tab: põe o nome da sessão no campo, para editar antes de gravar
+        if (e.key === "Tab" && offer) {
+          e.preventDefault();
+          setV(offer.title);
+        }
       }}
       className="w-32 rounded border border-accent bg-bg-term px-1 text-text-1 outline-none"
     />
+    </>
   );
 }
