@@ -305,6 +305,32 @@ Pendências e como continuar: `docs/checkpoints/2026-12-01-pendencias.md`.
 - À tarde, criar um processo chegou a levar 18 s no PC inteiro; às 17:43 levou
   41 ms. Não se sabe o que mudou.
 
+**O limite de CPU segurava o host (01/12, 17:47 a 18:12)**
+
+- O teto punha no job o próprio host e a árvore dele. O Windows segura o
+  processo inteiro do job quando a cota do período acaba.
+- Provado com processos próprios (24 núcleos, laço de 4 threads, teto de 5%):
+  atraso máximo de um timer de 10 ms no "host": sem teto 1 ms, dentro do teto
+  555 ms, fora do teto com só o laço nele 1 ms (repetido no `go test`: 10, 422 e
+  3 ms). `TestHostForaDoTetoNaoAtrasa`.
+- No host real, com 60%: atraso da thread principal de 594 ms (repetido) e
+  1165 a 1186 ms, e batimento de 60 s, que é de outra thread, em 61 a 66 s. A
+  medida é compatível com o teste; a carga daquela hora não foi reproduzida.
+- Provado também: o job perde o nome quando a última handle fecha, mesmo com
+  processos dentro. Cada Studio que saía com o limite ligado deixava um teto que
+  nenhum outro consegue tirar, e o seguinte criava um job dentro dele. Os tetos
+  se multiplicam (10% = 2,56 núcleos; 50% dentro de 10% = 0,92; removido o de
+  dentro = 2,41). O Studio reiniciou quatro vezes com 60% ligado entre 16:27 e
+  16:45; que o host 27728 ficou com tetos presos é a conclusão provável, sem
+  leitura direta. Só reiniciar o host os solta.
+- Corrigido: host, consoles e programas do Beth Studio fora do teto de CPU e do
+  de RAM; job novo (`BethStudioTerminais`) com a handle guardada também no host;
+  o job antigo, se ainda tem nome, perde os tetos; nunca `KILL_ON_JOB_CLOSE`.
+- O teto **não** explica as paradas longas: em 12:49–12:52, 15:03–15:08,
+  15:54–15:57 e 16:14–16:17 o batimento ficou em 60,0 a 60,2 s com a thread
+  principal parada por 10 a 150 s. Ali só ela esperava. A de 150 s acabou 19 s
+  depois de o limite ser removido; isso sozinho não prova ligação.
+
 **Erros de operação e regras que ficam**
 
 - `bethstudio.exe cli spawn` chamado de dentro de um Claude levou as variáveis

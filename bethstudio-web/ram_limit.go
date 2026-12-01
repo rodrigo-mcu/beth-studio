@@ -1,8 +1,9 @@
 package main
 
 // ram_limit.go — "Limitar RAM dos terminais": um teto em % da RAM do PC para
-// o host e tudo o que ele abriu (shells, agentes, builds), sem encerrar nada.
-// No Windows é JOB_OBJECT_LIMIT_JOB_MEMORY no mesmo job do teto de CPU.
+// o que os terminais abriram (shells, agentes, builds), sem encerrar nada.
+// No Windows é JOB_OBJECT_LIMIT_JOB_MEMORY no mesmo job do teto de CPU (sem o
+// host).
 // No macOS, se a árvore passar do teto, o Studio congela (SIGSTOP) até a
 // memória cair ou o limite subir — o duty-cycle de CPU compartilha o mesmo
 // loop (limit_darwin.go). O limite pode ter prazo; ao vencer, tudo volta.

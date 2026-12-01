@@ -40,52 +40,35 @@ func setJobMemoryLimit(job windows.Handle, bytes uint64) error {
 	return err
 }
 
-func hostTreeUsedBytes() (uint64, int, error) {
-	tree, err := hostTree()
-	if err != nil {
-		return 0, 0, err
-	}
-	procs, err := readProcesses()
-	if err != nil {
-		return 0, len(tree), err
-	}
-	byPID := map[uint32]*procInfo{}
-	for _, p := range procs {
-		byPID[p.PID] = p
-	}
-	var used uint64
-	for _, pid := range tree {
-		if p := byPID[pid]; p != nil {
-			used += p.WS
+// applyWinRAMLimit: bytes > 0 põe teto de memória no job dos terminais; 0
+// remove. O host fica de fora: acima do teto a alocação falha, e nele isso
+// derrubaria todos os terminais.
+func applyWinRAMLimit(bytes uint64) (applied int, used uint64, err error) {
+	cpuJobMu.Lock()
+	defer cpuJobMu.Unlock()
+	job, tree, err := prepareTermJob(bytes > 0)
+	if job != 0 && bytes == 0 {
+		if e := setJobMemoryLimit(job, 0); e != nil {
+			return 0, 0, fmt.Errorf("teto de RAM: %w", e)
 		}
 	}
-	return used, len(tree), nil
-}
-
-// applyWinRAMLimit: bytes > 0 põe teto de memória no job; 0 remove.
-func applyWinRAMLimit(bytes uint64) (applied int, used uint64, err error) {
-	job, err := cpuJobHandle()
 	if err != nil {
-		return 0, 0, fmt.Errorf("job: %w", err)
-	}
-	if err := setJobMemoryLimit(job, bytes); err != nil {
-		return 0, 0, fmt.Errorf("teto de RAM: %w", err)
-	}
-	used, n, uerr := hostTreeUsedBytes()
-	if uerr != nil {
-		if bytes == 0 {
+		if bytes == 0 && job != 0 {
 			return 0, 0, nil
 		}
-		return 0, 0, uerr
+		return 0, 0, err
+	}
+	targets := limitTargets(tree)
+	for _, p := range targets {
+		used += p.WS
 	}
 	if bytes > 0 {
-		tree, terr := hostTree()
-		if terr != nil {
-			return 0, used, terr
+		if err := setJobMemoryLimit(job, bytes); err != nil {
+			return 0, used, fmt.Errorf("teto de RAM: %w", err)
 		}
-		n = applyJobTree(job, 1, tree, false)
+		assignToJob(job, targets)
 	}
-	return n, used, nil
+	return jobActiveProcesses(job), used, nil
 }
 
 func (h *hub) runRAMLimit(ctx context.Context) {

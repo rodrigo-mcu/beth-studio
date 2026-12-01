@@ -413,11 +413,15 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   matched by folder and start time; with two of the same agent in the same
   folder and no session id on the command line, nothing is suggested.
   Agents with no session name (Grok, Gemini, OpenCode): no suggestion.
-- 🟢 **Limitar CPU dos terminais** (Atualizado 2026-11-25). A ceiling in % of the PC's
-  CPU (5–95%) for the host and everything it opened (shells, agents,
+- 🟢 **Limitar CPU dos terminais** (Atualizado 2026-12-01). A ceiling in % of the PC's
+  CPU (5–95%) for what the terminals opened (shells, agents,
   builds), without ending anything: they only run slower, and the Studio
-  window stays fast. On Windows it is a job object with a hard CPU cap;
-  processes started later join it on their own. In the WSL terminals (they
+  window stays fast. On Windows it is a job object with a hard CPU cap.
+  The host, the consoles it opens (conhost/OpenConsole) and the Beth Studio
+  programs stay out of it: a cap on the host delays the typing of every
+  terminal. A terminal opened later joins on the next pass (20 s; longer if
+  WSL takes time to answer), and what it starts after that joins on its own.
+  A process that cannot join is recorded in `events.log` (name and PID). In the WSL terminals (they
   run in the WSL VM, outside the job) the same ceiling becomes a number of
   cores (`taskset` on the distro user's processes, only distros already
   running). On macOS the same ceiling is a duty-cycle (`SIGCONT`/`SIGSTOP`)
@@ -430,9 +434,10 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   The limit is saved (`cpu-limit.json`): it survives restarting the Studio,
   and a deadline that passed while the Studio was closed is undone at the
   next start. Each change goes to `host-life.log`.
-- 🟢 **Limitar RAM dos terminais** (2026-11-25). A ceiling in % of the PC's
-  RAM (10–90%) for the host and everything it opened (shells, agents,
-  builds) together, without ending anything. On Windows it is
+- 🟢 **Limitar RAM dos terminais** (Atualizado 2026-12-01). A ceiling in % of the PC's
+  RAM (10–90%) for what the terminals opened (shells, agents,
+  builds) together, without ending anything. On Windows the host stays out
+  (an allocation that fails there would close every terminal), and it is
   `JOB_OBJECT_LIMIT_JOB_MEMORY` on the same job as the CPU ceiling (new
   allocations fail above the cap). On macOS, if the host tree goes over the
   ceiling the Studio pauses it (`SIGSTOP`) until memory drops or you raise

@@ -40,7 +40,8 @@ func TestCPUJobCapsTreeAndChildren(t *testing.T) {
 	if err := setJobCPURate(job, 5); err != nil {
 		t.Fatal(err)
 	}
-	if n := applyJobTree(job, 5, []uint32{uint32(cmd.Process.Pid)}, true); n < 1 {
+	assignToJob(job, []*procInfo{procByPID(t, uint32(cmd.Process.Pid))})
+	if n := jobActiveProcesses(job); n < 1 {
 		t.Fatalf("no job: %d", n)
 	}
 	used := func() float64 {

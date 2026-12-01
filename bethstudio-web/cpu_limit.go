@@ -1,9 +1,9 @@
 package main
 
 // cpu_limit.go — "Limitar CPU dos terminais": um teto em % da CPU do PC para
-// o host e tudo o que ele abriu (shells, agentes, builds), sem encerrar nada.
-// No Windows é um job object com teto rígido (os processos novos entram no
-// job sozinhos). Os terminais WSL rodam na VM do WSL, fora do job: lá o teto
+// o que os terminais abriram (shells, agentes, builds), sem encerrar nada.
+// No Windows é um job object com teto rígido, sem o host e os consoles dele (o
+// que um terminal abre depois entra no job sozinho). Os terminais WSL rodam na VM do WSL, fora do job: lá o teto
 // vira uma quantidade de núcleos (taskset nos processos do usuário da distro).
 // No macOS o teto é renice (setpriority) na árvore do host — sem SIGSTOP,
 // que fazia o shell marcar agentes como "suspended (signal)"

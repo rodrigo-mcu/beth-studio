@@ -10,6 +10,7 @@ O que aconteceu está em `docs/HISTORY.md`, seção "2026-11-30 e 2026-12-01".
 | Gravação durável e `.bak`, restauração após reinício do PC, sessões do WSL | `ec492be`, `958b364` | no `main`, não instalado |
 | `freeze.log`, `events.log`, `--diagnostico` (0214) | `5f8724b`, `ce861d8`, `3f171cc` | no `main`, não instalado |
 | Colagem e enxurrada (0215, 0216) | `fec6a12`, `7d19704`, `be1097a`, `0ee7244` | no `main`, não instalado |
+| Host fora do limite de CPU e RAM, job que não se perde | commit "Limite de CPU e RAM: o host fica de fora" | no `main`, não instalado |
 | Abrir terminal fora da thread principal (0217) | ramo `wip/abrir-terminal-e-copias` | **não compilado** |
 | Histórico de cópias das configurações e do cofre | mesmo ramo | **não compilado** |
 
@@ -34,6 +35,12 @@ interrompida.
    sessão descartável (WSL e Windows).
 6. Instalar com o host parado ("Encerrar tudo", pelo usuário) e rodar
    `deploy-ui.ps1 -SkipBuild`: a interface em `ui\current` vence a embutida.
+
+7. Limite de CPU: remover o limite **antes** de sair do Studio instalado (até a
+   troca). O host 27728 provavelmente já tem tetos presos de Studios que saíram
+   com 60% ligado; só "Encerrar tudo" solta. O Studio novo registra em
+   `host-life.log` quando o host está num job que ele não abre. Voltar a um
+   Studio antigo com o limite ligado põe o host no teto de novo.
 
 ## Sem causa achada
 
