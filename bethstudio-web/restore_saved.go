@@ -25,6 +25,18 @@ type savedState struct {
 	specs []paneSpec      // terminais que faltam, esperando a resposta
 }
 
+// markSeen: true só na primeira vez para esse host. Com o lock do coordenador.
+func (s *savedState) markSeen(host string) bool {
+	if s.seen == nil {
+		s.seen = map[string]bool{}
+	}
+	if s.seen[host] {
+		return false
+	}
+	s.seen[host] = true
+	return true
+}
+
 var unsafeHostRe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // archivedSpecsPath: pane-specs.<host>.json ao lado da receita.
@@ -40,15 +52,11 @@ func (c *restoreCoordinator) checkSaved(file specsFile, have bool, host string, 
 		return
 	}
 	c.mu.Lock()
-	if c.saved.seen == nil {
-		c.saved.seen = map[string]bool{}
-	}
-	if c.saved.seen[file.HostID] {
-		c.mu.Unlock()
+	first := c.saved.markSeen(file.HostID)
+	c.mu.Unlock()
+	if !first {
 		return
 	}
-	c.saved.seen[file.HostID] = true
-	c.mu.Unlock()
 	if c.d.archiveSpecs != nil {
 		if err := c.d.archiveSpecs(file); err != nil {
 			log.Printf("restore: não guardei a receita do host %s: %v", file.HostID, err)

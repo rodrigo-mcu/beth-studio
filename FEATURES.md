@@ -314,10 +314,14 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   up). Configurações → Sessões e processos → **Se o WSL cair, reabrir
   sozinho** skips the question. Not yet tested with a real WSL crash.
 - 🟢 **Lista de terminais que sobrevive a uma queda de energia** (2026-12-01).
-  `web-settings.json`, `pane-specs.json` and the other Studio files are now
-  written to disk before the swap (fsync + rename with write-through), and
-  `web-settings.json` and `pane-specs.json` keep the last good version in
-  `<file>.bak`. When a file is unreadable after the PC freezes or loses
+  `web-settings.json`, `pane-specs.json`, the notes, the database connections,
+  queries and history, the SSH hosts and known keys, the serial profiles, the saved
+  passwords, the paired phones and the agent-session notes are written to disk
+  before the swap (fsync + rename with write-through). The CPU and RAM limits,
+  the agent bridge (ponte), the voice catalog and the caches are still written
+  the old way and can be lost in a power cut. Only `web-settings.json` and
+  `pane-specs.json` keep the last good version in `<file>.bak`; the others
+  have no copy. When a file is unreadable after the PC freezes or loses
   power (on 2026-12-01 both came back as zeros), the Studio keeps it as
   `<file>.corrupt-<date>`, uses the `.bak` copy and writes a line in
   `host-life.log`, instead of starting empty and losing the terminals and

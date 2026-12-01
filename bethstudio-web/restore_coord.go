@@ -169,6 +169,10 @@ func (c *restoreCoordinator) onList(list []byte) {
 			return
 		}
 		c.running = true
+		// a receita em disco continua sendo a do host antigo até a próxima gravação, e um
+		// terminal WSL novo ainda não informou a pasta: sem isto a faixa oferecia de novo
+		// o que acabou de ser recriado (restore_saved.go)
+		c.saved.markSeen(file.HostID)
 		if c.timer != nil {
 			c.timer.Stop()
 			c.timer = nil

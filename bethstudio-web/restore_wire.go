@@ -259,20 +259,12 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 	base := settings.captureRemapBase()
 	res := runRestore(ctx, file.Specs, &hubRestoreEnv{h: h}, h.wslGate, 3)
 	// o que o terminal pendente perde com o id antigo (nome de aba, aparência) fica guardado até ele abrir
-	for i := range res.Pending {
-		p := &res.Pending[i]
-		p.OldHost = file.HostID
-		if n := base.names[strconv.Itoa(p.PaneID)]; n != nil {
-			c := *n
-			p.Name = &c
-		}
-		if a := base.panes[strconv.Itoa(p.PaneID)]; a != nil {
-			c := *a
-			p.Look = &c
-		}
-		p.useOrigin() // segundo reinício: volta a ser o terminal original (id, host, nome, aparência)
+	pendingIdentity(res.Pending, base, file)
+	if file.KeepLayout {
+		c.holds.merge(res.Pending) // o host já em uso pode ter os pendentes dele
+	} else {
+		c.holds.set(res.Pending)
 	}
-	c.holds.set(res.Pending)
 	// um terminal WSL que abrir quebrado informa "/": a receita guarda a pasta de antes
 	c.setCarry(carryCwds(file.Specs, res.Map))
 
@@ -299,6 +291,27 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 		h.startPendingRetry()
 	}
 	h.afterRestoreResume(file.Specs, res.Map)
+}
+
+// pendingIdentity dá a cada pendente o host antigo, o nome de aba e a aparência que ele
+// tinha. Numa receita guardada (KeepLayout) o host já está em uso e a base descreve os
+// terminais DELE: o mesmo número é outro terminal, e nada é herdado.
+func pendingIdentity(pending []restorePending, base *remapBase, file specsFile) {
+	for i := range pending {
+		p := &pending[i]
+		p.OldHost = file.HostID
+		if !file.KeepLayout {
+			if n := base.names[strconv.Itoa(p.PaneID)]; n != nil {
+				c := *n
+				p.Name = &c
+			}
+			if a := base.panes[strconv.Itoa(p.PaneID)]; a != nil {
+				c := *a
+				p.Look = &c
+			}
+		}
+		p.useOrigin() // segundo reinício: volta a ser o terminal original (id, host, nome, aparência)
+	}
 }
 
 // pendingDeps: o que as ações sobre terminais pendentes usam, ligado ao hub e ao Studio de verdade.

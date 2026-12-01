@@ -107,3 +107,55 @@ func TestArchivedSpecsPathIsSafe(t *testing.T) {
 		t.Fatalf("nome inseguro: %s", b)
 	}
 }
+
+// Logo depois de uma restauração a receita em disco ainda é a do host antigo, e o
+// terminal WSL novo ainda não informou a pasta: não pode oferecer recriá-lo de novo.
+func TestSavedRecipeIsNotOfferedRightAfterItsOwnRestore(t *testing.T) {
+	h := newCoordHarness()
+	h.setFile("54580@1", 1, paneSpec{PaneID: 2, ShellID: "wsl.default", Kind: "wsl", Cwd: "/mnt/x"})
+	c, sh := newSavedCoordinator(h)
+	c.onList([]byte(listEmpty))
+	c.waitIdle()
+	c.finished()
+	c.onList([]byte(listTwo))
+	c.waitIdle()
+	if len(h.started) != 1 || len(sh.asked) != 0 {
+		t.Fatalf("restaurou %d vez(es) e ofereceu de novo: %v", len(h.started), sh.asked)
+	}
+}
+
+// Receita guardada com o host já em uso: o número do pendente é o de outro terminal, aberto
+// agora. Ele não pode levar o nome nem a aparência desse outro.
+func TestSavedPendingDoesNotTakeAnotherTerminalsName(t *testing.T) {
+	base := &remapBase{
+		names: map[string]*PaneName{"2": {Name: "terminal de hoje"}},
+		panes: map[string]*PaneAppearance{"2": {}},
+	}
+	mk := func() []restorePending { return []restorePending{{PaneID: 2}} }
+	p := mk()
+	pendingIdentity(p, base, specsFile{HostID: "54580@1", KeepLayout: true})
+	if p[0].Name != nil || p[0].Look != nil || p[0].OldHost != "54580@1" {
+		t.Fatalf("herdou de outro terminal: %+v", p[0])
+	}
+	p = mk()
+	pendingIdentity(p, base, specsFile{HostID: "54580@1"})
+	if p[0].Name == nil || p[0].Look == nil {
+		t.Fatalf("na restauração normal o nome e a aparência voltam: %+v", p[0])
+	}
+}
+
+func TestSavedPendingsJoinTheExistingOnes(t *testing.T) {
+	var ps pendingSet
+	ps.set([]restorePending{{PaneID: 2, OldHost: "a"}, {PaneID: 3, OldHost: "a"}})
+	ps.merge([]restorePending{{PaneID: 2, OldHost: "b"}, {PaneID: 9, OldHost: "b"}})
+	seen := map[int]bool{}
+	for _, p := range ps.list() {
+		if seen[p.PaneID] {
+			t.Fatalf("id repetido: %+v", ps.list())
+		}
+		seen[p.PaneID] = true
+	}
+	if len(seen) != 4 {
+		t.Fatalf("perdeu um pendente: %+v", ps.list())
+	}
+}

@@ -38,6 +38,26 @@ func (ps *pendingSet) set(items []restorePending) {
 	ps.mu.Unlock()
 }
 
+// merge junta os pendentes aos que já existem, sem perder nenhum: com o mesmo número e
+// outro host, o novo ganha um número livre (a folha antiga dele já não existe no layout).
+func (ps *pendingSet) merge(items []restorePending) {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	for _, p := range items {
+		for taken := true; taken; {
+			taken = false
+			for _, x := range ps.items {
+				if x.PaneID == p.PaneID {
+					p.PaneID += pendingIDBase
+					taken = true
+					break
+				}
+			}
+		}
+		ps.items = append(ps.items, p)
+	}
+}
+
 func (ps *pendingSet) list() []restorePending {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
