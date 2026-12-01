@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Check, Minus, Monitor, Moon, Palette, Plus, RotateCcw, Sun, Wand2, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo, SettingsEvent, ThemeInfo } from "@/lib/types";
 import { FACTORY_THEME_NAME, FALLBACK_FAMILY, setDefault, setPane, type Catalog } from "@/lib/appearance";
-import { LIGHT, NAVY_DARK, VSCODE_DARK, deriveUI, normalizeUIMode, type UIColors, type UIMode } from "@/lib/uiTheme";
+import { LIGHT, NAVY_DARK, VSCODE_DARK, deriveUI, followedTermTheme, generalTermTheme, keptTermTheme, normalizeUIMode, studioTermTheme, type UIColors, type UIMode } from "@/lib/uiTheme";
 import { paneLabel } from "@/lib/panes";
 import { cn } from "@/lib/utils";
 import { isDefaultZoom, resetPageZoom, usePageZoom, zoomLabel } from "@/lib/pageZoom";
@@ -72,11 +72,18 @@ export function GeneralAppearance({
   const themes = catalog.themes ?? [];
   const byId = catalog.themeById;
   const followTheme = defaultThemeId ? byId.get(defaultThemeId) : undefined;
+  // "Seguir o tema dos terminais": o padrão ou o tema mantido (opção desligada)
+  const uiFollowTheme = byId.get(followedTermTheme(settings));
+  const termName = (id: string) => byId.get(id)?.name ?? FACTORY_THEME_NAME;
+  const term = generalTermTheme(settings);
+  const applyTerms = keptTermTheme(settings?.ui_theme) === null;
+  const terminalsRef = useRef<HTMLDivElement>(null);
   const def = settings?.default ?? {};
   const defFamily = def.font_family || settings?.gui_default_font || FALLBACK_FAMILY;
   const defSize = def.font_size ?? 0;
   const pageZoom = usePageZoom();
   const custom = Object.entries(settings?.panes ?? {}).filter(([, p]) => p.theme || p.font_family || p.font_size);
+  const ownTheme = custom.filter(([, p]) => p.theme).length;
   const live = new Map((panes ?? []).map((p) => [p.pane_id, p]));
 
   const run = (p: Promise<unknown>, ok?: string) => p.then(() => ok && onMessage(ok)).catch((e: Error) => onMessage(`Erro: ${e.message}`));
@@ -85,6 +92,12 @@ export function GeneralAppearance({
       conn.api<SettingsEvent>("/api/settings/ui", { mode, theme_id }).then((s) => conn.setSettings(s)),
       "Tema da interface salvo",
     );
+  const saveApplyTerms = (on: boolean) =>
+    run(
+      conn.api<SettingsEvent>("/api/settings/ui", { apply_to_terminals: on }).then((s) => conn.setSettings(s)),
+      on ? "Os terminais acompanham o tema da interface" : "Os terminais mantêm o tema atual",
+    );
+  // So' a interface: a previa nunca muda os terminais.
   const preview = (c: UIColors | null) => onPreviewUI(c);
   const derive = (t?: ThemeInfo) => (t ? deriveUI(t) : VSCODE_DARK);
 
@@ -165,9 +178,9 @@ export function GeneralAppearance({
               <ModeCard
                 icon={<Wand2 size={16} />}
                 title="Seguir o tema dos terminais"
-                sub={followTheme ? followTheme.name : FACTORY_THEME_NAME}
+                sub={uiFollowTheme ? uiFollowTheme.name : FACTORY_THEME_NAME}
                 active={ui.mode === "follow"}
-                onEnter={() => preview(derive(followTheme))}
+                onEnter={() => preview(derive(uiFollowTheme))}
                 onClick={() => {
                   setPickUI(false);
                   saveUI("follow");
@@ -193,6 +206,41 @@ export function GeneralAppearance({
                 />
               </SettingsPanel>
             )}
+            <SettingsGroup className="mt-2">
+              <SettingsRow
+                label="Aplicar também aos terminais"
+                hint={
+                  ui.mode === "follow"
+                    ? "Não se aplica em “Seguir o tema dos terminais”: a interface é que segue os terminais."
+                    : applyTerms
+                      ? "Desligue para trocar só o tema do Beth Studio; os terminais ficam como estão agora."
+                      : "Desligado: o tema da interface não muda os terminais. Ligue para eles voltarem a acompanhar."
+                }
+              >
+                <SettingsSwitch
+                  on={applyTerms}
+                  disabled={ui.mode === "follow" || !settings}
+                  onChange={saveApplyTerms}
+                  label="Aplicar também aos terminais"
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="Terminais usam agora"
+                hint={[
+                  termName(term.id),
+                  term.source === "default" && "tema padrão dos terminais",
+                  term.source === "kept" && "mantido",
+                  term.source === "follow" && ui.mode !== "follow" && "acompanha a interface",
+                  ownTheme > 0 && `${ownTheme} com tema próprio`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              >
+                {show("terminals") && (
+                  <SettingsBtn onClick={() => terminalsRef.current?.scrollIntoView({ block: "start" })}>Terminais em geral</SettingsBtn>
+                )}
+              </SettingsRow>
+            </SettingsGroup>
           </div>
 
           {(isMacTitlebar() || isWinAcrylicHost()) && (
@@ -260,13 +308,13 @@ export function GeneralAppearance({
       )}
 
       {show("terminals") && (
-        <div>
+        <div ref={terminalsRef}>
           <SettingsSectionLabel>Terminais em geral</SettingsSectionLabel>
           <SettingsHint className="mb-2">Padrão para terminais sem tema ou fonte próprios.</SettingsHint>
           <SettingsGroup>
             <SettingsRow
               label="Tema padrão"
-              hint={followTheme ? followTheme.name : FACTORY_THEME_NAME}
+              hint={termName(term.id)}
             >
               {followTheme ? <Swatch t={followTheme} className="h-6 w-14" /> : null}
               {settings?.gui_default_theme && settings.gui_default_theme !== def.theme && (
@@ -278,7 +326,7 @@ export function GeneralAppearance({
                 </SettingsBtn>
               )}
               {def.theme && (
-                <SettingsBtn onClick={() => run(setDefault(conn, { theme: "" }), `Tema padrão: ${FACTORY_THEME_NAME}`)}>
+                <SettingsBtn onClick={() => run(setDefault(conn, { theme: "" }), `Tema padrão: ${termName(studioTermTheme(settings?.ui_theme))}`)}>
                   Fábrica
                 </SettingsBtn>
               )}

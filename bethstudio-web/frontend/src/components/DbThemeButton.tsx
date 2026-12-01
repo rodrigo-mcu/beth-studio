@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, Palette, Search, Star, X } from "lucide-react";
 import type { DbApiClient } from "@/lib/dbApi";
 import type { SettingsEvent, ThemeInfo } from "@/lib/types";
-import { LIGHT, NAVY_DARK, VSCODE_DARK, applyUI, deriveUI, normalizeUIMode, uiCSSPayload, type UIColors } from "@/lib/uiTheme";
+import { LIGHT, NAVY_DARK, VSCODE_DARK, applyUI, deriveUI, followedTermTheme, normalizeUIMode, uiCSSPayload, type UIColors } from "@/lib/uiTheme";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 import { Swatch } from "./Pickers";
@@ -19,7 +19,7 @@ function colorsFor(settings: SettingsEvent | null, themes: ThemeInfo[]): UIColor
   if (mode === "dark") return VSCODE_DARK;
   if (mode === "light") return LIGHT;
   if (mode === "navy") return NAVY_DARK;
-  const followId = settings?.default?.theme || "";
+  const followId = followedTermTheme(settings);
   const id = mode === "follow" ? followId : (settings?.ui_theme?.theme_id ?? "");
   const t = themes.find((x) => x.id === id);
   return t ? deriveUI(t) : VSCODE_DARK;

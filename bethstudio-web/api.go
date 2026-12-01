@@ -68,6 +68,7 @@ func (s *server) serveAPI(w http.ResponseWriter, r *http.Request) {
 		Glass       *int       `json:"glass"`
 		GlassAlpha  *int       `json:"glass_alpha"`
 		Enabled     *bool      `json:"enabled"`
+		ApplyTerms  *bool      `json:"apply_to_terminals"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON inválido"})
@@ -109,6 +110,9 @@ func (s *server) serveAPI(w http.ResponseWriter, r *http.Request) {
 			snap, err = settings.setVibrancy(*req.Vibrancy)
 		case req.Glass != nil || req.GlassAlpha != nil:
 			snap, err = settings.setGlassTune(req.Glass, req.GlassAlpha)
+		case req.ApplyTerms != nil:
+			snap, err = settings.setUIApplyToTerminals(*req.ApplyTerms)
+			pushPalette = err == nil
 		default:
 			snap, err = settings.setUITheme(UITheme{Mode: req.Mode, ThemeID: req.ThemeID})
 			// terminais sem tema proprio seguem a interface (studioTermTheme)

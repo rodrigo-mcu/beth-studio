@@ -107,7 +107,9 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   (opcional) pelo conteúdo visível da tela.
 - **Aparência**: temas VS Code/Gogh/embutidos (favoritos compartilhados via `theme-favorites.json`), fontes do
   sistema, tema de interface derivado do tema dos terminais ou fixo
-  (Escuro = VS Code Dark Modern, Claro, Azul-marinho). O xterm.js usa
+  (Escuro = VS Code Dark Modern, Claro, Azul-marinho). "Aplicar também aos
+  terminais" desligada troca só a interface (`ui_theme.term_theme` guarda o
+  tema dos terminais). O xterm.js usa
   `minimumContrastRatio: 3`: cor quase igual ao fundo é escurecida ou
   clareada até ficar legível (ex.: o negrito do Claude Code vem como
   SGR 97, branco brilhante, e sumia nos temas claros).

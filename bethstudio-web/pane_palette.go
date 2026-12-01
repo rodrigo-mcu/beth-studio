@@ -59,10 +59,14 @@ const studioLightTermTheme = "vscode_light"
 // interface, for panes with no theme of their own and no terminal default:
 // the interface theme, the light built-in in "light" mode, the factory ("")
 // in the dark modes. "follow" means the interface follows the terminals, so
-// it adds nothing. Mirror of studioTermTheme in frontend/src/lib/uiTheme.ts.
+// it adds nothing. With "Aplicar também aos terminais" off (TermTheme set)
+// it is the saved theme, whatever the interface mode. Mirror of studioTermTheme in frontend/src/lib/uiTheme.ts.
 func studioTermTheme(u *UITheme) string {
 	if u == nil {
 		return ""
+	}
+	if u.TermTheme != nil {
+		return strings.TrimSpace(*u.TermTheme)
 	}
 	switch legacyUIMode(u.Mode) {
 	case "theme":
@@ -82,7 +86,8 @@ func (st *settingsStore) defaultTermThemeLocked() string {
 }
 
 // effectiveThemeIDs is the Studio theme for each live pane: the pane's own
-// theme, otherwise the terminal default, otherwise the interface theme
+// theme, otherwise the terminal default, otherwise the theme kept when
+// "Aplicar também aos terminais" is off, otherwise the interface theme
 // ("" = factory).
 func (st *settingsStore) effectiveThemeIDs() map[int]string {
 	st.mu.Lock()
@@ -114,7 +119,9 @@ func (h *hub) syncPalettes() {
 func (h *hub) pushPalette(paneID int, themeID string) {
 	colors, ok := paletteForTheme(themeID)
 	if !ok {
-		return
+		// tema que não existe mais: a tela usa o de fábrica (colorsFor no
+		// frontend), então o host recebe o mesmo
+		colors = factoryTermTheme
 	}
 	key := themeID + "\x00" + colors.Background + "\x00" + colors.Foreground
 	h.mu.Lock()

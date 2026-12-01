@@ -5,7 +5,7 @@ import { setDiagSender } from "@/lib/diagReport";
 import { loadCatalog, useCatalog } from "@/lib/appearance";
 import { paneLabel } from "@/lib/panes";
 import { isMacTitlebar, useWindowState, winCommand } from "@/lib/windowFrame";
-import { LIGHT, NAVY_DARK, VSCODE_DARK, applyUI, deriveUI, normalizeUIMode, type UIColors } from "@/lib/uiTheme";
+import { LIGHT, NAVY_DARK, VSCODE_DARK, applyUI, deriveUI, followedTermTheme, normalizeUIMode, type UIColors } from "@/lib/uiTheme";
 import { IconButton } from "./IconButton";
 import { TerminalView } from "./TerminalView";
 import { TopResizeEdges, WindowControls } from "./WindowControls";
@@ -39,17 +39,17 @@ export function TermWindowApp() {
   const info = useMemo(() => snap.panes?.find((p) => p.pane_id === pane), [snap.panes]);
 
   // mesmo tema da interface do Studio
-  const defaultThemeId = snap.settings?.default?.theme ?? "";
   const colors = useMemo<UIColors>(() => {
     const m = snap.settings?.ui_theme;
     const mode = normalizeUIMode(m?.mode);
     if (mode === "dark") return VSCODE_DARK;
     if (mode === "navy") return NAVY_DARK;
     if (mode === "light") return LIGHT;
-    if (mode === "follow" && !defaultThemeId) return VSCODE_DARK;
-    const t = catalog.themeById.get(mode === "follow" ? defaultThemeId : (m?.theme_id ?? ""));
+    const followId = followedTermTheme(snap.settings);
+    if (mode === "follow" && !followId) return VSCODE_DARK;
+    const t = catalog.themeById.get(mode === "follow" ? followId : (m?.theme_id ?? ""));
     return t ? deriveUI(t) : VSCODE_DARK;
-  }, [snap.settings, catalog, defaultThemeId]);
+  }, [snap.settings, catalog]);
   useEffect(() => applyUI(colors), [colors]);
 
   useEffect(() => {
