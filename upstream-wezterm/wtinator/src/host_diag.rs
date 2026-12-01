@@ -18,9 +18,12 @@ static DROPPED: AtomicU64 = AtomicU64::new(0);
 static MAIN_LAG_MAX_MS: AtomicU64 = AtomicU64::new(0);
 static MAIN_PING_OUT: AtomicBool = AtomicBool::new(false);
 static PING_SENT_MS: AtomicU64 = AtomicU64::new(0);
+/// Patch 0213: when `start` ran, for the uptime in the exit line.
+static STARTED: OnceLock<Instant> = OnceLock::new();
 
 /// Start everything. Called once, right after the host becomes the owner.
 pub fn start() {
+    let _ = STARTED.set(Instant::now());
     let (tx, rx) = sync_channel::<(String, String)>(1024);
     let _ = QUEUE.set(tx);
     // The disk is touched here only: the main thread just queues.
@@ -62,8 +65,29 @@ fn queue_note(message: String) {
 
 /// The host is about to end through a known path.
 pub fn note_exit(reason: &str) {
-    note_life(&format!("host exiting: {reason}"));
+    let up = STARTED.get().map(|t| t.elapsed());
+    let dropped = DROPPED.load(Ordering::Relaxed);
+    note_life(&format!("host exiting: {reason}{}", exit_suffix(up, dropped)));
     exit_explained();
+}
+
+/// Patch 0213: uptime and notes still lost when the host ends.
+fn exit_suffix(up: Option<Duration>, dropped: u64) -> String {
+    let mut out = String::new();
+    if let Some(up) = up {
+        let secs = up.as_secs();
+        out.push_str(&format!(
+            " (up {}h{:02}m{:02}s",
+            secs / 3600,
+            (secs / 60) % 60,
+            secs % 60
+        ));
+        if dropped > 0 {
+            out.push_str(&format!(", {dropped} note(s) lost"));
+        }
+        out.push(')');
+    }
+    out
 }
 
 /// The reason is already in the log.
@@ -887,5 +911,20 @@ pub(crate) mod native {
             assert_eq!(session_reason(0x8000_0000u32 as i32 as isize), "logoff");
             assert_eq!(session_reason(0), "shutdown or restart");
         }
+    }
+}
+
+#[cfg(test)]
+mod exit_tests {
+    use super::*;
+
+    #[test]
+    fn exit_suffix_shows_uptime_and_lost_notes() {
+        assert_eq!(exit_suffix(None, 3), "");
+        assert_eq!(exit_suffix(Some(Duration::from_secs(59)), 0), " (up 0h00m59s)");
+        assert_eq!(
+            exit_suffix(Some(Duration::from_secs(3 * 3600 + 7 * 60 + 5)), 2),
+            " (up 3h07m05s, 2 note(s) lost)"
+        );
     }
 }

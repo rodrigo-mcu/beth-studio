@@ -163,7 +163,6 @@ impl PsuedoCon {
         let mut pi: PROCESS_INFORMATION = unsafe { mem::zeroed() };
 
         let (mut exe, mut cmdline) = cmd.cmdline()?;
-        let cmd_os = OsString::from_wide(&cmdline);
 
         let cwd = cmd.current_directory();
 
@@ -185,10 +184,13 @@ impl PsuedoCon {
         };
         if res == 0 {
             let err = IoError::last_os_error();
+            // Beth Studio patch 0213: the arguments, environment and folder
+            // can hold passwords and tokens, and this text reaches the host's
+            // stderr (host-stderr.log) and the client. Only the program's
+            // file name goes out.
             let msg = format!(
-                "CreateProcessW `{:?}` in cwd `{:?}` failed: {}",
-                cmd_os,
-                cwd.as_ref().map(|c| OsString::from_wide(c)),
+                "CreateProcessW for `{}` failed: {}",
+                program_name_for_log(&exe),
                 err
             );
             log::error!("{}", msg);
@@ -203,5 +205,36 @@ impl PsuedoCon {
         Ok(WinChild {
             proc: Mutex::new(proc),
         })
+    }
+}
+
+/// Beth Studio patch 0213: the file name of the program in a NUL-terminated
+/// wide path, without its folder, for error texts. Never the arguments.
+fn program_name_for_log(exe: &[u16]) -> String {
+    let end = exe.iter().position(|&c| c == 0).unwrap_or(exe.len());
+    let path = OsString::from_wide(&exe[..end]);
+    let path = Path::new(&path);
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "?".to_string())
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::program_name_for_log;
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    #[test]
+    fn only_the_file_name_is_logged() {
+        assert_eq!(
+            program_name_for_log(&wide(r"C:\Program Files\Git\bin\bash.exe")),
+            "bash.exe"
+        );
+        assert_eq!(program_name_for_log(&wide("cmd.exe")), "cmd.exe");
+        assert_eq!(program_name_for_log(&[0]), "?");
+        assert_eq!(program_name_for_log(&wide("x")[..1]), "x");
     }
 }

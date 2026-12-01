@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"sync"
 	"time"
 )
@@ -57,4 +58,12 @@ func (l *restartLimiter) RetryAt(now time.Time) time.Time {
 		return time.Time{}
 	}
 	return l.hits[0].Add(l.window)
+}
+
+// Describe: "N de M usadas" na janela, para o host-life.log.
+func (l *restartLimiter) Describe(now time.Time) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.prune(now)
+	return fmt.Sprintf("%d de %d usadas", len(l.hits), l.max)
 }

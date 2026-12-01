@@ -256,6 +256,21 @@ O Studio serve a interface de `%APPDATA%\bethstudio\ui\current` quando ela exist
 
 Log do processo: `%LOCALAPPDATA%\bethstudio-web\bethstudio-web.log`.
 
+### Logs para diagnóstico
+
+Todos com tamanho limitado (o atual e um anterior), sem conteúdo de
+terminal, linha de comando, variável de ambiente ou senha:
+
+| Arquivo | O que tem |
+|---|---|
+| `%LOCALAPPDATA%\bethstudio-web\bethstudio-web.log` (4 MB, `.old`) | o log do processo do Studio |
+| `%APPDATA%\bethstudio\host-life.log` (4 MB, `host-life.1.log`) | vida do host (início com versão e build, batimento, saída com motivo e tempo no ar, falhas; patches 0212/0213) e do Studio: início com versão, build e exe; saída com o motivo (Sair da bandeja, Reiniciar, Encerrar tudo, ou a janela fechada sem pedido da bandeja); host iniciado ou reiniciado pelo supervisor, com pid e vagas de reinício; código de saída do host |
+| `%APPDATA%\bethstudio\host-stderr.log` (1 MB, `host-stderr.1.log`) | o stderr do host iniciado pelo Studio (mensagem de um panic); o erro de `CreateProcessW` traz só o nome do programa (patch 0213) |
+| `%APPDATA%\bethstudio\install.log` (512 KB, `install.1.log`) | a pasta da instalação: programas presentes ao abrir o Studio (tamanho e data, `FALTANDO` quando falta), o que apareceu, mudou ou sumiu a cada 30 min, cada cópia `.running`/`.old` apagada pela limpeza (caminho, tamanho, data), as que ficaram em uso, a troca de `bethstudio-host.exe.new`, e se os atalhos `BethStudio.lnk` (Área de Trabalho e Menu Iniciar) existem, aparecem ou somem |
+
+Um arquivo que some da pasta sem linha de limpeza no `install.log` foi
+apagado por outro programa (em 2026-12-01, o antivírus).
+
 ## Ferramentas de desenvolvimento
 
 - `tools/probe`: cliente de linha de comando do protocolo WS, para

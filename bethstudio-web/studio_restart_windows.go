@@ -67,6 +67,7 @@ func restartStudio() {
 	}
 	_ = cmd.Process.Release()
 	lifeLog(fmt.Sprintf("reiniciando o Studio pela bandeja (novo pid %d, %s); o host e os terminais continuam", cmd.Process.Pid, exe))
+	setStudioExitReason(fmt.Sprintf("Reiniciar pela bandeja (novo pid %d)", cmd.Process.Pid))
 	quitStudio()
 }
 

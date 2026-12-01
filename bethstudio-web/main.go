@@ -185,6 +185,12 @@ func main() {
 	}()
 
 	log.Printf("bethstudio-web: bridge exe=%s read_only=%v", exe, *readOnly)
+	// install_log.go: qual Studio abriu (versão, build, exe) no host-life.log
+	studioStarted := time.Now()
+	if !*noWindow || *supervise {
+		lifeLog(studioStartText())
+		log.Print(studioStartText())
+	}
 	if len(droppedEnv) > 0 {
 		log.Printf("bethstudio-web: variáveis de sessão de agente fora dos terminais: %s", strings.Join(droppedEnv, ", "))
 	}
@@ -215,6 +221,9 @@ func main() {
 	}
 
 	log.Printf("bethstudio-web: encerrando")
+	if !*noWindow || *supervise {
+		lifeLog(studioExitText(time.Since(studioStarted)))
+	}
 	stopTray()
 	hub.term.CloseAll() // só as janelas destacadas; os terminais seguem no host
 	cancel()

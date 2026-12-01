@@ -117,7 +117,11 @@ func (s *supervisor) Tick() {
 		s.lim.Reset()
 	}
 	s.set(hostStarting, "Iniciando o host…")
-	lifeLog("host ausente; iniciando")
+	if first {
+		lifeLog("host ausente; iniciando")
+	} else {
+		lifeLog(fmt.Sprintf("host ausente; reiniciando (vagas de reinício em 10 min: %s)", s.lim.Describe(now)))
+	}
 	if err := s.ctl.Start(); err != nil {
 		lifeLog("falha ao iniciar o host: " + err.Error())
 		s.set(hostStarting, "Não foi possível iniciar o host: "+err.Error())

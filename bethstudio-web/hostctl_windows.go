@@ -51,6 +51,7 @@ func (c realHostCtl) Start() error {
 	// aqui, com o host parado (antes só a GUI antiga fazia isso).
 	for _, l := range applyPendingHostFiles(filepath.Dir(exe)) {
 		lifeLog("atualização do host: " + l)
+		installLog("atualização do host em " + filepath.Dir(exe) + ": " + l)
 	}
 	cmd := exec.Command(exe)
 	cmd.Dir = filepath.Dir(exe)
@@ -74,6 +75,7 @@ func (c realHostCtl) Start() error {
 		if c.Running() {
 			if _, err := os.Stat(hostSockPath()); err == nil {
 				log.Printf("host: iniciado pelo Studio (pid %d)", pid)
+				lifeLog(fmt.Sprintf("host iniciado pelo Studio: pid %d, %s", pid, exe))
 				return nil
 			}
 		}

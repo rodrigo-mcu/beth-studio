@@ -678,7 +678,12 @@ pub fn describe_exe() -> String {
                 .unwrap_or_default()
         })
         .unwrap_or_default();
-    format!("{} (built {built})", exe.display())
+    // Patch 0213: the version (commit date and hash) names the build exactly.
+    format!(
+        "{} (built {built}, version {})",
+        exe.display(),
+        config::wezterm_version()
+    )
 }
 
 /// Patch 0168: `<socket>.quit-request`. Whoever signals the quit event

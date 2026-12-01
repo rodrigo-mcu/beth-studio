@@ -18,6 +18,8 @@ func TestIsStaleCopyName(t *testing.T) {
 		"conpty.dll.1795989514.running",
 		"bethstudio-web.exe.old",
 		"bethstudio-tool.exe.old",
+		"bethstudio-ponte-linux-amd64.1796054951.running",
+		"bethstudio-ponte-linux-arm64.1.running",
 	}
 	no := []string{
 		"bethstudio-web.exe",
@@ -36,6 +38,9 @@ func TestIsStaleCopyName(t *testing.T) {
 		"bethstudio--web.exe.1.running",
 		"LICENSE.md",
 		"bethstudio-ponte-linux-amd64",
+		"bethstudio-ponte-linux-amd64.new",
+		"bethstudio-ponte-linux-amd64.running",
+		"bethstudio-ponte-linux-x86.1.running",
 	}
 	for _, n := range yes {
 		if !isStaleCopyName(n) {

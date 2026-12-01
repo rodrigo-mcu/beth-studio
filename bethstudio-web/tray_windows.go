@@ -390,6 +390,7 @@ func handleTrayCommand(id int) {
 		}
 	case id == trayQuitTray:
 		lifeLog("saindo da bandeja; o host e os terminais continuam")
+		setStudioExitReason("Sair da bandeja (os terminais continuam)")
 		quitStudio()
 	case id == trayKillAll:
 		confirmKillAll()
@@ -428,6 +429,7 @@ func confirmKillAll() {
 		log.Printf("tray: encerrar o host: %v", err)
 		lifeLog("falha ao encerrar o host: " + err.Error())
 	}
+	setStudioExitReason("Encerrar tudo, confirmado pelo usuário")
 	quitStudio()
 }
 

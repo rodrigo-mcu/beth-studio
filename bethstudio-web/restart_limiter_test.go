@@ -65,3 +65,16 @@ func TestRestartLimiterResetAndRetryAt(t *testing.T) {
 		t.Fatal("com espaço livre, RetryAt deve ser zero")
 	}
 }
+
+func TestRestartLimiterDescribe(t *testing.T) {
+	l := newRestartLimiter(3, 10*time.Minute)
+	now := time.Now()
+	l.Allow(now)
+	l.Allow(now)
+	if got := l.Describe(now); got != "2 de 3 usadas" {
+		t.Fatalf("%q", got)
+	}
+	if got := l.Describe(now.Add(11 * time.Minute)); got != "0 de 3 usadas" {
+		t.Fatalf("%q", got)
+	}
+}
