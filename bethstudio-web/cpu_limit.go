@@ -307,12 +307,14 @@ func (h *hub) cpuLimitSet(percent, minutes int, wsl bool) error {
 	if err := cpuLimit.set(percent, minutes, wsl, time.Now()); err != nil {
 		return err
 	}
+	eventsLog.note("studio", "ACAO limite_cpu percentual=%d minutos=%d wsl=%v", percent, minutes, wsl)
 	lifeLog(fmt.Sprintf("limite de CPU dos terminais: %d%%, %s, WSL=%v", percent, durText(minutes), wsl))
 	h.publishCPULimit()
 	return nil
 }
 
 func (h *hub) cpuLimitOff() {
+	eventsLog.note("studio", "ACAO limite_cpu removido")
 	lifeLog("limite de CPU dos terminais removido pelo usuário")
 	cpuLimit.off()
 	h.publishCPULimit()

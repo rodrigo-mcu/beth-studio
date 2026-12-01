@@ -457,7 +457,14 @@ func (h *hub) takeResumeOffers(ids []int, all bool) []resumeOffer {
 
 // resumeIn digita o comando de retomar no terminal e depois o Enter (separado,
 // para o shell não tomar o Enter como parte de uma colagem).
-func (h *hub) resumeIn(o resumeOffer, tmpl string) error {
+func (h *hub) resumeIn(o resumeOffer, tmpl string) (err error) {
+	defer func() {
+		if err != nil {
+			eventsLog.note("studio", "RESTAURA sessao pane=%d agente=%s resultado=falhou motivo=%s", o.PaneID, o.Agent, redactText(err.Error()))
+			return
+		}
+		eventsLog.note("studio", "RESTAURA sessao pane=%d agente=%s resultado=retomada era=%d", o.PaneID, o.Agent, o.OldPane)
+	}()
 	if h.bridge == nil {
 		return errBridgeDown
 	}

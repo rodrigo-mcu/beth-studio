@@ -57,7 +57,12 @@ func replaceFile(tmp, path string) error {
 
 // writeDurable: arquivo temporário no disco + troca atômica. Quem lê vê o arquivo
 // antigo inteiro ou o novo inteiro, também depois de o PC desligar no meio.
-func writeDurable(path string, data []byte) error {
+func writeDurable(path string, data []byte) (err error) {
+	defer func() {
+		if err != nil {
+			noteFileError("gravacao", path, err)
+		}
+	}()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -100,6 +105,7 @@ func recoverFromBackup(path string, parseErr error) ([]byte, bool) {
 	name := filepath.Base(path)
 	bak, err := os.ReadFile(path + ".bak")
 	if err != nil || !validJSONFile(bak) {
+		eventsLog.note("studio", "RESTAURA leu arquivo=%s estado=ilegivel bak=nao_serve erro=%s", name, redactText(fmt.Sprint(parseErr)))
 		msg := fmt.Sprintf("%s ilegível (%v); sem cópia .bak boa", name, parseErr)
 		if moved {
 			msg += "; guardado como " + filepath.Base(bad)
@@ -115,6 +121,7 @@ func recoverFromBackup(path string, parseErr error) ([]byte, bool) {
 	if err := writeDurable(path, bak); err != nil {
 		log.Printf("gravação: não consegui repor %s a partir da cópia .bak: %v", name, err)
 	}
+	eventsLog.note("studio", "RESTAURA leu arquivo=%s estado=ilegivel bak=usado%s erro=%s", name, when, redactText(fmt.Sprint(parseErr)))
 	msg := fmt.Sprintf("%s ilegível (%v); usei a cópia %s.bak%s", name, parseErr, name, when)
 	if moved {
 		msg += "; o ilegível ficou como " + filepath.Base(bad)

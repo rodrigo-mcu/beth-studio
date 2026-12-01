@@ -34,6 +34,10 @@ var toolKinds = map[string]struct {
 // toolHelperMain: chamado no inicio de main(). handled=false = siga o fluxo
 // normal do bethstudio-web.
 func toolHelperMain(args []string) (code int, handled bool) {
+	// Resumo dos logs (diagnose.go): só lê arquivos.
+	if len(args) >= 1 && (args[0] == diagnoseFlag || args[0] == strings.TrimPrefix(diagnoseFlag, "--")) {
+		return diagnoseMain(args[1:], os.Stdout), true
+	}
 	// Ponte de agentes (ponte_mcp.go): servidor MCP no stdio.
 	if len(args) >= 1 && args[0] == ponteMCPFlag {
 		return ponteMCPMain(args[1:], os.Stdin, os.Stdout), true

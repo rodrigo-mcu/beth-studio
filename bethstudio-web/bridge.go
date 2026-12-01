@@ -55,6 +55,7 @@ func (b *bridge) run(ctx context.Context) {
 			msg = fmt.Sprintf("a ponte com o Beth Studio terminou: %v", err)
 		}
 		log.Printf("bridge: %s; nova tentativa em %s", msg, backoff)
+		eventsLog.note("studio", "PONTE terminou motivo=%s no_ar_s=%d tentativa_em_ms=%d", redactText(fmt.Sprint(err)), int(time.Since(started).Seconds()), backoff.Milliseconds())
 		b.hub.setStatus("down", fmt.Sprintf("%s — nova tentativa em %.0fs", msg, backoff.Seconds()+0.49))
 		select {
 		case <-ctx.Done():
@@ -91,6 +92,7 @@ func (b *bridge) runOnce(ctx context.Context) error {
 		return err
 	}
 	log.Printf("bridge: pid %d iniciado (%s cli bridge)", cmd.Process.Pid, b.exe)
+	eventsLog.note("studio", "PONTE iniciada pid_ponte=%d", cmd.Process.Pid)
 
 	b.mu.Lock()
 	b.stdin = stdin
@@ -145,6 +147,7 @@ func (b *bridge) runOnce(ctx context.Context) error {
 				badSince = time.Now()
 			} else if !restarting && time.Since(badSince) > unhealthyAfter {
 				restarting = true
+				eventsLog.note("studio", "PONTE reiniciando motivo=sem_conexao_com_o_host ha_s=%d", int(time.Since(badSince).Seconds()))
 				log.Printf("bridge: sem conexão com o host há %s (%s); reiniciando a ponte", time.Since(badSince).Round(time.Second), ev.Message)
 				b.hub.setStatus("down", "a ponte perdeu a conexão com o Beth Studio; reiniciando")
 				b.closeStdin()

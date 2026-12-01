@@ -496,11 +496,10 @@ export function TerminalView({
 
   /** Item do menu do botão direito sobre um link, pasta ou arquivo selecionado. */
   const runMenuLink = (r: LinkRoute, action: string) => {
-    const where = "url" in r ? r.url : r.path;
     const note = (m: string) => void conn.api("/api/log", { msg: `menu: ${m}` }).catch(() => undefined);
-    note(`clique ${action} ${r.kind} ${where}`);
+    note(`clique ${action} ${r.kind}`);
     const fail = (e: Error) => {
-      note(`erro ${action}: ${e.message}`);
+      note(`erro ${action}: ${e.name}`);
       flash(e.message);
     };
     if (action === "folder") flash("Abrindo a pasta no Explorer…");
@@ -861,13 +860,13 @@ export function TerminalView({
     const followLink = (event: MouseEvent, uri: string, log = false) => {
       if (!shouldActivateLink(trackingOn(), { ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey })) return;
       const r = routeTermLink(uri, paneCtxRef.current);
-      // o alvo cru do primeiro clique num OSC 8 (e todos com ?diag=1) vai para o log
+      // o tipo do primeiro clique num OSC 8 (e todos com ?diag=1) vai para o log, sem o alvo
       if (log && (DIAG || !osc8Logged)) {
         osc8Logged = true;
         const c = paneCtxRef.current;
         void conn
           .api("/api/log", {
-            msg: `link osc8: alvo=${JSON.stringify(uri)} kind=${c.paneKind ?? ""} wsl=${!!c.paneWsl} distro=${c.paneDistro ?? ""} -> ${r ? `${r.kind} ${"url" in r ? r.url : r.path}` : "não clicável"}`,
+            msg: `link osc8: kind=${c.paneKind ?? ""} wsl=${!!c.paneWsl} -> ${r ? r.kind : "não clicável"}`,
           })
           .catch(() => undefined);
       }
@@ -1697,9 +1696,9 @@ Arraste para outra aba ou para a borda de outro terminal`
           const route = routeSelection(selText, paneCtxRef.current);
           setMenuRoute(route);
           if (selText.trim()) {
-            // diagnóstico: o que foi selecionado e o que o menu entendeu
+            // diagnóstico: o que o menu entendeu (nunca o texto selecionado)
             void conn
-              .api("/api/log", { msg: `menu: seleção=${JSON.stringify(selText.slice(0, 200))} -> ${route ? `${route.kind} ${"url" in route ? route.url : route.path}` : "nada"}` })
+              .api("/api/log", { msg: `menu: ${selText.length} caracteres selecionados -> ${route ? route.kind : "nada"}` })
               .catch(() => undefined);
           }
           setMenu({ x: e.clientX, y: e.clientY });

@@ -4,7 +4,7 @@ import { WorktreePanel } from "@/components/WorktreePanel";
 
 import { shortCwd } from "@/lib/panes";
 import { Connection } from "@/lib/connection";
-import { setDiagSender } from "@/lib/diagReport";
+import { reportDiag, setDiagSender } from "@/lib/diagReport";
 import { loadCatalog } from "@/lib/appearance";
 import type { PaneInfo, SettingsEvent, StatusEvent } from "@/lib/types";
 import * as L from "@/lib/layout";
@@ -518,6 +518,12 @@ export function App() {
       ? paneFolder(p.cwd, { paneKind: p.kind, paneWsl: p.wsl, paneDistro: p.wsl_distro || p.distro, paneCwd: p.cwd }, !/Windows/.test(navigator.userAgent))
       : "";
   };
+  // events.log: qual terminal está ativo (só o número)
+  useEffect(() => {
+    if (focusedPane === null) return;
+    const t = window.setTimeout(() => reportDiag({ kind: "ativo", pane: focusedPane }), 400);
+    return () => window.clearTimeout(t);
+  }, [focusedPane]);
   const focusPane = (tabId: string, pane: number) => setFocus((f) => withTabFocus(f, tabId, pane));
 
   // "Novo terminal à direita/abaixo/…": aba nova NA MESMA JANELA do host

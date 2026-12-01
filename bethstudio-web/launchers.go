@@ -219,7 +219,7 @@ func (h *hub) launch(ctx context.Context, l Launcher, cwd string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	lifeLog(fmt.Sprintf("atalho %q aberto pelo celular: terminal #%d (%s, %s): %s", l.Name, pane, l.ShellID, cwd, l.Command))
+	lifeLog(fmt.Sprintf("atalho %q aberto pelo celular: terminal #%d (%s)", l.Name, pane, l.ShellID))
 	if l.Command != "" {
 		go func() {
 			// o shell novo ainda está subindo (perfil do PowerShell, login do bash)

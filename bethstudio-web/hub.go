@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -110,7 +111,12 @@ type client struct {
 	device string
 	// remote: chave da sessão do Studio remoto ("" = Studio no PC ou celular)
 	remote string
+	// why: por que a conexão caiu (só o primeiro motivo conta)
+	why atomic.Value
 }
+
+// because guarda o primeiro motivo da queda.
+func (c *client) because(why string) { c.why.CompareAndSwap(nil, why) }
 
 func (c *client) close() { c.once.Do(func() { close(c.gone) }) }
 
@@ -253,6 +259,7 @@ func (c *client) enqueue(msg []byte) {
 	case c.out <- msg:
 	default:
 		log.Printf("hub: cliente lento, desconectando")
+		c.because("cliente_lento")
 		c.close()
 	}
 }

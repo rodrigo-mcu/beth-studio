@@ -14,6 +14,7 @@ package main
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -209,6 +210,31 @@ func redactText(s string) string {
 }
 
 // --- agrupar repetições ------------------------------------------------------
+
+// actions: ações do usuário e conexões. saveErrors: falhas de leitura e gravação.
+var (
+	actions    = newGrouper(5*time.Second, func(s string) { eventsLog.note("studio", "%s", s) })
+	saveErrors = newGrouper(time.Minute, func(s string) { eventsLog.note("studio", "%s", s) })
+)
+
+// noteFileError: falha de leitura ou gravação de um arquivo do Studio; só o nome dele.
+func noteFileError(what, path string, err error) {
+	name := filepath.Base(path)
+	saveErrors.add(what+name, fmt.Sprintf("ERRO %s arquivo=%s erro=%s", what, name, redactText(fileErrText(err))), 0)
+}
+
+// fileErrText: o motivo, sem o caminho que o Go põe na frente.
+func fileErrText(err error) string {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return pe.Op + ": " + pe.Err.Error()
+	}
+	var le *os.LinkError
+	if errors.As(err, &le) {
+		return le.Op + ": " + le.Err.Error()
+	}
+	return err.Error()
+}
 
 // grouper junta repetições da mesma ação (resize contínuo, colagens seguidas) numa linha
 // só: a primeira sai na hora; as seguintes, com a contagem, quando a janela acaba.

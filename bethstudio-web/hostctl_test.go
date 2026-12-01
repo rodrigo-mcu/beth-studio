@@ -11,7 +11,7 @@ import (
 func TestLifeLineFormat(t *testing.T) {
 	tm := time.Date(2026, 10, 3, 1, 2, 49, 503*int(time.Millisecond), time.Local)
 	got := lifeLine(tm, 4321, "host iniciado")
-	if want := "2026-10-03 01:02:49.503 pid=4321 studio host iniciado"; got != want {
+	if want := "2026-10-03 01:02:49.503 pid=4321 sessao=" + studioSession + " studio host iniciado"; got != want {
 		t.Fatalf("lifeLine = %q, quero %q", got, want)
 	}
 }

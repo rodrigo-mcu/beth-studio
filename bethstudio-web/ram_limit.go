@@ -218,12 +218,14 @@ func (h *hub) ramLimitSet(percent, minutes int) error {
 	if err := ramLimit.set(percent, minutes, time.Now()); err != nil {
 		return err
 	}
+	eventsLog.note("studio", "ACAO limite_ram percentual=%d minutos=%d", percent, minutes)
 	lifeLog(fmt.Sprintf("limite de RAM dos terminais: %d%%, %s", percent, durText(minutes)))
 	h.publishRAMLimit()
 	return nil
 }
 
 func (h *hub) ramLimitOff() {
+	eventsLog.note("studio", "ACAO limite_ram removido")
 	lifeLog("limite de RAM dos terminais removido pelo usuário")
 	ramLimit.off()
 	h.publishRAMLimit()

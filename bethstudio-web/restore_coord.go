@@ -64,6 +64,7 @@ type restoreCoordinator struct {
 	saved      savedState
 	resumed    bool   // já tentou continuar uma restauração interrompida
 	lastNote   string // ultima decisao registrada no log (nao repete a cada lista)
+	lastWhy    string // idem, no events.log (restore_why.go)
 	retries    int    // reavaliacoes feitas esperando a identidade do host
 	pendFrozen bool   // o reconcile foi congelado so' esperando a identidade do host
 	running    bool
@@ -136,6 +137,7 @@ func (c *restoreCoordinator) onList(list []byte) {
 	file, have := c.d.loadSpecs()
 	restore := have && shouldRestore(file, host, panes, c.d.now())
 	c.note(panes, host, file, have, restore)
+	c.noteWhy(panes, host, file, have, restore)
 	if host == "" {
 		// Sem a identidade do host nao da' para decidir. Se ha uma receita aproveitavel e o host
 		// esta vazio, o reconcile NAO pode rodar (apagaria o layout): congela e reavalia.
@@ -345,10 +347,12 @@ func (c *restoreCoordinator) interrupted(list []byte) (specsFile, bool) {
 	c.mu.Unlock()
 	m, ok := c.d.loadMarker()
 	if !ok {
-		return specsFile{}, false
+		return specsFile{}, false // o caso comum: nenhuma restauração ficou pela metade
 	}
+	eventsLog.note("studio", "RESTAURA leu arquivo=restore-pending-recipe.json receita_de=%s terminais=%d salva=%s", orDash(m.HostID), len(m.Specs), orDash(m.SavedAt))
 	t, err := time.Parse(time.RFC3339, m.SavedAt)
 	if err != nil || c.d.now().Sub(t) > markerMaxAge {
+		eventsLog.note("studio", "RESTAURA decisao=nao_continuar motivo=marcador_antigo")
 		if c.d.clearMarker != nil {
 			c.d.clearMarker()
 		}
@@ -360,11 +364,13 @@ func (c *restoreCoordinator) interrupted(list []byte) (specsFile, bool) {
 	}
 	rest := missingSpecs(m.Specs, have)
 	if len(rest) == 0 {
+		eventsLog.note("studio", "RESTAURA decisao=nao_continuar motivo=nada_falta")
 		if c.d.clearMarker != nil {
 			c.d.clearMarker()
 		}
 		return specsFile{}, false
 	}
+	eventsLog.note("studio", "RESTAURA decisao=continuar motivo=anterior_interrompida faltam=%d", len(rest))
 	log.Printf("restore: a restauração anterior não terminou; recriando os %d terminais que faltam", len(rest))
 	lifeLog(fmt.Sprintf("restauração anterior interrompida; recriando os %d terminais que faltam", len(rest)))
 	m.Specs = rest

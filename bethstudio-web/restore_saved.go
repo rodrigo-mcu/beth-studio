@@ -63,6 +63,7 @@ func (c *restoreCoordinator) checkSaved(file specsFile, have bool, host string, 
 		}
 	}
 	if !recentSpecs(file, c.d.now()) || c.d.askSaved == nil {
+		eventsLog.note("studio", "RESTAURA decisao=nao_oferecer motivo=receita_antiga receita_de=%s terminais=%d salva=%s (copia guardada)", file.HostID, len(file.Specs), orDash(file.SavedAt))
 		lifeLog(fmt.Sprintf("receita do host anterior %s (%d terminais) guardada à parte; antiga demais para oferecer", file.HostID, len(file.Specs)))
 		return
 	}
@@ -72,8 +73,10 @@ func (c *restoreCoordinator) checkSaved(file specsFile, have bool, host string, 
 	}
 	missing := missingSpecs(file.Specs, have2)
 	if len(missing) == 0 {
+		eventsLog.note("studio", "RESTAURA decisao=nao_oferecer motivo=nada_falta receita_de=%s terminais=%d", file.HostID, len(file.Specs))
 		return
 	}
+	eventsLog.note("studio", "RESTAURA decisao=oferecer receita_de=%s terminais=%d faltam=%d no_host=%d", file.HostID, len(file.Specs), len(missing), panes)
 	c.mu.Lock()
 	c.saved.host, c.saved.specs = file.HostID, missing
 	c.mu.Unlock()
@@ -103,6 +106,7 @@ func (c *restoreCoordinator) restoreSaved() bool {
 	if c.d.saveMarker != nil {
 		_ = c.d.saveMarker(file)
 	}
+	eventsLog.note("studio", "RESTAURA usuario=restaurar receita_de=%s terminais=%d", host, len(specs))
 	lifeLog(fmt.Sprintf("recriando os %d terminais guardados do host %s", len(specs), host))
 	c.wg.Add(1)
 	go func() {
@@ -118,5 +122,6 @@ func (c *restoreCoordinator) discardSaved() {
 	host := c.saved.host
 	c.saved.specs = nil
 	c.mu.Unlock()
+	eventsLog.note("studio", "RESTAURA usuario=descartar receita_de=%s", host)
 	lifeLog("terminais guardados do host " + host + " descartados pelo usuário (a cópia continua em pane-specs.<host>.json)")
 }

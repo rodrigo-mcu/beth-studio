@@ -47,9 +47,9 @@ type hostCtl interface {
 }
 
 // lifeLine monta uma linha do host-life.log no mesmo formato do host,
-// com a origem "studio".
+// com a origem "studio" e a sessão do Studio (diag_log.go).
 func lifeLine(t time.Time, pid int, msg string) string {
-	return fmt.Sprintf("%s pid=%d studio %s", t.Format("2006-01-02 15:04:05.000"), pid, msg)
+	return fmt.Sprintf("%s pid=%d sessao=%s studio %s", t.Format(diagStamp), pid, studioSession, msg)
 }
 
 // lifeLog acrescenta uma linha ao host-life.log (%APPDATA%\bethstudio).

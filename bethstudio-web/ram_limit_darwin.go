@@ -62,6 +62,7 @@ func (h *hub) runRAMLimit(ctx context.Context) {
 			ramLimit.done(p, n, used, frozen, strings.Join(msgs, " · "))
 			h.publishRAMLimit()
 			if p.Expired {
+				eventsLog.note("studio", "ACAO limite_ram venceu")
 				lifeLog("limite de RAM dos terminais venceu; tudo volta ao normal")
 				trayBalloon("RAM dos terminais de volta ao normal", "O prazo do limite acabou. Os terminais voltaram a usar a RAM sem teto.")
 			}

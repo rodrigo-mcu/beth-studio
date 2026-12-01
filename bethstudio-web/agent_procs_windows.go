@@ -301,8 +301,8 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 	items = agentProcs.list()
 	if cfg.autoKill() {
 		for _, it := range autoKillOrphans(items, now, func(it AgentProc) error { return apKill(it, nil) }) {
-			lifeLog(fmt.Sprintf("processos de agente: encerrado sozinho %s (PID %d, %s%s), sobra de agente que já saiu, rodando %s: %s",
-				it.Name, it.PID, it.Side, apWhere(it), runningForText(it.Started, now), it.Cmd))
+			lifeLog(fmt.Sprintf("processos de agente: encerrado sozinho %s (PID %d, %s%s), sobra de agente que já saiu, rodando %s",
+				it.Name, it.PID, it.Side, apWhere(it), runningForText(it.Started, now)))
 			agentProcs.drop(it.ID, 0)
 		}
 		items = agentProcs.list()
@@ -541,7 +541,7 @@ func (h *hub) stormScan(win []apNode, winByPID map[int]*procInfo, winOK bool, li
 					text = fmt.Sprintf("O Beth Studio encerrou %d cópias de %s (%s) porque abriram %d em %d min.", n, g.Name, g.Owner, g.New, int(stormWindow/time.Minute))
 				}
 				trayBalloon("Muitos processos: cópias encerradas", text)
-				lifeLog("freio de cópias: " + text + " Exemplo: " + g.Example)
+				lifeLog("freio de cópias: " + text)
 				procStorms.drop(stormID(g))
 				changed = true
 				continue
@@ -552,7 +552,7 @@ func (h *hub) stormScan(win []apNode, winByPID map[int]*procInfo, winOK bool, li
 		for _, g := range procStorms.set(side, distro, keep, now) {
 			text := stormText(g)
 			trayBalloon("Muitos processos iguais", text+". Encerre pelo Beth Studio ou pelo celular.")
-			lifeLog("muitas cópias: " + text + ". Exemplo: " + g.Example)
+			lifeLog("muitas cópias: " + text)
 			changed = true
 		}
 		if before != 0 || len(keep) != 0 {

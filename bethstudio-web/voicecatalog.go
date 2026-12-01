@@ -424,7 +424,7 @@ func serveUILog(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON inválido"})
 		return
 	}
-	msg := cleanLogText(req.Msg)
+	msg := uiLogText(req.Msg)
 	log.Printf("ui: %s", msg)
 	// terminal que muda de aba: vai também para o host-life.log, onde se
 	// investiga "por que o terminal apareceu aqui?"
@@ -432,6 +432,22 @@ func serveUILog(w http.ResponseWriter, r *http.Request) {
 		lifeLog(msg)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// uiLogText: as páginas antigas mandavam o texto selecionado e o alvo do link no diagnóstico
+// do menu; isso é conteúdo de terminal e não vai para log nenhum.
+func uiLogText(s string) string {
+	s = cleanLogText(s)
+	if i := strings.Index(s, "seleção="); i >= 0 && strings.HasPrefix(s, "menu: ") {
+		return s[:i] + "seleção (texto omitido)"
+	}
+	if strings.HasPrefix(s, "link osc8:") {
+		return "link osc8: (alvo omitido)"
+	}
+	if strings.HasPrefix(s, "menu: ") {
+		return redactText(s)
+	}
+	return s
 }
 
 func cleanLogText(s string) string {

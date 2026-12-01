@@ -222,6 +222,7 @@ func (h *hub) runCPULimit(ctx context.Context) {
 			cpuLimit.done(p, win, wsl, strings.Join(msgs, " · "))
 			h.publishCPULimit()
 			if p.Expired {
+				eventsLog.note("studio", "ACAO limite_cpu venceu")
 				lifeLog("limite de CPU dos terminais venceu; tudo volta ao normal")
 				trayBalloon("CPU dos terminais de volta ao normal", "O prazo do limite acabou. Os terminais voltaram a usar a CPU toda.")
 			}

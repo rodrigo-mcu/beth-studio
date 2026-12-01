@@ -282,6 +282,7 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 	}
 	settings.parkPending(res.Pending) // a folha do pendente vai para um grupo fechado, onde o reconcile não a apaga
 
+	noteRestoreResult(file, res)
 	lifeLog(fmt.Sprintf("restauração terminou: %d recriados, %d falharam, %d aguardando a pasta", len(res.Map), len(res.Failed), len(res.Pending)))
 	h.setRestore(map[string]any{
 		"stage": "finished", "total": len(file.Specs), "done": len(res.Map),
@@ -326,11 +327,11 @@ func (h *hub) pendingDeps() pendingDeps {
 			host := settings.hostID()
 			settings.reviveLeaf(p.PaneID, newPane, p.OldHost, host)
 			settings.adoptIdentity(newPane, p.Name, p.Look, host)
-			lifeLog(fmt.Sprintf("terminal pendente #%d aberto como #%d (%s)", p.PaneID, newPane, p.Cwd))
+			lifeLog(fmt.Sprintf("terminal pendente #%d aberto como #%d", p.PaneID, newPane))
 		},
 		discard: func(p restorePending) {
 			settings.removeGoneLeaf(p.PaneID, p.OldHost)
-			lifeLog(fmt.Sprintf("terminal pendente #%d descartado (%s)", p.PaneID, p.Cwd))
+			lifeLog(fmt.Sprintf("terminal pendente #%d descartado", p.PaneID))
 		},
 		defaultDir: func(distro string) string {
 			c, _ := settings.wslInitFor(distro)

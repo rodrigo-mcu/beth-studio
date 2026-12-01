@@ -661,7 +661,7 @@ func (s *server) serveAgentProcs(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
-		lifeLog(fmt.Sprintf("processos de agente: encerrado %s (PID %d, %s%s) e a árvore do comando a pedido do usuário: %s", it.Name, it.PID, it.Side, apWhere(it), it.Cmd))
+		lifeLog(fmt.Sprintf("processos de agente: encerrado %s (PID %d, %s%s) e a árvore do comando a pedido do usuário", it.Name, it.PID, it.Side, apWhere(it)))
 		agentProcs.drop(body.ID, 0)
 		agentProcs.dropTree(it, nodes)
 	default:

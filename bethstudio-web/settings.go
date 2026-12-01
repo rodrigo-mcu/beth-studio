@@ -205,6 +205,7 @@ func (st *settingsStore) load(dir string) {
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			log.Printf("settings: lendo %s: %v", p, err)
+			noteFileError("leitura", p, err)
 		}
 		return
 	}
@@ -225,6 +226,7 @@ func (st *settingsStore) load(dir string) {
 	s.Version = 2
 	st.s = s
 	st.stamp = fileStamp(p)
+	eventsLog.note("studio", "RESTAURA leu arquivo=%s estado=valido aparencias=%d bytes=%d", webSettingsFile, len(s.Panes), len(b))
 	log.Printf("settings: carregado %s (%d panes, %d fontes favoritas)", p, len(s.Panes), len(s.FontFavorites))
 }
 

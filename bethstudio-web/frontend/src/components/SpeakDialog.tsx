@@ -44,6 +44,7 @@ import { VoiceError, correctStreaming, correctTimeoutMs, errorRecovery, formatSe
 import type { SettingsSection } from "./SettingsDialog";
 import { cn } from "@/lib/utils";
 import { copyText } from "@/lib/clipboard";
+import { reportDiag } from "@/lib/diagReport";
 import { SPEAK_HISTORY_KEY, addEntry, isEntryList, newEntryId, preview, removeEntry, updateEntry, type SpeakEntry } from "@/lib/speakHistory";
 
 const loadHistory = () => loadPref<SpeakEntry[]>(SPEAK_HISTORY_KEY, [], isEntryList);
@@ -213,6 +214,7 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent 
   const send = (body: string, pOn: boolean, p: string, id = entryId.current) => {
     const msg = composeMessage(pOn, p, body);
     if (!msg.trim()) return;
+    reportDiag({ kind: "ditado", pane, bytes: new TextEncoder().encode(msg).length });
     if (id) commit((l) => updateEntry(l, id, { text: body, sent: true }));
     const done = (note: string) => {
       propsRef.current.onSent(note);
@@ -227,7 +229,7 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent 
     // e cola só uma instrução curta apontando para ele; se falhar, cola o texto mesmo.
     void pasteAsFile(conn, pane, msg)
       .then((r) => {
-        log(`texto longo (${msg.length} caracteres) salvo em ${r.path}`);
+        log(`texto longo (${msg.length} caracteres) salvo em arquivo`);
         conn.paste(pane, r.text);
         done("Texto longo salvo em arquivo; a instrução para ler foi colada — revise e aperte Enter no agente");
       })

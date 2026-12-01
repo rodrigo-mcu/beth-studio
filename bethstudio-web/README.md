@@ -267,8 +267,34 @@ terminal, linha de comando, variável de ambiente ou senha:
 | `%APPDATA%\bethstudio\host-life.log` (4 MB, `host-life.1.log`) | vida do host (início com versão e build, batimento, saída com motivo e tempo no ar, falhas; patches 0212/0213) e do Studio: início com versão, build e exe; saída com o motivo (Sair da bandeja, Reiniciar, Encerrar tudo, ou a janela fechada sem pedido da bandeja); host iniciado ou reiniciado pelo supervisor, com pid e vagas de reinício; código de saída do host |
 | `%APPDATA%\bethstudio\host-stderr.log` (1 MB, `host-stderr.1.log`) | o stderr do host iniciado pelo Studio (mensagem de um panic); o erro de `CreateProcessW` traz só o nome do programa (patch 0213) |
 | `%APPDATA%\bethstudio\freeze.log` (512 KB, `freeze.1.log`) | as paradas, com hora em ms e o mesmo formato para host, ponte, Studio e página: `PARADA INICIO/SEGUE/FIM` do host com a tarefa, o pedido, o terminal, os bytes e a etapa que segurava (patch 0214), o estado do PC no instante, `LENTO` (etapa fora da thread principal, pedido HTTP acima de 2 s, trava do hub ou das configurações e escrita na ponte ou na página acima de 1 s), `PEDIDO LENTO` e `ECO LENTO` da ponte, `PARADA PAGINA`, `WS LENTO`, `VIGIA ATRASADO` (processo ou PC inteiro) e `SUSPENSO` (o PC dormiu). A tabela de sinais está em `upstream-wezterm/patches/0214-freeze-log.md` |
+| `%APPDATA%\bethstudio\events.log` (512 KB, `events.1.log`) | o que o usuário e o Studio fizeram, só com números: `ACAO` (colagem e ditado com bytes, resize com colunas x linhas, terminal ativo, abrir/encerrar, limite de CPU e RAM; repetições juntas numa linha a cada 5 s), `WS` e `PONTE` (conectou, caiu, motivo), `INICIO` (o encerramento anterior foi limpo? o Windows reiniciou? o host é o mesmo?), `FIM limpo`, `RESTAURA` (o que leu, o que decidiu e por quê, resultado por terminal e por sessão) e `ERRO` (página, fetch, HTTP 5xx, panic, gravação e leitura de configuração) |
+| `%APPDATA%\bethstudio\studio-running.json` | marca gravada ao abrir o Studio, renovada a cada minuto e apagada na saída limpa; a que sobra diz quando foi o último sinal de vida |
 | `%APPDATA%\bethstudio\bridge-latency.log` (1 MB, `bridge-latency.1.log`) | resumo do eco por terminal a cada 30 s de digitação. `max=3000` é o teto de "a tela não mudou em 3 s" (tecla sem eco é normal), não um atraso medido; `host_rpc_max` só cobre a leitura da tela, não a escrita da tecla, a colagem, o resize nem a lista |
 | `%APPDATA%\bethstudio\install.log` (512 KB, `install.1.log`) | a pasta da instalação: programas presentes ao abrir o Studio (tamanho e data, `FALTANDO` quando falta), o que apareceu, mudou ou sumiu a cada 30 min, cada cópia `.running`/`.old` apagada pela limpeza (caminho, tamanho, data), as que ficaram em uso, a troca de `bethstudio-host.exe.new`, e se os atalhos `BethStudio.lnk` (Área de Trabalho e Menu Iniciar) existem, aparecem ou somem |
+
+Cada linha do Studio tem `sessao=` (um id por execução do Studio; a ponte dele
+leva o mesmo) e `pid=`; as de `freeze.log` e `events.log` têm também `host_id=`.
+
+| Pergunta | Onde |
+|---|---|
+| A digitação parou: foi o host, a ponte, a página ou o PC? | `freeze.log`: `PARADA` (host), `ECO LENTO`/`PEDIDO` (ponte), `PARADA PAGINA`/`WS LENTO` (página), `VIGIA ATRASADO` em todos (PC) |
+| O que segurava o host? | `freeze.log`: `pedido=`, `etapa=`, `outra_thread=`, `gasto=`, `PARADA PC main=` |
+| O que foi feito logo antes? | `events.log`: `ACAO` |
+| O PC travou, o Studio caiu ou o host caiu? | `events.log`: `INICIO anterior=PC_REINICIOU`, `STUDIO_CAIU` ou `limpo`, e `host=`; `host-life.log` |
+| Por que não restaurou (ou ofereceu de novo)? | `events.log`: `RESTAURA decisao= motivo=` |
+| Que terminal não voltou e por quê? | `events.log`: `RESTAURA terminal era=N resultado=` |
+| A configuração se perdeu? | `events.log`: `RESTAURA leu ... estado=ilegivel bak=`, `ERRO gravacao` |
+| Que arquivo sumiu da instalação? | `install.log` |
+| Erro da página ou do servidor? | `events.log`: `ERRO`; detalhes em `bethstudio-web.log` |
+
+`bethstudio-tool.exe --diagnostico [--desde 2h] [--tudo]` junta esses arquivos
+(menos o `bethstudio-web.log`) em ordem de hora e resume em português: paradas
+com as ações do minuto anterior, quedas, restaurações, arquivos sumidos e
+erros. Só lê arquivos; não fala com o Studio, com o host nem com a rede.
+
+O boot vem do contador do Windows: com a Inicialização Rápida ligada,
+"Desligar" não zera esse contador, e um desligamento assim aparece como
+`STUDIO_CAIU` se o Studio estava aberto.
 
 Um arquivo que some da pasta sem linha de limpeza no `install.log` foi
 apagado por outro programa (em 2026-12-01, o antivírus).

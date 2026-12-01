@@ -404,6 +404,18 @@ func (s *server) serveWSWith(w http.ResponseWriter, r *http.Request, setup func(
 	setup(c)
 	s.hub.mu.Unlock()
 	defer s.hub.remove(c)
+	kind := "pc"
+	if c.phone {
+		kind = "celular"
+	} else if c.remote != "" {
+		kind = "remoto"
+	}
+	connected := time.Now()
+	actions.add("ws+"+kind, "WS conectou tipo="+kind, 0)
+	defer func() {
+		why, _ := c.why.Load().(string)
+		actions.add("ws-"+kind+why, fmt.Sprintf("WS desconectou tipo=%s motivo=%s aberta_s=%d", kind, orDash(why), int(time.Since(connected).Seconds())), 0)
+	}()
 
 	var wmu sync.Mutex
 	write := func(op byte, data []byte) error {
@@ -429,19 +441,23 @@ func (s *server) serveWSWith(w http.ResponseWriter, r *http.Request, setup func(
 				return
 			case m := <-c.out:
 				if err := write(wsOpText, m); err != nil {
+					c.because("escrita_falhou")
 					c.close()
 					return
 				}
 			case <-t.C:
 				if c.remote != "" && !remote.touchKey(c.remote) {
+					c.because("sessao_remota_encerrada")
 					c.close()
 					return
 				}
 				if c.device != "" && !phone.deviceAlive(c.device) {
+					c.because("aparelho_revogado")
 					c.close()
 					return
 				}
 				if err := write(wsOpPing, nil); err != nil {
+					c.because("ping_falhou")
 					c.close()
 					return
 				}
@@ -449,20 +465,28 @@ func (s *server) serveWSWith(w http.ResponseWriter, r *http.Request, setup func(
 		}
 	}()
 
-	s.readLoop(conn, rw.Reader, c, write, sendErr)
+	c.because(s.readLoop(conn, rw.Reader, c, write, sendErr))
 }
 
-func (s *server) readLoop(conn net.Conn, rd *bufio.Reader, c *client, write func(byte, []byte) error, sendErr func(string)) {
+// readLoop devolve por que a leitura acabou (para o events.log).
+func (s *server) readLoop(conn net.Conn, rd *bufio.Reader, c *client, write func(byte, []byte) error, sendErr func(string)) string {
 	for {
 		_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
 		m, err := wsReadMessage(rd)
 		if err != nil {
-			return
+			var ne net.Error
+			switch {
+			case errors.Is(err, io.EOF):
+				return "conexao_fechada"
+			case errors.As(err, &ne) && ne.Timeout():
+				return "90s_sem_resposta"
+			}
+			return "leitura_falhou"
 		}
 		switch m.Op {
 		case wsOpClose:
 			_ = write(wsOpClose, []byte{0x03, 0xe8})
-			return
+			return "pagina_fechou"
 		case wsOpPing:
 			_ = write(wsOpPong, m.Data)
 			continue
@@ -558,6 +582,7 @@ func (s *server) handle(c *client, req clientRequest, sendErr func(string)) {
 			sendErr("separate: pane_id inválido")
 			return
 		}
+		actions.add(fmt.Sprintf("separate%d", *req.PaneID), fmt.Sprintf("ACAO separar_terminal pane=%d", *req.PaneID), 0)
 		log.Printf("separate: separar o terminal %d do split no Beth Studio, pedido pela interface web", *req.PaneID)
 		if err := b.write(map[string]any{"op": "separate", "pane_id": *req.PaneID}); err != nil {
 			userErr(err)
@@ -574,6 +599,7 @@ func (s *server) handle(c *client, req clientRequest, sendErr func(string)) {
 			sendErr("kill: pane_id inválido")
 			return
 		}
+		actions.add(fmt.Sprintf("kill%d", *req.PaneID), fmt.Sprintf("ACAO encerrar_terminal pane=%d", *req.PaneID), 0)
 		log.Printf("kill: encerrar o terminal %d pedido pela interface web (%s)", *req.PaneID, time.Now().Format(time.RFC3339))
 		if err := b.write(map[string]any{"op": "kill", "pane_id": *req.PaneID}); err != nil {
 			userErr(err)
@@ -590,6 +616,7 @@ func (s *server) handle(c *client, req clientRequest, sendErr func(string)) {
 			sendErr("resize: pane_id ≥ 0, cols 10–500 e rows 4–300")
 			return
 		}
+		actions.add(fmt.Sprintf("resize%d", *req.PaneID), fmt.Sprintf("ACAO resize pane=%d cols=%d linhas=%d", *req.PaneID, *req.Cols, *req.Rows), 0)
 		if err := b.write(map[string]any{"op": "resize", "pane_id": *req.PaneID, "cols": *req.Cols, "rows": *req.Rows}); err != nil {
 			userErr(err)
 		}
@@ -611,6 +638,7 @@ func (s *server) handle(c *client, req clientRequest, sendErr func(string)) {
 			sendErr("spawn: shell_id inválido")
 			return
 		}
+		actions.add("spawn"+req.ShellID, "ACAO abrir_terminal tipo="+req.ShellID, 0)
 		out := map[string]any{"op": "spawn", "shell_id": req.ShellID}
 		if req.ReqID != "" {
 			if !reqIDRe.MatchString(req.ReqID) {
@@ -698,6 +726,9 @@ func (s *server) handle(c *client, req clientRequest, sendErr func(string)) {
 		if len(*req.Data) > maxDataBytes {
 			sendErr("texto grande demais")
 			return
+		}
+		if req.Op == "paste" {
+			actions.add(fmt.Sprintf("paste%d", *req.PaneID), fmt.Sprintf("ACAO colagem pane=%d bytes=%d", *req.PaneID, len(*req.Data)), len(*req.Data))
 		}
 		if err := b.write(map[string]any{"op": req.Op, "pane_id": *req.PaneID, "data": *req.Data}); err != nil {
 			userErr(err)

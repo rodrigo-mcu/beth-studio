@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -193,6 +194,9 @@ var lastSpecsErr string
 func loadSpecs(path string) (specsFile, bool) {
 	b, err := os.ReadFile(path)
 	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			noteFileError("leitura", path, err)
+		}
 		return specsFile{}, false
 	}
 	var f specsFile
@@ -206,6 +210,7 @@ func loadSpecs(path string) (specsFile, bool) {
 		// avisa uma vez por erro (a lista chega a cada 2 s)
 		if msg := err.Error(); msg != lastSpecsErr {
 			lastSpecsErr = msg
+			noteFileError("leitura", path, err)
 			log.Printf("restore: %s ilegível (%v); a receita dos terminais será ignorada até ser regravada", path, err)
 		}
 		return specsFile{}, false

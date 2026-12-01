@@ -190,9 +190,11 @@ func main() {
 	log.Printf("bethstudio-web: bridge exe=%s read_only=%v", exe, *readOnly)
 	// install_log.go: qual Studio abriu (versão, build, exe) no host-life.log
 	studioStarted := time.Now()
+	closeMark := func() {}
 	if !*noWindow || *supervise {
 		lifeLog(studioStartText())
 		log.Print(studioStartText())
+		closeMark = startStudioMark(ctx, dataDir()) // studio_mark.go
 	}
 	if len(droppedEnv) > 0 {
 		log.Printf("bethstudio-web: variáveis de sessão de agente fora dos terminais: %s", strings.Join(droppedEnv, ", "))
@@ -227,6 +229,7 @@ func main() {
 	if !*noWindow || *supervise {
 		lifeLog(studioExitText(time.Since(studioStarted)))
 	}
+	closeMark()
 	stopTray()
 	hub.term.CloseAll() // só as janelas destacadas; os terminais seguem no host
 	cancel()
@@ -306,7 +309,7 @@ func setupLog() func() {
 	log.SetOutput(io.MultiWriter(writers...))
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	// Several instances may share this log (installed copy + tests).
-	log.SetPrefix(fmt.Sprintf("[%d] ", os.Getpid()))
+	log.SetPrefix(fmt.Sprintf("[%d %s] ", os.Getpid(), studioSession))
 	return func() {
 		if f != nil {
 			_ = f.Close()
