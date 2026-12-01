@@ -74,7 +74,7 @@ import { AGENT_COMMAND, agentFolder, screenLooksWorking, spawnCwd } from "@/lib/
 import { cn } from "@/lib/utils";
 import { eventMatches, shortcutOf } from "@/lib/shortcut";
 import { useCatalog } from "@/lib/appearance";
-import { LIGHT, NAVY_DARK, VSCODE_DARK, applyUI, deriveUI, normalizeUIMode, uiCSSPayload, type UIColors } from "@/lib/uiTheme";
+import { LIGHT, NAVY_DARK, VSCODE_DARK, applyUI, deriveUI, followedTermTheme, normalizeUIMode, uiCSSPayload, type UIColors } from "@/lib/uiTheme";
 
 // Um socket por pagina (fora do React: o StrictMode monta duas vezes).
 const conn = new Connection();
@@ -383,10 +383,11 @@ export function App() {
     if (mode === "dark") return VSCODE_DARK;
     if (mode === "navy") return NAVY_DARK;
     if (mode === "light") return LIGHT;
-    if (mode === "follow" && !defaultThemeId) return VSCODE_DARK;
-    const t = catalog.themeById.get(mode === "follow" ? defaultThemeId : (m?.theme_id ?? ""));
+    const followId = followedTermTheme(snap.settings);
+    if (mode === "follow" && !followId) return VSCODE_DARK;
+    const t = catalog.themeById.get(mode === "follow" ? followId : (m?.theme_id ?? ""));
     return t ? deriveUI(t) : VSCODE_DARK;
-  }, [snap.settings, catalog, defaultThemeId]);
+  }, [snap.settings, catalog]);
   useEffect(() => applyUI(uiPreview ?? uiColors), [uiPreview, uiColors]);
   // Guarda no Go as cores aplicadas, para o proximo abrir ja' sair certo.
   const lastCSS = useRef("");

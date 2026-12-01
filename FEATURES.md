@@ -72,7 +72,7 @@ Status legend: 🟢 shipped · ⚪ planned.
 - 🟢 **Log de latência sem títulos** (2026-10-24) — `bridge-latency.log` no longer records terminal titles (they are free text and could hold a typed password). Lines end with `prog=<program>` from a fixed list. Old logs with titles are deleted once.
 - 🟢 **Registro da instalação e da vida do Studio** (2026-12-01) — `%APPDATA%\bethstudio\install.log` records the program files of the install folder when the Studio opens (size and date, `FALTANDO` when one is missing), what appeared, changed or vanished every 30 min, each old `.running`/`.old` copy the cleanup deleted (full path), and whether the `BethStudio.lnk` shortcuts exist, appear or vanish. A file that vanishes with no cleanup line was removed by another program (on 2026-12-01 it was the antivirus). `host-life.log` now also has the Studio start (version, build, exe), its exit with the reason, each host start or restart by the Studio with its pid, and the host version and uptime. The cleanup now also removes old copies of the Linux bridge program (`bethstudio-ponte-linux-amd64.<n>.running`). The host error for a program that does not start no longer carries its command line (patch 0213). Sizes are capped; no terminal text, command lines or secrets. See `bethstudio-web/README.md`, "Logs para diagnóstico".
 - 🟢 **Registro de ações, conexões, restauração e erros, e o resumo `--diagnostico`** (2026-12-01) — `%APPDATA%\bethstudio\events.log` (512 KB and one previous file) records, with counts only: pastes and dictation (bytes), resizes (columns x rows), the active terminal, opening and closing terminals, CPU and RAM limit changes, WebSocket and bridge connections and drops with the reason, what the restore read, decided and why, the result for each terminal and session, unreadable or unwritable settings files, page errors, failed requests (route and status) and server errors. Opening the Studio says whether the previous one ended cleanly, whether the PC restarted meanwhile, and whether the host is still the same. Every Studio line has a session id. `bethstudio-tool.exe --diagnostico [--desde 2h] [--tudo]` merges the logs by time and summarizes them in Portuguese; it only reads files. The logs no longer carry the text selected in a terminal, link targets or the command lines of agent processes, phone shortcuts and runaway copies (older versions wrote them).
-- 🟢 **Registro de paradas** (2026-12-01) — `%APPDATA%ethstudioreeze.log` (512 KB and one previous file): while the host's main thread is stuck (500 ms or more) it records when that began, the request, terminal and step that held it, the queue, whether the thread was spinning or waiting, and the state of the PC; and the duration when it ends. The bridge records each request of 250 ms or more and each key whose echo takes over 1 s, with the stage; the Studio, slow HTTP requests, locks and writes; the page, a stuck event loop and a silent WebSocket. All with the same line format, to be read side by side. Names, ids, counts and times only: no terminal text, keys, titles, paths or command lines. Needs the new host and bridge (patch 0214); an older one just does not write its part.
+- 🟢 **Registro de paradas** (2026-12-01) — `%APPDATA%\bethstudio\freeze.log` (512 KB and one previous file): while the host's main thread is stuck (500 ms or more) it records when that began, the request, terminal and step that held it, the queue, whether the thread was spinning or waiting, and the state of the PC; and the duration when it ends. The bridge records each request of 250 ms or more and each key whose echo takes over 1 s, with the stage; the Studio, slow HTTP requests, locks and writes; the page, a stuck event loop and a silent WebSocket. All with the same line format, to be read side by side. Names, ids, counts and times only: no terminal text, keys, titles, paths or command lines. Needs the new host and bridge (patch 0214); an older one just does not write its part.
 - 🟢 **Digitação rápida com muitos agentes** (Atualizado 2026-11-29) — agents in other tabs (watched only for "rodando/pronto" in the sidebar) are checked one at a time, one every 60 ms, instead of all of them every 30 ms. A key in the visible terminal no longer waits behind them: with 15 busy agents the echo went from ~105 ms (p50) to ~13 ms. The sidebar state of a hidden agent now updates within about 1 s. Needs the new `bethstudio.exe` (patch 0208).
 - 🟢 **Aviso de zoom da tela** — when the whole-screen zoom (Ctrl + wheel, Ctrl +/-) is not 100%, a small "Zoom 125%" pill appears in the bottom-right corner; click it (or Ctrl+0) to go back to 100%. **Configurações > Aparência > Zoom da tela** shows the current value with a **Redefinir para 100%** button. Only in the Studio window on this computer.
 - 🟢 **Histórico das transcrições** — the **Falar** window keeps the last 20 transcriptions (button with a clock icon in its title bar). Each one is saved as soon as it is transcribed, before it is pasted, so if the paste fails or the agent cuts the text you can open it, copy it or paste it again. Stored only on this computer; each entry can be removed, or all cleared.
@@ -430,11 +430,15 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   matched by folder and start time; with two of the same agent in the same
   folder and no session id on the command line, nothing is suggested.
   Agents with no session name (Grok, Gemini, OpenCode): no suggestion.
-- 🟢 **Limitar CPU dos terminais** (Atualizado 2026-11-25). A ceiling in % of the PC's
-  CPU (5–95%) for the host and everything it opened (shells, agents,
+- 🟢 **Limitar CPU dos terminais** (Atualizado 2026-12-01). A ceiling in % of the PC's
+  CPU (5–95%) for what the terminals opened (shells, agents,
   builds), without ending anything: they only run slower, and the Studio
-  window stays fast. On Windows it is a job object with a hard CPU cap;
-  processes started later join it on their own. In the WSL terminals (they
+  window stays fast. On Windows it is a job object with a hard CPU cap.
+  The host, the consoles it opens (conhost/OpenConsole) and the Beth Studio
+  programs stay out of it: a cap on the host delays the typing of every
+  terminal. A terminal opened later joins on the next pass (20 s; longer if
+  WSL takes time to answer), and what it starts after that joins on its own.
+  A process that cannot join is recorded in `events.log` (name and PID). In the WSL terminals (they
   run in the WSL VM, outside the job) the same ceiling becomes a number of
   cores (`taskset` on the distro user's processes, only distros already
   running). On macOS the same ceiling is a duty-cycle (`SIGCONT`/`SIGSTOP`)
@@ -447,9 +451,10 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   The limit is saved (`cpu-limit.json`): it survives restarting the Studio,
   and a deadline that passed while the Studio was closed is undone at the
   next start. Each change goes to `host-life.log`.
-- 🟢 **Limitar RAM dos terminais** (2026-11-25). A ceiling in % of the PC's
-  RAM (10–90%) for the host and everything it opened (shells, agents,
-  builds) together, without ending anything. On Windows it is
+- 🟢 **Limitar RAM dos terminais** (Atualizado 2026-12-01). A ceiling in % of the PC's
+  RAM (10–90%) for what the terminals opened (shells, agents,
+  builds) together, without ending anything. On Windows the host stays out
+  (an allocation that fails there would close every terminal), and it is
   `JOB_OBJECT_LIMIT_JOB_MEMORY` on the same job as the CPU ceiling (new
   allocations fail above the cap). On macOS, if the host tree goes over the
   ceiling the Studio pauses it (`SIGSTOP`) until memory drops or you raise
@@ -1008,6 +1013,16 @@ ends the shell together with everything it started (patch 0203).
   of an old terminal from a previous host with the same number, and a
   chosen theme no longer reverts to dark when another Beth Studio process
   saves settings at the same time (updated 2026-09-27).
+- 🟢 **Tema do Beth Studio separado do tema dos terminais** (2026-12-01).
+  Configurações > Aparência > Tema da interface > **Aplicar também aos
+  terminais**, on by default (terminals follow the interface, as before).
+  Turn it off to change only the Studio: the terminals keep the theme they
+  had at that moment, whatever interface theme you pick, in every window.
+  A theme picked in a terminal and the terminal default theme still win.
+  Turning it on makes the terminals follow the interface again. It does not
+  apply to **Seguir o tema dos terminais** (there the interface follows the
+  terminals). The line **Terminais usam agora** shows the theme in use and
+  jumps to **Terminais em geral**. The phone keeps its own theme.
 - 🟢 **Grok Build** and **Codex** sign in with a code on Provedores de IA.
   Beth Studio shows the code, with a button to copy it, and opens the
   authorization page in the browser. The token stays encrypted on this

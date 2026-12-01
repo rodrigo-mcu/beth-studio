@@ -153,6 +153,11 @@ type UITheme struct {
 	Glass int `json:"glass,omitempty"`
 	// GlassAlpha é a transparência do liquid glass, de 15 a 100. 0 vale 70.
 	GlassAlpha int `json:"glass_alpha,omitempty"`
+	// TermTheme: "Aplicar também aos terminais" desligada. É o tema que os
+	// terminais sem tema próprio (e sem "Tema padrão") usavam quando a opção
+	// foi desligada; "" = fábrica. nil (ausente) = ligada: os terminais
+	// acompanham a interface.
+	TermTheme *string `json:"term_theme,omitempty"`
 }
 
 // SettingsSnapshot is what the UI gets (GET /api/settings and the
@@ -816,8 +821,40 @@ func (st *settingsStore) setUITheme(u UITheme) (SettingsSnapshot, error) {
 			if u.GlassAlpha == 0 {
 				u.GlassAlpha = st.s.UITheme.GlassAlpha
 			}
+			u.TermTheme = st.s.UITheme.TermTheme
 		} else if runtime.GOOS == "darwin" {
 			u.Vibrancy = true
+		}
+		st.s.UITheme = &u
+		return st.saveLocked()
+	})
+}
+
+// setUIApplyToTerminals: "Aplicar também aos terminais". Desligar guarda o
+// tema que os terminais seguem agora, para eles não mudarem; ligar volta a
+// acompanhar a interface. Não toca no "Tema padrão" nem no tema próprio de
+// cada terminal. No modo "follow" a interface é que segue os terminais, e a
+// opção não se aplica.
+func (st *settingsStore) setUIApplyToTerminals(on bool) (SettingsSnapshot, error) {
+	return st.mutate(func() error {
+		u := UITheme{Mode: "dark"}
+		if st.s.UITheme != nil {
+			u = *st.s.UITheme
+		}
+		if legacyUIMode(u.Mode) == "follow" {
+			return errors.New("a opção não se aplica em \"Seguir o tema dos terminais\"")
+		}
+		if on {
+			if u.TermTheme == nil {
+				return nil
+			}
+			u.TermTheme = nil
+		} else {
+			if u.TermTheme != nil {
+				return nil // já desligada: mantém o tema guardado
+			}
+			theme := studioTermTheme(&u)
+			u.TermTheme = &theme
 		}
 		st.s.UITheme = &u
 		return st.saveLocked()

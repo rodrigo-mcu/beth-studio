@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Connection } from "./connection";
 import type { Appearance, FontInfo, FontPreset, SettingsEvent, ThemeInfo, XtermColors } from "./types";
-import { studioTermTheme } from "./uiTheme";
+import { generalTermTheme } from "./uiTheme";
 
 // Catalogo de temas e fontes (vem do Go: as mesmas fontes de dados da GUI) e
 // as acoes que gravam em web-settings.json / theme-favorites.json.
@@ -117,11 +117,12 @@ export function effectiveFor(settings: SettingsEvent | null, paneId: number): Ef
   const def = settings?.default ?? {};
   return {
     // Ordem: tema do proprio terminal > "Tema padrao dos terminais" > tema
-    // da interface do Beth Studio (studioTermTheme) > fabrica (VS Code Dark).
+    // guardado ("Aplicar também aos terminais" desligada) > tema da interface
+    // do Beth Studio (studioTermTheme) > fabrica (VS Code Dark).
     // Assim um terminal ou SSH novo nasce com o tema do Studio e so' muda se
     // o usuario escolher outro nele. O padrao da GUI (default-theme.json) NAO
     // e' herdado aqui; Aparencia geral oferece "usar o padrao da GUI".
-    themeId: pane?.theme || def.theme || studioTermTheme(settings?.ui_theme),
+    themeId: pane?.theme || generalTermTheme(settings).id,
     family: pane?.font_family || def.font_family || settings?.gui_default_font || FALLBACK_FAMILY,
     size: pane?.font_size || def.font_size || 0,
     paneTheme: !!pane?.theme,

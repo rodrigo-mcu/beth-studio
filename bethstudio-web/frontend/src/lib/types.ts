@@ -128,7 +128,9 @@ export interface SettingsEvent {
   gui_favorites_error?: string;
   /** organizacao do web (abas/splits), ver lib/layout.ts */
   layout?: unknown;
-  ui_theme?: { mode: "dark" | "light" | "navy" | "follow" | "theme"; theme_id?: string; vibrancy?: boolean; glass?: number; glass_alpha?: number };
+  ui_theme?: { mode: "dark" | "light" | "navy" | "follow" | "theme"; theme_id?: string; vibrancy?: boolean; glass?: number; glass_alpha?: number;
+    /** "Aplicar também aos terminais" desligada: tema mantido nos terminais ("" = fábrica). Ausente = ligada. */
+    term_theme?: string | null };
   search_shortcut?: string;
   shortcuts?: Record<string, string>;
   sidebar?: { collapsed: boolean; width: number; view?: "web" | "host" | "kind" | "folder"; kinds?: string[]; kind_order?: string[]; split_by_kind?: boolean; files_width?: number; look?: "flush" | "card"; editor?: "window" | "separate" | "docked" };
