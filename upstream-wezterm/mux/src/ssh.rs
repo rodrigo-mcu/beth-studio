@@ -759,13 +759,7 @@ impl Domain for RemoteSshDomain {
 
         let writer = WriterWrapper::new(writer, Some(pane_id));
 
-        let terminal = wezterm_term::Terminal::new(
-            size,
-            std::sync::Arc::new(config::TermConfig::new()),
-            "WezTerm",
-            config::wezterm_version(),
-            Box::new(writer.clone()),
-        );
+        let terminal = crate::domain::new_terminal(size, writer.clone());
 
         let pane: Arc<dyn Pane> = Arc::new(LocalPane::new(
             pane_id,

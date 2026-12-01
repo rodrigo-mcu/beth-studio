@@ -353,7 +353,7 @@ pub struct TerminalState {
     term_program: String,
     term_version: String,
 
-    writer: BufWriter<ThreadedWriter>,
+    writer: TermWriter,
 
     image_cache: lru::LruCache<[u8; 32], Arc<ImageData>>,
     sixel_scrolls_right: bool,
@@ -493,6 +493,40 @@ impl std::io::Write for ThreadedWriter {
     }
 }
 
+/// Beth Studio (patch 0215): where the terminal writes its answers and pastes.
+enum TermWriter {
+    Threaded(BufWriter<ThreadedWriter>),
+    /// The writer never waits. What was written since the last flush goes out
+    /// as one write; if that is refused, the caller of `flush` gets the error
+    /// and nothing stays behind to go out later (a `BufWriter` would keep it).
+    Queued(Vec<u8>, Box<dyn std::io::Write + Send>),
+}
+
+impl std::io::Write for TermWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Threaded(w) => w.write(buf),
+            Self::Queued(pending, _) => {
+                pending.extend_from_slice(buf);
+                Ok(buf.len())
+            }
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Threaded(w) => w.flush(),
+            Self::Queued(pending, w) => {
+                let buf = std::mem::take(pending);
+                if !buf.is_empty() {
+                    w.write_all(&buf)?;
+                }
+                w.flush()
+            }
+        }
+    }
+}
+
 impl TerminalState {
     /// Constructs the terminal state.
     /// You generally want the `Terminal` struct rather than this one;
@@ -504,7 +538,29 @@ impl TerminalState {
         term_version: &str,
         writer: Box<dyn std::io::Write + Send>,
     ) -> TerminalState {
-        let writer = BufWriter::new(ThreadedWriter::new(writer));
+        let writer = TermWriter::Threaded(BufWriter::new(ThreadedWriter::new(writer)));
+        Self::with_writer(size, config, term_program, term_version, writer)
+    }
+
+    /// Beth Studio (patch 0215): see `Terminal::new_with_queued_writer`.
+    pub fn new_with_queued_writer(
+        size: TerminalSize,
+        config: Arc<dyn TerminalConfiguration>,
+        term_program: &str,
+        term_version: &str,
+        writer: Box<dyn std::io::Write + Send>,
+    ) -> TerminalState {
+        let writer = TermWriter::Queued(Vec::new(), writer);
+        Self::with_writer(size, config, term_program, term_version, writer)
+    }
+
+    fn with_writer(
+        size: TerminalSize,
+        config: Arc<dyn TerminalConfiguration>,
+        term_program: &str,
+        term_version: &str,
+        writer: TermWriter,
+    ) -> TerminalState {
         let seqno = 1;
         let screen = ScreenOrAlt::new(size, &config, seqno, config.bidi_mode());
 

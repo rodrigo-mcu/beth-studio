@@ -156,6 +156,28 @@ impl Terminal {
         }
     }
 
+    /// Beth Studio (patch 0215): like `new`, for a writer that never waits
+    /// for the program. `new` puts a thread in front of the writer, which lets
+    /// what the host writes directly to the pty overtake a paste.
+    pub fn new_with_queued_writer(
+        size: TerminalSize,
+        config: Arc<dyn TerminalConfiguration + Send + Sync>,
+        term_program: &str,
+        term_version: &str,
+        writer: Box<dyn std::io::Write + Send>,
+    ) -> Terminal {
+        Terminal {
+            state: TerminalState::new_with_queued_writer(
+                size,
+                config,
+                term_program,
+                term_version,
+                writer,
+            ),
+            parser: Parser::new(),
+        }
+    }
+
     /// Feed the terminal parser a slice of bytes from the output
     /// of the associated program.
     /// The slice is not required to be a complete sequence of escape

@@ -211,13 +211,7 @@ impl TmuxDomainState {
             active_lock: active_lock.clone(),
         };
 
-        let terminal = wezterm_term::Terminal::new(
-            size,
-            std::sync::Arc::new(config::TermConfig::new()),
-            "WezTerm",
-            config::wezterm_version(),
-            Box::new(writer.clone()),
-        );
+        let terminal = crate::domain::new_terminal(size, writer.clone());
 
         Ok(Arc::new(LocalPane::new(
             local_pane_id,

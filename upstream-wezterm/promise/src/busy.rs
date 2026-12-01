@@ -48,6 +48,7 @@ ops! {
     SetPalette => "SetPalette",
     // steps inside the host
     PtyWriteLock => "espera_mutex_pty",
+    PtyQueue => "fila_pty",
     PtyWriteFile => "WriteFile_pty",
     Push => "push_mudancas",
     TermLock => "espera_lock_terminal",

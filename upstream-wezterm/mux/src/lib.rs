@@ -39,6 +39,9 @@ pub mod connui;
 pub mod domain;
 pub mod lifelog;
 pub mod localpane;
+mod pty_input;
+#[cfg(test)]
+mod pty_input_tests;
 pub mod pane;
 pub mod proctree;
 pub mod renderable;

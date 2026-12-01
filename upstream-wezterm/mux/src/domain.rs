@@ -7,6 +7,7 @@
 
 use crate::localpane::LocalPane;
 use crate::pane::{alloc_pane_id, Pane, PaneId};
+use crate::pty_input::PtyInput;
 use crate::tab::{SplitRequest, Tab, TabId};
 use crate::window::WindowId;
 use crate::Mux;
@@ -493,37 +494,37 @@ impl LocalDomain {
 /// teach the Pane impl to reference the writer in the Termninal,
 /// but the Pane trait returns a RefMut and that makes it a bit
 /// awkward at the moment.
+///
+/// Beth Studio (patch 0215): writing only queues; see `pty_input`.
 #[derive(Clone)]
-pub(crate) struct WriterWrapper {
-    /// Patch 0214: for the freeze log.
-    pane_id: Option<PaneId>,
-    writer: Arc<Mutex<Box<dyn Write + Send>>>,
-}
+pub(crate) struct WriterWrapper(PtyInput);
 
 impl WriterWrapper {
     pub fn new(writer: Box<dyn Write + Send>, pane_id: Option<PaneId>) -> Self {
-        Self {
-            pane_id,
-            writer: Arc::new(Mutex::new(writer)),
-        }
+        Self(PtyInput::new(writer, pane_id))
     }
 }
 
 impl std::io::Write for WriterWrapper {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        // Patch 0214: keys come from the main thread, pastes and answers of
-        // the terminal from its writer thread; both wait here for each other.
-        use promise::busy::{section, Op};
-        let wait = section(Op::PtyWriteLock, self.pane_id, buf.len());
-        let mut writer = self.writer.lock();
-        drop(wait);
-        let _write = section(Op::PtyWriteFile, self.pane_id, buf.len());
-        writer.write(buf)
+        self.0.write(buf)
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        self.writer.lock().flush()
+        self.0.flush()
     }
+}
+
+/// Patch 0215: the terminal of a pane of this host. Its writer already queues,
+/// so it needs no thread of its own and keeps the order with the keys.
+pub(crate) fn new_terminal(size: TerminalSize, writer: WriterWrapper) -> wezterm_term::Terminal {
+    wezterm_term::Terminal::new_with_queued_writer(
+        size,
+        std::sync::Arc::new(config::TermConfig::new()),
+        "WezTerm",
+        config::wezterm_version(),
+        Box::new(writer),
+    )
 }
 
 /// Wraps the underlying pty; we use this as a marker for when
@@ -643,13 +644,7 @@ impl Domain for LocalDomain {
         }
         let mut writer = WriterWrapper::new(pair.master.take_writer()?, Some(pane_id));
 
-        let mut terminal = wezterm_term::Terminal::new(
-            size,
-            std::sync::Arc::new(config::TermConfig::new()),
-            "WezTerm",
-            config::wezterm_version(),
-            Box::new(writer.clone()),
-        );
+        let mut terminal = new_terminal(size, writer.clone());
         if self.is_conpty() {
             terminal.enable_conpty_quirks();
         }
