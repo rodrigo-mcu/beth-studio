@@ -6,7 +6,7 @@
 // entra ao lado do clicado, dividindo 50/50. Funcoes testadas em
 // tests/splitSpawn.test.ts (sem React, sem rede).
 
-import { shellKind, spawnCwd } from "./agents.ts";
+import { shellKind, SPAWN_TIMEOUT_MS, spawnCwd } from "./agents.ts";
 import { insertPlaceholder, removePlaceholder, resolvePlaceholder, type Layout, type Zone } from "./layout.ts";
 import type { PaneInfo, ShellInfo, SpawnedEvent } from "./types";
 
@@ -21,7 +21,7 @@ export const ZONE_LABEL: Record<SplitZone, string> = {
   left: "Novo terminal à esquerda",
 };
 
-export const SPLIT_SPAWN_TIMEOUT_MS = 8000;
+export const SPLIT_SPAWN_TIMEOUT_MS = SPAWN_TIMEOUT_MS;
 
 /** Shell da GUI do mesmo tipo do terminal (null = nao sabemos). */
 export function sameShellId(pane: Pick<PaneInfo, "kind" | "distro"> | undefined, shells: ShellInfo[] | null): string | null {

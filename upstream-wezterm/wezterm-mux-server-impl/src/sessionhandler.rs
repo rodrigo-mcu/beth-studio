@@ -1168,7 +1168,7 @@ fn schedule_domain_spawn_v2<SND>(
     SND: Fn(anyhow::Result<Pdu>) + 'static,
 {
     promise::spawn::spawn(async move {
-        let result = domain_spawn_v2(spawn, client_id).await;
+        let result = AsClient::new(client_id, domain_spawn_v2(spawn)).await;
         note_spawn_error(&result);
         send_response(result)
     })
@@ -1180,7 +1180,7 @@ where
     SND: Fn(anyhow::Result<Pdu>) + 'static,
 {
     promise::spawn::spawn(async move {
-        let result = split_pane(split, client_id).await;
+        let result = AsClient::new(client_id, split_pane(split)).await;
         note_spawn_error(&result);
         send_response(result)
     })
@@ -1197,9 +1197,39 @@ fn note_spawn_error(result: &anyhow::Result<Pdu>) {
     }
 }
 
-async fn split_pane(split: SplitPane, client_id: Option<Arc<ClientId>>) -> anyhow::Result<Pdu> {
+/// Beth Studio (patch 0217): runs `future` as that client, only while it is
+/// being polled. Holding `with_identity` over an await lets every other task
+/// of the meantime run as this client, and two that overlap restore each
+/// other's identity in the wrong order.
+struct AsClient<F> {
+    client_id: Option<Arc<ClientId>>,
+    future: std::pin::Pin<Box<F>>,
+}
+
+impl<F> AsClient<F> {
+    fn new(client_id: Option<Arc<ClientId>>, future: F) -> Self {
+        Self {
+            client_id,
+            future: Box::pin(future),
+        }
+    }
+}
+
+impl<F: std::future::Future> std::future::Future for AsClient<F> {
+    type Output = F::Output;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<F::Output> {
+        let mux = Mux::get();
+        let _identity = mux.with_identity(self.client_id.clone());
+        self.future.as_mut().poll(cx)
+    }
+}
+
+async fn split_pane(split: SplitPane) -> anyhow::Result<Pdu> {
     let mux = Mux::get();
-    let _identity = mux.with_identity(client_id);
 
     let (_pane_domain_id, window_id, tab_id) = mux
         .resolve_pane_id(split.pane_id)
@@ -1226,9 +1256,8 @@ async fn split_pane(split: SplitPane, client_id: Option<Arc<ClientId>>) -> anyho
     }))
 }
 
-async fn domain_spawn_v2(spawn: SpawnV2, client_id: Option<Arc<ClientId>>) -> anyhow::Result<Pdu> {
+async fn domain_spawn_v2(spawn: SpawnV2) -> anyhow::Result<Pdu> {
     let mux = Mux::get();
-    let _identity = mux.with_identity(client_id);
 
     let (tab, pane, window_id) = mux
         .spawn_tab_or_window(
@@ -1281,6 +1310,39 @@ async fn move_pane(
         tab_id: tab.tab_id(),
         window_id,
     }))
+}
+
+#[cfg(test)]
+mod as_client_tests {
+    use super::*;
+
+    #[test]
+    fn the_identity_is_the_clients_only_while_its_request_runs() {
+        if Mux::try_get().is_none() {
+            Mux::set_mux(&Arc::new(Mux::new(None)));
+        }
+        let (a, b) = (Arc::new(ClientId::new()), Arc::new(ClientId::new()));
+        let request = |id: &Arc<ClientId>| {
+            let id = Arc::clone(id);
+            AsClient::new(Some(Arc::clone(&id)), async move {
+                for _ in 0..2 {
+                    assert!(Mux::get().active_identity() == Some(Arc::clone(&id)));
+                    smol::future::yield_now().await;
+                }
+            })
+        };
+        let (mut first, mut second) = (request(&a), request(&b));
+        smol::block_on(async {
+            // The two overlap, and the first one ends last.
+            assert!(smol::future::poll_once(&mut first).await.is_none());
+            assert!(Mux::get().active_identity().is_none());
+            assert!(smol::future::poll_once(&mut second).await.is_none());
+            second.await;
+            assert!(Mux::get().active_identity().is_none());
+            first.await;
+        });
+        assert!(Mux::get().active_identity().is_none());
+    }
 }
 
 #[cfg(test)]

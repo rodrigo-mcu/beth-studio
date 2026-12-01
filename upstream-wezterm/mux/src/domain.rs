@@ -66,8 +66,15 @@ pub trait Domain: Downcast + Send + Sync {
         tab.assign_pane(&pane);
 
         let mux = Mux::get();
-        mux.add_tab_and_active_pane(&tab)?;
-        mux.add_tab_to_window(&tab, window)?;
+        // Beth Studio (patch 0217): the window may have been closed while the
+        // terminal was being created. Do not leave a tab outside any window.
+        let added = mux
+            .add_tab_and_active_pane(&tab)
+            .and_then(|()| mux.add_tab_to_window(&tab, window));
+        if let Err(err) = added {
+            mux.remove_tab(tab.tab_id());
+            return Err(err);
+        }
 
         Ok(tab)
     }
@@ -99,6 +106,7 @@ pub trait Domain: Downcast + Send + Sync {
             None => anyhow::bail!("invalid pane index {}", pane_index),
         };
 
+        let spawned = matches!(&source, SplitSource::Spawn { .. });
         let pane = match source {
             SplitSource::Spawn {
                 command,
@@ -128,17 +136,30 @@ pub trait Domain: Downcast + Send + Sync {
             }
         };
 
-        // pane_index may have changed if src_pane was also in the same tab
-        let final_pane_index = match tab
+        // pane_index may have changed if src_pane was also in the same tab.
+        // Beth Studio (patch 0217): or the pane or its tab may be gone, closed
+        // while the new terminal was being created.
+        let inserted = match tab
             .iter_panes_ignoring_zoom()
             .iter()
             .find(|p| p.pane.pane_id() == pane_id)
+            .map(|p| p.index)
         {
-            Some(p) => p.index,
-            None => anyhow::bail!("invalid pane id {}", pane_id),
+            Some(_) if spawned && mux.get_tab(tab.tab_id()).is_none() => {
+                Err(anyhow::anyhow!("tab {} was closed", tab.tab_id()))
+            }
+            Some(index) => tab
+                .split_and_insert(index, split_request, Arc::clone(&pane))
+                .map(|_| ()),
+            None => Err(anyhow::anyhow!("invalid pane id {}", pane_id)),
         };
-
-        tab.split_and_insert(final_pane_index, split_request, Arc::clone(&pane))?;
+        if let Err(err) = inserted {
+            if spawned {
+                // Nobody would ever see it.
+                mux.remove_pane(pane.pane_id());
+            }
+            return Err(err);
+        }
         Ok(pane)
     }
 
@@ -201,7 +222,10 @@ pub trait Domain: Downcast + Send + Sync {
 impl_downcast!(Domain);
 
 pub struct LocalDomain {
-    pty_system: Mutex<Box<dyn PtySystem + Send>>,
+    /// Patch 0217: locked only where terminals are created, never by the main
+    /// thread on Windows.
+    pty_system: Arc<Mutex<Box<dyn PtySystem + Send>>>,
+    is_conpty: bool,
     id: DomainId,
     name: String,
 }
@@ -220,17 +244,19 @@ impl LocalDomain {
     }
 
     fn resolve_wsl_domain(&self) -> Option<WslDomain> {
-        config::configuration()
-            .wsl_domains()
-            .iter()
-            .find(|d| d.name == self.name)
-            .cloned()
+        let config = config::configuration();
+        match &config.wsl_domains {
+            Some(domains) => domains.iter().find(|d| d.name == self.name).cloned(),
+            None if cfg!(windows) => default_wsl_domain(&self.name),
+            None => None,
+        }
     }
 
     pub fn with_pty_system(name: &str, pty_system: Box<dyn PtySystem + Send>) -> Self {
         let id = alloc_domain_id();
         Self {
-            pty_system: Mutex::new(pty_system),
+            is_conpty: is_conpty(&*pty_system),
+            pty_system: Arc::new(Mutex::new(pty_system)),
             id,
             name: name.to_string(),
         }
@@ -254,21 +280,10 @@ impl LocalDomain {
         Ok(Self::with_pty_system(&serial_domain.name, pty_system))
     }
 
-    #[cfg(unix)]
-    fn is_conpty(&self) -> bool {
-        false
-    }
-
-    #[cfg(windows)]
-    fn is_conpty(&self) -> bool {
-        let pty_system = self.pty_system.lock();
-        let pty_system: &dyn PtySystem = &**pty_system;
-        pty_system
-            .downcast_ref::<portable_pty::win::conpty::ConPtySystem>()
-            .is_some()
-    }
-
-    async fn fixup_command(&self, cmd: &mut CommandBuilder) -> anyhow::Result<()> {
+    /// `true` when the folder of `cmd` is still to be checked, with
+    /// `drop_unreadable_cwd` (patch 0217: not on the main thread, reading a
+    /// network or WSL folder can take long).
+    async fn fixup_command(&self, cmd: &mut CommandBuilder) -> anyhow::Result<bool> {
         if let Some(wsl) = self.resolve_wsl_domain() {
             let mut args: Vec<OsString> = cmd.get_argv().clone();
 
@@ -427,32 +442,19 @@ impl LocalDomain {
             }
             cmd.clear_cwd();
             log::trace!("made: {cmd:#?}");
-        } else if let Some(dir) = cmd.get_cwd() {
-            // I'm not normally a fan of existence checking, but not checking here
-            // can be painful; in the case where a tab is local but has connected
-            // to a remote system and that remote has used OSC 7 to set a path
-            // that doesn't exist on the local system, process spawning can fail.
-            // Another situation is `sudo -i` has the pane with set to a cwd
-            // that is not accessible to the user.
-            if let Err(err) = Path::new(&dir).read_dir() {
-                log::warn!(
-                    "Directory {:?} is not readable and will not be \
-                     used for the command we are spawning: {:#}",
-                    dir,
-                    err
-                );
-                cmd.clear_cwd();
-            }
+        } else {
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
+    /// The command, and whether its folder is still to be checked.
     async fn build_command(
         &self,
         command: Option<CommandBuilder>,
         command_dir: Option<String>,
         pane_id: PaneId,
-    ) -> anyhow::Result<CommandBuilder> {
+    ) -> anyhow::Result<(CommandBuilder, bool)> {
         let config = configuration();
 
         let wsl = self.resolve_wsl_domain();
@@ -484,8 +486,149 @@ impl LocalDomain {
         if let Some(agent) = Mux::get().agent.as_ref() {
             cmd.env("SSH_AUTH_SOCK", agent.path());
         }
-        self.fixup_command(&mut cmd).await?;
-        Ok(cmd)
+        let check_cwd = self.fixup_command(&mut cmd).await?;
+        Ok((cmd, check_cwd))
+    }
+}
+
+/// Beth Studio (patch 0217): the entry `WslDomain::default_domains` makes for
+/// this domain, by its name alone. The list itself runs `wsl.exe -l -v` and
+/// waits for it; that was done twice, on the main thread, for every terminal
+/// opened, also for the ones that have nothing to do with WSL. A domain with
+/// such a name exists only because the list had it.
+fn default_wsl_domain(name: &str) -> Option<WslDomain> {
+    let distribution = name.strip_prefix("WSL:")?;
+    Some(WslDomain {
+        name: name.to_string(),
+        distribution: Some(distribution.to_string()),
+        username: None,
+        default_cwd: Some("~".into()),
+        default_prog: None,
+    })
+}
+
+#[cfg(unix)]
+fn is_conpty(_pty_system: &(dyn PtySystem + 'static)) -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn is_conpty(pty_system: &(dyn PtySystem + 'static)) -> bool {
+    pty_system
+        .downcast_ref::<portable_pty::win::conpty::ConPtySystem>()
+        .is_some()
+}
+
+fn drop_unreadable_cwd(cmd: &mut CommandBuilder) {
+    if let Some(dir) = cmd.get_cwd() {
+        // I'm not normally a fan of existence checking, but not checking here
+        // can be painful; in the case where a tab is local but has connected
+        // to a remote system and that remote has used OSC 7 to set a path
+        // that doesn't exist on the local system, process spawning can fail.
+        // Another situation is `sudo -i` has the pane with set to a cwd
+        // that is not accessible to the user.
+        if let Err(err) = Path::new(&dir).read_dir() {
+            log::warn!(
+                "Directory {:?} is not readable and will not be \
+                 used for the command we are spawning: {:#}",
+                dir,
+                err
+            );
+            cmd.clear_cwd();
+        }
+    }
+}
+
+/// Beth Studio (patch 0217): everything a local terminal takes that may wait
+/// for the system: its folder, its console, its process and its threads.
+struct PaneCreation {
+    pane_id: PaneId,
+    domain_id: DomainId,
+    domain_name: String,
+    pty_system: Arc<Mutex<Box<dyn PtySystem + Send>>>,
+    is_conpty: bool,
+    size: TerminalSize,
+    pty_size: PtySize,
+    cmd: CommandBuilder,
+    check_cwd: bool,
+}
+
+impl PaneCreation {
+    /// A pane the mux does not know yet. Dropping it ends its shell and closes
+    /// its console. A shell that does not start is a pane that says so.
+    fn create(mut self) -> anyhow::Result<Arc<dyn Pane>> {
+        let pane_id = self.pane_id;
+        if self.check_cwd {
+            drop_unreadable_cwd(&mut self.cmd);
+        }
+        let pair = {
+            let _busy = promise::busy::section(promise::busy::Op::ConPtyCreate, Some(pane_id), 0);
+            self.pty_system.lock().openpty(self.pty_size)?
+        };
+
+        let command_line = self
+            .cmd
+            .as_unix_command_line()
+            .unwrap_or_else(|err| format!("error rendering command line: {:?}", err));
+        let command_description = format!(
+            "\"{}\" in domain \"{}\"",
+            if command_line.is_empty() {
+                self.cmd.get_shell()
+            } else {
+                command_line
+            },
+            self.domain_name
+        );
+        let child_result = {
+            let _busy = promise::busy::section(promise::busy::Op::CreateProcess, Some(pane_id), 0);
+            pair.slave.spawn_command(self.cmd)
+        };
+        match &child_result {
+            Ok(child) => {
+                let pid = child.process_id();
+                crate::lifelog::note(|| format!("pane {pane_id}: shell started (pid {pid:?})"));
+            }
+            Err(err) => crate::lifelog::note(|| {
+                let err = crate::lifelog::redact(&format!("{err:#}"));
+                format!("pane {pane_id}: could not start its shell: {err}")
+            }),
+        }
+        let mut writer = WriterWrapper::new(pair.master.take_writer()?, Some(pane_id));
+
+        let mut terminal = new_terminal(self.size, writer.clone());
+        if self.is_conpty {
+            terminal.enable_conpty_quirks();
+        }
+
+        let pane: Arc<dyn Pane> = match child_result {
+            Ok(child) => Arc::new(LocalPane::new(
+                pane_id,
+                terminal,
+                child,
+                pair.master,
+                Box::new(writer),
+                self.domain_id,
+                command_description,
+            )),
+            Err(err) => {
+                // Show the error to the user in the new pane
+                write!(writer, "{err:#}").ok();
+
+                // and return a dummy pane that has exited
+                Arc::new(LocalPane::new(
+                    pane_id,
+                    terminal,
+                    Box::new(FailedProcessSpawn {}),
+                    Box::new(FailedSpawnPty {
+                        inner: Mutex::new(pair.master),
+                    }),
+                    Box::new(writer),
+                    self.domain_id,
+                    command_description,
+                ))
+            }
+        };
+        Ok(pane)
     }
 }
 
@@ -605,81 +748,34 @@ impl Domain for LocalDomain {
         command_dir: Option<String>,
     ) -> anyhow::Result<Arc<dyn Pane>> {
         let pane_id = alloc_pane_id();
-        let cmd = self
+        let (cmd, check_cwd) = self
             .build_command(command, command_dir, pane_id)
             .await
             .context("build_command")?;
-        let pair = {
-            let _busy = promise::busy::section(promise::busy::Op::ConPtyCreate, Some(pane_id), 0);
-            self.pty_system
-                .lock()
-                .openpty(crate::terminal_size_to_pty_size(size)?)?
+        let creation = PaneCreation {
+            pane_id,
+            domain_id: self.id,
+            domain_name: self.name.clone(),
+            pty_system: Arc::clone(&self.pty_system),
+            is_conpty: self.is_conpty,
+            size,
+            pty_size: crate::terminal_size_to_pty_size(size)?,
+            cmd,
+            check_cwd,
         };
-
-        let command_line = cmd
-            .as_unix_command_line()
-            .unwrap_or_else(|err| format!("error rendering command line: {:?}", err));
-        let command_description = format!(
-            "\"{}\" in domain \"{}\"",
-            if command_line.is_empty() {
-                cmd.get_shell()
-            } else {
-                command_line
-            },
-            self.name
-        );
-        let child_result = {
-            let _busy = promise::busy::section(promise::busy::Op::CreateProcess, Some(pane_id), 0);
-            pair.slave.spawn_command(cmd)
-        };
-        match &child_result {
-            Ok(child) => {
-                let pid = child.process_id();
-                crate::lifelog::note(|| format!("pane {pane_id}: shell started (pid {pid:?})"));
-            }
-            Err(err) => crate::lifelog::note(|| {
-                let err = crate::lifelog::redact(&format!("{err:#}"));
-                format!("pane {pane_id}: could not start its shell: {err}")
-            }),
-        }
-        let mut writer = WriterWrapper::new(pair.master.take_writer()?, Some(pane_id));
-
-        let mut terminal = new_terminal(size, writer.clone());
-        if self.is_conpty() {
-            terminal.enable_conpty_quirks();
-        }
-
-        let pane: Arc<dyn Pane> = match child_result {
-            Ok(child) => Arc::new(LocalPane::new(
-                pane_id,
-                terminal,
-                child,
-                pair.master,
-                Box::new(writer),
-                self.id,
-                command_description,
-            )),
-            Err(err) => {
-                // Show the error to the user in the new pane
-                write!(writer, "{err:#}").ok();
-
-                // and return a dummy pane that has exited
-                Arc::new(LocalPane::new(
-                    pane_id,
-                    terminal,
-                    Box::new(FailedProcessSpawn {}),
-                    Box::new(FailedSpawnPty {
-                        inner: Mutex::new(pair.master),
-                    }),
-                    Box::new(writer),
-                    self.id,
-                    command_description,
-                ))
-            }
+        // Beth Studio (patch 0217): on Windows this can take many seconds.
+        // Elsewhere a fork is quick and stays where it was.
+        let pane = if cfg!(windows) {
+            crate::spawner::run(move || creation.create()).await??
+        } else {
+            creation.create()?
         };
 
         let mux = Mux::get();
-        mux.add_pane(&pane)?;
+        if let Err(err) = mux.add_pane(&pane) {
+            mux.remove_pane(pane_id);
+            return Err(err);
+        }
 
         Ok(pane)
     }
@@ -748,5 +844,129 @@ impl Domain for LocalDomain {
 
     fn state(&self) -> DomainState {
         DomainState::Attached
+    }
+}
+
+#[cfg(test)]
+mod wsl_domain_tests {
+    use super::default_wsl_domain;
+
+    #[test]
+    fn only_wsl_names_are_wsl_domains_and_nothing_is_run_to_know() {
+        assert!(default_wsl_domain("local").is_none());
+        assert!(default_wsl_domain("COM3").is_none());
+        let d = default_wsl_domain("WSL:Debian").unwrap();
+        assert_eq!(d.name, "WSL:Debian");
+        assert_eq!(d.distribution.as_deref(), Some("Debian"));
+        assert_eq!(d.default_cwd, Some("~".into()));
+        assert!(d.username.is_none() && d.default_prog.is_none());
+    }
+}
+
+/// Patch 0217: a fake console that takes its time, through the same
+/// `PaneCreation` the domain uses.
+#[cfg(test)]
+mod pane_creation_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    struct SlowPtySystem {
+        wait: Duration,
+        fail: bool,
+    }
+
+    struct FakeMaster;
+    struct FakeSlave;
+
+    impl PtySystem for SlowPtySystem {
+        fn openpty(&self, _size: PtySize) -> anyhow::Result<portable_pty::PtyPair> {
+            std::thread::sleep(self.wait);
+            if self.fail {
+                bail!("no console today");
+            }
+            Ok(portable_pty::PtyPair {
+                slave: Box::new(FakeSlave),
+                master: Box::new(FakeMaster),
+            })
+        }
+    }
+
+    impl portable_pty::SlavePty for FakeSlave {
+        fn spawn_command(
+            &self,
+            _cmd: CommandBuilder,
+        ) -> anyhow::Result<Box<dyn portable_pty::Child + Send + Sync>> {
+            bail!("this shell does not start")
+        }
+    }
+
+    impl MasterPty for FakeMaster {
+        fn resize(&self, _size: PtySize) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn get_size(&self) -> anyhow::Result<PtySize> {
+            Ok(PtySize::default())
+        }
+        fn try_clone_reader(&self) -> anyhow::Result<Box<dyn std::io::Read + Send>> {
+            Ok(Box::new(std::io::empty()))
+        }
+        fn take_writer(&self) -> anyhow::Result<Box<dyn Write + Send>> {
+            Ok(Box::new(std::io::sink()))
+        }
+        #[cfg(unix)]
+        fn process_group_leader(&self) -> Option<i32> {
+            None
+        }
+        #[cfg(unix)]
+        fn as_raw_fd(&self) -> Option<std::os::fd::RawFd> {
+            None
+        }
+        #[cfg(unix)]
+        fn tty_name(&self) -> Option<PathBuf> {
+            None
+        }
+    }
+
+    fn creation(domain: &LocalDomain) -> PaneCreation {
+        PaneCreation {
+            pane_id: alloc_pane_id(),
+            domain_id: domain.id,
+            domain_name: domain.name.clone(),
+            pty_system: Arc::clone(&domain.pty_system),
+            is_conpty: domain.is_conpty,
+            size: TerminalSize::default(),
+            pty_size: PtySize::default(),
+            cmd: CommandBuilder::new("does-not-matter"),
+            check_cwd: true,
+        }
+    }
+
+    fn domain(wait_ms: u64, fail: bool) -> LocalDomain {
+        LocalDomain::with_pty_system(
+            "fake",
+            Box::new(SlowPtySystem {
+                wait: Duration::from_millis(wait_ms),
+                fail,
+            }),
+        )
+    }
+
+    // `create` does not touch the mux, so nothing here sets one.
+
+    #[test]
+    fn a_slow_console_does_not_hold_the_caller() {
+        let domain = domain(400, true);
+        assert!(!domain.is_conpty);
+        let job = creation(&domain);
+        let spawner = crate::spawner::Spawner::new();
+        let started = Instant::now();
+        let mut pending = Box::pin(spawner.run(move || job.create()));
+        assert!(smol::block_on(smol::future::poll_once(pending.as_mut())).is_none());
+        assert!(
+            started.elapsed() < Duration::from_millis(300),
+            "the caller waited for the console"
+        );
+        let err = smol::block_on(pending).unwrap().err().expect("it fails");
+        assert!(err.to_string().contains("no console today"));
     }
 }

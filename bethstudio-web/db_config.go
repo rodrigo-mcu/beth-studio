@@ -146,7 +146,11 @@ func (st *dbConnStore) loadLocked() error {
 	}
 	var f dbConnFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		return fmt.Errorf("%s inválido: %w", dbConnectionsFile, err)
+		f = dbConnFile{}
+		usable := func(b []byte) bool { return json.Unmarshal(b, new(dbConnFile)) == nil }
+		if bak, ok := recoverOrKeep(st.path(), err, usable); !ok || json.Unmarshal(bak, &f) != nil {
+			return fmt.Errorf("%s inválido: %w", dbConnectionsFile, err)
+		}
 	}
 	for _, c := range f.Connections {
 		if dbValidateConfig(&c) == nil && dbIDRe.MatchString(c.ID) {

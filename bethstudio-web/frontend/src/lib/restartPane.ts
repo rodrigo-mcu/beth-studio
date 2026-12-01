@@ -3,11 +3,11 @@
 // estava. O novo ocupa a mesma folha (mesmo lugar e tamanho). Testado em
 // tests/restartPane.test.ts (sem React, sem rede).
 
-import { spawnCwd } from "./agents.ts";
+import { SPAWN_TIMEOUT_MS, spawnCwd } from "./agents.ts";
 import { findPane, replacePane, type Layout } from "./layout.ts";
 import type { PaneInfo, SpawnedEvent } from "./types";
 
-export const RESTART_TIMEOUT_MS = 8000;
+export const RESTART_TIMEOUT_MS = SPAWN_TIMEOUT_MS;
 
 export interface RestartDeps {
   spawn: (opts: { shell_id: string; window_id?: number; cwd?: string }) => Promise<SpawnedEvent>;

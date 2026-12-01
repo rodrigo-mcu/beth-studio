@@ -164,7 +164,7 @@ func writeWSLConfigMemory(path string, gb int) error {
 		return err
 	}
 	if len(old) > 0 {
-		_ = os.WriteFile(path+".bak-studio", old, 0o644)
+		_ = writeDurable(path+".bak-studio", old)
 	}
 	return writeAtomic(path, []byte(setWSLConfigMemory(string(old), gb)))
 }

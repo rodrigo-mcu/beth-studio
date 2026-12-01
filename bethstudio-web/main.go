@@ -115,6 +115,7 @@ func main() {
 	settings.load(dataDir())
 	importWSLDistrosFile(dataDir(), settings) // migra o wsl-distros.json antigo para a tela de Configurações
 	secrets.load(dataDir())
+	configBackups.start(dataDir()) // histórico de cópias das configurações
 	// Scan themes and fonts in the background so the first menu opens fast.
 	go func() {
 		themes.get(false)

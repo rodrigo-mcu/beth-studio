@@ -65,6 +65,8 @@ type hub struct {
 	cpuLimitMsg []byte
 	ramLimitMsg   []byte
 	spawnWait     map[string]chan spawnResult
+	// spawnGivenUp: pedidos de que se desistiu e o host ainda pode atender (restore_wire.go)
+	spawnGivenUp map[string]bool
 	// initAsk: pergunta "executar o init do WSL?" aberta por distro; initSkip: init em
 	// andamento por distro, para "continuar assim mesmo" (restore_init.go)
 	initAsk  map[string]chan bool
@@ -330,7 +332,17 @@ func (h *hub) clientsLocked() []*client {
 func (h *hub) bridgeGone() {
 	h.mu.Lock()
 	h.screens = map[int][]byte{}
+	waits := h.spawnWait
+	h.spawnWait = nil
+	h.spawnGivenUp = nil // as respostas viriam por aquela ponte
 	h.mu.Unlock()
+	// quem espera um terminal não espera o prazo inteiro por uma resposta que não vem
+	for _, ch := range waits {
+		select {
+		case ch <- spawnResult{Err: "a ponte com o Beth Studio caiu enquanto o terminal abria; confira se ele aparece na lista antes de pedir outro"}:
+		default:
+		}
+	}
 }
 
 type bridgeEvent struct {
@@ -369,7 +381,14 @@ func (h *hub) fromBridge(line []byte) (ev bridgeEvent) {
 				settings.recordSpawn(sp.PaneID, sh)
 				defer h.refreshKinds(true)
 			}
-			h.notifySpawn(sp.RequestID, spawnResult{PaneID: sp.PaneID})
+			if !h.notifySpawn(sp.RequestID, spawnResult{PaneID: sp.PaneID}) && h.lateSpawn(sp.RequestID) {
+				lifeLog(fmt.Sprintf("terminal #%d abriu depois de a restauração desistir dele; fechando (nada rodou nele)", sp.PaneID))
+				eventsLog.note("studio", "RESTAURA terminal_atrasado pane=%d fechado", sp.PaneID)
+				if h.bridge != nil {
+					_ = h.bridge.write(map[string]any{"op": "kill", "pane_id": sp.PaneID})
+				}
+				return ev
+			}
 		}
 	}
 	if ev.Ev == "cleared" || (ev.Ev == "error" && strings.Contains(ev.Message, "clear_scrollback")) {
@@ -399,7 +418,7 @@ func (h *hub) fromBridge(line []byte) (ev bridgeEvent) {
 	}
 	if ev.Ev == "error" && strings.HasPrefix(ev.Message, "spawn") {
 		// "spawn <shell> (request r1): erro": quem espera pelo spawn recebe o motivo
-		if rid := spawnErrRequestID(ev.Message); rid != "" && h.notifySpawn(rid, spawnResult{Err: ev.Message}) {
+		if rid := spawnErrRequestID(ev.Message); rid != "" && (h.notifySpawn(rid, spawnResult{Err: ev.Message}) || h.lateSpawn(rid)) {
 			return ev
 		}
 	}

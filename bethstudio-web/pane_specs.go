@@ -204,7 +204,9 @@ func loadSpecs(path string) (specsFile, bool) {
 		// Ilegível (em 2026-12-01, só zeros depois de o PC travar): o arquivo é guardado
 		// à parte e a cópia .bak da última receita boa volta para o lugar. Sem ela, a
 		// gravação seguinte do Studio sobrescrevia a lista de terminais com uma vazia.
-		if bak, ok := recoverFromBackup(path, err); ok && json.Unmarshal(stripBOM(bak), &f) == nil {
+		usable := func(b []byte) bool { return json.Unmarshal(stripBOM(b), new(specsFile)) == nil }
+		f = specsFile{} // o Unmarshal que falhou pode ter preenchido uma parte
+		if bak, ok := recoverFromBackup(path, err, usable); ok && json.Unmarshal(stripBOM(bak), &f) == nil {
 			return f, true
 		}
 		// avisa uma vez por erro (a lista chega a cada 2 s)

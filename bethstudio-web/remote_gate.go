@@ -64,6 +64,10 @@ func remoteBlocked(sub, method string) bool {
 	if strings.HasPrefix(sub, "/api/vps/") {
 		return true
 	}
+	// Cópias das configurações (inclui o cofre de senhas): só no PC.
+	if sub == configBackupsRoute || strings.HasPrefix(sub, configBackupsRoute+"/") {
+		return true
+	}
 	// Exclusões do antivírus deste PC (pede UAC no PC): nunca pelo Studio remoto.
 	if strings.HasPrefix(sub, "/api/perf/") || strings.HasPrefix(sub, "/api/debug/") {
 		return true

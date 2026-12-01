@@ -52,6 +52,16 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   terminal fica em `%APPDATA%\bethstudio\pane-specs.json`; só restaura quando o host é **outro processo**,
   está vazio e a receita tem menos de 7 dias. Terminais WSL esperam a distro, o comando de
   inicialização opcional de `wsl-distros.json` (uma vez por boot da VM) e a pasta (wsl_ready.go).
+- Configurações em disco: gravação durável (`durable_write.go`) e histórico de
+  cópias em `%APPDATA%\bethstudio\backups` (`config_backups.go`: 10 últimas
+  versões por arquivo e uma por dia por 30 dias; vazio ou ilegível nunca vira
+  cópia). Arquivo ilegível vira `<arquivo>.corrupt-<data>`, a melhor cópia
+  assume e a interface mostra um aviso (`config-notices.json`). O cofre que não
+  abre nunca é sobrescrito (`secrets_store.go`). As rotas
+  `/api/config-backups*` só existem no Studio do PC e recebem o nome de uma
+  versão da lista, nunca um caminho. A cópia de `secrets.dat` é o blob cifrado;
+  na pasta extra em outro disco ele só vai no Windows (DPAPI). Uma chave apagada
+  continua, cifrada, nas cópias até elas vencerem.
 - A janela principal, ao fechar, esconde na bandeja (o ícone fica no relógio);
   **Sair da bandeja** fecha o Studio e deixa o host e os terminais rodando.
 - Fechar uma aba/visualização no web nunca encerra um terminal — só

@@ -43,6 +43,39 @@ func (h *hub) dropSpawnWait(reqID string) {
 	h.mu.Unlock()
 }
 
+// spawnPatience: quanto se espera o host abrir um terminal. Com o PC muito ocupado uma
+// abertura passou de 40 s (2026-12-01) e o host abre um de cada vez (patch 0217).
+var spawnPatience = 10 * time.Minute
+
+// giveUpSpawn desiste de um pedido já enviado. Se a resposta já chegou, devolve-a. Senão o
+// pedido fica marcado: o terminal que ele ainda abrir é fechado ao aparecer
+// (lateSpawn), porque quem pediu conta como falha e pode pedir outro igual.
+func (h *hub) giveUpSpawn(reqID string, ch chan spawnResult) (spawnResult, bool) {
+	h.mu.Lock()
+	_, waiting := h.spawnWait[reqID]
+	if waiting {
+		delete(h.spawnWait, reqID)
+		if h.spawnGivenUp == nil {
+			h.spawnGivenUp = map[string]bool{}
+		}
+		h.spawnGivenUp[reqID] = true
+	}
+	h.mu.Unlock()
+	if waiting {
+		return spawnResult{}, false
+	}
+	return <-ch, true // notifySpawn já o tirou da espera: a entrega está feita ou a caminho
+}
+
+// lateSpawn: a resposta é de um pedido de que se desistiu? (uma vez só)
+func (h *hub) lateSpawn(reqID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	late := h.spawnGivenUp[reqID]
+	delete(h.spawnGivenUp, reqID)
+	return late
+}
+
 // notifySpawn entrega o resultado a quem espera; false se ninguém espera.
 func (h *hub) notifySpawn(reqID string, r spawnResult) bool {
 	h.mu.Lock()
@@ -83,10 +116,13 @@ func (h *hub) setRestore(ev map[string]any) {
 	}
 }
 
+// restoreSeq: um só para todos os hubRestoreEnv. Cada um começava em 1, e a resposta
+// atrasada de um pedido podia ser entregue a outro com o mesmo número.
+var restoreSeq atomic.Int64
+
 // hubRestoreEnv: o restoreEnv de verdade (spawn pela bridge).
 type hubRestoreEnv struct {
-	h   *hub
-	seq atomic.Int64
+	h *hub
 
 	lastMu sync.Mutex
 	last   restoreProgress // o último progresso, para o relógio do init repetir total e feitos
@@ -117,7 +153,7 @@ func (e *hubRestoreEnv) Spawn(ctx context.Context, s paneSpec, cwd string) (int,
 	if e.h.bridge == nil {
 		return 0, errBridgeDown
 	}
-	reqID := fmt.Sprintf("rs%d", e.seq.Add(1))
+	reqID := fmt.Sprintf("rs%d", restoreSeq.Add(1))
 	var msg map[string]any
 	var shell string
 	if s.Tool != nil {
@@ -145,16 +181,27 @@ func (e *hubRestoreEnv) Spawn(ctx context.Context, s paneSpec, cwd string) (int,
 	if err := e.h.bridge.write(msg); err != nil {
 		return 0, err
 	}
-	select {
-	case r := <-ch:
+	answer := func(r spawnResult) (int, error) {
 		if r.Err != "" {
 			return 0, fmt.Errorf("%s", r.Err)
 		}
 		return r.PaneID, nil
-	case <-time.After(30 * time.Second):
-		return 0, fmt.Errorf("o host não respondeu ao pedido de abrir o terminal em 30 s")
+	}
+	giveUp := func(err error) (int, error) {
+		if r, ok := e.h.giveUpSpawn(reqID, ch); ok {
+			return answer(r)
+		}
+		return 0, err
+	}
+	t := time.NewTimer(spawnPatience)
+	defer t.Stop()
+	select {
+	case r := <-ch:
+		return answer(r)
+	case <-t.C:
+		return giveUp(fmt.Errorf("o host não respondeu ao pedido de abrir o terminal em %d s", int(spawnPatience.Seconds())))
 	case <-ctx.Done():
-		return 0, ctx.Err()
+		return giveUp(ctx.Err())
 	}
 }
 
@@ -380,7 +427,8 @@ func (h *hub) startPendingRetry() {
 			if !active {
 				return
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			// cada abertura pode demorar (spawnPatience): um prazo curto desistiria no meio
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			h.restore.holds.retryAll(ctx, h.pendingDeps())
 			cancel()
 		}

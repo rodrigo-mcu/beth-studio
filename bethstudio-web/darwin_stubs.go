@@ -30,7 +30,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -64,76 +63,24 @@ func goTrayInspect() { C.bethInspect() }
 // No Mac o processo filho não precisa da janela escondida do Windows.
 func hideChildWindow(attr **syscall.SysProcAttr) {}
 
-const secretsFile = "secrets.dat"
+// O cofre (secrets_store.go) no Mac é JSON num arquivo 0600.
+const secretsStrictKeys = false
 
-type secretStore struct {
-	mu   sync.Mutex
-	dir  string
-	keys map[string]string
+func secretsEnvSource(string) string { return "ambiente" }
+
+func secretsBlobOK(b []byte) bool {
+	_, err := secretsDecode(b)
+	return err == nil
 }
 
-var secrets = &secretStore{}
+func secretsEncode(keys map[string]string) ([]byte, error) { return json.Marshal(keys) }
 
-func (s *secretStore) load(dir string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.dir = dir
-	s.keys = map[string]string{}
-	s.reloadLocked()
-}
-
-func (s *secretStore) reloadLocked() {
-	if s.dir == "" {
-		return
+func secretsDecode(b []byte) (map[string]string, error) {
+	var keys map[string]string
+	if json.Unmarshal(b, &keys) != nil || keys == nil {
+		return nil, errors.New("conteúdo inesperado") // sem citar o conteúdo
 	}
-	b, err := os.ReadFile(filepath.Join(s.dir, secretsFile))
-	if err != nil {
-		if os.IsNotExist(err) {
-			s.keys = map[string]string{}
-		}
-		return
-	}
-	keys := map[string]string{}
-	if json.Unmarshal(b, &keys) == nil {
-		s.keys = keys
-	}
-}
-
-func (s *secretStore) saveLocked() error {
-	b, err := json.Marshal(s.keys)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(s.dir, secretsFile), b, 0o600)
-}
-
-func (s *secretStore) set(provider, key string) error {
-	key = strings.TrimSpace(key)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.reloadLocked()
-	if key == "" {
-		delete(s.keys, provider)
-	} else {
-		s.keys[provider] = key
-	}
-	return s.saveLocked()
-}
-
-func (s *secretStore) get(provider string, env []string) (string, string) {
-	s.mu.Lock()
-	s.reloadLocked()
-	k := s.keys[provider]
-	s.mu.Unlock()
-	if k != "" {
-		return k, "salva"
-	}
-	for _, e := range env {
-		if v := os.Getenv(e); v != "" {
-			return v, "ambiente"
-		}
-	}
-	return "", ""
+	return keys, nil
 }
 
 func attachParentConsole() {}

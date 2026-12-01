@@ -319,11 +319,11 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   `web-settings.json`, `pane-specs.json`, the notes, the database connections,
   queries and history, the SSH hosts and known keys, the serial profiles, the saved
   passwords, the paired phones and the agent-session notes are written to disk
-  before the swap (fsync + rename with write-through). The CPU and RAM limits,
+  before the swap (fsync + rename with write-through). The CPU and RAM limits are too (2026-12-01);
   the agent bridge (ponte), the voice catalog and the caches are still written
-  the old way and can be lost in a power cut. Only `web-settings.json` and
-  `pane-specs.json` keep the last good version in `<file>.bak`; the others
-  have no copy. When a file is unreadable after the PC freezes or loses
+  the old way and can be lost in a power cut. `web-settings.json`,
+  `pane-specs.json` and `secrets.dat` keep the last good version in
+  `<file>.bak`; the others have the history below. When a file is unreadable after the PC freezes or loses
   power (on 2026-12-01 both came back as zeros), the Studio keeps it as
   `<file>.corrupt-<date>`, uses the `.bak` copy and writes a line in
   `host-life.log`, instead of starting empty and losing the terminals and
@@ -334,6 +334,23 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   missing terminals without touching the open tabs; **Descartar** keeps the
   copy on disk. "Retomar sessões" now finds the history of WSL sessions
   again (they were all skipped as "sem conversa gravada").
+- 🟡 **Cópias das configurações** (2026-12-01, written, not yet built or tested).
+  Every real change to `web-settings.json`, `secrets.dat`, the SSH hosts, the
+  database connections and queries, the paired phones, the favorite themes,
+  `shells.json`, `pane-commands.json` and `pane-specs.json` becomes a version
+  in `%APPDATA%\bethstudio\backups`: the last 10 per file and one per day for
+  30 days (`pane-specs.json`: only the last ones), up to 64 MB. Empty, default
+  or unreadable contents never become a version, and the newest and the
+  fullest version of each file are never removed. Tabs and panes alone make at
+  most one version every 10 min. An unreadable file is replaced by the best
+  copy (`.bak` or history), and a banner says which copy was used, its date and
+  what was lost. A password vault (`secrets.dat`) that does not open is never
+  overwritten: the Studio tries its copies and otherwise refuses to save.
+  Configurações → **Cópias das configurações** lists the versions (without
+  sensitive values) and has **Restaurar…**; passwords and paired phones need a
+  second confirmation, and the open tabs and terminals stay. Optional second
+  folder on another disk (off by default), with a visible error when the disk
+  goes away. Only on the PC: not on the phone nor the remote Studio.
 - 🟢 **Restauração que continua depois de interrompida** (Atualizado 2026-11-29).
   While the Studio recreates terminals after a host crash, the recipe being
   restored is kept in `restore-pending-recipe.json` (removed when it ends)

@@ -1,6 +1,6 @@
 import type { PaneInfo, ScreenEvent, ServerEvent, SettingsEvent, ShellInfo, SocketState, SpawnedEvent, StatusEvent } from "./types";
 import { resumeNeedsReconnect, socketIsStale } from "../phone/retry";
-import { applyAgent, Pending, requestIdFromError, type AgentState } from "./agents";
+import { applyAgent, Pending, requestIdFromError, SPAWN_TIMEOUT_MS, type AgentState } from "./agents";
 import { apiBase } from "./remote";
 import type { TermDragEvent } from "./termDrop";
 import type { HostEvent } from "./hostBanner";
@@ -625,7 +625,7 @@ export class Connection {
    *  o comando `bethstudio-tool.exe --ssh|--serial <id>`; espera o `spawned`. */
   spawnTool(opts: { kind: "ssh" | "serial"; id: string; window_id?: number }): Promise<SpawnedEvent> {
     const request_id = `w${Date.now().toString(36)}${(this.reqSeq++).toString(36)}`;
-    const p = this.spawns.add(request_id, 20000);
+    const p = this.spawns.add(request_id, SPAWN_TIMEOUT_MS);
     const req: Record<string, unknown> = { op: "spawn_tool", kind: opts.kind, id: opts.id, request_id };
     if (opts.window_id !== undefined) req.window_id = opts.window_id;
     if (!this.raw(req)) this.spawns.reject(request_id, new Error("sem conexão"));
@@ -635,7 +635,7 @@ export class Connection {
   /** Cria um terminal no host (ponte patch 0176) e espera o `spawned`. */
   spawn(opts: { shell_id: string; window_id?: number; cwd?: string }): Promise<SpawnedEvent> {
     const request_id = `w${Date.now().toString(36)}${(this.reqSeq++).toString(36)}`;
-    const p = this.spawns.add(request_id, 20000);
+    const p = this.spawns.add(request_id, SPAWN_TIMEOUT_MS);
     const req: Record<string, unknown> = { op: "spawn", shell_id: opts.shell_id, request_id };
     if (opts.window_id !== undefined) req.window_id = opts.window_id;
     if (opts.cwd) req.cwd = opts.cwd;

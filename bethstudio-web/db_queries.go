@@ -70,7 +70,11 @@ func (st *dbQueryStore) loadLocked() error {
 	}
 	var f dbQueryFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		return err
+		f = dbQueryFile{}
+		usable := func(b []byte) bool { return json.Unmarshal(b, new(dbQueryFile)) == nil }
+		if bak, ok := recoverOrKeep(st.path(), err, usable); !ok || json.Unmarshal(bak, &f) != nil {
+			return err
+		}
 	}
 	st.saved = f.Saved
 	st.ok = true

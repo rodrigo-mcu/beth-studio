@@ -114,6 +114,10 @@ export function requestIdFromError(message: string): string | null {
 }
 
 /** Pedidos com resposta assincrona, correlacionados por id. */
+// Com o PC muito ocupado o host já levou mais de 40 s para abrir um terminal (2026-12-01) e
+// abre um de cada vez. Desistir antes fazia a pessoa pedir de novo e ficar com dois.
+export const SPAWN_TIMEOUT_MS = 120_000;
+
 export class Pending<T> {
   private map = new Map<string, { resolve: (v: T) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 

@@ -9,21 +9,16 @@ package main
 //
 // As chaves tambem podem vir das variaveis de ambiente de cada provedor
 // (DEEPINFRA_TOKEN/DEEPINFRA_API_KEY, OPENAI_API_KEY, ...); a chave salva
-// aqui tem prioridade.
+// aqui tem prioridade. O cofre em si (ler, gravar, recuperar) é secrets_store.go.
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
-	"strings"
-	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
-
-const secretsFile = "secrets.dat"
 
 var secretsEntropy = []byte("bethstudio-web/secrets/v1")
 
@@ -56,90 +51,35 @@ func dpapiUnprotect(enc []byte) ([]byte, error) {
 	return append([]byte(nil), unsafe.Slice(out.Data, out.Size)...), nil
 }
 
-type secretStore struct {
-	mu   sync.Mutex
-	dir  string
-	keys map[string]string // provider id -> chave
+// secretsStrictKeys: chave sem quebra de linha e com tamanho limitado.
+const secretsStrictKeys = true
+
+func secretsEnvSource(name string) string { return "env:" + name }
+
+// dpapiMagic: todo blob da DPAPI começa com a versão 1 e o GUID do provedor.
+var dpapiMagic = []byte{1, 0, 0, 0, 0xD0, 0x8C, 0x9D, 0xDF, 0x01, 0x15, 0xD1, 0x11, 0x8C, 0x7A, 0x00, 0xC0, 0x4F, 0xC2, 0x97, 0xEB}
+
+// secretsBlobOK: parece um cofre (sem decifrar). Só zeros ou cortado não parece.
+func secretsBlobOK(b []byte) bool {
+	return len(b) > len(dpapiMagic)+32 && bytes.HasPrefix(b, dpapiMagic)
 }
 
-var secrets = &secretStore{}
-
-func (s *secretStore) load(dir string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.dir = dir
-	s.keys = map[string]string{}
-	s.reloadLocked()
-}
-
-// reloadLocked relê secrets.dat. O Studio e a janela do banco são processos
-// diferentes e os dois gravam o arquivo inteiro; sem reler, um apaga a chave
-// que o outro acabou de salvar. Se a leitura falhar, fica o que já está na
-// memória.
-func (s *secretStore) reloadLocked() {
-	if s.dir == "" {
-		return
-	}
-	enc, err := os.ReadFile(filepath.Join(s.dir, secretsFile))
+func secretsEncode(keys map[string]string) ([]byte, error) {
+	b, err := json.Marshal(keys)
 	if err != nil {
-		if os.IsNotExist(err) {
-			s.keys = map[string]string{}
-		}
-		return
+		return nil, err
 	}
+	return dpapiProtect(b)
+}
+
+func secretsDecode(enc []byte) (map[string]string, error) {
 	plain, err := dpapiUnprotect(enc)
 	if err != nil {
-		return
+		return nil, err
 	}
-	keys := map[string]string{}
-	if json.Unmarshal(plain, &keys) != nil {
-		return
+	var keys map[string]string
+	if json.Unmarshal(plain, &keys) != nil || keys == nil {
+		return nil, errors.New("conteúdo inesperado") // sem citar o conteúdo
 	}
-	s.keys = keys
-}
-
-func (s *secretStore) saveLocked() error {
-	b, err := json.Marshal(s.keys)
-	if err != nil {
-		return err
-	}
-	enc, err := dpapiProtect(b)
-	if err != nil {
-		return err
-	}
-	return writeAtomic(filepath.Join(s.dir, secretsFile), enc)
-}
-
-// set grava (ou apaga, com chave vazia) a chave de um provedor.
-func (s *secretStore) set(provider, key string) error {
-	key = strings.TrimSpace(key)
-	if len(key) > 4096 || strings.ContainsAny(key, "\r\n\x00") {
-		return errors.New("chave inválida")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.reloadLocked()
-	if key == "" {
-		delete(s.keys, provider)
-	} else {
-		s.keys[provider] = key
-	}
-	return s.saveLocked()
-}
-
-// get: chave salva; senao a primeira variavel de ambiente definida.
-func (s *secretStore) get(provider string, env []string) (key, source string) {
-	s.mu.Lock()
-	s.reloadLocked()
-	k := s.keys[provider]
-	s.mu.Unlock()
-	if k != "" {
-		return k, "salva"
-	}
-	for _, e := range env {
-		if v := strings.TrimSpace(os.Getenv(e)); v != "" {
-			return v, "env:" + e
-		}
-	}
-	return "", ""
+	return keys, nil
 }

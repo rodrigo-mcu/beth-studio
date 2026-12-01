@@ -18,6 +18,7 @@ import { sessionNameSuggestions } from "@/lib/tabSessionName";
 import { buildStudioActions } from "@/components/StudioActions";
 import { SysMeter } from "@/components/SysMeter";
 import { HostBanner } from "@/components/HostBanner";
+import { ConfigNoticeBanner } from "@/components/ConfigNoticeBanner";
 import { hostBanner } from "@/lib/hostBanner";
 import { RestoreBanner } from "@/components/RestoreBanner";
 import { createLayoutSaver } from "@/lib/layoutSave";
@@ -1696,6 +1697,7 @@ export function App() {
               tabSessionNames={readOnly ? undefined : tabSessionNames}
             />
           )}
+          <ConfigNoticeBanner conn={conn} onOpen={() => openSettings("copias")} />
           {!restoreDismissed && restoreInfo && <RestoreBanner conn={conn} info={restoreInfo} onDismiss={() => setRestoreDismissed(true)} onShowPane={(p) => act?.open(p)} />}
           {snap.resumeOffers.length > 0 && <ResumeBanner conn={conn} offers={snap.resumeOffers} nameOf={(id) => storedName(id) || undefined} />}
           <div className={cn("bt-stage flex min-h-0 flex-1", (filesOpen || filesKeep || rightOverlay) && "bt-stage-files")}>
@@ -1966,7 +1968,6 @@ export function App() {
                   start: () => conn.spawnTool({ kind, id, window_id: info.window_id }),
                   getLayout,
                   commit,
-                  timeoutMs: 20000,
                   untilListed,
                 },
                 info,

@@ -164,7 +164,16 @@ func (a *phoneAuth) loadDevices() {
 	var df devicesFile
 	migrated := false
 	if b, err := os.ReadFile(filepath.Join(dir, phoneDevicesFile)); err == nil {
-		_ = json.Unmarshal(b, &df)
+		if json.Unmarshal(b, &df) != nil {
+			// Não usa cópia sozinho: traria de volta um aparelho já revogado. Os celulares
+			// entram de novo, e a pessoa pode restaurar uma cópia em Configurações.
+			df = devicesFile{}
+			p := filepath.Join(dir, phoneDevicesFile)
+			bad := corruptName(p)
+			_ = os.Rename(p, bad)
+			lifeLog(phoneDevicesFile + " ilegível; guardado como " + filepath.Base(bad))
+			addConfigNotice(dir, phoneDevicesFile, phoneDevicesFile+" estava ilegível: os celulares precisam entrar de novo. O arquivo ficou guardado como "+filepath.Base(bad)+". Para voltar a lista, restaure uma cópia em Configurações → Cópias das configurações.")
+		}
 	} else if b, err := os.ReadFile(filepath.Join(dir, phoneLegacyFile)); err == nil {
 		var old struct {
 			Tokens map[string]time.Time `json:"tokens"`

@@ -108,10 +108,20 @@ func sshLoadDocLocked() (sshHostsDoc, error) {
 		}
 		return doc, err
 	}
+	usable := func(b []byte) bool { return json.Unmarshal(b, new(sshHostsDoc)) == nil }
 	if len(strings.TrimSpace(string(b))) == 0 {
-		return sshHostsDoc{Version: 1}, nil
+		if len(recoverCandidates(sshHostsPath(), usable)) == 0 {
+			return sshHostsDoc{Version: 1}, nil
+		}
+		b = nil // ficou vazio numa queda de energia: usa a cópia, abaixo
 	}
 	if err := json.Unmarshal(b, &doc); err != nil {
+		if bak, ok := recoverOrKeep(sshHostsPath(), err, usable); ok {
+			doc = sshHostsDoc{}
+			if json.Unmarshal(bak, &doc) == nil {
+				return doc, nil
+			}
+		}
 		return doc, fmt.Errorf("%s ilegível: %v", sshHostsFile, err)
 	}
 	return doc, nil

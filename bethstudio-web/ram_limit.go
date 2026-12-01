@@ -72,11 +72,7 @@ func (l *ramLimiter) saveLocked() {
 		return
 	}
 	b, _ := json.MarshalIndent(l.st, "", "  ")
-	_ = os.MkdirAll(filepath.Dir(l.file), 0o755)
-	tmp := l.file + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, l.file)
-	}
+	_ = writeDurable(l.file, b)
 }
 
 func ramBytesFor(percent int, total uint64) uint64 {

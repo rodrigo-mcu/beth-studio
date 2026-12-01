@@ -598,8 +598,35 @@ fn emit_error(message: &str) {
     emit(&Event::Error { message });
 }
 
+/// How an opened terminal, or one that could not be opened, is told to the
+/// front end. `what` starts the error text; the Studio reads the request id
+/// after it.
+fn report_spawn(what: &str, request_id: &str, result: anyhow::Result<codec::SpawnResponse>) {
+    match result {
+        Ok(spawned) => emit(&Event::Spawned {
+            request_id,
+            pane_id: spawned.pane_id,
+            tab_id: spawned.tab_id,
+            window_id: spawned.window_id,
+        }),
+        Err(err) => emit_error(&format!("{what} (request {request_id}): {err:#}")),
+    }
+}
+
 impl Bridge {
     pub async fn run(self, client: Client) -> anyhow::Result<()> {
+        // Patch 0217: requests that may take long run beside the loop, on the
+        // same thread.
+        let executor = std::rc::Rc::new(smol::LocalExecutor::new());
+        let for_loop = std::rc::Rc::clone(&executor);
+        executor.run(self.run_loop(client, for_loop)).await
+    }
+
+    async fn run_loop(
+        self,
+        client: Client,
+        executor: std::rc::Rc<smol::LocalExecutor<'static>>,
+    ) -> anyhow::Result<()> {
         let _ = wezterm_client::client::BETHSTUDIO_UNILATERAL.set(on_unilateral);
         let alerts = alert_channel().1.clone();
         // Panes with an agent waiting: reason + detail, re-sent on `list`.
@@ -650,6 +677,8 @@ impl Bridge {
         let mut echo = EchoMeter::default();
         // pane -> (host tab, panes in that tab), from the last list.
         let mut tab_of: HashMap<PaneId, (mux::tab::TabId, usize)> = HashMap::new();
+
+        let (opened_tx, opened_rx) = smol::channel::unbounded::<()>();
 
         loop {
             let poll = if echo.pending.is_empty() { POLL } else { POLL_ECHO };
@@ -724,23 +753,24 @@ impl Bridge {
                             window_id,
                             request_id,
                         }) => {
-                            let request_id = request_id.unwrap_or_default();
-                            let _busy = busy::async_section(Op::Spawn, None, 0);
-                            match spawn_tool(&client, &kind, &id, window_id).await {
-                                Ok(spawned) => {
-                                    emit(&Event::Spawned {
-                                        request_id: &request_id,
-                                        pane_id: spawned.pane_id,
-                                        tab_id: spawned.tab_id,
-                                        window_id: spawned.window_id,
-                                    });
-                                    last_list = None;
-                                    list_due = std::time::Instant::now();
-                                }
-                                Err(err) => emit_error(&format!(
-                                    "spawn_tool {kind} (request {request_id}): {err:#}"
-                                )),
-                            }
+                            // Patch 0217: opening may take many seconds; the
+                            // keys of the other panes do not wait for it.
+                            let client = client.clone();
+                            let opened = opened_tx.clone();
+                            executor
+                                .spawn(async move {
+                                    let result = {
+                                        let _busy = busy::async_section(Op::Spawn, None, 0);
+                                        spawn_tool(&client, &kind, &id, window_id).await
+                                    };
+                                    report_spawn(
+                                        &format!("spawn_tool {kind}"),
+                                        &request_id.unwrap_or_default(),
+                                        result,
+                                    );
+                                    let _ = opened.try_send(());
+                                })
+                                .detach();
                         }
                         Ok(Request::Spawn {
                             shell_id,
@@ -749,24 +779,23 @@ impl Bridge {
                             distro,
                             request_id,
                         }) => {
-                            let request_id = request_id.unwrap_or_default();
-                            let _busy = busy::async_section(Op::Spawn, None, 0);
-                            match spawn_shell(&client, &shell_id, window_id, cwd, distro).await {
-                                Ok(spawned) => {
-                                    emit(&Event::Spawned {
-                                        request_id: &request_id,
-                                        pane_id: spawned.pane_id,
-                                        tab_id: spawned.tab_id,
-                                        window_id: spawned.window_id,
-                                    });
-                                    // Show it in the next list right away.
-                                    last_list = None;
-                                    list_due = std::time::Instant::now();
-                                }
-                                Err(err) => emit_error(&format!(
-                                    "spawn {shell_id} (request {request_id}): {err:#}"
-                                )),
-                            }
+                            let client = client.clone();
+                            let opened = opened_tx.clone();
+                            executor
+                                .spawn(async move {
+                                    let result = {
+                                        let _busy = busy::async_section(Op::Spawn, None, 0);
+                                        spawn_shell(&client, &shell_id, window_id, cwd, distro)
+                                            .await
+                                    };
+                                    report_spawn(
+                                        &format!("spawn {shell_id}"),
+                                        &request_id.unwrap_or_default(),
+                                        result,
+                                    );
+                                    let _ = opened.try_send(());
+                                })
+                                .detach();
                         }
                         Ok(Request::Separate { pane_id }) => {
                             match tab_of.get(&pane_id) {
@@ -1007,6 +1036,12 @@ impl Bridge {
                 }
                 // poll tick
                 None => {}
+            }
+
+            // Patch 0217: a terminal was opened (or not): show it right away.
+            while opened_rx.try_recv().is_ok() {
+                last_list = None;
+                list_due = std::time::Instant::now();
             }
 
             while let Ok((pane_id, text)) = clipboard_channel().1.try_recv() {

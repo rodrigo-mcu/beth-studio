@@ -304,21 +304,21 @@ func claudeHookApply(path, action string, spec claudeHookSpec) (on bool, msg str
 	if len(raw) > 0 {
 		bak := path + ".beth-ponte.bak"
 		if _, serr := os.Stat(bak); os.IsNotExist(serr) { // guarda o original uma vez só
-			if werr := os.WriteFile(bak, raw, 0o600); werr != nil {
+			if werr := os.WriteFile(bak, raw, 0o600); werr != nil { // só o original, uma vez
 				return false, "", fmt.Errorf("não consegui guardar a cópia de segurança: %w", werr)
 			}
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, "", err
-	}
-	tmp := path + ".beth-ponte.tmp"
-	if err := os.WriteFile(tmp, out, 0o600); err != nil {
-		return false, "", err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return false, "", err
+	// durável; se o disco não aceita (pasta do WSL pela rede), do jeito simples
+	if err := writeDurablePerm(path, out, 0o600); err != nil {
+		tmp := path + ".beth-ponte.tmp"
+		if err := os.WriteFile(tmp, out, 0o600); err != nil {
+			return false, "", err
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			_ = os.Remove(tmp)
+			return false, "", err
+		}
 	}
 	if action == "add" {
 		return true, "Ligado. Vale para sessões do Claude abertas a partir de agora.", nil

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  Archive,
   ArrowDown,
   ArrowUp,
   Cable,
@@ -45,6 +46,7 @@ import { UpdateSection } from "./UpdateSection";
 import { PerformanceSection } from "./PerformanceSection";
 import { AntivirusSection } from "./AntivirusSection";
 import { TempCleanSection } from "./TempCleanSection";
+import { BackupsSection } from "./BackupsSection";
 import { PonteSection } from "./PonteSection";
 import { LaunchersSection } from "./LaunchersSection";
 import { AgentResumeSection } from "./AgentResumeSection";
@@ -78,6 +80,7 @@ export type SettingsSection =
   | "banco"
   | "uso"
   | "barra"
+  | "copias"
   | "sobre";
 
 interface SidebarPrefs {
@@ -145,7 +148,10 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Sobre",
-    items: [{ id: "sobre", label: "Sobre", icon: <Info size={14} /> }],
+    items: [
+      { id: "copias", label: "Cópias das configurações", icon: <Archive size={14} /> },
+      { id: "sobre", label: "Sobre", icon: <Info size={14} /> },
+    ],
   },
 ];
 
@@ -163,6 +169,7 @@ const PAGE_TITLE: Record<SettingsSection, { title: string; subtitle?: string }> 
   banco: { title: "Banco de dados", subtitle: "Assistente e opções das conexões." },
   uso: { title: "Uso e custos", subtitle: "Histórico e gasto das chamadas de IA." },
   barra: { title: "Barra lateral", subtitle: "Visão, filtros e ordem dos tipos de terminal." },
+  copias: { title: "Cópias das configurações", subtitle: "Versões guardadas, para voltar atrás depois de uma perda." },
   sobre: { title: "Sobre", subtitle: "Versão, atualizações e pastas deste Studio." },
 };
 
@@ -325,6 +332,14 @@ export function SettingsDialog(p: Props) {
               ) : (
                 <SettingsPage title={page.title} subtitle={page.subtitle}>
                   <TempCleanSection conn={p.conn} onMessage={p.onMessage} />
+                </SettingsPage>
+              ))}
+            {sec === "copias" &&
+              (isRemote() ? (
+                remoteOnly("As cópias das configurações ficam só no Studio do PC.")
+              ) : (
+                <SettingsPage title={page.title} subtitle={page.subtitle}>
+                  <BackupsSection conn={p.conn} onMessage={p.onMessage} />
                 </SettingsPage>
               ))}
             {sec === "banco" && (

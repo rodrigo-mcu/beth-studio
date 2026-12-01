@@ -103,6 +103,9 @@ type webSettings struct {
 	Shortcuts map[string]string `json:"shortcuts,omitempty"`
 	// Pré-visualizar imagem antes de colar no terminal (nil = ligado).
 	PasteImagePreview *bool `json:"paste_image_preview,omitempty"`
+	// Pasta em outro disco para uma segunda cópia das configurações
+	// (config_backups.go). Vazio = desligado, o padrão.
+	BackupDir string `json:"backup_dir,omitempty"`
 }
 
 type SidebarPrefs struct {
@@ -205,18 +208,26 @@ func (st *settingsStore) load(dir string) {
 	st.s = webSettings{Version: 2, Panes: map[string]*PaneAppearance{}}
 	p := filepath.Join(dir, webSettingsFile)
 	b, err := os.ReadFile(p)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			log.Printf("settings: lendo %s: %v", p, err)
-			noteFileError("leitura", p, err)
-		}
+	for i := 0; i < 5 && err != nil && !errors.Is(err, os.ErrNotExist); i++ {
+		time.Sleep(100 * time.Millisecond) // preso por outro programa (antivírus, backup)
+		b, err = os.ReadFile(p)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		noteMissingConfig(p)
 		return
 	}
 	var s webSettings
-	if err := json.Unmarshal(stripBOM(b), &s); err != nil {
-		// arquivo estragado (em 2026-12-01, só zeros depois de o PC travar): a cópia .bak
-		// da última versão boa vale mais que começar do zero
-		bak, ok := recoverFromBackup(p, err)
+	if err != nil {
+		log.Printf("settings: lendo %s: %v", p, err)
+		noteFileError("leitura", p, err)
+	} else {
+		err = json.Unmarshal(stripBOM(b), &s)
+	}
+	if err != nil {
+		// arquivo estragado (em 2026-12-01, só zeros depois de o PC travar): uma cópia da
+		// última versão boa (.bak ou histórico) vale mais que começar do zero
+		usable := func(b []byte) bool { return json.Unmarshal(stripBOM(b), new(webSettings)) == nil }
+		bak, ok := recoverFromBackup(p, err, usable)
 		s = webSettings{}
 		if !ok || json.Unmarshal(stripBOM(bak), &s) != nil {
 			log.Printf("settings: %s inválido (%v); começando vazio", p, err)
@@ -228,6 +239,7 @@ func (st *settingsStore) load(dir string) {
 	}
 	s.Version = 2
 	st.s = s
+	configBackups.setMirror(s.BackupDir)
 	st.stamp = fileStamp(p)
 	eventsLog.note("studio", "RESTAURA leu arquivo=%s estado=valido aparencias=%d bytes=%d", webSettingsFile, len(s.Panes), len(b))
 	log.Printf("settings: carregado %s (%d panes, %d fontes favoritas)", p, len(s.Panes), len(s.FontFavorites))
@@ -262,6 +274,7 @@ func (st *settingsStore) reloadLocked() {
 	}
 	s.Version = 2
 	st.s = s
+	configBackups.setMirror(s.BackupDir)
 	st.stamp = fileStamp(filepath.Join(st.dir, webSettingsFile))
 }
 
@@ -310,6 +323,7 @@ func (st *settingsStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
+	configBackups.setMirror(st.s.BackupDir)
 	// a versão anterior (boa) fica em web-settings.json.bak
 	if err := writeDurableWithBackup(filepath.Join(st.dir, webSettingsFile), b); err != nil {
 		log.Printf("settings: gravar: %v", err)

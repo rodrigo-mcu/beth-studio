@@ -361,11 +361,13 @@ pub fn log_pane_changes(mux: &mux::Mux) {
         match n {
             mux::MuxNotification::PaneAdded(id) => {
                 let count = PANES.fetch_add(1, Ordering::SeqCst) + 1;
-                note_life(&format!("pane {id} opened (panes={count})"));
+                // Patch 0217: queued. `note_life` waits for the disk (fsync),
+                // and this runs on the main thread.
+                mux::lifelog::note(|| format!("pane {id} opened (panes={count})"));
             }
             mux::MuxNotification::PaneRemoved(id) => {
                 let count = PANES.fetch_sub(1, Ordering::SeqCst).saturating_sub(1);
-                note_life(&format!("pane {id} closed (panes={count})"));
+                mux::lifelog::note(|| format!("pane {id} closed (panes={count})"));
             }
             _ => {}
         }

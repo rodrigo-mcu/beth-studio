@@ -45,6 +45,7 @@ mod pty_input_tests;
 pub mod pane;
 pub mod proctree;
 pub mod renderable;
+mod spawner;
 pub mod ssh;
 pub mod ssh_agent;
 pub mod tab;
