@@ -286,6 +286,35 @@ export function normalizeUIMode(m: string | undefined): UIMode {
   return "dark";
 }
 
+type UIThemePrefs = { mode?: string; theme_id?: string; term_theme?: string | null } | null | undefined;
+type ThemePrefs = { default?: { theme?: string }; ui_theme?: UIThemePrefs } | null | undefined;
+
+/** Tema guardado ao desligar "Aplicar também aos terminais" ("" = fabrica); null = opcao ligada. */
+export function keptTermTheme(ui: UIThemePrefs): string | null {
+  return ui?.term_theme?.trim() ?? null;
+}
+
+export interface GeneralTermTheme {
+  id: string; // "" = fabrica
+  /** default = "Tema padrão"; kept = guardado (opcao desligada); follow = acompanha a interface */
+  source: "default" | "kept" | "follow";
+}
+
+/** Tema dos terminais sem tema proprio: "Tema padrão" > guardado > acompanhar a interface. */
+export function generalTermTheme(s: ThemePrefs): GeneralTermTheme {
+  if (s?.default?.theme) return { id: s.default.theme, source: "default" };
+  return { id: studioTermTheme(s?.ui_theme), source: keptTermTheme(s?.ui_theme) === null ? "follow" : "kept" };
+}
+
+/**
+ * Tema que a interface usa em "Seguir o tema dos terminais": o "Tema padrão"
+ * ou o guardado ("" = Escuro). Nunca o tema que acompanha a interface, senao
+ * um seguiria o outro.
+ */
+export function followedTermTheme(s: ThemePrefs): string {
+  return s?.default?.theme || keptTermTheme(s?.ui_theme) || "";
+}
+
 /** Tema claro dos terminais quando a interface esta' em "Claro" (built-in da GUI). */
 export const STUDIO_LIGHT_TERM_THEME = "vscode_light";
 
@@ -293,10 +322,13 @@ export const STUDIO_LIGHT_TERM_THEME = "vscode_light";
  * Tema que um terminal sem tema proprio (e sem "Tema padrao dos terminais")
  * usa para acompanhar o Beth Studio: o tema escolhido na interface, o claro
  * no modo Claro e o de fabrica ("") nos escuros. "follow" ja' e' a interface
- * seguindo os terminais, entao nao acrescenta nada. Espelho de
- * studioTermTheme em pane_palette.go.
+ * seguindo os terminais, entao nao acrescenta nada. Com "Aplicar também aos
+ * terminais" desligada vale o tema guardado, seja qual for o da interface.
+ * Espelho de studioTermTheme em pane_palette.go.
  */
-export function studioTermTheme(ui: { mode?: string; theme_id?: string } | null | undefined): string {
+export function studioTermTheme(ui: UIThemePrefs): string {
+  const kept = keptTermTheme(ui);
+  if (kept !== null) return kept;
   const mode = normalizeUIMode(ui?.mode);
   if (mode === "theme") return ui?.theme_id?.trim() ?? "";
   if (mode === "light") return STUDIO_LIGHT_TERM_THEME;

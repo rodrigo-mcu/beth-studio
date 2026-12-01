@@ -996,6 +996,16 @@ ends the shell together with everything it started (patch 0203).
   of an old terminal from a previous host with the same number, and a
   chosen theme no longer reverts to dark when another Beth Studio process
   saves settings at the same time (updated 2026-09-27).
+- 🟢 **Tema do Beth Studio separado do tema dos terminais** (2026-12-01).
+  Configurações > Aparência > Tema da interface > **Aplicar também aos
+  terminais**, on by default (terminals follow the interface, as before).
+  Turn it off to change only the Studio: the terminals keep the theme they
+  had at that moment, whatever interface theme you pick, in every window.
+  A theme picked in a terminal and the terminal default theme still win.
+  Turning it on makes the terminals follow the interface again. It does not
+  apply to **Seguir o tema dos terminais** (there the interface follows the
+  terminals). The line **Terminais usam agora** shows the theme in use and
+  jumps to **Terminais em geral**. The phone keeps its own theme.
 - 🟢 **Grok Build** and **Codex** sign in with a code on Provedores de IA.
   Beth Studio shows the code, with a button to copy it, and opens the
   authorization page in the browser. The token stays encrypted on this

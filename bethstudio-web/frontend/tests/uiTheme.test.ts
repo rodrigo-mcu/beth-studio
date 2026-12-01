@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { contrast, deriveUI, ensureContrast, MIN_CONTRAST, normalizeUIMode, over, STUDIO_LIGHT_TERM_THEME, studioTermTheme, VSCODE_DARK, withVisibleCursor, type ThemeLike, type UIColors } from "../src/lib/uiTheme.ts";
+import { contrast, deriveUI, ensureContrast, followedTermTheme, generalTermTheme, keptTermTheme, MIN_CONTRAST, normalizeUIMode, over, STUDIO_LIGHT_TERM_THEME, studioTermTheme, VSCODE_DARK, withVisibleCursor, type ThemeLike, type UIColors } from "../src/lib/uiTheme.ts";
 import type { XtermColors } from "../src/lib/types.ts";
 
 const ansi = {
@@ -117,6 +117,34 @@ test("terminal novo segue o tema do Beth Studio", () => {
   assert.equal(studioTermTheme({ mode: "follow" }), "");
   assert.equal(studioTermTheme({ mode: "light" }), STUDIO_LIGHT_TERM_THEME);
   assert.equal(studioTermTheme({ mode: "theme", theme_id: "apple-system-colors-light" }), "apple-system-colors-light");
+});
+
+test("Aplicar também aos terminais: ligada é o padrão (sem o campo)", () => {
+  assert.equal(keptTermTheme(undefined), null);
+  assert.equal(keptTermTheme({ mode: "light" }), null);
+  assert.equal(keptTermTheme({ mode: "light", term_theme: null }), null);
+  assert.deepEqual(generalTermTheme(null), { id: "", source: "follow" });
+  assert.deepEqual(generalTermTheme({ ui_theme: { mode: "light" } }), { id: STUDIO_LIGHT_TERM_THEME, source: "follow" });
+});
+
+test("Aplicar também aos terminais desligada: nenhum tema da interface muda os terminais", () => {
+  for (const kept of ["", STUDIO_LIGHT_TERM_THEME, "dracula"])
+    for (const ui of [{ mode: "dark" }, { mode: "light" }, { mode: "navy" }, { mode: "follow" }, { mode: "theme", theme_id: "x" }]) {
+      assert.equal(studioTermTheme({ ...ui, term_theme: kept }), kept, `${ui.mode} ${kept}`);
+      assert.deepEqual(generalTermTheme({ default: {}, ui_theme: { ...ui, term_theme: kept } }), { id: kept, source: "kept" });
+    }
+  // "Tema padrão" ganha do guardado
+  assert.deepEqual(generalTermTheme({ default: { theme: "p" }, ui_theme: { mode: "dark", term_theme: "k" } }), { id: "p", source: "default" });
+});
+
+test("Seguir o tema dos terminais nunca entra em ciclo", () => {
+  // ligada: só o "Tema padrão"; o tema que acompanha a interface não volta para ela
+  assert.equal(followedTermTheme({ ui_theme: { mode: "follow" } }), "");
+  assert.equal(followedTermTheme({ ui_theme: { mode: "light" } }), "");
+  assert.equal(followedTermTheme({ default: { theme: "p" }, ui_theme: { mode: "follow", term_theme: "k" } }), "p");
+  // desligada: o tema guardado, fixo
+  assert.equal(followedTermTheme({ ui_theme: { mode: "follow", term_theme: "k" } }), "k");
+  assert.equal(followedTermTheme({ ui_theme: { mode: "follow", term_theme: "" } }), "");
 });
 
 test("cursor do terminal: sem contraste com o fundo vira legível; com contraste não muda", () => {
