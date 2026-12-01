@@ -1102,34 +1102,130 @@ impl wezterm_term::DeviceControlHandler for LocalPaneDCSHandler {
 
 struct LocalPaneNotifHandler {
     pane_id: PaneId,
+    /// Beth Studio (patch 0216): alerts waiting for the main thread. Not empty
+    /// means a task is on its way to take them.
+    waiting: Arc<Mutex<Vec<Alert>>>,
+}
+
+impl LocalPaneNotifHandler {
+    fn new(pane_id: PaneId) -> Self {
+        Self {
+            pane_id,
+            waiting: Arc::default(),
+        }
+    }
+}
+
+/// Beth Studio (patch 0216): add `alert` to the ones not delivered yet. Of the
+/// kinds that only say what the state is now, a newer one replaces the older;
+/// the others (toasts, user variables) are all kept, except that the same one
+/// twice in a row, like the bells of a binary file, is one.
+pub fn merge_alert(list: &mut Vec<Alert>, alert: Alert) {
+    use std::mem::discriminant;
+    let latest_wins = matches!(
+        alert,
+        Alert::CurrentWorkingDirectoryChanged
+            | Alert::IconTitleChanged(_)
+            | Alert::WindowTitleChanged(_)
+            | Alert::TabTitleChanged(_)
+            | Alert::PaletteChanged
+            | Alert::OutputSinceFocusLost
+            | Alert::Progress(_)
+    );
+    if latest_wins {
+        list.retain(|a| discriminant(a) != discriminant(&alert));
+    } else if list.last() == Some(&alert) {
+        return;
+    }
+    list.push(alert);
 }
 
 impl AlertHandler for LocalPaneNotifHandler {
     fn alert(&mut self, alert: Alert) {
         let pane_id = self.pane_id;
-        promise::spawn::spawn_into_main_thread(async move {
-            let mux = Mux::get();
-            match &alert {
-                Alert::WindowTitleChanged(title) => {
-                    if let Some((_domain, window_id, _tab_id)) = mux.resolve_pane_id(pane_id) {
-                        if let Some(mut window) = mux.get_window_mut(window_id) {
-                            window.set_title(title);
-                        }
-                    }
-                }
-                Alert::TabTitleChanged(title) => {
-                    if let Some((_domain, _window_id, tab_id)) = mux.resolve_pane_id(pane_id) {
-                        if let Some(tab) = mux.get_tab(tab_id) {
-                            tab.set_title(title.as_deref().unwrap_or(""));
-                        }
-                    }
-                }
-                _ => {}
+        {
+            let mut waiting = self.waiting.lock();
+            let task_on_its_way = !waiting.is_empty();
+            merge_alert(&mut waiting, alert);
+            if task_on_its_way {
+                return;
             }
-
-            mux.notify(MuxNotification::Alert { pane_id, alert });
+        }
+        let waiting = Arc::clone(&self.waiting);
+        promise::spawn::spawn_into_main_thread(async move {
+            let alerts = std::mem::take(&mut *waiting.lock());
+            for alert in alerts {
+                deliver_alert(pane_id, alert);
+            }
         })
         .detach();
+    }
+}
+
+fn deliver_alert(pane_id: PaneId, alert: Alert) {
+    let mux = Mux::get();
+    match &alert {
+        Alert::WindowTitleChanged(title) => {
+            if let Some((_domain, window_id, _tab_id)) = mux.resolve_pane_id(pane_id) {
+                if let Some(mut window) = mux.get_window_mut(window_id) {
+                    window.set_title(title);
+                }
+            }
+        }
+        Alert::TabTitleChanged(title) => {
+            if let Some((_domain, _window_id, tab_id)) = mux.resolve_pane_id(pane_id) {
+                if let Some(tab) = mux.get_tab(tab_id) {
+                    tab.set_title(title.as_deref().unwrap_or(""));
+                }
+            }
+        }
+        _ => {}
+    }
+
+    mux.notify(MuxNotification::Alert { pane_id, alert });
+}
+
+#[cfg(test)]
+mod merge_alert_tests {
+    use super::*;
+
+    #[test]
+    fn a_flood_of_titles_is_the_last_one_and_events_are_kept() {
+        let mut list = vec![];
+        let toast = |body: &str| Alert::ToastNotification {
+            title: None,
+            body: body.into(),
+            focus: false,
+        };
+        let var = |value: &str| Alert::SetUserVar {
+            name: "x_status".into(),
+            value: value.into(),
+        };
+        for i in 0..50_000 {
+            merge_alert(&mut list, Alert::WindowTitleChanged(format!("t{i}")));
+            merge_alert(&mut list, Alert::IconTitleChanged(Some(format!("t{i}"))));
+        }
+        merge_alert(&mut list, toast("a"));
+        merge_alert(&mut list, toast("b"));
+        merge_alert(&mut list, var("waiting"));
+        merge_alert(&mut list, var("working"));
+        merge_alert(&mut list, var("waiting"));
+        for _ in 0..100 {
+            merge_alert(&mut list, Alert::Bell);
+        }
+        assert_eq!(
+            list,
+            vec![
+                Alert::WindowTitleChanged("t49999".into()),
+                Alert::IconTitleChanged(Some("t49999".into())),
+                toast("a"),
+                toast("b"),
+                var("waiting"),
+                var("working"),
+                var("waiting"),
+                Alert::Bell,
+            ]
+        );
     }
 }
 
@@ -1182,7 +1278,7 @@ impl LocalPane {
             pane_id,
             tmux_domain: None,
         }));
-        terminal.set_notification_handler(Box::new(LocalPaneNotifHandler { pane_id }));
+        terminal.set_notification_handler(Box::new(LocalPaneNotifHandler::new(pane_id)));
 
         Self {
             pane_id,

@@ -24,6 +24,49 @@ enum Item {
     Readable,
 }
 
+/// Beth Studio (patch 0216): how long the loop of a client runs at a time.
+struct Turn {
+    since: std::time::Instant,
+    items: u32,
+}
+
+impl Turn {
+    const TIME: std::time::Duration = std::time::Duration::from_millis(4);
+    const ITEMS: u32 = 64;
+
+    fn new() -> Self {
+        Self {
+            since: std::time::Instant::now(),
+            items: 0,
+        }
+    }
+
+    fn is_over(&self) -> bool {
+        self.items >= Self::ITEMS || self.since.elapsed() >= Self::TIME
+    }
+
+    /// Every other item, what the client sent goes before what is queued for it.
+    fn look_at_the_client(&mut self) -> bool {
+        self.items += 1;
+        self.items % 2 == 0
+    }
+}
+
+/// Beth Studio (patch 0216): whether the client sent something, asked now.
+/// `readable()` does not tell while the queue has something: its first poll is
+/// always pending, and the future is dropped when the queue wins. (Keeping the
+/// registration with `poll_readable` is no option: in a release build the
+/// waker never compares equal to its own clone and the task wakes itself.)
+fn has_input<T: AsRawDesc>(stream: &Async<T>) -> bool {
+    use filedescriptor::{poll, pollfd, AsRawSocketDescriptor, POLLIN};
+    let mut fds = [pollfd {
+        fd: stream.get_ref().as_socket_descriptor(),
+        events: POLLIN,
+        revents: 0,
+    }];
+    matches!(poll(&mut fds, Some(std::time::Duration::ZERO)), Ok(n) if n > 0)
+}
+
 pub async fn process<T>(stream: T) -> anyhow::Result<()>
 where
     T: 'static,
@@ -40,6 +83,7 @@ where
 pub async fn process_async<T>(mut stream: Async<T>) -> anyhow::Result<()>
 where
     T: 'static,
+    T: AsRawDesc,
     T: std::io::Read,
     T: std::io::Write,
     T: std::fmt::Debug,
@@ -65,11 +109,25 @@ where
         mux.subscribe(move |n| tx.try_send(Item::Notif(n)).is_ok());
     }
 
+    // Beth Studio (patch 0216): while messages keep coming, this loop used to
+    // run for seconds without giving the main thread back (other panes, other
+    // clients, pings) nor looking at what its own client asks.
+    let mut turn = Turn::new();
     loop {
-        let rx_msg = item_rx.recv();
-        let wait_for_read = stream.readable().map(|_| Ok(Item::Readable));
-
-        match smol::future::or(rx_msg, wait_for_read).await {
+        if item_rx.is_empty() {
+            turn = Turn::new();
+        } else if turn.is_over() {
+            smol::future::yield_now().await;
+            turn = Turn::new();
+        }
+        let next = if turn.look_at_the_client() && !item_rx.is_empty() && has_input(&stream) {
+            Ok(Item::Readable)
+        } else {
+            let rx_msg = item_rx.recv();
+            let wait_for_read = stream.readable().map(|_| Ok(Item::Readable));
+            smol::future::or(rx_msg, wait_for_read).await
+        };
+        match next {
             Ok(Item::Readable) => {
                 let decoded = match Pdu::decode_async(&mut stream, None).await {
                     Ok(data) => data,
@@ -116,6 +174,7 @@ where
                         return Err(err).context("flushing PDU to client");
                     }
                 }
+                handler.pdu_written(&decoded);
             }
             Ok(Item::Notif(MuxNotification::PaneOutput(pane_id))) => {
                 handler.schedule_pane_push(pane_id);
@@ -131,7 +190,7 @@ where
                 {
                     let per_pane = handler.per_pane(pane_id);
                     let mut per_pane = per_pane.lock().unwrap();
-                    per_pane.notifications.push(alert);
+                    mux::localpane::merge_alert(&mut per_pane.notifications, alert);
                 }
                 handler.schedule_pane_push(pane_id);
             }

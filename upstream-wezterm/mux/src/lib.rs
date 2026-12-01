@@ -124,13 +124,33 @@ const BUFSIZE: usize = 1024 * 1024;
 
 /// This function applies parsed actions to the pane and notifies any
 /// mux subscribers about the output event
-fn send_actions_to_mux(pane: &Weak<dyn Pane>, dead: &Arc<AtomicBool>, actions: Vec<Action>) {
+///
+/// Beth Studio (patch 0216): `announced` is set while a notification of this
+/// pane waits for the main thread; one is enough, whoever receives it reads
+/// the state of then. A flood used to queue one per chunk of output.
+fn send_actions_to_mux(
+    pane: &Weak<dyn Pane>,
+    dead: &Arc<AtomicBool>,
+    announced: &Arc<AtomicBool>,
+    actions: Vec<Action>,
+) {
     let start = Instant::now();
     match pane.upgrade() {
         Some(pane) => {
             pane.perform_actions(actions);
             histogram!("send_actions_to_mux.perform_actions.latency").record(start.elapsed());
-            Mux::notify_from_any_thread(MuxNotification::PaneOutput(pane.pane_id()));
+            if !announced.swap(true, Ordering::AcqRel) {
+                let pane_id = pane.pane_id();
+                let announced = Arc::clone(announced);
+                promise::spawn::spawn_into_main_thread(async move {
+                    // Before telling: output after this point is announced again.
+                    announced.store(false, Ordering::Release);
+                    if let Some(mux) = Mux::try_get() {
+                        mux.notify(MuxNotification::PaneOutput(pane_id));
+                    }
+                })
+                .detach();
+            }
         }
         None => {
             // Something else removed the pane from
@@ -144,6 +164,7 @@ fn send_actions_to_mux(pane: &Weak<dyn Pane>, dead: &Arc<AtomicBool>, actions: V
 
 fn parse_buffered_data(pane: Weak<dyn Pane>, dead: &Arc<AtomicBool>, mut rx: FileDescriptor) {
     let mut buf = vec![0; configuration().mux_output_parser_buffer_size];
+    let announced = Arc::new(AtomicBool::new(false));
     let mut parser = termwiz::escape::parser::Parser::new();
     let mut actions = vec![];
     let mut hold = false;
@@ -172,7 +193,7 @@ fn parse_buffered_data(pane: Weak<dyn Pane>, dead: &Arc<AtomicBool>, mut rx: Fil
 
                             // Flush prior actions
                             if !actions.is_empty() {
-                                send_actions_to_mux(&pane, &dead, std::mem::take(&mut actions));
+                                send_actions_to_mux(&pane, &dead, &announced, std::mem::take(&mut actions));
                                 action_size = 0;
                             }
                         }
@@ -191,7 +212,7 @@ fn parse_buffered_data(pane: Weak<dyn Pane>, dead: &Arc<AtomicBool>, mut rx: Fil
                     action.append_to(&mut actions);
 
                     if flush && !actions.is_empty() {
-                        send_actions_to_mux(&pane, &dead, std::mem::take(&mut actions));
+                        send_actions_to_mux(&pane, &dead, &announced, std::mem::take(&mut actions));
                         action_size = 0;
                     }
                 });
@@ -226,7 +247,7 @@ fn parse_buffered_data(pane: Weak<dyn Pane>, dead: &Arc<AtomicBool>, mut rx: Fil
                         }
                     }
 
-                    send_actions_to_mux(&pane, &dead, std::mem::take(&mut actions));
+                    send_actions_to_mux(&pane, &dead, &announced, std::mem::take(&mut actions));
                     deadline = None;
                     action_size = 0;
                 }
@@ -243,7 +264,7 @@ fn parse_buffered_data(pane: Weak<dyn Pane>, dead: &Arc<AtomicBool>, mut rx: Fil
     // for very short lived commands so that we don't forget to
     // display what they displayed.
     if !actions.is_empty() {
-        send_actions_to_mux(&pane, &dead, std::mem::take(&mut actions));
+        send_actions_to_mux(&pane, &dead, &announced, std::mem::take(&mut actions));
     }
 }
 

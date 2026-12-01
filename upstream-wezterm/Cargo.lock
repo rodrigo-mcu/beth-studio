@@ -5608,6 +5608,7 @@ dependencies = [
  "codec",
  "config",
  "dns-lookup",
+ "filedescriptor",
  "futures",
  "hostname",
  "lazy_static",

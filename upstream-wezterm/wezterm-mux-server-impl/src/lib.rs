@@ -111,3 +111,6 @@ fn update_mux_domains_impl(config: &ConfigHandle, is_standalone_mux: bool) -> an
 lazy_static::lazy_static! {
     pub static ref PKI: pki::Pki = pki::Pki::init().expect("failed to initialize PKI");
 }
+
+#[cfg(test)]
+mod dispatch_tests;

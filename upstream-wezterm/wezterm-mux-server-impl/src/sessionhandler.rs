@@ -46,6 +46,55 @@ pub(crate) struct PerPane {
     seqno: SequenceNo,
     config_generation: usize,
     pub(crate) notifications: Vec<Alert>,
+    pub(crate) flow: PushFlow,
+}
+
+/// Beth Studio (patch 0216): paces the changes of one pane to the speed of one
+/// client. Output made a push each, compressed and queued on the main thread
+/// far faster than the client could take them.
+#[derive(Default, Debug)]
+pub(crate) struct PushFlow {
+    /// A push waits for its turn on the main thread.
+    scheduled: bool,
+    /// Messages of this pane queued for the client and not written yet.
+    unwritten: usize,
+    /// Something changed since; push again once they are written.
+    again: bool,
+}
+
+impl PushFlow {
+    /// Output or an alert arrived: must a push be scheduled?
+    fn request(&mut self) -> bool {
+        if self.scheduled {
+            return false;
+        }
+        if self.unwritten > 0 {
+            self.again = true;
+            return false;
+        }
+        self.scheduled = true;
+        true
+    }
+
+    /// The scheduled push has its turn: is it still the time to push?
+    fn begin(&mut self) -> bool {
+        self.scheduled = false;
+        if self.unwritten > 0 {
+            self.again = true;
+            return false;
+        }
+        true
+    }
+
+    fn queued(&mut self) {
+        self.unwritten += 1;
+    }
+
+    /// One message was written: must a push be scheduled?
+    fn written(&mut self) -> bool {
+        self.unwritten = self.unwritten.saturating_sub(1);
+        self.unwritten == 0 && std::mem::take(&mut self.again) && self.request()
+    }
 }
 
 impl PerPane {
@@ -154,6 +203,7 @@ fn maybe_push_pane_changes(
     let _busy = promise::busy::section(promise::busy::Op::Push, Some(pane.pane_id()), 0);
     let mut per_pane = per_pane.lock().unwrap();
     if let Some(resp) = per_pane.compute_changes(pane, None) {
+        per_pane.flow.queued();
         sender.send(DecodedPdu {
             pdu: Pdu::GetPaneRenderChangesResponse(resp),
             serial: 0,
@@ -175,7 +225,8 @@ fn maybe_push_pane_changes(
         per_pane.notifications.push(Alert::PaletteChanged);
         per_pane.sent_initial_palette = true;
     }
-    for alert in per_pane.notifications.drain(..) {
+    for alert in std::mem::take(&mut per_pane.notifications) {
+        per_pane.flow.queued();
         match alert {
             Alert::PaletteChanged => {
                 sender.send(DecodedPdu {
@@ -260,9 +311,18 @@ impl SessionHandler {
     }
 
     pub fn schedule_pane_push(&mut self, pane_id: PaneId) {
+        if self.per_pane(pane_id).lock().unwrap().flow.request() {
+            self.start_pane_push(pane_id);
+        }
+    }
+
+    fn start_pane_push(&mut self, pane_id: PaneId) {
         let sender = self.to_write_tx.clone();
         let per_pane = self.per_pane(pane_id);
         spawn_into_main_thread(async move {
+            if !per_pane.lock().unwrap().flow.begin() {
+                return Ok(());
+            }
             let mux = Mux::get();
             let pane = mux
                 .get_pane(pane_id)
@@ -271,6 +331,20 @@ impl SessionHandler {
             Ok::<(), anyhow::Error>(())
         })
         .detach();
+    }
+
+    /// Beth Studio (patch 0216): a message went out to the client.
+    pub fn pdu_written(&mut self, decoded: &DecodedPdu) {
+        let pane_id = match (&decoded.pdu, decoded.serial) {
+            (Pdu::GetPaneRenderChangesResponse(p), 0) => p.pane_id,
+            (Pdu::SetPalette(p), 0) => p.pane_id,
+            (Pdu::NotifyAlert(p), 0) => p.pane_id,
+            _ => return,
+        };
+        let again = self.per_pane(pane_id).lock().unwrap().flow.written();
+        if again {
+            self.start_pane_push(pane_id);
+        }
     }
 
     pub fn process_one(&mut self, decoded: DecodedPdu) {
@@ -729,6 +803,7 @@ impl SessionHandler {
                             let mut per_pane = per_pane.lock().unwrap();
                             if let Some(resp) = per_pane.compute_changes(&pane, Some(input_serial))
                             {
+                                per_pane.flow.queued();
                                 sender.send(DecodedPdu {
                                     pdu: Pdu::GetPaneRenderChangesResponse(resp),
                                     serial: 0,
@@ -1201,4 +1276,43 @@ async fn move_pane(
         tab_id: tab.tab_id(),
         window_id,
     }))
+}
+
+#[cfg(test)]
+mod push_flow_tests {
+    use super::PushFlow;
+
+    #[test]
+    fn a_flood_is_one_push_at_a_time_and_the_last_state_is_pushed() {
+        let mut f = PushFlow::default();
+        assert!(f.request());
+        for _ in 0..40_000 {
+            assert!(!f.request()); // one is on its way
+        }
+        assert!(f.begin());
+        f.queued(); // the changes and
+        f.queued(); // an alert
+        for _ in 0..40_000 {
+            assert!(!f.request()); // the client did not take them yet
+        }
+        assert!(!f.written());
+        assert!(f.written()); // now: something changed meanwhile
+        assert!(!f.request());
+        assert!(f.begin());
+        f.queued();
+        assert!(!f.written()); // nothing new
+        assert!(f.request()); // and it starts again
+    }
+
+    #[test]
+    fn a_push_whose_turn_comes_while_the_client_is_behind_waits() {
+        let mut f = PushFlow::default();
+        assert!(f.request());
+        f.queued(); // an answer to the client went in between
+        assert!(!f.begin());
+        assert!(f.written());
+        assert!(f.begin());
+        // nothing to send: the next output asks again
+        assert!(f.request());
+    }
 }
