@@ -23,7 +23,7 @@ export function RestoreBanner({
   const [err, setErr] = useState<string | null>(null);
   const failed = info.details.length > 0;
   const pending = info.pending ?? [];
-  const attention = failed || pending.length > 0 || !!info.ask || !!info.reopen || !!info.initTimeout;
+  const attention = failed || pending.length > 0 || !!info.ask || !!info.reopen || !!info.saved || !!info.initTimeout;
 
   /** Uma ação por vez: o botão fica parado até a resposta, e o erro aparece na faixa. */
   const run = (f: () => Promise<unknown>) => {
@@ -88,6 +88,16 @@ export function RestoreBanner({
             </button>
           </>
         )}
+        {info.saved && (
+          <>
+            <button className={BTN_MAIN} disabled={working} onClick={() => answer("", "restore_saved")}>
+              Restaurar
+            </button>
+            <button className={BTN} disabled={working} onClick={() => answer("", "discard_saved")}>
+              Descartar
+            </button>
+          </>
+        )}
         {info.init && (
           <button
             className={BTN}
@@ -128,7 +138,7 @@ export function RestoreBanner({
             {open ? "Esconder detalhes" : "Ver detalhes"}
           </button>
         )}
-        {!info.busy && !info.ask && !info.reopen && !info.initTimeout && (
+        {!info.busy && !info.ask && !info.reopen && !info.saved && !info.initTimeout && (
           <button className="shrink-0 text-text-2 hover:text-text-1" onClick={onDismiss}>
             Fechar
           </button>

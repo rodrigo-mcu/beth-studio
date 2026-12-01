@@ -21,7 +21,7 @@ export interface RestorePendingItem {
 
 export interface RestoreEvent {
   ev: "restore";
-  stage: "start" | "wsl" | "dirs" | "ask_init" | "ask_reopen" | "init" | "init_timeout" | "spawn" | "done" | "finished";
+  stage: "start" | "wsl" | "dirs" | "ask_init" | "ask_reopen" | "ask_saved" | "init" | "init_timeout" | "spawn" | "done" | "finished";
   total: number;
   done: number;
   distro?: string;
@@ -57,6 +57,8 @@ export interface RestoreBannerInfo {
   pending?: RestorePendingItem[];
   /** o WSL caiu com o host no ar: "reabrir os terminais WSL?" */
   reopen?: { distro: string; count: number };
+  /** lista de terminais de antes guardada (o host novo já estava em uso): "restaurar?" */
+  saved?: { count: number };
   /** etapas da restauração e a atual (para a pessoa ver que está andando) */
   steps?: { labels: string[]; current: number };
 }
@@ -105,6 +107,17 @@ export function restoreBanner(r: RestoreEvent | null, now = Date.now(), finished
       busy: false,
       details: [],
       reopen: { distro, count: n },
+    };
+  }
+  if (r.stage === "ask_saved") {
+    const n = r.total;
+    return {
+      text:
+        `Ficou guardada a lista de ${n} ${plural(n, "terminal", "terminais")} que ${plural(n, "estava aberto", "estavam abertos")} antes ` +
+        "(o PC reiniciou ou o Beth Studio fechou com eles abertos). Recriar nas mesmas pastas e oferecer retomar as sessões dos agentes?",
+      busy: false,
+      details: [],
+      saved: { count: n },
     };
   }
   if (r.stage === "ask_init") {
@@ -164,7 +177,7 @@ export function restoreBanner(r: RestoreEvent | null, now = Date.now(), finished
   return out;
 }
 
-export type InitAnswer = "run" | "skip" | "continue" | "wait" | "reopen" | "discard";
+export type InitAnswer = "run" | "skip" | "continue" | "wait" | "reopen" | "discard" | "restore_saved" | "discard_saved";
 export type PendingAction = "retry" | "default" | "keep" | "discard";
 
 /** Responde a pergunta do init ("run" / "skip"), manda seguir sem esperar o init ("continue") ou pede mais tempo para ele ("wait"). */

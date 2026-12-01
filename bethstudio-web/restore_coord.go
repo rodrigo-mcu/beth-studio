@@ -37,6 +37,9 @@ type coordDeps struct {
 	wslCrashed func(lost []paneSpec) (distro string, crashed bool)
 	askReopen  func(distro string, n int)
 	wslAuto    func() bool
+	// Receita de outro host que não vai ser restaurada sozinha (restore_saved.go). Opcionais.
+	archiveSpecs func(specsFile) error
+	askSaved     func(n int, host string)
 }
 
 type pendingSave struct {
@@ -58,6 +61,7 @@ type restoreCoordinator struct {
 
 	mu         sync.Mutex
 	wsl        wslLostState
+	saved      savedState
 	resumed    bool   // já tentou continuar uma restauração interrompida
 	lastNote   string // ultima decisao registrada no log (nao repete a cada lista)
 	retries    int    // reavaliacoes feitas esperando a identidade do host
@@ -186,6 +190,9 @@ func (c *restoreCoordinator) onList(list []byte) {
 		}()
 		return
 	}
+	// receita de outro host que não vai ser restaurada sozinha: guarda antes de a
+	// gravação normal (logo abaixo) a substituir, e pergunta se recria os que faltam
+	c.checkSaved(file, have, host, panes, list)
 	if wasPending { // era so' espera pela identidade: nada a restaurar, libera o reconcile
 		c.mu.Lock()
 		c.pendFrozen = false

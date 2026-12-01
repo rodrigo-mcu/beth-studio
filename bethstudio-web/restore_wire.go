@@ -193,7 +193,14 @@ func newHubRestore(h *hub) *restoreCoordinator {
 			}
 			return saveSpecs(restoreMarkerPath(), f)
 		},
-		clearMarker: func() { _ = os.Remove(restoreMarkerPath()) },
+		clearMarker: func() {
+			_ = os.Remove(restoreMarkerPath())
+			_ = os.Remove(restoreMarkerPath() + ".bak") // a cópia não pode ressuscitar um marcador velho
+		},
+		archiveSpecs: func(f specsFile) error { return saveSpecs(archivedSpecsPath(dataDir(), f.HostID), f) },
+		askSaved: func(n int, host string) {
+			h.setRestore(map[string]any{"stage": "ask_saved", "total": n, "done": 0, "message": host})
+		},
 		wslCrashed: func(lost []paneSpec) (string, bool) {
 			g, ok := h.wslGate.(*wslGate)
 			if !ok {
@@ -278,7 +285,9 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 	for time.Now().Before(deadline) && !settings.liveHas(ids) {
 		time.Sleep(200 * time.Millisecond)
 	}
-	settings.remapPanesFrom(base, res.Map, settings.hostID())
+	if !file.KeepLayout { // terminais guardados num host já em uso: o layout dos abertos fica como está
+		settings.remapPanesFrom(base, res.Map, settings.hostID())
+	}
 	settings.parkPending(res.Pending) // a folha do pendente vai para um grupo fechado, onde o reconcile não a apaga
 
 	lifeLog(fmt.Sprintf("restauração terminou: %d recriados, %d falharam, %d aguardando a pasta", len(res.Map), len(res.Failed), len(res.Pending)))

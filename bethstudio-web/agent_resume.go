@@ -349,17 +349,7 @@ const resumeBigHistory = 300 << 20
 // sessão aberta e fechada sem conversa não tem arquivo e `claude --resume` dela
 // responde "No conversation found with session ID" (2026-11-30).
 var sessionHistoryStat = func(sessionID string) (int64, bool) {
-	var globs []string
-	if h := windowsHomeDir(); h != "" {
-		globs = append(globs, filepath.Join(h, ".claude", "projects", "*", sessionID+".jsonl"))
-	}
-	for _, d := range listWSLDistros() {
-		if safeDistroName(d) {
-			globs = append(globs, `\wsl.localhost\`+d+`\home\*\.claude\projects\*\`+sessionID+".jsonl",
-				`\wsl.localhost\`+d+`\root\.claude\projects\*\`+sessionID+".jsonl")
-		}
-	}
-	for _, g := range globs {
+	for _, g := range sessionHistoryGlobs(windowsHomeDir(), listWSLDistros(), sessionID) {
 		if m, _ := filepath.Glob(g); len(m) > 0 {
 			if st, err := os.Stat(m[0]); err == nil {
 				return st.Size(), true
@@ -367,6 +357,27 @@ var sessionHistoryStat = func(sessionID string) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// sessionHistoryGlobs: onde o .jsonl da sessão pode estar. Até 2026-12-01 o caminho do
+// WSL começava com uma barra invertida só (faltava a segunda do caminho de rede), não
+// achava nada, e toda sessão do WSL era descartada como "sem conversa gravada" (e a de
+// histórico gigante não era barrada).
+func sessionHistoryGlobs(home string, distros []string, sessionID string) []string {
+	var globs []string
+	if home != "" {
+		globs = append(globs, filepath.Join(home, ".claude", "projects", "*", sessionID+".jsonl"))
+	}
+	for _, d := range distros {
+		if !safeDistroName(d) {
+			continue
+		}
+		for _, root := range []string{`\\wsl.localhost\`, `\\wsl$\`} {
+			globs = append(globs, root+d+`\home\*\.claude\projects\*\`+sessionID+".jsonl",
+				root+d+`\root\.claude\projects\*\`+sessionID+".jsonl")
+		}
+	}
+	return globs
 }
 
 // sessionHistorySize: o tamanho do .jsonl da sessão do Claude (0 se não achar).

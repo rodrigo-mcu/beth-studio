@@ -268,12 +268,26 @@ func restoreAnswerHandler(h *hub, readOnly bool) http.Handler {
 			Distro string `json:"distro"`
 			Action string `json:"action"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil || !distroRe.MatchString(req.Distro) {
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req)
+		savedAction := req.Action == "restore_saved" || req.Action == "discard_saved" // sem distro
+		if err != nil || (!savedAction && !distroRe.MatchString(req.Distro)) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON inválido"})
 			return
 		}
 		var found bool
 		switch req.Action {
+		case "restore_saved", "discard_saved":
+			// terminais guardados de outro host (restore_saved.go)
+			if h.restore == nil {
+				break
+			}
+			if req.Action == "restore_saved" {
+				found = h.restore.restoreSaved()
+			} else {
+				h.restore.discardSaved()
+				h.setRestore(map[string]any{"stage": "finished", "total": 0, "done": 0})
+				found = true
+			}
 		case "reopen", "discard":
 			// o WSL caiu com o host no ar (restore_wsl_lost.go)
 			if h.restore == nil {

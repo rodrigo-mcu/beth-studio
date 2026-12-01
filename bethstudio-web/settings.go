@@ -210,10 +210,14 @@ func (st *settingsStore) load(dir string) {
 	}
 	var s webSettings
 	if err := json.Unmarshal(stripBOM(b), &s); err != nil {
-		bad := fmt.Sprintf("%s.corrupt-%s", p, time.Now().Format("20060102-150405"))
-		_ = os.Rename(p, bad)
-		log.Printf("settings: %s inválido (%v); guardado como %s, começando vazio", p, err, bad)
-		return
+		// arquivo estragado (em 2026-12-01, só zeros depois de o PC travar): a cópia .bak
+		// da última versão boa vale mais que começar do zero
+		bak, ok := recoverFromBackup(p, err)
+		s = webSettings{}
+		if !ok || json.Unmarshal(stripBOM(bak), &s) != nil {
+			log.Printf("settings: %s inválido (%v); começando vazio", p, err)
+			return
+		}
 	}
 	if s.Panes == nil {
 		s.Panes = map[string]*PaneAppearance{}
@@ -293,37 +297,16 @@ func (st *settingsStore) hostID() string {
 	return strings.TrimSpace(string(b)) + "@" + strconv.FormatInt(fi.ModTime().Unix(), 10)
 }
 
-func writeAtomic(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp := path + ".tmp-web"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	// No Windows o rename falha com "Acesso negado" enquanto outro programa
-	// (antivírus, indexador, um leitor) está com o arquivo aberto: tenta de
-	// novo por até ~1,5 s antes de desistir.
-	var err error
-	for i := 0; i < 8; i++ {
-		if err = os.Rename(tmp, path); err == nil {
-			return nil
-		}
-		if !errors.Is(err, os.ErrPermission) {
-			break
-		}
-		time.Sleep(time.Duration(50*(i+1)) * time.Millisecond)
-	}
-	_ = os.Remove(tmp)
-	return err
-}
+// writeAtomic: gravação durável (durable_write.go): temporário no disco + troca atômica.
+func writeAtomic(path string, data []byte) error { return writeDurable(path, data) }
 
 func (st *settingsStore) saveLocked() error {
 	b, err := json.MarshalIndent(st.s, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := writeAtomic(filepath.Join(st.dir, webSettingsFile), b); err != nil {
+	// a versão anterior (boa) fica em web-settings.json.bak
+	if err := writeDurableWithBackup(filepath.Join(st.dir, webSettingsFile), b); err != nil {
 		log.Printf("settings: gravar: %v", err)
 		return fmt.Errorf("não foi possível gravar %s: %w", webSettingsFile, err)
 	}

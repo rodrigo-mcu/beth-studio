@@ -313,6 +313,21 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   the agents' sessions. Closing tabs on purpose does not count (WSL stays
   up). Configurações → Sessões e processos → **Se o WSL cair, reabrir
   sozinho** skips the question. Not yet tested with a real WSL crash.
+- 🟢 **Lista de terminais que sobrevive a uma queda de energia** (2026-12-01).
+  `web-settings.json`, `pane-specs.json` and the other Studio files are now
+  written to disk before the swap (fsync + rename with write-through), and
+  `web-settings.json` and `pane-specs.json` keep the last good version in
+  `<file>.bak`. When a file is unreadable after the PC freezes or loses
+  power (on 2026-12-01 both came back as zeros), the Studio keeps it as
+  `<file>.corrupt-<date>`, uses the `.bak` copy and writes a line in
+  `host-life.log`, instead of starting empty and losing the terminals and
+  tabs. If the new host already has terminals when the previous host's list
+  is read, that list is saved as `pane-specs.<host>.json` and the restore
+  banner asks: "Ficou guardada a lista de N terminais… Recriar nas mesmas
+  pastas e oferecer retomar as sessões?" **Restaurar** recreates only the
+  missing terminals without touching the open tabs; **Descartar** keeps the
+  copy on disk. "Retomar sessões" now finds the history of WSL sessions
+  again (they were all skipped as "sem conversa gravada").
 - 🟢 **Restauração que continua depois de interrompida** (Atualizado 2026-11-29).
   While the Studio recreates terminals after a host crash, the recipe being
   restored is kept in `restore-pending-recipe.json` (removed when it ends)

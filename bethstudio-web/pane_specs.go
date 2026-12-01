@@ -50,6 +50,9 @@ type specsFile struct {
 	SavedAt string     `json:"saved_at"`
 	HostID  string     `json:"host_id"`
 	Specs   []paneSpec `json:"specs"`
+	// KeepLayout: restauração de terminais guardados com o host já em uso
+	// (restore_saved.go): o layout dos terminais abertos não é remapeado.
+	KeepLayout bool `json:"keep_layout,omitempty"`
 }
 
 var (
@@ -168,7 +171,8 @@ func buildSpecs(list []byte, spawned map[int]string, layout *WebLayout) []paneSp
 	return specs
 }
 
-// saveSpecs grava de forma atômica (arquivo temporário + rename).
+// saveSpecs grava de forma durável (durable_write.go) e guarda a versão anterior
+// boa em pane-specs.json.bak: se o PC desligar no meio, a lista dos terminais não se perde.
 func saveSpecs(path string, f specsFile) error {
 	if f.Version == 0 {
 		f.Version = specsVersion
@@ -177,18 +181,7 @@ func saveSpecs(path string, f specsFile) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeDurableWithBackup(path, b)
 }
 
 // stripBOM tira o BOM UTF-8: o Bloco de Notas e o Windows PowerShell 5.1 o gravam, e o
@@ -204,6 +197,12 @@ func loadSpecs(path string) (specsFile, bool) {
 	}
 	var f specsFile
 	if err := json.Unmarshal(stripBOM(b), &f); err != nil {
+		// Ilegível (em 2026-12-01, só zeros depois de o PC travar): o arquivo é guardado
+		// à parte e a cópia .bak da última receita boa volta para o lugar. Sem ela, a
+		// gravação seguinte do Studio sobrescrevia a lista de terminais com uma vazia.
+		if bak, ok := recoverFromBackup(path, err); ok && json.Unmarshal(stripBOM(bak), &f) == nil {
+			return f, true
+		}
 		// avisa uma vez por erro (a lista chega a cada 2 s)
 		if msg := err.Error(); msg != lastSpecsErr {
 			lastSpecsErr = msg

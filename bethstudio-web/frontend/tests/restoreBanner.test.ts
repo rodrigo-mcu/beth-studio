@@ -127,6 +127,19 @@ test("WSL caiu: pergunta se reabre", () => {
   assert.match(b!.text, /15 terminais WSL fecharam/);
 });
 
+test("lista de antes guardada: pergunta se restaura", () => {
+  const b = restoreBanner({ ev: "restore", stage: "ask_saved", total: 37, done: 0, message: "54580@1796055381" });
+  assert.ok(b && b.saved && b.saved.count === 37);
+  assert.equal(b!.busy, false);
+  assert.match(b!.text, /37 terminais que estavam abertos antes/);
+  assert.match(b!.text, /retomar as sessões/);
+});
+
+test("lista de antes guardada com um terminal: singular", () => {
+  const b = restoreBanner({ ev: "restore", stage: "ask_saved", total: 1, done: 0 });
+  assert.match(b!.text, /1 terminal que estava aberto antes/);
+});
+
 test("WSL caiu sem memória: sugere aumentar", () => {
   const b = restoreBanner({ ev: "restore", stage: "ask_reopen", total: 3, done: 0, distro: "Debian", low_mem: true, message: "Antes de cair, o WSL tinha só 0,5 GB livres de 16,0 GB." });
   assert.match(b!.text, /0,5 GB livres/);
