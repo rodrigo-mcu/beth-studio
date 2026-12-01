@@ -215,7 +215,18 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 	// CPU e memória de cada terminal (pane_usage.go)
 	var sides []paneSide
 	if werr == nil {
-		sides = append(sides, paneSide{Side: "windows", Nodes: win, At: paneAtWindows(winPane, ourHostPID())})
+		at := paneAtWindows(winPane, ourHostPID())
+		sides = append(sides, paneSide{Side: "windows", Nodes: win, At: at})
+		// o shell de cada terminal (pane_roots.go)
+		if host := settings.hostID(); host != "" && ourHostPID() > 0 {
+			roots := rootPrograms(win, at, func(n apNode) []string { return rootArgv(n, winByPID[n.PID]) })
+			if paneRoots.note(host, roots) {
+				h.refreshKinds(false)
+				if h.restore != nil {
+					h.restore.resave()
+				}
+			}
+		}
 	}
 	for d, nodes := range linux {
 		sides = append(sides, paneSide{Side: "wsl", Distro: d, Nodes: nodes, At: paneAtEnv})

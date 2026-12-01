@@ -361,7 +361,7 @@ func (h *hub) fromBridge(line []byte) (ev bridgeEvent) {
 	msg := append([]byte(nil), line...)
 	if ev.Ev == "list" {
 		// Tipo de cada terminal (panekind.go) vai junto na lista.
-		msg = enrichList(line, guiCommands.get(dataDir()), settings.spawnedMap())
+		msg = enrichNow(line)
 		// antes do reconcile: se o host e' novo e vazio, congela o reconcile e restaura
 		if h.restore != nil {
 			h.restore.onList(msg)
@@ -679,7 +679,7 @@ func (h *hub) refreshKinds(force bool) {
 	if raw == nil {
 		return
 	}
-	msg := enrichList(raw, guiCommands.get(dataDir()), settings.spawnedMap())
+	msg := enrichNow(raw)
 	if !force && bytes.Equal(msg, old) {
 		return
 	}

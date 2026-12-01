@@ -32,7 +32,6 @@ const GIVE_UP: Duration = Duration::from_secs(120);
 
 /// Start recording. Once per bridge.
 pub fn start() {
-    wtinator::freeze_log::adopt_session();
     busy::enable(SLOW_REQUEST_MS, on_done);
     let _ = std::thread::Builder::new()
         .name("bethstudio-bridge-watch".into())

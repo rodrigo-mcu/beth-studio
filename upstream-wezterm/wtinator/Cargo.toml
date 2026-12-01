@@ -94,7 +94,7 @@ workspace = true
 
 [features]
 # Test builds only: provoke pauses (see host_freeze.rs). Never in a release.
-freeze-test = []
+freeze-test = ["promise/freeze-test"]
 
 [lints.rust]
 unused_must_use = "deny"

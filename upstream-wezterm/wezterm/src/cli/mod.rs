@@ -213,6 +213,13 @@ async fn run_cli_async(opts: &crate::Opt, cli: CliCommand) -> anyhow::Result<()>
 }
 
 pub fn run_cli(opts: &crate::Opt, cli: CliCommand) -> anyhow::Result<()> {
+    // Beth Studio (patch 0218): `spawn` and `split-pane` send this environment
+    // to the host, and a host started here inherits it. The bridge first reads
+    // the session it was given.
+    if matches!(cli.sub, CliSubCommand::Bridge(_)) {
+        wtinator::freeze_log::adopt_session();
+    }
+    mux::session_env::drop_from_process();
     let executor = promise::spawn::ScopedExecutor::new();
     match promise::spawn::block_on(executor.run(async move { run_cli_async(opts, cli).await })) {
         Ok(_) => Ok(()),

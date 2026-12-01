@@ -465,6 +465,8 @@ impl LocalDomain {
 
         let mut cmd = match command {
             Some(mut cmd) => {
+                // Patch 0218: before the configuration, which may set any.
+                crate::session_env::drop_from_command(&mut cmd);
                 config.apply_cmd_defaults(&mut cmd, default_prog, config.default_cwd.as_ref());
                 cmd
             }
@@ -563,6 +565,7 @@ impl PaneCreation {
         }
         let pair = {
             let _busy = promise::busy::section(promise::busy::Op::ConPtyCreate, Some(pane_id), 0);
+            promise::busy::test_delay(promise::busy::Op::ConPtyCreate, Some(pane_id));
             self.pty_system.lock().openpty(self.pty_size)?
         };
 

@@ -109,6 +109,11 @@ var windowsShells = map[string]string{
 // buildSpecs monta as receitas a partir da lista (já com os tipos), dos shells
 // que o Studio criou e da ordem do layout.
 func buildSpecs(list []byte, spawned map[int]string, layout *WebLayout) []paneSpec {
+	return buildSpecsWith(list, spawned, layout, nil)
+}
+
+// buildSpecsWith: com fb, terminal de tipo desconhecido também entra (pane_roots.go).
+func buildSpecsWith(list []byte, spawned map[int]string, layout *WebLayout, fb func() *specFallback) []paneSpec {
 	var ev struct {
 		Panes []struct {
 			PaneID    int    `json:"pane_id"`
@@ -117,6 +122,7 @@ func buildSpecs(list []byte, spawned map[int]string, layout *WebLayout) []paneSp
 			Kind      string `json:"kind"`
 			Distro    string `json:"distro"`
 			SSHHostID string `json:"ssh_host_id"`
+			ShellKind string `json:"shell_kind"`
 		} `json:"panes"`
 	}
 	if json.Unmarshal(list, &ev) != nil {
@@ -134,6 +140,7 @@ func buildSpecs(list []byte, spawned map[int]string, layout *WebLayout) []paneSp
 		}
 	})
 	var specs []paneSpec
+	var unknown *specFallback
 	for _, p := range ev.Panes {
 		s := paneSpec{PaneID: p.PaneID, Kind: p.Kind, Title: p.Title}
 		switch {
@@ -143,6 +150,11 @@ func buildSpecs(list []byte, spawned map[int]string, layout *WebLayout) []paneSp
 			s.ShellID, s.Cwd = windowsShells[p.Kind], windowsCwd(p.Cwd)
 		case p.Kind == "ssh" && p.SSHHostID != "":
 			s.Tool = &toolSpec{Kind: "ssh", ID: p.SSHHostID}
+		case p.Kind == "ssh" && p.ShellKind == "wsl":
+			// ssh digitado num shell: volta o shell; a pasta que aparece é a do outro lado
+			s.Kind, s.ShellID, s.Distro = "wsl", "wsl.default", p.Distro
+		case p.Kind == "ssh" && windowsShells[p.ShellKind] != "":
+			s.Kind, s.ShellID = p.ShellKind, windowsShells[p.ShellKind]
 		case p.Kind == "serial":
 			m := serialShellRe.FindStringSubmatch(spawned[p.PaneID])
 			if m == nil {
@@ -150,7 +162,17 @@ func buildSpecs(list []byte, spawned map[int]string, layout *WebLayout) []paneSp
 			}
 			s.Tool = &toolSpec{Kind: "serial", ID: m[1]}
 		default:
-			continue
+			if fb == nil {
+				continue
+			}
+			if unknown == nil {
+				unknown = fb()
+			}
+			f, ok := unknown.spec(p.PaneID, p.Kind, p.Title, p.Cwd)
+			if !ok {
+				continue
+			}
+			s = f
 		}
 		specs = append(specs, s)
 	}

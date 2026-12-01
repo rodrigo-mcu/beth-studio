@@ -58,7 +58,8 @@ pub fn start() {
 
 /// Only in a build with `--features freeze-test`, never in a release: a file
 /// `freeze-test` in the data folder with `main <ms>`, `lento <ms>` or
-/// `fila <ms>` provokes that pause.
+/// `fila <ms>` provokes that pause. `cria <ms>` makes every new terminal take
+/// that much longer, `escreve <pane> <ms>` every write to that pane, until 0.
 #[cfg(feature = "freeze-test")]
 fn test_hook() {
     use promise::busy::{section, Op};
@@ -76,7 +77,19 @@ fn test_hook() {
             continue;
         };
         let _ = std::fs::remove_file(&path);
-        if let Some(ms) = text.strip_prefix("main ") {
+        if let Some(ms) = text.strip_prefix("cria ") {
+            promise::busy::TEST_CREATE_MS.store(
+                pause(ms).as_millis() as u64,
+                std::sync::atomic::Ordering::SeqCst,
+            );
+        } else if let Some((pane, ms)) = text
+            .strip_prefix("escreve ")
+            .and_then(|rest| rest.trim().split_once(' '))
+        {
+            use std::sync::atomic::Ordering::SeqCst;
+            promise::busy::TEST_WRITE_MS.store(pause(ms).as_millis() as u64, SeqCst);
+            promise::busy::TEST_WRITE_PANE.store(pane.parse().map_or(0, |p: u64| p + 1), SeqCst);
+        } else if let Some(ms) = text.strip_prefix("main ") {
             let ms = pause(ms);
             spawn_into_main_thread(async move {
                 let _s = section(Op::Test, Some(77), 5);

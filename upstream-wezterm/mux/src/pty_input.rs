@@ -144,6 +144,7 @@ impl Queue {
             busy::report_if_slow(Op::PtyQueue, self.pane_id, buf.len(), late);
             let result = {
                 let _busy = busy::section(Op::PtyWriteFile, self.pane_id, buf.len());
+                busy::test_delay(Op::PtyWriteFile, self.pane_id);
                 self.write_out(&mut *writer, &buf)
             };
             match result {

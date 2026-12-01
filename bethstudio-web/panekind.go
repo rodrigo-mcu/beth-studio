@@ -36,6 +36,9 @@ type PaneKind struct {
 	// grok | cursor | claude | codex, quando o pane é uma dessas ferramentas.
 	Tool   string `json:"tool,omitempty"`
 	Source string `json:"kind_source"` // gui | web | heuristic
+	// Shell: o shell do terminal quando Kind virou "ssh" por um ssh digitado nele. É o
+	// que a receita da restauração guarda (pane_specs.go).
+	Shell string `json:"shell_kind,omitempty"`
 }
 
 func exeBase(p string) string {
@@ -259,7 +262,8 @@ func parsePaneCommands(path string) map[int][]string {
 	return out
 }
 
-// classifyPane: web (spawn) > GUI > heuristica; + etiqueta de agente.
+// classifyPane: web (spawn) > programa raiz (pane_roots.go) ou GUI > heuristica; +
+// etiqueta de agente.
 // O spawn do web vem conferido contra o host em execucao (spawnedMap); o
 // pane-commands.json nao tem essa conferencia, entao nao pode sobrepor.
 func classifyPane(id int, title, cwd string, gui map[int][]string, spawned map[int]string) PaneKind {
@@ -280,9 +284,12 @@ func classifyPane(id int, title, cwd string, gui map[int][]string, spawned map[i
 	switch k.Kind {
 	case "wsl", "gitbash", "mobaxterm", "other", "unknown":
 		if h := remoteHost(title, cwd); h != "" {
-			src := k.Source
+			src, shell := k.Source, k
 			k = sshKind(h)
 			k.Source = src
+			if shell.Kind != "unknown" && shell.Kind != "other" {
+				k.Shell, k.Distro = shell.Kind, shell.Distro
+			}
 		}
 	case "ssh":
 		if k.Host == "" {
@@ -375,6 +382,9 @@ func enrichList(list []byte, gui map[int][]string, spawned map[int]string) []byt
 		}
 		if k.Distro != "" {
 			p["distro"] = k.Distro
+		}
+		if k.Shell != "" {
+			p["shell_kind"] = k.Shell
 		}
 		if k.Host != "" {
 			p["ssh_host"] = k.Host

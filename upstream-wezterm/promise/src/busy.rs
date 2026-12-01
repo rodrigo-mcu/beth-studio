@@ -400,6 +400,34 @@ pub struct Done {
     pub main: bool,
 }
 
+/// Test builds only (`freeze-test`, never in a release): how long creating a
+/// terminal and each write to one pane take, set by `host_freeze::test_hook`.
+#[cfg(feature = "freeze-test")]
+pub static TEST_CREATE_MS: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "freeze-test")]
+pub static TEST_WRITE_MS: AtomicU64 = AtomicU64::new(0);
+/// Pane id + 1; 0 is none.
+#[cfg(feature = "freeze-test")]
+pub static TEST_WRITE_PANE: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(not(feature = "freeze-test"))]
+#[inline(always)]
+pub fn test_delay(_op: Op, _pane: Option<usize>) {}
+
+#[cfg(feature = "freeze-test")]
+pub fn test_delay(op: Op, pane: Option<usize>) {
+    let ms = match op {
+        Op::ConPtyCreate => TEST_CREATE_MS.load(SeqCst),
+        Op::PtyWriteFile if pane.map(|p| p as u64 + 1) == Some(TEST_WRITE_PANE.load(SeqCst)) => {
+            TEST_WRITE_MS.load(SeqCst)
+        }
+        _ => 0,
+    };
+    if ms > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+}
+
 /// A step that may block this thread.
 pub fn section(op: Op, pane: Option<usize>, bytes: usize) -> Section {
     start(op, pane, bytes, IS_MAIN.with(|m| m.get()))

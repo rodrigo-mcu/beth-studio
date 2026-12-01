@@ -15,16 +15,16 @@ import (
 	"time"
 )
 
-type fakeClock struct{ t time.Time }
+type backupClock struct{ t time.Time }
 
-func (c *fakeClock) now() time.Time { return c.t }
+func (c *backupClock) now() time.Time { return c.t }
 
 // withConfigDir: pasta de dados, configurações, cofre e cópias só deste teste.
-func withConfigDir(t *testing.T) (string, *fakeClock) {
+func withConfigDir(t *testing.T) (string, *backupClock) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("BETHSTUDIO_DATA_DIR", dir)
-	clock := &fakeClock{time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)}
+	clock := &backupClock{time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)}
 	oldB, oldS, oldK, oldP, oldR := configBackups, settings, secrets, phone, remote
 	configBackups = newBackupManager(clock.now)
 	settings, secrets = &settingsStore{}, &secretStore{}
@@ -629,5 +629,53 @@ func TestOfferSpecsOnlyMissingTerminals(t *testing.T) {
 	c.running = true
 	if _, err := c.offerSpecs(f, []byte(`{}`)); err == nil {
 		t.Fatal("ofereceu no meio de uma restauração")
+	}
+}
+
+func TestCorruptNamesDoNotCollide(t *testing.T) {
+	old := corruptStamp
+	corruptStamp = func() string { return "20261201-000000" }
+	defer func() { corruptStamp = old }()
+	p := filepath.Join(t.TempDir(), "x.json")
+	a := corruptName(p)
+	if err := os.WriteFile(a, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b := corruptName(p); b == a {
+		t.Fatal(b)
+	}
+}
+
+// Sem conseguir guardar o ilegível à parte, a cópia boa não é usada: a próxima chave salva
+// passaria por cima dele.
+func TestUnreadableVaultThatCannotBeKeptIsNotReplaced(t *testing.T) {
+	withConfigDir(t)
+	s := secrets
+	if err := s.set("a", "valor-falso-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.set("b", "valor-falso-2"); err != nil {
+		t.Fatal(err)
+	}
+	bad := bytes.Repeat([]byte{0}, 300)
+	if err := os.WriteFile(s.path(), bad, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := corruptStamp
+	corruptStamp = func() string { return "\x00" } // nem renomear nem copiar dá certo
+	err := s.set("c", "valor-falso-3")
+	corruptStamp = old
+	if err == nil {
+		t.Fatal("gravou por cima do cofre ilegível")
+	}
+	if now, _ := os.ReadFile(s.path()); !bytes.Equal(now, bad) {
+		t.Fatal("o cofre ilegível foi trocado")
+	}
+	// podendo guardá-lo, recupera e grava
+	if err := s.set("c", "valor-falso-3"); err != nil {
+		t.Fatal(err)
+	}
+	if !alreadyAside(s.path(), bad) {
+		t.Fatal("o ilegível não foi guardado")
 	}
 }

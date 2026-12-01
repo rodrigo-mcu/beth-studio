@@ -5,6 +5,10 @@ version = "0.2.0"
 edition = "2018"
 publish = false
 
+[features]
+# Beth Studio: test builds only, never in a release (busy::test_delay).
+freeze-test = []
+
 [dependencies]
 anyhow.workspace = true
 async-executor.workspace = true

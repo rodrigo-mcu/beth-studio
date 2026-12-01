@@ -219,8 +219,14 @@ func newHubRestore(h *hub) *restoreCoordinator {
 		loadSpecs: func() (specsFile, bool) { return loadSpecs(specsPath()) },
 		saveSpecs: func(f specsFile) error { return saveSpecs(specsPath(), f) },
 		buildSpecs: func(list []byte) []paneSpec {
-			specs := buildSpecs(list, settings.spawnedMap(), settings.snapshot().Layout)
-			return attachAgentSessions(specs, agentRecordsFor(agentSessionsDir(), settings.hostID()))
+			host := settings.hostID()
+			recs := agentRecordsFor(agentSessionsDir(), host)
+			fb := func() *specFallback {
+				return &specFallback{winShell: defaultWindowsShell(), prev: previousSpecs(host), agents: agentsByPane(recs)}
+			}
+			// de novo: o programa raiz pode ter sido visto depois desta lista chegar
+			specs := buildSpecsWith(enrichNow(list), settings.spawnedMap(), settings.snapshot().Layout, fb)
+			return attachAgentSessions(specs, recs)
 		},
 		freeze: settings.setFrozen,
 		active: func() bool {

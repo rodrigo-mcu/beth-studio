@@ -283,6 +283,18 @@ func (c *restoreCoordinator) scheduleSave(list []byte, host string, panes int) {
 	c.mu.Unlock()
 }
 
+// resave: o tipo de algum terminal mudou sem a lista mudar (pane_roots.go). Monta de novo
+// a receita da última lista agendada.
+func (c *restoreCoordinator) resave() {
+	c.mu.Lock()
+	p, running := c.pend, c.running
+	c.mu.Unlock()
+	if running || p.host == "" || p.host != c.d.hostID() || countPanes(p.list) == 0 {
+		return
+	}
+	c.scheduleSave(p.list, p.host, countPanes(p.list))
+}
+
 func (c *restoreCoordinator) flush() {
 	c.mu.Lock()
 	c.timer = nil

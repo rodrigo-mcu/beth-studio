@@ -198,8 +198,20 @@ func recoverCandidates(path string, usable func([]byte) bool) []recoverCandidate
 	return out
 }
 
+// corruptStamp: a parte do nome com a data (trocada nos testes).
+var corruptStamp = func() string { return time.Now().Format("20060102-150405") }
+
+// corruptName: um nome que ainda não existe; dois no mesmo segundo não se sobrescrevem.
 func corruptName(path string) string {
-	return fmt.Sprintf("%s.corrupt-%s", path, time.Now().Format("20060102-150405"))
+	base := path + ".corrupt-" + corruptStamp()
+	name := base
+	for i := 2; i < 100; i++ {
+		if _, err := os.Lstat(name); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		name = fmt.Sprintf("%s-%d", base, i)
+	}
+	return name
 }
 
 // recoverFromBackup: o arquivo principal está ilegível. Guarda-o como
@@ -241,7 +253,7 @@ func applyRecovery(path string, parseErr error, cands []recoverCandidate) ([]byt
 	}
 	if len(cands) == 0 {
 		eventsLog.note("studio", "RESTAURA leu arquivo=%s estado=ilegivel bak=nao_serve copia=nao_ha erro=%s", name, redactText(fmt.Sprint(parseErr)))
-		msg := fmt.Sprintf("%s ilegível (%v); sem cópia .bak boa nem no histórico", name, parseErr)
+		msg := fmt.Sprintf("%s ilegível (%s); sem cópia .bak boa nem no histórico", name, redactText(fmt.Sprint(parseErr)))
 		if moved {
 			msg += "; guardado como " + filepath.Base(bad)
 		}
@@ -262,7 +274,7 @@ func applyRecovery(path string, parseErr error, cands []recoverCandidate) ([]byt
 		log.Printf("gravação: não consegui repor %s a partir de %s: %v", name, c.label, err)
 	}
 	eventsLog.note("studio", "RESTAURA leu arquivo=%s estado=ilegivel copia=%s bak=usado%s erro=%s", name, c.label, when, redactText(fmt.Sprint(parseErr)))
-	msg := fmt.Sprintf("%s ilegível (%v); usei a cópia %s%s", name, parseErr, c.label, when)
+	msg := fmt.Sprintf("%s ilegível (%s); usei a cópia %s%s", name, redactText(fmt.Sprint(parseErr)), c.label, when)
 	if moved {
 		msg += "; o ilegível ficou como " + filepath.Base(bad)
 	}

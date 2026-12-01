@@ -92,6 +92,9 @@ fn note_exit(reason: impl FnOnce() -> String) {
 }
 
 fn run() -> anyhow::Result<()> {
+    // Beth Studio (patch 0218): a host started from inside an agent must not
+    // hand that agent's session to every terminal.
+    mux::session_env::drop_from_process();
     env_bootstrap::bootstrap();
 
     //stats::Stats::init()?;

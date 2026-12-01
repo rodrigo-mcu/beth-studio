@@ -87,6 +87,9 @@ func recoverSecrets(path string, bad []byte, parseErr error) (map[string]string,
 	if now, err := os.ReadFile(path); err == nil && !bytes.Equal(now, bad) {
 		return secretsDecode(now) // outro processo já gravou
 	}
+	if keys, err := secretsDecode(bad); err == nil {
+		return keys, nil // a falha do sistema ao decifrar foi passageira: o cofre está bom
+	}
 	if len(cands) == 0 {
 		if !alreadyAside(path, bad) {
 			_ = writeDurablePerm(corruptName(path), bad, filePerm(path))
@@ -96,6 +99,11 @@ func recoverSecrets(path string, bad []byte, parseErr error) (map[string]string,
 	}
 	b, ok := applyRecovery(path, parseErr, cands)
 	if !ok {
+		return nil, parseErr
+	}
+	// o ilegível continua no lugar e não há cópia dele à parte: usar a cópia faria a
+	// próxima gravação passar por cima dele
+	if now, err := os.ReadFile(path); (err != nil && !os.IsNotExist(err)) || (err == nil && bytes.Equal(now, bad) && !alreadyAside(path, bad)) {
 		return nil, parseErr
 	}
 	return secretsDecode(b)
