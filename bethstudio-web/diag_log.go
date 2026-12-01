@@ -166,7 +166,6 @@ func (l *diagLog) append(text string) {
 	p := filepath.Join(dir, l.file)
 	if st, err := os.Stat(p); err == nil && st.Size() > diagLogMax {
 		old := strings.TrimSuffix(p, ".log") + ".1.log"
-		_ = os.Remove(old)
 		if os.Rename(p, old) != nil && st.Size() > 4*diagLogMax {
 			return // a troca não funciona: não cresce para sempre
 		}

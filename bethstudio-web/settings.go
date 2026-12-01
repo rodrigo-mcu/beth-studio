@@ -30,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -186,6 +187,8 @@ type settingsStore struct {
 	// reconcile so' atualiza st.live e nao mexe no layout nem na aparencia
 	frozen  bool
 	dirty   bool
+	// última resposta de spawnedMap; o mapa não muda depois de guardado
+	spawnedLast atomic.Pointer[spawnedView]
 	savedAt time.Time
 	onChg   func(SettingsSnapshot)
 	// stamp: mtime+tamanho do web-settings.json que esta' na memoria
@@ -980,12 +983,27 @@ func freshSpawn(spawned map[string]SpawnedPane, key, host string) bool {
 	return ok && host != "" && sp.HostID == host
 }
 
+type spawnedView struct {
+	host  string
+	panes map[int]string
+}
+
 // spawnedMap: panes criados pelo web no host atual.
+//
+// Quem lê a ponte chama isto a cada lista (2 s com agentes rodando) e não pode esperar uma
+// gravação: saveLocked espera o disco (fsync) com a trava. Com a trava ocupada vale a última
+// resposta; refreshKinds reclassifica em até 3 s.
 func (st *settingsStore) spawnedMap() map[int]string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	host := st.hostID()
+	if !st.mu.TryLock() {
+		if last := st.spawnedLast.Load(); last != nil && last.host == host {
+			return last.panes
+		}
+		st.mu.Lock()
+	}
+	defer st.mu.Unlock()
 	out := map[int]string{}
+	defer func() { st.spawnedLast.Store(&spawnedView{host, out}) }()
 	for k, v := range st.s.Spawned {
 		if v.HostID != host {
 			continue
