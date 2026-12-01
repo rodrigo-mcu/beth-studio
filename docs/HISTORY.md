@@ -216,8 +216,9 @@ processos dos agentes.
   então o detector de fuga de memória não via. Corrigido no repositório
   dele; aqui virou o alerta de "muitas cópias do mesmo programa".
 - Sobras de agentes (shells, `node` de MCP, Chrome de automação) chegaram a
-  676 processos e 95 consoles; o Windows ficou sem memória para consoles e
-  o host morreu.
+  676 processos e 95 consoles. (Correção de 2026-12-01: a explicação antiga,
+  de que o Windows ficou sem memória para consoles e por isso o host morreu,
+  não foi provada. Houve falta de memória de commit naquele dia.)
 - Organização das abas regravada sem parar (`15c744c`): a barra de abas
   carimbava `tool` durante o render e o Go descartava o campo; cada resposta
   voltava sem ele e disparava outra gravação (56 POST em 12 s). Veio do
@@ -254,3 +255,62 @@ processos dos agentes.
   Windows e do WSL).
 - A conversa principal só orquestra; o trabalho vai para subagentes ou para
   o agente do repositório certo pela ponte.
+
+## 2026-11-30 e 2026-12-01 — host que caiu calado, PC travado, perda das configurações e congelamentos
+
+Pendências e como continuar: `docs/checkpoints/2026-12-01-pendencias.md`.
+
+**Queda do host (30/11, 13:16)**
+
+- Não há prova da causa. Achado e corrigido um defeito real: seguir a cadeia
+  de processos pais sem proteção contra ciclo estourava a pilha quando o
+  Windows reaproveitava o PID do Studio que abriu o host (`d05a8c4`, patch
+  0211; o `hostTree` do Studio tinha o mesmo laço).
+- Faltavam logs, e o modo herdado do Studio esconde a falha nativa. Patches
+  0212 (`db6703b`) e 0213 (`6e8a0b0`, sem linha de comando no log).
+
+**PC travado (01/12, pouco antes das 08:00; cooler com problema)**
+
+- `web-settings.json` e `pane-specs.json` voltaram só com zeros. O Studio
+  gravava sem fsync e sem cópia, começou do zero sem avisar e gravou a lista
+  vazia por cima. Corrigido em `ec492be` e `958b364` (este tirou a oferta
+  repetida que o primeiro criou). As sessões do WSL não eram oferecidas por
+  uma barra a menos no caminho (`ec492be`). Que o travamento zerou os arquivos
+  é o mais provável, não provado.
+- As configurações de voz e LLM, aparência e atalhos se perderam; o cofre
+  `secrets.dat` ficou inteiro. Provedor e modelos foram refeitos pelo log de
+  uso; vocabulário, instruções e aparência não têm de onde voltar.
+- O Kaspersky pôs `bethstudio-web.exe` em quarentena ao ligar o PC (falso
+  positivo, confirmado no banco de detecções dele). Sumiço dos atalhos: causa
+  não provada.
+- A limpeza não reconhecia as cópias `.running` da ponte do Linux (`6e8a0b0`).
+
+**Congelamentos da digitação (01/12)**
+
+- 12:49 a 12:51: duas paradas da thread principal do host, de 10 a 15 s cada;
+  15:04 a 15:06: uma de 150 s. Causa não provada. No primeiro caso, o resto do
+  processo seguiu no horário.
+- Reproduzidos e corrigidos dois mecanismos: escrita no PTY esperando programa
+  que não lê, em colagem grande (`fec6a12`, patch 0215), e enxurrada de saída
+  que enfileirava dezenas de milhares de tarefas (`7d19704`, patch 0216). Em
+  host isolado: eco em outro pane 2977 → 33 ms (máximo, 3 colagens de 3 MB);
+  60 mil linhas 44,5 → 8,3 s.
+- Em uso: abrir terminal parou tudo por 38 a 45 s com o PC lento. O código roda
+  CreatePseudoConsole e CreateProcess na thread principal. Correção escrita,
+  não compilada (patch 0217, ramo `wip/abrir-terminal-e-copias`).
+- Logs novos: `freeze.log` (`5f8724b`, patch 0214; `3f171cc`), `events.log` e
+  `bethstudio-tool.exe --diagnostico` (`ce861d8`).
+- Quatro `wsl.exe` do host passaram a girar (cerca de 2 núcleos cada) perto do
+  fim da parada de 150 s. Causa não achada.
+- À tarde, criar um processo chegou a levar 18 s no PC inteiro; às 17:43 levou
+  41 ms. Não se sabe o que mudou.
+
+**Erros de operação e regras que ficam**
+
+- `bethstudio.exe cli spawn` chamado de dentro de um Claude levou as variáveis
+  `CLAUDE*` para o terminal Windows novo: o Claude aberto ali não gravou a
+  conversa. Antes de abrir terminal pela CLI, limpe essas variáveis; antes de
+  dizer que uma conversa está salva, confira o `.jsonl`.
+- Antes de mandar `/exit` a um agente, veja se há tarefas em segundo plano.
+- Código não compilado não entra no `main`: fica num ramo `wip/`.
+- Compilar no PC de trabalho pesa: prioridade Idle, 2 jobs, hora anotada.
