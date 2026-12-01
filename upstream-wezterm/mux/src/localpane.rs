@@ -1390,7 +1390,9 @@ impl LocalPane {
             ProcessState::Running { pid: Some(pid), .. } => *pid,
             _ => return None,
         };
+        let wait = promise::busy::section(promise::busy::Op::ProcListLock, Some(self.pane_id), 0);
         let mut proc_list = self.proc_list.lock();
+        drop(wait);
 
         let age = proc_list.as_ref().map(|info| info.updated.elapsed());
         let expired = policy == CachePolicy::FetchImmediate
@@ -1409,6 +1411,7 @@ impl LocalPane {
                 {
                     let cache = Arc::clone(&self.proc_list);
                     let flag = Arc::clone(&self.proc_refreshing);
+                    let _busy = promise::busy::section(promise::busy::Op::ThreadSpawn, Some(self.pane_id), 0);
                     std::thread::spawn(move || {
                         if let Some(fresh) = build_cached_proc_info(pid) {
                             cache.lock().replace(fresh);

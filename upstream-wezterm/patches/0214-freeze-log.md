@@ -59,6 +59,13 @@ Reading the candidates apart:
 | `main=esperando:pagina_do_disco`, `faltas_disco` high | paging |
 | `VIGIA ATRASADO` in host, bridge and Studio at once | the whole PC |
 
+Added with 0216: inside `push_mudancas`, `titulo`, `pasta`, `linhas`,
+`espera_lista_processos` and `cria_thread`. In one 90 s run of the final test
+the main thread waited 1053 ms inside `push_mudancas` of a `SendPaste` (and
+318 ms of a `WriteToPane` just before), with no CPU, no disk fault and no other
+thread in a known step. Not reproduced in 12 minutes of the same load with
+these labels; the cause is not known.
+
 Never written: terminal contents, keys, titles, command lines, paths; `bytes`
 is a count. Source places are `file.rs:line`, without folders. 120 lines a
 minute per process; the rest is counted (`SUPRIMIDAS`). A thread of its own

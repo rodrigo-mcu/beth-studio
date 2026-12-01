@@ -119,16 +119,21 @@ impl PerPane {
             changed = true;
         }
 
+        let busy = promise::busy::section(promise::busy::Op::PushTitle, Some(pane.pane_id()), 0);
         let title = pane.get_title();
+        drop(busy);
         if title != self.title {
             changed = true;
         }
 
+        let busy = promise::busy::section(promise::busy::Op::PushFolder, Some(pane.pane_id()), 0);
         let working_dir = pane.get_current_working_dir(CachePolicy::AllowStale);
+        drop(busy);
         if working_dir != self.working_dir {
             changed = true;
         }
 
+        let _lines = promise::busy::section(promise::busy::Op::PushLines, Some(pane.pane_id()), 0);
         let old_seqno = self.seqno;
         self.seqno = pane.get_current_seqno();
         // Beth Studio (patch 0174): start at the scrollback top, not row 0;
