@@ -109,7 +109,7 @@ func TestStudioExitText(t *testing.T) {
 	if s := studioExitText(time.Hour); !strings.Contains(s, "Sair da bandeja") {
 		t.Fatalf("%q", s)
 	}
-	if s := studioStartText(); !strings.Contains(s, "versão "+appVersion) {
+	if s := studioStartText(); !strings.Contains(s, "versão "+appVersion) || !strings.Contains(s, "commit ") {
 		t.Fatalf("%q", s)
 	}
 }

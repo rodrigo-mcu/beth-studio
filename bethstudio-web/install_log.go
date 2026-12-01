@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -272,5 +273,33 @@ func studioStartText() string {
 	if b == "" {
 		b = "?"
 	}
-	return fmt.Sprintf("Studio iniciado: versão %s, build %s, %s (arquivo de %s), pai pid %d", appVersion, b, exe, mod, os.Getppid())
+	return fmt.Sprintf("Studio iniciado: versão %s, commit %s, build %s, %s (arquivo de %s), pai pid %d", appVersion, studioCommit(), b, exe, mod, os.Getppid())
+}
+
+// studioCommit: o commit gravado pelo go build (vcs.revision), 8 dígitos,
+// com "+mudanças" se a árvore tinha alterações. "?" fora de um repositório.
+func studioCommit() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "?"
+	}
+	rev, dirty := "", false
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if rev == "" {
+		return "?"
+	}
+	if len(rev) > 8 {
+		rev = rev[:8]
+	}
+	if dirty {
+		rev += "+mudanças"
+	}
+	return rev
 }
