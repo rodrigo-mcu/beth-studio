@@ -48,6 +48,10 @@ func newServer(token string, port int, devOrigin string, h *hub) http.Handler {
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	watchHTTP(w, r, s.serveLocal) // http_watch.go: lento, 5xx e panic nos logs
+}
+
+func (s *server) serveLocal(w http.ResponseWriter, r *http.Request) {
 	// DNS-rebinding guard: only our own loopback host names.
 	host := r.Host
 	if host != fmt.Sprintf("127.0.0.1:%d", s.port) && host != fmt.Sprintf("localhost:%d", s.port) {
@@ -183,6 +187,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		serveAIUsage(w, r)
 	case "/api/log":
 		serveUILog(w, r)
+	case "/api/log/event":
+		servePageEvent(w, r)
 	case "/api/open-link":
 		serveOpenLink(w, r)
 	case "/api/local-file":
@@ -401,6 +407,7 @@ func (s *server) serveWSWith(w http.ResponseWriter, r *http.Request, setup func(
 
 	var wmu sync.Mutex
 	write := func(op byte, data []byte) error {
+		defer slowOp(slowStep, "etapa=escreve_na_pagina bytes=%d", len(data))()
 		wmu.Lock()
 		defer wmu.Unlock()
 		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))

@@ -304,7 +304,10 @@ impl Pane for LocalPane {
             crate::lifelog::note(|| {
                 format!("pane {}: ending its process tree (shell pid {pid})", self.pane_id)
             });
+            let busy =
+                promise::busy::section(promise::busy::Op::KillTree, Some(self.pane_id), 0);
             let n = crate::proctree::kill_descendants(pid);
+            drop(busy);
             log::info!("kill_tree: pane {} pid {}: {} descendant(s) ended", self.pane_id, pid, n);
         }
         self.kill();
@@ -444,7 +447,13 @@ impl Pane for LocalPane {
     }
 
     fn perform_actions(&self, actions: Vec<termwiz::escape::Action>) {
-        self.terminal.lock().perform_actions(actions)
+        // Patch 0214: which half of this is slow.
+        use promise::busy::{section, Op};
+        let wait = section(Op::TermLock, Some(self.pane_id), 0);
+        let mut terminal = self.terminal.lock();
+        drop(wait);
+        let _apply = section(Op::PerformActions, Some(self.pane_id), 0);
+        terminal.perform_actions(actions)
     }
 
     fn mouse_event(&self, event: MouseEvent) -> Result<(), Error> {
@@ -471,12 +480,20 @@ impl Pane for LocalPane {
     }
 
     fn resize(&self, size: TerminalSize) -> Result<(), Error> {
-        self.pty.lock().resize(PtySize {
-            rows: size.rows.try_into()?,
-            cols: size.cols.try_into()?,
-            pixel_width: size.pixel_width.try_into()?,
-            pixel_height: size.pixel_height.try_into()?,
-        })?;
+        use promise::busy::{section, Op};
+        {
+            let wait = section(Op::PtyResizeLock, Some(self.pane_id), 0);
+            let pty = self.pty.lock();
+            drop(wait);
+            let _busy = section(Op::ConPtyResize, Some(self.pane_id), 0);
+            pty.resize(PtySize {
+                rows: size.rows.try_into()?,
+                cols: size.cols.try_into()?,
+                pixel_width: size.pixel_width.try_into()?,
+                pixel_height: size.pixel_height.try_into()?,
+            })?;
+        }
+        let _busy = section(Op::TermLock, Some(self.pane_id), 0);
         self.terminal.lock().resize(size);
         Ok(())
     }
@@ -1305,6 +1322,11 @@ impl LocalPane {
                 }
             } else {
                 log::trace!("CachedProcInfo expired, refresh");
+                let _busy = promise::busy::section(
+                    promise::busy::Op::ProcList,
+                    Some(self.pane_id),
+                    0,
+                );
                 proc_list.replace(build_cached_proc_info(pid)?);
                 log::trace!("CachedProcInfo updated");
             }

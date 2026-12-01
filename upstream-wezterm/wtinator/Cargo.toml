@@ -83,7 +83,18 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Kernel",
     "Win32_Security",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_WindowsProgramming",
 ] }
+
+# Patch 0214: one call for every process and the state of our main thread.
+[target.'cfg(windows)'.dependencies.ntapi]
+workspace = true
+
+[features]
+# Test builds only: provoke pauses (see host_freeze.rs). Never in a release.
+freeze-test = []
 
 [lints.rust]
 unused_must_use = "deny"

@@ -151,6 +151,7 @@ fn maybe_push_pane_changes(
     sender: PduSender,
     per_pane: Arc<Mutex<PerPane>>,
 ) -> anyhow::Result<()> {
+    let _busy = promise::busy::section(promise::busy::Op::Push, Some(pane.pane_id()), 0);
     let mut per_pane = per_pane.lock().unwrap();
     if let Some(resp) = per_pane.compute_changes(pane, None) {
         sender.send(DecodedPdu {
@@ -197,6 +198,31 @@ fn maybe_push_pane_changes(
         }
     }
     Ok(())
+}
+
+/// Patch 0214: what the freeze log says about a request: its kind, pane and
+/// byte count, never its contents.
+fn busy_tag(pdu: &Pdu) -> (promise::busy::Op, Option<PaneId>, usize) {
+    use promise::busy::Op;
+    match pdu {
+        Pdu::WriteToPane(p) => (Op::WriteToPane, Some(p.pane_id), p.data.len()),
+        Pdu::SendPaste(p) => (Op::SendPaste, Some(p.pane_id), p.data.len()),
+        Pdu::SendKeyDown(p) => (Op::SendKeyDown, Some(p.pane_id), 0),
+        Pdu::SendMouseEvent(p) => (Op::SendMouseEvent, Some(p.pane_id), 0),
+        Pdu::Resize(p) => (Op::Resize, Some(p.pane_id), 0),
+        Pdu::ListPanes(_) => (Op::ListPanes, None, 0),
+        Pdu::GetLines(p) => (Op::GetLines, Some(p.pane_id), 0),
+        Pdu::GetPaneRenderChanges(p) => (Op::GetPaneRenderChanges, Some(p.pane_id), 0),
+        Pdu::GetPaneRenderableDimensions(p) => (Op::GetDimensions, Some(p.pane_id), 0),
+        Pdu::GetImageCell(p) => (Op::GetImageCell, Some(p.pane_id), 0),
+        Pdu::SearchScrollbackRequest(p) => (Op::SearchScrollback, Some(p.pane_id), 0),
+        Pdu::EraseScrollbackRequest(p) => (Op::EraseScrollback, Some(p.pane_id), 0),
+        Pdu::KillPane(p) => (Op::KillPane, Some(p.pane_id), 0),
+        Pdu::SpawnV2(_) => (Op::Spawn, None, 0),
+        Pdu::SplitPane(p) => (Op::SplitPane, Some(p.pane_id), 0),
+        Pdu::SetPalette(p) => (Op::SetPalette, Some(p.pane_id), 0),
+        _ => (Op::OtherPdu, None, 0),
+    }
 }
 
 pub struct SessionHandler {
@@ -276,6 +302,9 @@ impl SessionHandler {
         {
             send_response(f());
         }
+
+        let (op, pane, bytes) = busy_tag(&decoded.pdu);
+        let _tag = promise::busy::tag(op, pane, bytes);
 
         match decoded.pdu {
             Pdu::Ping(Ping {}) => send_response(Ok(Pdu::Pong(Pong {}))),

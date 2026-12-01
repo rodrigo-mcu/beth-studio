@@ -69,7 +69,9 @@
 //! the cursor. A screen event is sent only when the pane changed.
 
 use clap::Parser;
+use super::bridge_trace;
 use mux::pane::PaneId;
+use promise::busy::{self, Op};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
@@ -90,14 +92,21 @@ const POLL_ECHO: Duration = Duration::from_millis(4);
 /// behind a sweep of all of them (measured 2026-11-29: echo p50 7.5 ms with
 /// one pane watched, 77 ms with 15 busy agent panes in the 30 ms sweep).
 const BG_STEP: Duration = Duration::from_millis(60);
-/// A key with no screen change after this long counts as this long.
+/// A key with no screen change after this long counts as this long. It is a
+/// ceiling on "the screen did not change", not a measured delay: a key with no
+/// echo (a password, an arrow at the end of a line) also shows as `max=3000`.
+/// The check runs at the end of the loop, so a bridge that waits for the host
+/// meanwhile reports the real, longer time instead (patch 0214: freeze.log
+/// says which of the two it was).
 const ECHO_GIVE_UP: Duration = Duration::from_secs(3);
 /// One summary per pane per minute of typing.
 const ECHO_REPORT_EVERY: Duration = Duration::from_secs(30);
 
 /// Patch 0177: key -> visible screen change, per pane, measured at the
 /// bridge (so it covers host + PTY/ConPTY + the program itself, and
-/// nothing of the GUI or the browser).
+/// nothing of the GUI or the browser). `host_rpc_max` covers the screen reads
+/// only, not the write of the key, a paste, a resize or the pane list: those
+/// are in freeze.log when they take 250 ms or more (patch 0214).
 #[derive(Default)]
 struct EchoMeter {
     pending: HashMap<PaneId, std::time::Instant>,
@@ -576,6 +585,8 @@ fn waiting_from_alert(alert: &wezterm_term::Alert) -> Option<(bool, &'static str
 }
 
 fn emit(ev: &Event) {
+    // Patch 0214: blocks when the Studio does not read the pipe.
+    let _busy = busy::section(Op::BridgeStdout, None, 0);
     let mut out = std::io::stdout().lock();
     if serde_json::to_writer(&mut out, ev).is_ok() {
         let _ = out.write_all(b"\n");
@@ -593,7 +604,10 @@ impl Bridge {
         let alerts = alert_channel().1.clone();
         // Panes with an agent waiting: reason + detail, re-sent on `list`.
         let mut waiting: HashMap<PaneId, (&'static str, String)> = HashMap::new();
-        let (tx, rx) = smol::channel::unbounded::<Option<String>>();
+        bridge_trace::start();
+        // Each line with the time it was read (patch 0214).
+        let (tx, rx) =
+            smol::channel::unbounded::<Option<(std::time::Instant, String)>>();
         std::thread::Builder::new()
             .name("bethstudio-bridge-stdin".into())
             .spawn(move || {
@@ -601,6 +615,7 @@ impl Bridge {
                 for line in stdin.lock().lines() {
                     match line {
                         Ok(line) => {
+                            let line = (std::time::Instant::now(), line);
                             if tx.send_blocking(Some(line)).is_err() {
                                 return;
                             }
@@ -651,7 +666,7 @@ impl Bridge {
                     echo.report_now();
                     return Ok(());
                 }
-                Some(Some(line)) => {
+                Some(Some((received, line))) => {
                     let line = line.trim();
                     if line.is_empty() {
                         continue;
@@ -686,6 +701,8 @@ impl Bridge {
                             // Patch 0204: ask the host for render changes once,
                             // so the mouse state of an idle pane arrives too.
                             for &id in &watched {
+                                let _busy =
+                                    busy::async_section(Op::GetPaneRenderChanges, Some(id), 0);
                                 let _ = client
                                     .get_pane_render_changes(codec::GetPaneRenderChanges { pane_id: id })
                                     .await;
@@ -708,6 +725,7 @@ impl Bridge {
                             request_id,
                         }) => {
                             let request_id = request_id.unwrap_or_default();
+                            let _busy = busy::async_section(Op::Spawn, None, 0);
                             match spawn_tool(&client, &kind, &id, window_id).await {
                                 Ok(spawned) => {
                                     emit(&Event::Spawned {
@@ -732,6 +750,7 @@ impl Bridge {
                             request_id,
                         }) => {
                             let request_id = request_id.unwrap_or_default();
+                            let _busy = busy::async_section(Op::Spawn, None, 0);
                             match spawn_shell(&client, &shell_id, window_id, cwd, distro).await {
                                 Ok(spawned) => {
                                     emit(&Event::Spawned {
@@ -756,6 +775,8 @@ impl Bridge {
                                     "separate: pane {pane_id} is already alone in its Beth Studio tab"
                                 )),
                                 Some(_) => {
+                                    let _busy =
+                                        busy::async_section(Op::BridgeMove, Some(pane_id), 0);
                                     let window_id = super::list::collect_items(&client)
                                         .await
                                         .ok()
@@ -804,6 +825,11 @@ impl Bridge {
                             match mouse_event_of(&kind, &button, x, y, shift, ctrl, alt) {
                                 Ok(_) if scrolled => {}
                                 Ok(event) => {
+                                    let _busy = busy::async_section(
+                                        Op::SendMouseEvent,
+                                        Some(pane_id),
+                                        0,
+                                    );
                                     if let Err(err) = client
                                         .mouse_event(codec::SendMouseEvent { pane_id, event })
                                         .await
@@ -815,6 +841,7 @@ impl Bridge {
                             }
                         }
                         Ok(Request::Kill { pane_id }) => {
+                            let _busy = busy::async_section(Op::KillPane, Some(pane_id), 0);
                             if let Err(err) =
                                 client.kill_pane(codec::KillPane { pane_id }).await
                             {
@@ -836,6 +863,8 @@ impl Bridge {
                             } else {
                                 config::keyassignment::ScrollbackEraseMode::ScrollbackOnly
                             };
+                            let _busy =
+                                busy::async_section(Op::EraseScrollback, Some(pane_id), 0);
                             match client
                                 .erase_scrollback(codec::EraseScrollbackRequest {
                                     pane_id,
@@ -869,6 +898,8 @@ impl Bridge {
                             Some((tab_id, _)) => {
                                 let cols = cols.clamp(10, 500);
                                 let rows = rows.clamp(4, 300);
+                                let _busy =
+                                    busy::async_section(Op::Resize, Some(pane_id), 0);
                                 if let Err(err) = resize_pane(&client, pane_id, *tab_id, cols, rows).await
                                 {
                                     emit_error(&format!("resize pane {pane_id}: {err:#}"));
@@ -890,6 +921,8 @@ impl Bridge {
                             request_id,
                         }) => {
                             let request_id = request_id.unwrap_or_default();
+                            let _busy =
+                                busy::async_section(Op::BridgeScrollback, Some(pane_id), 0);
                             match scrollback_text(&client, pane_id).await {
                                 Ok(text) => emit(&Event::Scrollback {
                                     request_id: &request_id,
@@ -908,6 +941,8 @@ impl Bridge {
                             cursor,
                             ansi,
                         }) => {
+                            let _busy =
+                                busy::async_section(Op::SetPalette, Some(pane_id), 0);
                             if let Err(err) = apply_agent_palette(
                                 &client,
                                 pane_id,
@@ -938,7 +973,10 @@ impl Bridge {
                             }
                             if watched.contains(&pane_id) {
                                 echo.key_sent(pane_id);
+                                bridge_trace::key_sent(pane_id, received);
                             }
+                            let busy =
+                                busy::async_section(Op::WriteToPane, Some(pane_id), data.len());
                             if let Err(err) = client
                                 .write_to_pane(codec::WriteToPane {
                                     pane_id,
@@ -948,6 +986,8 @@ impl Bridge {
                             {
                                 emit_error(&format!("send to pane {pane_id}: {err:#}"));
                             }
+                            drop(busy);
+                            bridge_trace::key_answered(pane_id);
                         }
                         Ok(Request::Paste { pane_id, data }) => {
                             if pending_scroll.remove(&pane_id).is_some()
@@ -955,6 +995,8 @@ impl Bridge {
                             {
                                 last_screen.remove(&pane_id);
                             }
+                            let _busy =
+                                busy::async_section(Op::SendPaste, Some(pane_id), data.len());
                             if let Err(err) =
                                 client.send_paste(codec::SendPaste { pane_id, data }).await
                             {
@@ -996,7 +1038,10 @@ impl Bridge {
 
             if std::time::Instant::now() >= list_due {
                 list_due = std::time::Instant::now() + LIST_EVERY;
-                match super::list::collect_items(&client).await {
+                let busy = busy::async_section(Op::ListPanes, None, 0);
+                let listed = super::list::collect_items(&client).await;
+                drop(busy);
+                match listed {
                     Ok(items) => {
                         echo.titles = items
                             .iter()
@@ -1071,14 +1116,17 @@ impl Bridge {
                 let pin = anchors.get(&pane_id).copied();
                 let prior_fp = last_screen.get(&pane_id).copied();
                 let rpc_start = std::time::Instant::now();
+                let busy = busy::async_section(Op::BridgeScreen, Some(pane_id), 0);
                 let result =
                     screen_of(&client, pane_id, want, pin, prior_fp, &mut image_b64_cache).await;
+                drop(busy);
                 echo.rpc_max_ms = echo
                     .rpc_max_ms
                     .max(rpc_start.elapsed().as_millis() as u32);
                 match result {
                     Ok((fp, maybe)) => {
                         last_screen.insert(pane_id, fp);
+                        bridge_trace::screen_read(pane_id, maybe.is_some());
                         let Some(screen) = maybe else {
                             // Fingerprint match: pane quiescent — keep anchors.
                             continue;
@@ -1122,6 +1170,7 @@ impl Bridge {
                 pending_scroll.remove(&pane_id);
                 anchors.remove(&pane_id);
                 echo.pending.remove(&pane_id);
+                bridge_trace::pane_gone(pane_id);
                 emit(&Event::PaneGone { pane_id });
                 // Refresh the list now so the front end drops it too.
                 last_list = None;

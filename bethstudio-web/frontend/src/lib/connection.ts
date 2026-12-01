@@ -12,6 +12,7 @@ import type { PaneUsage } from "./paneUsage";
 import type { CpuLimit } from "./cpuLimit";
 import type { RamLimit } from "./ramLimit";
 import { withAgentNames } from "./agentNames";
+import { reportDiag } from "./diagReport";
 
 // Conexao WebSocket com o backend Go. Um unico socket por pagina; as telas
 // (screen) vao direto para os assinantes de cada pane, sem passar pelo
@@ -152,6 +153,7 @@ export class Connection {
     };
   }
   private reqSeq = 0;
+  private openedAt = 0;
   private listeners = new Set<() => void>();
 
   constructor() {
@@ -193,6 +195,7 @@ export class Connection {
     window.setTimeout(() => {
       if (this.ws !== ws) return;
       if (socketIsStale({ probeAt: this.probeAt, lastRx: this.lastRx, now: Date.now(), graceMs: 8000 })) {
+        reportDiag({ kind: "ws_mudo", start: this.probeAt, ms: Date.now() - this.probeAt });
         this.probeAt = 0;
         this.dropSocket(ws);
       }
@@ -243,6 +246,8 @@ export class Connection {
     this.ws = ws;
     ws.onopen = () => {
       this.backoff = 500;
+      this.openedAt = Date.now();
+      reportDiag({ kind: "ws_abriu" });
       this.lastRx = Date.now();
       this.probeAt = 0;
       // o Go reenvia o estado atual dos agentes logo apos conectar
@@ -255,6 +260,9 @@ export class Connection {
       for (const [pane_id, offset] of this.offsets) if (offset > 0) this.raw({ op: "scroll", pane_id, offset });
     };
     ws.onmessage = (m) => {
+      // a primeira resposta depois da pergunta de 20 em 20 s: demorou?
+      if (this.probeAt && this.lastRx < this.probeAt && Date.now() - this.probeAt >= 1000 && document.visibilityState === "visible")
+        reportDiag({ kind: "ws_lento", start: this.probeAt, ms: Date.now() - this.probeAt });
       this.lastRx = Date.now();
       let ev: ServerEvent;
       try {
@@ -369,8 +377,10 @@ export class Connection {
           break;
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       if (this.ws !== ws) return;
+      reportDiag({ kind: "ws_caiu", code: e.code, ms: this.openedAt ? Date.now() - this.openedAt : 0 });
+      this.openedAt = 0;
       this.ws = null;
       this.patch({ socket: "closed" });
       if (this.disposed) return;

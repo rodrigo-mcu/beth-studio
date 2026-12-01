@@ -52,6 +52,8 @@ pub fn start() {
     set_panic_hook();
     #[cfg(windows)]
     native::start();
+    // Patch 0214: freeze.log.
+    crate::host_freeze::start();
 }
 
 /// Queue a line; never blocks.
@@ -144,18 +146,30 @@ fn short_backtrace() -> String {
     }
 }
 
-/// Every 5 s: how long the main thread takes to run an empty task.
-fn ping_main_thread() {
-    if MAIN_PING_OUT.swap(true, Ordering::AcqRel) {
+/// Every second (patch 0214): how long the main thread takes to run an empty
+/// task. Sent by a thread that does nothing else.
+pub(crate) fn ping_main_thread() {
+    if MAIN_PING_OUT.load(Ordering::Acquire) {
         return;
     }
     let sent = now_ms();
     PING_SENT_MS.store(sent, Ordering::Relaxed);
+    MAIN_PING_OUT.store(true, Ordering::Release);
     promise::spawn::spawn_into_main_thread(async move {
         MAIN_LAG_MAX_MS.fetch_max(now_ms().saturating_sub(sent), Ordering::Relaxed);
         MAIN_PING_OUT.store(false, Ordering::Release);
     })
     .detach();
+}
+
+/// Patch 0214: how long the ping now out has been waiting.
+pub(crate) fn ping_waiting_ms() -> u64 {
+    let sent = PING_SENT_MS.load(Ordering::Relaxed);
+    if MAIN_PING_OUT.load(Ordering::Acquire) {
+        now_ms().saturating_sub(sent)
+    } else {
+        0
+    }
 }
 
 fn now_ms() -> u64 {
@@ -178,13 +192,14 @@ fn take_main_lag() -> String {
 /// The heartbeat thread body: one line a minute, as before, with resources.
 pub fn heartbeat_loop() {
     loop {
-        for _ in 0..12 {
-            std::thread::sleep(Duration::from_secs(5));
-            ping_main_thread();
-        }
-        let panes = mux::Mux::try_get()
-            .map(|m| m.iter_panes().len())
-            .unwrap_or(0);
+        std::thread::sleep(Duration::from_secs(60));
+        // Patch 0214: the list may be locked by a stuck main thread; the
+        // heartbeat goes on and says so.
+        let wait = Duration::from_millis(500);
+        let panes = match mux::Mux::try_get_within(wait).map(|m| m.count_panes_within(wait)) {
+            Some(Some(n)) => n.to_string(),
+            _ => "? (lista travada)".to_string(),
+        };
         #[cfg(windows)]
         let res = native::resources();
         #[cfg(not(windows))]

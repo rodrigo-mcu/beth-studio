@@ -8,6 +8,7 @@ mod activate_pane_direction;
 mod activate_tab;
 mod adjust_pane_size;
 mod bridge;
+mod bridge_trace;
 mod get_pane_direction;
 mod get_text;
 mod kill_pane;

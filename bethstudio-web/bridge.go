@@ -74,6 +74,7 @@ func (b *bridge) runOnce(ctx context.Context) error {
 	}
 	cmd := exec.Command(b.exe, "cli", "bridge")
 	hideChildWindow(&cmd.SysProcAttr)
+	cmd.Env = append(os.Environ(), diagSessionEnv+"="+studioSession) // só a ponte: freeze.log
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -129,7 +130,9 @@ func (b *bridge) runOnce(ctx context.Context) error {
 			gotFirst = true
 			b.hub.setStatus("up", "conectado ao Beth Studio")
 		}
+		done := slowOp(slowStep, "etapa=trata_linha_da_ponte bytes=%d", len(line))
 		ev := b.hub.fromBridge(line)
+		done()
 		switch {
 		case ev.Ev == "list":
 			badSince = time.Time{}
@@ -201,6 +204,8 @@ func (b *bridge) write(v any) error {
 		return err
 	}
 	line = append(line, '\n')
+	// inclui a espera da trava: um pedido preso segura os seguintes
+	defer slowOp(slowStep, "etapa=escreve_na_ponte bytes=%d", len(line))()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.stdin == nil {

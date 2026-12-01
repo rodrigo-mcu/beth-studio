@@ -15,6 +15,10 @@ path = "src/main.rs"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+[features]
+# Beth Studio (patch 0214): test builds only, never in a release.
+freeze-test = ["wtinator/freeze-test"]
+
 [dependencies]
 anyhow.workspace = true
 async_ossl.workspace = true

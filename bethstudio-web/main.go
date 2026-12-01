@@ -154,6 +154,9 @@ func main() {
 		go hub.runRAMLimit(ctx)
 	}
 	go br.run(ctx)
+	if !*noWindow || *supervise {
+		go hub.runFreezeWatch(ctx) // freeze_watch.go
+	}
 	// Tipos dos terminais: pane-commands.json da GUI pode mudar sem a lista
 	// mudar (a GUI grava o comando logo depois de criar o pane).
 	go func() {
@@ -229,6 +232,8 @@ func main() {
 	cancel()
 	br.stop()
 	settings.flush()
+	freezeLog.flush(500 * time.Millisecond)
+	eventsLog.flush(500 * time.Millisecond)
 	shutCtx, c2 := context.WithTimeout(context.Background(), 2*time.Second)
 	defer c2()
 	_ = srv.Shutdown(shutCtx)

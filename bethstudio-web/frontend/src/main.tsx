@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "@xterm/xterm/css/xterm.css";
 import "./index.css";
+import { installDiagWatch } from "./lib/diagReport";
 
 (window as unknown as { __bethMark?: string }).__bethMark = "main";
 const bootLog: string[] = [];
@@ -16,6 +17,7 @@ window.addEventListener("vite:preloadError", (e) => {
   (window as unknown as { __bethErr?: string }).__bethErr = "preload " + String((e as Event & { payload?: unknown }).payload);
 });
 const mode = new URLSearchParams(window.location.search).get("mode");
+installDiagWatch(mode ?? "main");
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 
 // O celular tem entrada própria (phone.html, src/phone): não passa por aqui.

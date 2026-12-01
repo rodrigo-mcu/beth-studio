@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { PanelTopOpen } from "lucide-react";
 import { Connection } from "@/lib/connection";
+import { setDiagSender } from "@/lib/diagReport";
 import { loadCatalog, useCatalog } from "@/lib/appearance";
 import { paneLabel } from "@/lib/panes";
 import { isMacTitlebar, useWindowState, winCommand } from "@/lib/windowFrame";
@@ -10,6 +11,7 @@ import { TerminalView } from "./TerminalView";
 import { TopResizeEdges, WindowControls } from "./WindowControls";
 
 const conn = new Connection();
+setDiagSender((b) => conn.api("/api/log/event", b));
 // Temas e fontes: sem isto o terminal cai no tema padrao (visual diferente do da aba).
 void loadCatalog(conn);
 const pane = Number(new URLSearchParams(window.location.search).get("pane"));

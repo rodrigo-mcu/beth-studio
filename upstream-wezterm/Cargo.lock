@@ -6306,6 +6306,7 @@ dependencies = [
  "image",
  "log",
  "mux",
+ "ntapi",
  "promise",
  "reqwest",
  "serde",

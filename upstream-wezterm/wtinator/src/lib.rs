@@ -37,7 +37,9 @@ pub mod default_theme;
 pub mod groups;
 /// Persistent PTY host process (patch 0121).
 pub mod host;
+pub mod freeze_log;
 pub mod host_diag;
+pub mod host_freeze;
 /// Echo latency probe used by the client pane.
 pub mod echo_latency;
 pub mod notify;

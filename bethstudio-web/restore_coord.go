@@ -132,6 +132,7 @@ func (c *restoreCoordinator) onList(list []byte) {
 	c.mu.Unlock()
 	panes := countPanes(list)
 	host := c.d.hostID()
+	noteHostID(host)
 	file, have := c.d.loadSpecs()
 	restore := have && shouldRestore(file, host, panes, c.d.now())
 	c.note(panes, host, file, have, restore)

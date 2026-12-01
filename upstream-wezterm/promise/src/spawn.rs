@@ -123,11 +123,13 @@ fn get_scoped() -> Option<Arc<Executor<'static>>> {
 /// This function can be called from any thread.
 /// If you are on the main thread already, consider using
 /// spawn() instead to lift the `Send` requirement.
+#[track_caller]
 pub fn spawn_into_main_thread<F, R>(future: F) -> Task<R>
 where
     F: Future<Output = R> + Send + 'static,
     R: Send + 'static,
 {
+    let future = Named::new(future);
     if let Some(executor) = get_scoped() {
         return executor.spawn(future);
     }
@@ -142,11 +144,13 @@ where
 /// spawns.
 /// If you are on the main thread already, consider using `spawn_with_low_priority`
 /// instead to lift the `Send` requirement.
+#[track_caller]
 pub fn spawn_into_main_thread_with_low_priority<F, R>(future: F) -> Task<R>
 where
     F: Future<Output = R> + Send + 'static,
     R: Send + 'static,
 {
+    let future = Named::new(future);
     if let Some(executor) = get_scoped() {
         return executor.spawn(future);
     }
@@ -156,11 +160,13 @@ where
 }
 
 /// Spawn a future with normal priority.
+#[track_caller]
 pub fn spawn<F, R>(future: F) -> Task<R>
 where
     F: Future<Output = R> + 'static,
     R: 'static,
 {
+    let future = Named::new(future);
     let (runnable, task) =
         async_task::spawn_local(future, |runnable| schedule_runnable(runnable, true));
     runnable.schedule();
@@ -169,11 +175,13 @@ where
 
 /// Spawn a future with low priority; it will be polled only after
 /// all other normal priority items are processed.
+#[track_caller]
 pub fn spawn_with_low_priority<F, R>(future: F) -> Task<R>
 where
     F: Future<Output = R> + 'static,
     R: 'static,
 {
+    let future = Named::new(future);
     let (runnable, task) =
         async_task::spawn_local(future, |runnable| schedule_runnable(runnable, false));
     runnable.schedule();
@@ -182,6 +190,34 @@ where
 
 /// Block the current thread until the passed future completes.
 pub use async_io::block_on;
+
+/// Beth Studio (patch 0214): a future that remembers where it was spawned, so
+/// the freeze log can name the task the main thread is running.
+struct Named<F> {
+    origin: crate::busy::Origin,
+    inner: F,
+}
+
+impl<F> Named<F> {
+    #[track_caller]
+    fn new(inner: F) -> Self {
+        Named {
+            origin: crate::busy::Origin::new(std::panic::Location::caller()),
+            inner,
+        }
+    }
+}
+
+impl<F: Future> Future for Named<F> {
+    type Output = F::Output;
+
+    fn poll(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context) -> Poll<F::Output> {
+        let _tag = self.origin.enter();
+        // `inner` is never moved out of a pinned `Named`, which has no `Drop`
+        // and no `Unpin` of its own.
+        unsafe { self.map_unchecked_mut(|s| &mut s.inner) }.poll(cx)
+    }
+}
 
 pub struct SimpleExecutor {
     rx: Receiver<SpawnFunc>,
@@ -194,9 +230,11 @@ impl SimpleExecutor {
         let tx_main = tx.clone();
         let tx_low = tx.clone();
         let queue_func = move |f: SpawnFunc| {
+            crate::busy::task_queued();
             tx_main.send(f).ok();
         };
         let queue_func_low = move |f: SpawnFunc| {
+            crate::busy::task_queued();
             tx_low.send(f).ok();
         };
         set_schedulers(
@@ -216,7 +254,10 @@ impl SimpleExecutor {
 
     pub fn tick(&self) -> anyhow::Result<()> {
         match self.rx.recv() {
-            Ok(func) => func(),
+            Ok(func) => {
+                let _run = crate::busy::TaskRun::begin();
+                func()
+            }
             Err(err) => anyhow::bail!("while waiting for events: {:?}", err),
         };
         Ok(())

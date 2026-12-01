@@ -495,12 +495,15 @@ impl LocalDomain {
 /// awkward at the moment.
 #[derive(Clone)]
 pub(crate) struct WriterWrapper {
+    /// Patch 0214: for the freeze log.
+    pane_id: Option<PaneId>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
 }
 
 impl WriterWrapper {
-    pub fn new(writer: Box<dyn Write + Send>) -> Self {
+    pub fn new(writer: Box<dyn Write + Send>, pane_id: Option<PaneId>) -> Self {
         Self {
+            pane_id,
             writer: Arc::new(Mutex::new(writer)),
         }
     }
@@ -508,7 +511,14 @@ impl WriterWrapper {
 
 impl std::io::Write for WriterWrapper {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.writer.lock().write(buf)
+        // Patch 0214: keys come from the main thread, pastes and answers of
+        // the terminal from its writer thread; both wait here for each other.
+        use promise::busy::{section, Op};
+        let wait = section(Op::PtyWriteLock, self.pane_id, buf.len());
+        let mut writer = self.writer.lock();
+        drop(wait);
+        let _write = section(Op::PtyWriteFile, self.pane_id, buf.len());
+        writer.write(buf)
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -598,10 +608,12 @@ impl Domain for LocalDomain {
             .build_command(command, command_dir, pane_id)
             .await
             .context("build_command")?;
-        let pair = self
-            .pty_system
-            .lock()
-            .openpty(crate::terminal_size_to_pty_size(size)?)?;
+        let pair = {
+            let _busy = promise::busy::section(promise::busy::Op::ConPtyCreate, Some(pane_id), 0);
+            self.pty_system
+                .lock()
+                .openpty(crate::terminal_size_to_pty_size(size)?)?
+        };
 
         let command_line = cmd
             .as_unix_command_line()
@@ -615,7 +627,10 @@ impl Domain for LocalDomain {
             },
             self.name
         );
-        let child_result = pair.slave.spawn_command(cmd);
+        let child_result = {
+            let _busy = promise::busy::section(promise::busy::Op::CreateProcess, Some(pane_id), 0);
+            pair.slave.spawn_command(cmd)
+        };
         match &child_result {
             Ok(child) => {
                 let pid = child.process_id();
@@ -626,7 +641,7 @@ impl Domain for LocalDomain {
                 format!("pane {pane_id}: could not start its shell: {err}")
             }),
         }
-        let mut writer = WriterWrapper::new(pair.master.take_writer()?);
+        let mut writer = WriterWrapper::new(pair.master.take_writer()?, Some(pane_id));
 
         let mut terminal = wezterm_term::Terminal::new(
             size,

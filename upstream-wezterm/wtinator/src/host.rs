@@ -548,6 +548,20 @@ fn life_role() -> String {
     }
 }
 
+/// Patch 0214: the host this process belongs to, for `freeze.log`: the
+/// window-host id, or `padrao` for the single host.
+pub(crate) fn id_label() -> String {
+    if let Some(id) = current_id() {
+        return id.to_string();
+    }
+    let id = sanitize_id(&std::env::var("BETHSTUDIO_HOST_ID").unwrap_or_default());
+    if id.is_empty() {
+        "padrao".to_string()
+    } else {
+        id
+    }
+}
+
 /// Patch 0168: `name (pid N)` for a running process.
 pub fn describe_process(pid: u32) -> String {
     #[cfg(windows)]

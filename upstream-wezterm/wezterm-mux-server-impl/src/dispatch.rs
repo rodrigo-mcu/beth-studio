@@ -19,7 +19,8 @@ impl AsRawDesc for AsyncSslStream {}
 #[derive(Debug)]
 enum Item {
     Notif(MuxNotification),
-    WritePdu(DecodedPdu),
+    /// With the time it was queued (patch 0214).
+    WritePdu(DecodedPdu, u64),
     Readable,
 }
 
@@ -52,7 +53,7 @@ where
         let item_tx = item_tx.clone();
         move |pdu| {
             item_tx
-                .try_send(Item::WritePdu(pdu))
+                .try_send(Item::WritePdu(pdu, promise::busy::now_us()))
                 .map_err(|e| anyhow::anyhow!("{:?}", e))
         }
     });
@@ -84,7 +85,15 @@ where
                 };
                 handler.process_one(decoded);
             }
-            Ok(Item::WritePdu(decoded)) => {
+            Ok(Item::WritePdu(decoded, queued_us)) => {
+                use promise::busy::{self, Op};
+                busy::report_if_slow(
+                    Op::ClientQueue,
+                    decoded.pdu.pane_id(),
+                    0,
+                    busy::now_us().saturating_sub(queued_us),
+                );
+                let _busy = busy::async_section(Op::ClientWrite, decoded.pdu.pane_id(), 0);
                 match decoded.pdu.encode_async(&mut stream, decoded.serial).await {
                     Ok(()) => {}
                     Err(err) => {

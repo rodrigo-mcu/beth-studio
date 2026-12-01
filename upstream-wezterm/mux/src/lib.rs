@@ -332,7 +332,15 @@ fn read_from_pane_pty(
             Ok(size) => {
                 histogram!("read_from_pane_pty.bytes.rate").record(size as f64);
                 log::trace!("read_pty pane {pane_id} read {size} bytes");
-                if let Err(err) = tx.write_all(&buf[..size]) {
+                // Patch 0214: blocks when the parser is behind.
+                let busy = promise::busy::section(
+                    promise::busy::Op::ParserPipe,
+                    Some(pane_id),
+                    size,
+                );
+                let sent = tx.write_all(&buf[..size]);
+                drop(busy);
+                if let Err(err) = sent {
                     error!(
                         "read_pty failed to write to parser: pane {} {:?}",
                         pane_id, err
@@ -1144,6 +1152,17 @@ impl Mux {
     pub fn is_active_workspace_empty(&self) -> bool {
         let workspace = self.active_workspace();
         self.is_workspace_empty(&workspace)
+    }
+
+    /// Patch 0214: how many panes, or `None` when the list stays locked for
+    /// `wait`. For the heartbeat, which must not stop with the main thread.
+    pub fn count_panes_within(&self, wait: Duration) -> Option<usize> {
+        self.panes.try_read_for(wait).map(|p| p.len())
+    }
+
+    /// Patch 0214: `try_get` that gives up instead of waiting.
+    pub fn try_get_within(wait: Duration) -> Option<Arc<Mux>> {
+        MUX.try_lock_for(wait)?.as_ref().map(Arc::clone)
     }
 
     pub fn iter_panes(&self) -> Vec<Arc<dyn Pane>> {

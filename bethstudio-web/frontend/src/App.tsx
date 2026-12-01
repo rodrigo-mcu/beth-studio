@@ -4,6 +4,7 @@ import { WorktreePanel } from "@/components/WorktreePanel";
 
 import { shortCwd } from "@/lib/panes";
 import { Connection } from "@/lib/connection";
+import { setDiagSender } from "@/lib/diagReport";
 import { loadCatalog } from "@/lib/appearance";
 import type { PaneInfo, SettingsEvent, StatusEvent } from "@/lib/types";
 import * as L from "@/lib/layout";
@@ -76,6 +77,7 @@ import { LIGHT, NAVY_DARK, VSCODE_DARK, applyUI, deriveUI, normalizeUIMode, uiCS
 
 // Um socket por pagina (fora do React: o StrictMode monta duas vezes).
 const conn = new Connection();
+setDiagSender((b) => conn.api("/api/log/event", b));
 // Qualquer link http(s) da propria UI (inclusive futuros paineis) abre so'
 // no navegador padrao do sistema, nunca dentro da janela do app (caminho
 // unico, ver lib/links.ts).
