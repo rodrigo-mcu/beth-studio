@@ -71,8 +71,9 @@ is the one of what was sent (32.0, 32.8 and 35.6 MB); echo in another pane p50
 no `PARADA`. Closing a pane with 23 MB waiting: 0.3 s, and its threads end.
 The host quits with a write stuck, exit code 0.
 
-One key in some 4500 takes 180 to 280 ms in the `WriteToPane` request alone
-(also seen on the code before); not explained and not reproduced on demand.
+One key of the 4505 took 277 ms: 268 ms in its `WriteToPane` request. One of 100
+took 186 ms on the code before, its stage not recorded. Neither is explained,
+and it was not reproduced on demand.
 
 ## Tests
 
