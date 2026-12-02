@@ -6308,6 +6308,7 @@ dependencies = [
  "log",
  "mux",
  "ntapi",
+ "procinfo",
  "promise",
  "reqwest",
  "serde",

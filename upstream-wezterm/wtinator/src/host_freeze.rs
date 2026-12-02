@@ -60,6 +60,7 @@ pub fn start() {
 /// `freeze-test` in the data folder with `main <ms>`, `lento <ms>` or
 /// `fila <ms>` provokes that pause. `cria <ms>` makes every new terminal take
 /// that much longer, `escreve <pane> <ms>` every write to that pane, until 0.
+/// `processo <pid> <ms>` (patch 0219): every `OpenProcess` of that pid.
 #[cfg(feature = "freeze-test")]
 fn test_hook() {
     use promise::busy::{section, Op};
@@ -89,6 +90,14 @@ fn test_hook() {
             use std::sync::atomic::Ordering::SeqCst;
             promise::busy::TEST_WRITE_MS.store(pause(ms).as_millis() as u64, SeqCst);
             promise::busy::TEST_WRITE_PANE.store(pane.parse().map_or(0, |p: u64| p + 1), SeqCst);
+        } else if let Some((pid, ms)) = text
+            .strip_prefix("processo ")
+            .and_then(|rest| rest.trim().split_once(' '))
+        {
+            // Patch 0219: every OpenProcess of this pid takes that long.
+            use std::sync::atomic::Ordering::SeqCst;
+            procinfo::TEST_SLOW_MS.store(pause(ms).as_millis() as u64, SeqCst);
+            procinfo::TEST_SLOW_PID.store(pid.parse().unwrap_or(0), SeqCst);
         } else if let Some(ms) = text.strip_prefix("main ") {
             let ms = pause(ms);
             spawn_into_main_thread(async move {

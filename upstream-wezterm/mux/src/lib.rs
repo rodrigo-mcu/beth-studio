@@ -43,6 +43,7 @@ mod pty_input;
 #[cfg(test)]
 mod pty_input_tests;
 pub mod pane;
+mod proc_watch;
 pub mod proctree;
 pub mod renderable;
 pub mod session_env;

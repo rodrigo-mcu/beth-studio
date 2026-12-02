@@ -13,7 +13,9 @@ O que aconteceu está em `docs/HISTORY.md`, seção "2026-11-30 e 2026-12-01".
 | Host fora do limite de CPU e RAM, job que não se perde | commit "Limite de CPU e RAM: o host fica de fora" | no `main`, não instalado |
 | Abrir terminal fora da thread principal (0217), marcas de sessão (0218), tipo pelo programa raiz | `main` (noite de 01/12) | testado, não instalado |
 | Histórico de cópias das configurações e do cofre | `main` (noite de 01/12) | testado, não instalado |
+| Consulta de processos fora da thread principal (0219) | `main` (madrugada de 02/12) | testado em host isolado, não instalado |
 
+Pacote com a 0219 (madrugada de 02/12): `C:\Users\Rodrigo\bethstudio-instalar-v3`.
 Pacote do `main` da noite de 01/12: `C:\Users\Rodrigo\bethstudio-instalar-v2`
 (host, CLI, Studio, tool, interface, `SHA256SUMS`, `COMMIT`). O pacote de
 `3f171cc` e o `bethstudio-host.exe.new` em `C:\Users\Public\BethStudio` não
@@ -42,6 +44,10 @@ têm 0217, 0218 nem as cópias.
 
 - Queda do host em 30/11 às 13:16; paradas de 12:50 e 15:04 em 01/12.
 - `wsl.exe` girando; PC lento para criar processos entre cerca de 15:20 e 17:00.
+- `ListPanes` de 1,2 s no host real com cache quente (01/12, 20:54, 21:25, 23:34):
+  a 0219 tira a consulta de processos da main, mas aquele caso não foi
+  reproduzido no isolado (lá a lista quente custava 26 ms). Ver se volta com o
+  host novo, pelo `freeze.log`.
 - Parada de 1053 ms dentro do push de mudanças e teclas isoladas de 186 e
   277 ms nos testes.
 - Aviso da ponte que se repete sem mensagem. Explicação provável, não provada:

@@ -8,6 +8,8 @@ publish = false
 [features]
 default = ["lua"]
 lua = ["dep:luahelper", "dep:wezterm-dynamic"]
+# Beth Studio (patch 0219): test builds only, never in a release.
+freeze-test = []
 
 [dependencies]
 libc.workspace = true

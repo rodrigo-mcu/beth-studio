@@ -86,6 +86,7 @@ mod imp {
     }
 
     fn open(pid: u32, access: u32) -> Option<Handle> {
+        procinfo::test_open_delay(pid);
         let h = unsafe { OpenProcess(access, 0, pid) };
         (!h.is_null()).then(|| Handle(h))
     }

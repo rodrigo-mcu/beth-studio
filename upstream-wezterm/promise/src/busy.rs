@@ -64,6 +64,10 @@ ops! {
     PushFolder => "pasta",
     PushLines => "linhas",
     KillTree => "encerra_arvore",
+    // patch 0219: off the main thread, on the process watcher
+    ProcRefresh => "atualiza_processos",
+    ProcSnapshot => "foto_processos",
+    ProcRead => "le_processo",
     ParserPipe => "saida_para_parser",
     ClientWrite => "escreve_no_cliente",
     ClientQueue => "fila_do_cliente",

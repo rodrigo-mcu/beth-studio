@@ -22,7 +22,7 @@ use std::convert::TryInto;
 use std::io::{Result as IoResult, Write};
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use termwiz::escape::csi::{Sgr, CSI};
 use termwiz::escape::{Action, DeviceControlMode};
 use termwiz::input::KeyboardEncoding;
@@ -35,7 +35,8 @@ use wezterm_term::{
     SemanticZone, StableRowIndex, Terminal, TerminalConfiguration, TerminalSize,
 };
 
-const PROC_INFO_CACHE_TTL: Duration = Duration::from_millis(300);
+#[cfg(unix)]
+const PROC_INFO_CACHE_TTL: std::time::Duration = std::time::Duration::from_millis(300);
 
 #[derive(Debug)]
 enum ProcessState {
@@ -54,7 +55,6 @@ enum ProcessState {
 
 struct CachedProcInfo {
     root: LocalProcessInfo,
-    updated: Instant,
     foreground: LocalProcessInfo,
 }
 
@@ -80,17 +80,16 @@ struct CachedLeaderInfo {
 
 #[cfg(unix)]
 impl CachedLeaderInfo {
-    fn new(fd: Option<std::os::fd::RawFd>) -> Self {
-        let mut me = Self {
+    /// Patch 0219: nothing known yet; the process watcher fills it in.
+    fn empty(fd: Option<std::os::fd::RawFd>) -> Self {
+        Self {
             updated: Instant::now(),
             fd: fd.unwrap_or(-1),
             pid: 0,
             path: None,
             current_working_dir: None,
             updating: false,
-        };
-        me.update();
-        me
+        }
     }
 
     fn can_update(&self) -> bool {
@@ -132,6 +131,11 @@ pub struct LocalPane {
     proc_list: Arc<Mutex<Option<CachedProcInfo>>>,
     /// Patch 0200: a background refresh of `proc_list` is running.
     proc_refreshing: Arc<std::sync::atomic::AtomicBool>,
+    /// Patch 0219: when the last refresh was asked for.
+    proc_asked: Mutex<Option<Instant>>,
+    /// Patch 0219: `kill_tree` handed the shell to the process watcher,
+    /// which ends it after its descendants; `kill` and `Drop` leave it alone.
+    tree_kill_queued: std::sync::atomic::AtomicBool,
     #[cfg(unix)]
     leader: Arc<Mutex<Option<CachedLeaderInfo>>>,
     command_description: String,
@@ -281,6 +285,14 @@ impl Pane for LocalPane {
                 pid,
                 ..
             } => {
+                if self
+                    .tree_kill_queued
+                    .load(std::sync::atomic::Ordering::Acquire)
+                {
+                    // Patch 0219: the watcher ends it after its descendants.
+                    *killed = true;
+                    return;
+                }
                 let pane_id = self.pane_id;
                 crate::lifelog::note(|| {
                     format!("pane {pane_id}: TerminateProcess on its shell (pid {pid:?})")
@@ -296,19 +308,48 @@ impl Pane for LocalPane {
     }
 
     fn kill_tree(&self) {
-        let pid = match &*self.process.lock() {
-            ProcessState::Running { pid: Some(pid), .. } => Some(*pid),
-            _ => None,
+        // Patch 0219: finding the descendants takes a snapshot and opens every
+        // process of the machine (their start times); one slow `OpenProcess`
+        // held the main thread. The watcher ends the descendants, then the
+        // shell, in that order (the shell's pid is what names its tree).
+        let queued = {
+            let mut proc = self.process.lock();
+            match &mut *proc {
+                ProcessState::Running {
+                    pid: Some(pid),
+                    signaller,
+                    killed: false,
+                    ..
+                } => {
+                    let pid = *pid;
+                    let mut shell = signaller.clone_killer();
+                    let pane_id = self.pane_id;
+                    self.tree_kill_queued
+                        .store(true, std::sync::atomic::Ordering::Release);
+                    let ok = crate::proc_watch::kill(move || {
+                        let busy =
+                            promise::busy::section(promise::busy::Op::KillTree, Some(pane_id), 0);
+                        let n = crate::proctree::kill_descendants(pid);
+                        drop(busy);
+                        log::info!("kill_tree: pane {pane_id} pid {pid}: {n} descendant(s) ended");
+                        crate::lifelog::note(|| {
+                            format!("pane {pane_id}: TerminateProcess on its shell (pid {pid})")
+                        });
+                        let _ = shell.kill();
+                    });
+                    if !ok {
+                        self.tree_kill_queued
+                            .store(false, std::sync::atomic::Ordering::Release);
+                    }
+                    ok.then_some(pid)
+                }
+                _ => None,
+            }
         };
-        if let Some(pid) = pid {
+        if let Some(pid) = queued {
             crate::lifelog::note(|| {
                 format!("pane {}: ending its process tree (shell pid {pid})", self.pane_id)
             });
-            let busy =
-                promise::busy::section(promise::busy::Op::KillTree, Some(self.pane_id), 0);
-            let n = crate::proctree::kill_descendants(pid);
-            drop(busy);
-            log::info!("kill_tree: pane {} pid {}: {} descendant(s) ended", self.pane_id, pid, n);
         }
         self.kill();
     }
@@ -1280,7 +1321,7 @@ impl LocalPane {
         }));
         terminal.set_notification_handler(Box::new(LocalPaneNotifHandler::new(pane_id)));
 
-        Self {
+        let pane = Self {
             pane_id,
             terminal: Mutex::new(terminal),
             process: Mutex::new(ProcessState::Running {
@@ -1295,6 +1336,8 @@ impl LocalPane {
             tmux_domain: Mutex::new(None),
             proc_list: Arc::new(Mutex::new(None)),
             proc_refreshing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            proc_asked: Mutex::new(None),
+            tree_kill_queued: std::sync::atomic::AtomicBool::new(false),
             #[cfg(unix)]
             leader: Arc::new(Mutex::new(None)),
             command_description,
@@ -1305,33 +1348,57 @@ impl LocalPane {
             font_italic: Mutex::new(false),
             family_ratio: Mutex::new((1.0, 1.0)),
             theme_id: Mutex::new(None),
+        };
+        // Patch 0219: the first list is read by the process watcher now, not
+        // by the first caller (the main thread, for ListPanes).
+        let pid = match &*pane.process.lock() {
+            ProcessState::Running { pid: Some(pid), .. } => Some(*pid),
+            _ => None,
+        };
+        if let Some(pid) = pid {
+            pane.ask_proc_refresh(pid, true);
         }
+        #[cfg(unix)]
+        let _ = pane.get_leader(CachePolicy::AllowStale);
+        pane
     }
 
+    /// Patch 0219: answers from the cache only (empty until the first
+    /// read); a stale or missing entry, or `FetchImmediate`, queues a read on
+    /// the process watcher. No thread is created here and nothing is read.
     #[cfg(unix)]
     fn get_leader(&self, policy: CachePolicy) -> CachedLeaderInfo {
         let mut leader = self.leader.lock();
-
-        if policy == CachePolicy::FetchImmediate {
-            leader.replace(CachedLeaderInfo::new(self.pty.lock().as_raw_fd()));
-        } else if let Some(info) = leader.as_mut() {
-            // If stale, queue up some work in another thread to update.
-            // Right now, we'll return the stale data.
-            if info.expired() && info.can_update() {
-                info.updating = true;
-                let leader_ref = Arc::clone(&self.leader);
-                std::thread::spawn(move || {
-                    let mut leader = leader_ref.lock();
-                    if let Some(leader) = leader.as_mut() {
-                        leader.update();
-                    }
-                });
-            }
-        } else {
-            leader.replace(CachedLeaderInfo::new(self.pty.lock().as_raw_fd()));
+        let fresh_entry = leader.is_none();
+        if fresh_entry {
+            leader.replace(CachedLeaderInfo::empty(self.pty.lock().as_raw_fd()));
         }
-
-        (*leader).clone().unwrap()
+        let Some(info) = leader.as_mut() else {
+            unreachable!("filled just above");
+        };
+        let wanted = fresh_entry || policy == CachePolicy::FetchImmediate || info.expired();
+        if wanted && info.can_update() {
+            info.updating = true;
+            let leader_ref = Arc::clone(&self.leader);
+            let pane_id = self.pane_id;
+            let queued = crate::proc_watch::refresh(move || {
+                let _busy =
+                    promise::busy::section(promise::busy::Op::ProcRefresh, Some(pane_id), 0);
+                // read without holding the lock: callers only ever wait for
+                // the copy below
+                let Some(mut fresh) = leader_ref.lock().clone() else {
+                    return;
+                };
+                fresh.update();
+                if let Some(leader) = leader_ref.lock().as_mut() {
+                    *leader = fresh;
+                }
+            });
+            if !queued {
+                info.updating = false;
+            }
+        }
+        info.clone()
     }
 
     /// Folder from the last default PowerShell prompt on the primary screen.
@@ -1382,6 +1449,10 @@ impl LocalPane {
         None
     }
 
+    /// Patch 0219: the process list from the cache only, whatever the
+    /// policy and whichever thread asks. None until the first read. A list
+    /// older than `REFRESH_AFTER`, or `FetchImmediate`, queues a read on the
+    /// process watcher (`proc_watch`); nobody waits for it.
     fn divine_process_list(
         &self,
         policy: CachePolicy,
@@ -1390,48 +1461,44 @@ impl LocalPane {
             ProcessState::Running { pid: Some(pid), .. } => *pid,
             _ => return None,
         };
+        self.ask_proc_refresh(pid, policy == CachePolicy::FetchImmediate);
         let wait = promise::busy::section(promise::busy::Op::ProcListLock, Some(self.pane_id), 0);
-        let mut proc_list = self.proc_list.lock();
+        // Held elsewhere only by the watcher, to swap in a new list.
+        let proc_list = self.proc_list.lock();
         drop(wait);
+        MutexGuard::try_map(proc_list, |info| info.as_mut()).ok()
+    }
 
-        let age = proc_list.as_ref().map(|info| info.updated.elapsed());
-        let expired = policy == CachePolicy::FetchImmediate
-            || age.map(|a| a > PROC_INFO_CACHE_TTL).unwrap_or(true);
-
-        if expired {
-            if policy == CachePolicy::AllowStale && age.is_some() {
-                // Patch 0200: a stale answer is fine here. The refresh walks
-                // the whole process table (snapshot + a PEB read per
-                // process), about a second for 30 panes, and callers such
-                // as ListPanes run on the host main thread, which also
-                // moves keystrokes. Refresh off-thread, answer from cache.
-                if !self
-                    .proc_refreshing
-                    .swap(true, std::sync::atomic::Ordering::AcqRel)
-                {
-                    let cache = Arc::clone(&self.proc_list);
-                    let flag = Arc::clone(&self.proc_refreshing);
-                    let _busy = promise::busy::section(promise::busy::Op::ThreadSpawn, Some(self.pane_id), 0);
-                    std::thread::spawn(move || {
-                        if let Some(fresh) = build_cached_proc_info(pid) {
-                            cache.lock().replace(fresh);
-                        }
-                        flag.store(false, std::sync::atomic::Ordering::Release);
-                    });
-                }
-            } else {
-                log::trace!("CachedProcInfo expired, refresh");
-                let _busy = promise::busy::section(
-                    promise::busy::Op::ProcList,
-                    Some(self.pane_id),
-                    0,
-                );
-                proc_list.replace(build_cached_proc_info(pid)?);
-                log::trace!("CachedProcInfo updated");
+    /// Patch 0219: queue a read of this pane's processes unless one is
+    /// queued or running, or the last one was asked for less than
+    /// `REFRESH_AFTER` ago (`now`: whatever its age).
+    fn ask_proc_refresh(&self, pid: u32, now: bool) {
+        use std::sync::atomic::Ordering;
+        {
+            let mut asked = self.proc_asked.lock();
+            let recent = asked.map_or(false, |at| at.elapsed() < crate::proc_watch::REFRESH_AFTER);
+            if recent && !now {
+                return;
             }
+            if self.proc_refreshing.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            *asked = Some(Instant::now());
         }
-
-        Some(MutexGuard::map(proc_list, |info| info.as_mut().unwrap()))
+        let cache = Arc::clone(&self.proc_list);
+        let flag = Arc::clone(&self.proc_refreshing);
+        let pane_id = self.pane_id;
+        let queued = crate::proc_watch::refresh(move || {
+            let _busy = promise::busy::section(promise::busy::Op::ProcRefresh, Some(pane_id), 0);
+            let before = cache.lock().as_ref().map(|c| c.root.clone());
+            if let Some(fresh) = build_cached_proc_info(pid, before.as_ref()) {
+                cache.lock().replace(fresh);
+            }
+            flag.store(false, Ordering::Release);
+        });
+        if !queued {
+            self.proc_refreshing.store(false, Ordering::Release);
+        }
     }
 
     #[allow(dead_code)]
@@ -1444,9 +1511,42 @@ impl LocalPane {
     }
 }
 
-/// Patch 0200: the process-table walk behind `divine_process_list`.
-fn build_cached_proc_info(pid: u32) -> Option<CachedProcInfo> {
-    let root = LocalProcessInfo::with_root_pid(pid)?;
+/// Patch 0219 (Windows): one shared snapshot, then each process of the tree
+/// read with a deadline (`proc_watch::read_process`); `before` gives the last
+/// known values of a process that does not answer in time.
+#[cfg(windows)]
+fn read_tree(pid: u32, before: Option<&LocalProcessInfo>) -> Option<LocalProcessInfo> {
+    fn flatten<'a>(p: &'a LocalProcessInfo, out: &mut HashMap<u32, &'a LocalProcessInfo>) {
+        out.insert(p.pid, p);
+        for kid in p.children.values() {
+            flatten(kid, out);
+        }
+    }
+    let snap = promise::busy::section(promise::busy::Op::ProcSnapshot, None, 0);
+    let mut procs = LocalProcessInfo::snapshot();
+    if !procs.iter().any(|e| e.pid == pid) {
+        // a new pane: its shell may be newer than the shared snapshot
+        procs = LocalProcessInfo::fresh_snapshot();
+    }
+    drop(snap);
+    let mut known = HashMap::new();
+    if let Some(b) = before {
+        flatten(b, &mut known);
+    }
+    LocalProcessInfo::tree_from_snapshot(pid, &procs, |e| {
+        crate::proc_watch::read_process(e, known.get(&e.pid).copied())
+    })
+}
+
+#[cfg(not(windows))]
+fn read_tree(pid: u32, _before: Option<&LocalProcessInfo>) -> Option<LocalProcessInfo> {
+    LocalProcessInfo::with_root_pid(pid)
+}
+
+/// Patch 0200: the process-table walk behind `divine_process_list`; since
+/// 0219 it runs only on the process watcher.
+fn build_cached_proc_info(pid: u32, before: Option<&LocalProcessInfo>) -> Option<CachedProcInfo> {
+    let root = read_tree(pid, before)?;
 
     // Windows doesn't have any job control or session concept,
     // so we infer that the equivalent to the process group
@@ -1475,7 +1575,6 @@ fn build_cached_proc_info(pid: u32) -> Option<CachedProcInfo> {
     Some(CachedProcInfo {
         root,
         foreground,
-        updated: Instant::now(),
     })
 }
 
@@ -1490,6 +1589,13 @@ impl Drop for LocalPane {
             ..
         } = &mut *self.process.lock()
         {
+            if self
+                .tree_kill_queued
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
+                // Patch 0219: the watcher ends it after its descendants.
+                return;
+            }
             let pane_id = self.pane_id;
             if !*killed {
                 crate::lifelog::note(|| {

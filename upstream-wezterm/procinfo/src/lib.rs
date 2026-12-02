@@ -4,9 +4,32 @@ use std::path::PathBuf;
 #[cfg(feature = "lua")]
 use wezterm_dynamic::{FromDynamic, ToDynamic};
 
+/// Beth Studio (patch 0219), test builds only (`freeze-test`, never in a
+/// release): opening this pid takes `TEST_SLOW_MS` longer, as an antivirus
+/// that holds `OpenProcess` of one process. Set by `host_freeze::test_hook`.
+#[cfg(feature = "freeze-test")]
+pub static TEST_SLOW_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(feature = "freeze-test")]
+pub static TEST_SLOW_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Called before every `OpenProcess`; empty without `freeze-test`.
+#[cfg(not(feature = "freeze-test"))]
+#[inline(always)]
+pub fn test_open_delay(_pid: u32) {}
+
+#[cfg(feature = "freeze-test")]
+pub fn test_open_delay(pid: u32) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if pid != 0 && pid == TEST_SLOW_PID.load(SeqCst) {
+        std::thread::sleep(std::time::Duration::from_millis(TEST_SLOW_MS.load(SeqCst)));
+    }
+}
+
 mod linux;
 mod macos;
 mod windows;
+#[cfg(windows)]
+pub use windows::SnapshotEntry;
 
 #[derive(Debug, Copy, Clone)]
 #[cfg_attr(feature = "lua", derive(FromDynamic, ToDynamic))]

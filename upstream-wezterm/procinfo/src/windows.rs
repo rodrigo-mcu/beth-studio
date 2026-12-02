@@ -25,8 +25,50 @@ use winapi::um::winnt::{HANDLE, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
 /// Callers walk, clone and drop the result recursively (patch 0211).
 const MAX_DEPTH: usize = 64;
 
+/// Patch 0219: one process as a Toolhelp32 snapshot lists it.
+#[derive(Debug, Clone)]
+pub struct SnapshotEntry {
+    pub pid: u32,
+    pub ppid: u32,
+    /// The image name the snapshot gives (no folder).
+    pub exe_file: String,
+}
+
+/// What `from_entries_with` needs of a snapshot entry.
+trait Entry {
+    fn pid(&self) -> u32;
+    fn ppid(&self) -> u32;
+}
+
+impl Entry for PROCESSENTRY32W {
+    fn pid(&self) -> u32 {
+        self.th32ProcessID
+    }
+    fn ppid(&self) -> u32 {
+        self.th32ParentProcessID
+    }
+}
+
+impl Entry for SnapshotEntry {
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+    fn ppid(&self) -> u32 {
+        self.ppid
+    }
+}
+
 /// Manages a Toolhelp32 snapshot handle
 struct Snapshot(HANDLE);
+
+/// Patch 0202: the last snapshot and when it was taken.
+static SHARED: Mutex<Option<(Instant, Arc<Vec<PROCESSENTRY32W>>)>> = Mutex::new(None);
+
+/// Patch 0219: the next `shared_entries` takes a new snapshot.
+fn static_shared_reset() {
+    let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    *shared = None;
+}
 
 impl Snapshot {
     pub fn new() -> Option<Self> {
@@ -59,7 +101,6 @@ impl Snapshot {
     /// together wait and reuse it instead of taking their own.
     pub fn shared_entries() -> Arc<Vec<PROCESSENTRY32W>> {
         const SHARED_TTL: Duration = Duration::from_millis(1000);
-        static SHARED: Mutex<Option<(Instant, Arc<Vec<PROCESSENTRY32W>>)>> = Mutex::new(None);
         let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((at, entries)) = &*shared {
             if at.elapsed() < SHARED_TTL {
@@ -69,6 +110,12 @@ impl Snapshot {
         let entries = Arc::new(Self::entries());
         *shared = Some((Instant::now(), Arc::clone(&entries)));
         entries
+    }
+
+    /// Patch 0219: a new snapshot, shared with the next callers.
+    pub fn fresh_shared_entries() -> Arc<Vec<PROCESSENTRY32W>> {
+        static_shared_reset();
+        Self::shared_entries()
     }
 }
 
@@ -136,6 +183,7 @@ impl ProcHandle {
         }
         let options = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ;
         log::trace!("ProcHandle::new({}): OpenProcess", pid);
+        crate::test_open_delay(pid);
         let handle = unsafe { OpenProcess(options, FALSE as _, pid) };
         log::trace!("ProcHandle::new({}): OpenProcess -> {:?}", pid, handle);
         if handle.is_null() {
@@ -390,6 +438,65 @@ impl LocalProcessInfo {
         Self::from_entries(pid, &procs)
     }
 
+    /// Patch 0219: the shared snapshot (0202) as plain entries, for callers
+    /// that read each process themselves (with a deadline, off the main
+    /// thread). Taking it never opens a process.
+    pub fn snapshot() -> Vec<SnapshotEntry> {
+        Self::entries_of(&Snapshot::shared_entries())
+    }
+
+    /// Patch 0219: like `snapshot`, but taken now (a process started after
+    /// the shared one was taken is in it).
+    pub fn fresh_snapshot() -> Vec<SnapshotEntry> {
+        Self::entries_of(&Snapshot::fresh_shared_entries())
+    }
+
+    fn entries_of(procs: &[PROCESSENTRY32W]) -> Vec<SnapshotEntry> {
+        procs
+            .iter()
+            .map(|e| SnapshotEntry {
+                pid: e.th32ProcessID,
+                ppid: e.th32ParentProcessID,
+                exe_file: wstr_to_string(&e.szExeFile),
+            })
+            .collect()
+    }
+
+    /// Patch 0219: the tree under `pid` in `procs`, each process read by
+    /// `read` (same rules as `with_root_pid`).
+    pub fn tree_from_snapshot(
+        pid: u32,
+        procs: &[SnapshotEntry],
+        read: impl Fn(&SnapshotEntry) -> LocalProcessInfo,
+    ) -> Option<Self> {
+        Self::from_entries_with(pid, procs, unsafe { GetCurrentProcessId() }, read)
+    }
+
+    /// Patch 0219: everything `with_root_pid` reads of one process
+    /// (`OpenProcess`, its image, PEB, command line, folder, start time).
+    /// Blocks as long as Windows takes: call it off the main thread.
+    pub fn read_snapshot_entry(e: &SnapshotEntry) -> LocalProcessInfo {
+        Self::read_one(e.pid, e.ppid, &e.exe_file)
+    }
+
+    /// Patch 0219: only what the snapshot says (no folder, no command line,
+    /// start time 0): a process that could not be read in time.
+    pub fn unread_snapshot_entry(e: &SnapshotEntry) -> LocalProcessInfo {
+        let executable = PathBuf::from(&e.exe_file);
+        LocalProcessInfo {
+            pid: e.pid,
+            ppid: e.ppid,
+            name: e.exe_file.clone(),
+            executable,
+            cwd: PathBuf::new(),
+            argv: vec![],
+            start_time: 0,
+            status: LocalProcessStatus::Run,
+            children: HashMap::new(),
+            console: 0,
+        }
+    }
+
     /// Patch 0211: the parent id of a process is only a number. Once the
     /// parent is gone Windows gives that number to another process, and the
     /// chain of parents can close on itself: the host outlives the Studio
@@ -405,13 +512,21 @@ impl LocalProcessInfo {
 
     /// One process, without its children. `start_time` is 0 when unknown.
     fn one_proc(info: &PROCESSENTRY32W) -> LocalProcessInfo {
+        Self::read_one(
+            info.th32ProcessID,
+            info.th32ParentProcessID,
+            &wstr_to_string(&info.szExeFile),
+        )
+    }
+
+    fn read_one(pid: u32, ppid: u32, exe_file: &str) -> LocalProcessInfo {
         let mut executable = None;
         let mut start_time = 0;
         let mut cwd = PathBuf::new();
         let mut argv = vec![];
         let mut console = 0;
 
-        if let Some(proc) = ProcHandle::new(info.th32ProcessID) {
+        if let Some(proc) = ProcHandle::new(pid) {
             if let Some(exe) = proc.executable() {
                 executable.replace(exe);
             }
@@ -425,15 +540,15 @@ impl LocalProcessInfo {
             }
         }
 
-        let executable = executable.unwrap_or_else(|| wstr_to_path(&info.szExeFile));
+        let executable = executable.unwrap_or_else(|| PathBuf::from(exe_file));
         let name = match executable.file_name() {
             Some(name) => name.to_string_lossy().into_owned(),
             None => String::new(),
         };
 
         LocalProcessInfo {
-            pid: info.th32ProcessID,
-            ppid: info.th32ParentProcessID,
+            pid,
+            ppid,
             name,
             executable,
             cwd,
@@ -445,13 +560,13 @@ impl LocalProcessInfo {
         }
     }
 
-    fn from_entries_with(
+    fn from_entries_with<E: Entry>(
         pid: u32,
-        procs: &[PROCESSENTRY32W],
+        procs: &[E],
         own_pid: u32,
-        read: impl Fn(&PROCESSENTRY32W) -> LocalProcessInfo,
+        read: impl Fn(&E) -> LocalProcessInfo,
     ) -> Option<Self> {
-        let root = procs.iter().find(|info| info.th32ProcessID == pid)?;
+        let root = procs.iter().find(|info| info.pid() == pid)?;
         // (process, index of its parent in this list, depth); parents always
         // come before their children.
         let mut found = vec![(read(root), 0, 0)];
@@ -464,8 +579,8 @@ impl LocalProcessInfo {
             };
             if depth < MAX_DEPTH {
                 for info in procs {
-                    let kid_pid = info.th32ProcessID;
-                    if info.th32ParentProcessID != parent_pid
+                    let kid_pid = info.pid();
+                    if info.ppid() != parent_pid
                         || kid_pid == own_pid
                         || seen.contains(&kid_pid)
                     {
@@ -587,6 +702,37 @@ mod tests {
         assert_eq!(t.name.to_ascii_lowercase(), "cmd.exe");
         assert!(t.start_time > 0);
         assert!(me.unwrap().children.contains_key(&kid.id()));
+    }
+
+    /// Patch 0219: the snapshot entries and a reader of our own give the
+    /// same tree as `with_root_pid`; a process left unread keeps the
+    /// snapshot's name and has no folder.
+    #[test]
+    fn snapshot_entries_give_the_same_tree() {
+        let mut kid = std::process::Command::new("cmd.exe")
+            .args(["/c", "pause"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let procs = LocalProcessInfo::fresh_snapshot();
+        assert!(procs.iter().any(|e| e.pid == kid.id()));
+        let read = LocalProcessInfo::tree_from_snapshot(std::process::id(), &procs, |e| {
+            LocalProcessInfo::read_snapshot_entry(e)
+        })
+        .unwrap();
+        let unread = LocalProcessInfo::tree_from_snapshot(kid.id(), &procs, |e| {
+            LocalProcessInfo::unread_snapshot_entry(e)
+        })
+        .unwrap();
+        kid.kill().unwrap();
+        kid.wait().unwrap();
+        let k = &read.children[&kid.id()];
+        assert_eq!(k.name.to_ascii_lowercase(), "cmd.exe");
+        assert!(k.start_time > 0 && !k.cwd.as_os_str().is_empty());
+        assert_eq!(unread.name.to_ascii_lowercase(), "cmd.exe");
+        assert_eq!(unread.start_time, 0);
+        assert!(unread.cwd.as_os_str().is_empty() && unread.argv.is_empty());
     }
 
     #[test]

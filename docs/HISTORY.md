@@ -379,3 +379,27 @@ Pendências e como continuar: `docs/checkpoints/2026-12-01-pendencias.md`.
   100% (vmmem e um `cl.exe` de fora). A/B logo depois, 3 min cada, alternados:
   host antigo 7 e 8 teclas acima de 1 s (máx. 2,1 e 1,6 s), host novo 10 e 8
   (máx. 3,7 e 2,0 s). Às 14h, com o PC mais calmo, o mesmo teste dava 0.
+
+**Madrugada de 02/12: consulta de processos fora da thread principal (0219)**
+
+- Provado em host isolado (38 terminais, cada um com shell, filho e neto) com um
+  gancho de teste que atrasa em 4,5 s o `OpenProcess` de um processo: no código
+  de antes, a primeira lista de um terminal nunca listado parou a thread
+  principal 4,6 s (`pedido=ListPanes etapa=lista_processos`), o `split-pane`
+  sem pasta 9,1 s e o `kill-pane` 9,1 s (`etapa=encerra_arvore`); o eco de
+  outro terminal esperou 9,1 s. Com a lista já em cache, o `ListPanes` não
+  esperava o processo lento, mas custava 26 ms (38 threads criadas a partir da
+  main a cada lista).
+- Corrigido (0219): título, pasta e programa vêm só do cache; uma thread única
+  lê os processos, cada um com prazo de 500 ms (o lento é pulado com os últimos
+  valores e não segura os outros); o `kill_tree` roda em outra thread. Depois:
+  listas de 3 ms, `split-pane` 123 ms, `kill-pane` 102 ms, eco máx. 15 ms,
+  nenhuma parada da thread principal.
+- A parada de 1,2 s do `ListPanes` no host real (build antigo, cache quente)
+  não foi reproduzida: ali o caminho síncrono só roda para terminal sem lista.
+  As candidatas que sobram para aquele host são a criação de 38 threads por
+  lista com o PC lento para criar threads e processos (o mesmo das 4,5 s), ou a
+  espera pelo lock do terminal. Sem prova.
+- Achado no teste: 50 ou mais cópias novas do mesmo programa abertas por um
+  agente acionam o freio de enxurrada do Studio (`proc_storm.go`), que encerrou
+  os shells das primeiras rodadas isoladas. O teste usa nomes únicos.
