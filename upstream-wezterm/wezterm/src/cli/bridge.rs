@@ -619,7 +619,11 @@ impl Bridge {
         // same thread.
         let executor = std::rc::Rc::new(smol::LocalExecutor::new());
         let for_loop = std::rc::Rc::clone(&executor);
-        executor.run(self.run_loop(client, for_loop)).await
+        // Boxed: inline, it is copied into `executor.run` and the main thread's
+        // stack (1 MB on Windows) overflows, in every `cli` command.
+        let run_loop: std::pin::Pin<Box<dyn std::future::Future<Output = _>>> =
+            Box::pin(self.run_loop(client, for_loop));
+        executor.run(run_loop).await
     }
 
     async fn run_loop(

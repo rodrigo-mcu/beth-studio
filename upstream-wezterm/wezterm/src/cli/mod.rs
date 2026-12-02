@@ -191,7 +191,8 @@ async fn run_cli_async(opts: &crate::Opt, cli: CliCommand) -> anyhow::Result<()>
     match cli.sub {
         CliSubCommand::ListClients(cmd) => cmd.run(client).await,
         CliSubCommand::List(cmd) => cmd.run(client).await,
-        CliSubCommand::Bridge(cmd) => cmd.run(client).await,
+        // Patch 0217: boxed, or it makes the future of every command huge.
+        CliSubCommand::Bridge(cmd) => Box::pin(cmd.run(client)).await,
         CliSubCommand::MovePaneToNewTab(cmd) => cmd.run(client).await,
         CliSubCommand::SplitPane(cmd) => cmd.run(client).await,
         CliSubCommand::SendText(cmd) => cmd.run(client).await,

@@ -334,7 +334,7 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   missing terminals without touching the open tabs; **Descartar** keeps the
   copy on disk. "Retomar sessões" now finds the history of WSL sessions
   again (they were all skipped as "sem conversa gravada").
-- 🟡 **Cópias das configurações** (2026-12-01, written, not yet built or tested).
+- 🟢 **Cópias das configurações** (Atualizado 2026-12-01).
   Every real change to `web-settings.json`, `secrets.dat`, the SSH hosts, the
   database connections and queries, the paired phones, the favorite themes,
   `shells.json`, `pane-commands.json` and `pane-specs.json` becomes a version
@@ -350,7 +350,34 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   sensitive values) and has **Restaurar…**; passwords and paired phones need a
   second confirmation, and the open tabs and terminals stay. Optional second
   folder on another disk (off by default), with a visible error when the disk
-  goes away. Only on the PC: not on the phone nor the remote Studio.
+  goes away. Only on the PC: not on the phone nor the remote Studio. A vault
+  that does not open is not replaced by a copy unless the unreadable file could
+  first be kept aside (`secrets.dat.corrupt-<date>`); a passing failure of
+  Windows to decrypt is tried once more before any copy is used.
+- 🟢 **Abrir um terminal não para os outros** (2026-12-01). The console and the
+  program of a new terminal are created on a thread of the host made for that,
+  one at a time and in order; the other terminals keep echoing while a slow PC
+  or an antivirus holds the opening (tested with 10 s per opening: echo of
+  another terminal under 20 ms). Opening no longer runs `wsl.exe -l -v`. A
+  terminal whose window or split target was closed meanwhile is not left
+  hidden. Needs the new host and the new `bethstudio.exe` together.
+- 🟢 **Tipo do terminal pelo programa, não pelo título** (2026-12-01). The kind
+  of each terminal (sidebar filter, restore recipe) comes from the program the
+  host started it with (the host's direct child, found by the process reading
+  of every 15 s), also for terminals opened by `bethstudio.exe cli spawn` and
+  for those already open in a running host. Before, a Windows terminal opened by
+  the CLI whose title an agent changed became "Desconhecido" and was left out
+  of `pane-specs.json`. A terminal still unknown enters the recipe as the
+  default shell of its side (WSL when its agent session or folder is in WSL,
+  otherwise PowerShell 7 or 5.1) with the resume of its agent session; an
+  `ssh` typed inside a shell keeps the shell in the recipe.
+- 🟢 **Terminal novo sem a sessão do agente que o abriu** (2026-12-01).
+  `bethstudio.exe cli spawn`/`split-pane`, and a host started from inside
+  Claude Code, no longer pass the session marks of that Claude
+  (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, the messaging socket and token...) nor
+  the Studio's session to the new terminal. Variables that configure Claude
+  (`ANTHROPIC_*`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_USE_BEDROCK`...) stay. List
+  in `upstream-wezterm/patches/0218-session-env-marks.md`.
 - 🟢 **Restauração que continua depois de interrompida** (Atualizado 2026-11-29).
   While the Studio recreates terminals after a host crash, the recipe being
   restored is kept in `restore-pending-recipe.json` (removed when it ends)

@@ -1,7 +1,6 @@
 # 0217 — Terminals are created off the main thread
 
-**Status:** Written 2026-12-01. NOT COMPILED NOR TESTED YET (the PC could not
-take a build). Do not commit to `main` before both.
+**Status:** Written 2026-12-01, built and tested the same night (see Tests).
 
 ## Why
 
@@ -67,11 +66,37 @@ took the time that day is not known: that host had no `freeze.log`.
 - `mux/src/domain.rs` `fixup_command`: `flatpak-spawn` (Linux sandbox only).
 - `PsuedoCon::drop` already closes the console on a thread of its own (0113).
 
-## Tests (written, not run)
+## Tests
 
 `spawner::tests` (caller goes on, order and one at a time, giving up, error and
 panic), `pane_creation_tests`, `wsl_domain_tests`, `as_client_tests`; Go:
-`restore_late_spawn_test.go`.
+`restore_late_spawn_test.go`. All pass.
+
+Isolated host built with `--features wezterm-mux-server/freeze-test`: a file
+`freeze-test` in the data folder with `cria <ms>` makes every creation that
+much longer (inside `PaneCreation::create`), `escreve <pane> <ms>` every write
+to that pane's console (`busy::test_delay`, an empty inline function without
+the feature). Measured on 2026-12-01:
+
+- opening with 10 s of delay: the echo of another pane through the bridge kept
+  p50 12 ms, max 18 ms (90 keys); `cli list` meanwhile 0.05 s; one terminal more;
+- five openings of 2 s in a row: answered in the order asked, pane ids in
+  order, 10.2 s in all, echo max 17 ms, exactly five more;
+- the client gives up (its `cli spawn` killed): the terminal opens once and is
+  listed; the split target closed meanwhile: error, no pane and no shell left;
+  the window closed meanwhile: error, no pane and no shell left; the bridge
+  killed meanwhile: one terminal, not two;
+- "Encerrar tudo" (quit event) during an opening: exit code 0 at once;
+- 0215 again: writes to one pane delayed 1.5 s each, echo of another max 19 ms,
+  and the program received the same bytes (sha256, 75000 bytes);
+- no stall of the main thread in `freeze.log`, no content in the logs.
+
+Found while testing: the boxed loop of the bridge. Inline, the bigger future of
+`Bridge::run` made the future of every `cli` command too big for the 1 MB
+stack of the main thread, and `cli spawn` died with a stack overflow. Both are
+boxed now (`bridge.rs`, `cli/mod.rs`). An old `bethstudio.exe` with a new host
+works, but its bridge still waits for each opening (keys of other panes wait
+too): the CLI and the host go together.
 
 ## Revert
 

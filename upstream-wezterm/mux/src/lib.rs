@@ -1529,8 +1529,11 @@ impl Mux {
             .spawn(size, command.clone(), cwd.clone(), window_id)
             .await
             .with_context(|| {
+                // Beth Studio (patch 0218): the program, not its environment
+                // (tokens of the caller went to the client and its logs).
+                let argv = command.as_ref().map(|c| c.get_argv());
                 format!(
-                    "Spawning in domain `{}`: {size:?} command={command:?} cwd={cwd:?}",
+                    "Spawning in domain `{}`: {size:?} command={argv:?} cwd={cwd:?}",
                     domain.domain_name()
                 )
             })?;
