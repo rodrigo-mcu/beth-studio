@@ -340,3 +340,42 @@ Pendências e como continuar: `docs/checkpoints/2026-12-01-pendencias.md`.
 - Antes de mandar `/exit` a um agente, veja se há tarefas em segundo plano.
 - Código não compilado não entra no `main`: fica num ramo `wip/`.
 - Compilar no PC de trabalho pesa: prioridade Idle, 2 jobs, hora anotada.
+
+**Noite de 01/12: o ramo `wip/abrir-terminal-e-copias` compilado, provado e no `main`**
+
+- Patch 0217 (abrir terminal fora da thread principal) compilou de primeira. Com
+  um gancho de teste (`freeze-test`, só em build de teste) que atrasa cada
+  abertura em 10 s, o eco de outro terminal pela ponte ficou em p50 12 ms e
+  máximo 18 ms (90 teclas); 5 aberturas de 2 s saíram na ordem, sem duplicar;
+  fechar o alvo do split, a janela, a ponte ou o host no meio não deixou
+  terminal escondido nem shell sobrando. A 0215 foi refeita com a escrita do
+  PTY atrasada (eco de outro terminal máx. 19 ms, conteúdo com o mesmo sha256).
+- Achado no teste: a CLI nova estourava a pilha da thread principal em todo
+  `cli` (o laço da ponte, maior, ia por valor). Corrigido com `Box::pin`. Uma
+  CLI antiga com o host novo funciona, mas a ponte dela ainda espera cada
+  abertura: CLI e host vão juntos.
+- Patch 0218: `cli spawn`/`split-pane` e um host aberto de dentro do Claude não
+  levam mais as marcas de sessão (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, socket
+  e token de mensagens...) para o terminal novo; as variáveis de configuração
+  ficam. Provado em host isolado também com a CLI antiga (o host limpa). O
+  texto de erro de abertura não leva mais o ambiente de quem pediu.
+- Terminal aberto pela CLI com o Claude aberto (10 e 33 reais) ficava fora da
+  `pane-specs.json`: o tipo vinha do título. Agora vem do programa raiz (filho
+  direto do host, com `WEZTERM_PANE`), lido pela varredura de processos de 15 s.
+  Funciona com o host que já está aberto (provado contra o host do `.new`); o
+  que ainda for desconhecido entra como o shell padrão do lado certo, com a
+  sessão do agente para retomar.
+- Cópias das configurações: revisadas. O cofre ilegível não é trocado por uma
+  cópia se não deu para guardá-lo à parte; nomes `.corrupt-*` não se
+  sobrescrevem no mesmo segundo; uma falha passageira da DPAPI é tentada de
+  novo; o motivo do erro nos logs passa pelo `redactText`. As rotas seguem
+  fechadas para o celular e para o Studio remoto (teste).
+- Medição curta, host do `.new` x host novo, isolados: eco sem carga p50 16/17
+  ms; com 3 colagens de 3 MB em outro, máx. 57/105 ms; 60 mil linhas 24,6/23,8 s;
+  2 x 60 mil 36,4/31,2 s, eco máx. 232/144 ms; memória 18/18 MB; nenhuma parada.
+- Teste longo de 10 min (host novo): 3 leitores com o mesmo sha256 (64 MB no
+  total), memória 21 → 30 → 21 MB, nenhuma parada da thread principal, 0 erros
+  da ponte; eco p50 26 ms, mas máx. 7,6 s e 46 teclas acima de 1 s, com o PC a
+  100% (vmmem e um `cl.exe` de fora). A/B logo depois, 3 min cada, alternados:
+  host antigo 7 e 8 teclas acima de 1 s (máx. 2,1 e 1,6 s), host novo 10 e 8
+  (máx. 3,7 e 2,0 s). Às 14h, com o PC mais calmo, o mesmo teste dava 0.
