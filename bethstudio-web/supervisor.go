@@ -36,6 +36,9 @@ type supervisor struct {
 	msg       string
 	quitAsked bool
 	attempted bool // já tentou subir o host alguma vez
+	// held: a pausa combinada está reiniciando o host (pausa.go); o supervisor
+	// não sobe outro até a receita ser regravada.
+	held bool
 }
 
 func newSupervisor(ctl hostCtl, lim *restartLimiter, now func() time.Time, onState func(hostState, string)) *supervisor {
@@ -67,6 +70,14 @@ func (s *supervisor) AskQuit() {
 	s.mu.Unlock()
 }
 
+// Hold segura (true) ou solta (false) o supervisor durante o reinício
+// combinado: segurado, ele não sobe um host novo sozinho.
+func (s *supervisor) Hold(on bool) {
+	s.mu.Lock()
+	s.held = on
+	s.mu.Unlock()
+}
+
 // Retry: o usuário pediu "Tentar de novo" depois de "Host indisponível".
 func (s *supervisor) Retry() {
 	s.lim.Reset()
@@ -76,8 +87,12 @@ func (s *supervisor) Retry() {
 // Tick faz uma avaliação.
 func (s *supervisor) Tick() {
 	s.mu.Lock()
-	quit := s.quitAsked
+	quit, held := s.quitAsked, s.held
 	s.mu.Unlock()
+	if held {
+		s.set(hostStarting, "Reiniciando o host (pausa combinada)…")
+		return
+	}
 
 	// A GUI antiga ainda supervisiona: não ter dois supervisores.
 	if s.ctl.GUIRunning() {

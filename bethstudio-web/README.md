@@ -125,6 +125,16 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   SGR 97, branco brilhante, e sumia nos temas claros).
 - **Avisos de agente**: ponto/contador quando um painel espera resposta
   (sino, OSC 9 toast ou `claude_status`-like; patch 0175/0181).
+- **Reiniciar com pausa combinada** (`pausa.go`, `pausa_wire.go`,
+  `PausaDialog.tsx`): bandeja ou Configurações > Retomar sessões. O Studio
+  manda pela ponte, como "Beth Studio" e a pedido do usuário, só aos agentes
+  rodando: terminar o passo, gravar `HANDOFF-beth-studio-<data>-<sessão>.md`
+  e responder `PRONTO <n>`. Espera com prazo (padrão 5 min), copia a receita
+  para `pausa\`, confere as conversas, reinicia o host (aplica o `.new`) só
+  com confirmação, retoma em lotes de 3 e manda "Reiniciamos... continue". O
+  estado fica em `pausa-combinada.json` (gravação durável). Rotas
+  `/api/pausa/*` só no PC. Desenho:
+  `docs/superpowers/specs/2026-12-02-pausa-combinada-design.md`.
 - **Microfone e IA de voz** ("Voz e IA"): grava, transcreve
   (Whisper-compatível) e opcionalmente corrige o texto com um LLM antes
   de colar no terminal (sem Enter — o usuário revisa e confirma), com
@@ -264,6 +274,7 @@ O Studio serve a interface de `%APPDATA%\bethstudio\ui\current` quando ela exist
 | `ai-usage.jsonl` | log de custo de cada chamada de transcrição/correção |
 | `model-prices.json` | cache de 24h dos preços de modelos |
 | `bridge-latency.log` | medidor de latência de eco por painel (patch 0177) |
+| `pausa-combinada.json`, `pausa\` | estado da pausa combinada em andamento; cópias da receita e pausas encerradas |
 | (lidos, não escritos) `theme-favorites.json`, `pane-commands.json`, `default-theme.json` | compartilhados com o host e o `bethstudio` CLI |
 
 Log do processo: `%LOCALAPPDATA%\bethstudio-web\bethstudio-web.log`.

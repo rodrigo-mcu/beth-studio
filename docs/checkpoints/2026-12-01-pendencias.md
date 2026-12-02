@@ -71,3 +71,11 @@ têm 0217, 0218 nem as cópias.
   `TestPonteHookWakesOnlyOnUnread` e `TestTetosDeJobsEncaixadosSeMultiplicam`
   falharam por tempo em duas rodadas e passaram sozinhos (3 vezes); a suíte
   inteira passou na terceira rodada.
+
+## 2026-12-02: pausa combinada
+
+- "Reiniciar com pausa combinada" no `main` (ver `docs/HISTORY.md`), testado em
+  host isolado; pacote `C:\Users\Rodrigo\bethstudio-instalar-v4`, não instalado.
+- Não testado: com Claude real (o hook "Ouvir sozinho" acordando uma sessão no
+  meio de um turno), agentes do WSL, a janela no WebView2 (só build e testes de
+  lógica), Mac e Linux.

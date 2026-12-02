@@ -69,6 +69,8 @@ import { VoiceSettingsDialog } from "@/components/VoiceSettingsDialog";
 import { useAgentAlerts, useNotifyPrefs } from "@/lib/notify";
 import { aloneInHostTab } from "@/lib/hostFit";
 import { paneLabel } from "@/lib/panes";
+import { pausaActive, pausaPanes, type PausaView } from "@/lib/pausa";
+import { PausaDialog } from "@/components/PausaDialog";
 import { displayName, paneIdentity } from "@/lib/paneIdentity";
 import { AGENT_COMMAND, agentFolder, screenLooksWorking, spawnCwd } from "@/lib/agents";
 import { cn } from "@/lib/utils";
@@ -322,6 +324,8 @@ export function App() {
   const [palette, setPalette] = useState(false);
   const [termGrid, setTermGrid] = useState(false);
   const [taskManager, setTaskManager] = useState(false);
+  // "Reiniciar com pausa combinada" (bandeja ou Configurações; volta sozinha se o Studio reabriu no meio)
+  const [pausaOpen, setPausaOpen] = useState(false);
   const openDatabase = () => {
     if (isRemote()) {
       openRemoteTab("mode=db");
@@ -758,6 +762,14 @@ export function App() {
   // soltar (paineis, abas, "+") funcionam como no arrasto da lista.
   // A bandeja do Studio pede o gerenciador de tarefas ("Sistema").
   useEffect(() => conn.onUiOpen((what) => what === "tasks" && setTaskManager(true)), []);
+  useEffect(() => conn.onUiOpen((what) => what === "pausa" && setPausaOpen(true)), []);
+  useEffect(() => {
+    if (isRemote()) return;
+    conn
+      .api<PausaView>("/api/pausa")
+      .then((v) => pausaActive(v.stage) && setPausaOpen(true))
+      .catch(() => undefined);
+  }, [conn]);
   const termDragLast = useRef<Element | null>(null);
   useEffect(
     () =>
@@ -2053,9 +2065,27 @@ export function App() {
           sidebar={sidebarPrefs}
           saveSidebar={saveSidebar}
           initialSection={generalSection}
+          onPausa={() => {
+            setGeneral(false);
+            setPausaOpen(true);
+          }}
         />
       )}
       {!isRemote() && <RemoteConnectedBadge conn={conn} onOpen={() => openSettings("celular")} />}
+      {pausaOpen && !isRemote() && (
+        <PausaDialog
+          conn={conn}
+          panes={() =>
+            pausaPanes(
+              snap.panes ?? [],
+              (pane) => !!snap.agents[pane],
+              (pane) => paneTools[pane] ?? conn.lastScreenText(pane),
+              (p) => (p.agent_name ? `${paneLabel(p)} · ${p.agent_name}` : paneLabel(p)),
+            )
+          }
+          onClose={() => setPausaOpen(false)}
+        />
+      )}
       {notice && (
         <div className="pointer-events-none fixed bottom-4 left-1/2 z-[60] -translate-x-1/2 rounded bg-bg-card px-3 py-1.5 text-text-1 shadow-lg ring-1 ring-border">
           {notice}

@@ -21,6 +21,7 @@ const (
 	trayCPUMore   = 8
 	trayRAMOff    = 9
 	trayRAMMore   = 10
+	trayPausa     = 11
 	trayCPUBase   = 200 // + índice em trayCPUChoices
 	trayRAMBase   = 300 // + índice em trayRAMChoices
 	trayShellBase = 100 // + índice do shell
@@ -121,6 +122,7 @@ func trayMenu(shells []trayShell, hostRunning bool, cpu CPULimitState, ram RAMLi
 		cpuItem,
 		ramItem,
 		{ID: trayRestart, Label: "Reiniciar Beth Studio (terminais continuam)"},
+		{ID: trayPausa, Label: "Reiniciar o host com pausa combinada…", Grayed: !hostRunning},
 		{Sep: true},
 		{ID: trayQuitTray, Label: "Sair da bandeja (terminais continuam)"},
 	}

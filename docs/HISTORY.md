@@ -403,3 +403,29 @@ Pendências e como continuar: `docs/checkpoints/2026-12-01-pendencias.md`.
 - Achado no teste: 50 ou mais cópias novas do mesmo programa abertas por um
   agente acionam o freio de enxurrada do Studio (`proc_storm.go`), que encerrou
   os shells das primeiras rodadas isoladas. O teste usa nomes únicos.
+
+## 2026-12-02 — Reiniciar com pausa combinada
+
+- Pedido do Rodrigo: reiniciar o host (e aplicar o `.new`) sem perder o
+  trabalho dos agentes. Desenho em
+  `docs/superpowers/specs/2026-12-02-pausa-combinada-design.md`; código em
+  `pausa.go`, `pausa_wire.go` e `PausaDialog.tsx`. Bandeja e Configurações >
+  Retomar sessões; nada do padrão mudou.
+- O Studio fala com os agentes pela ponte como remetente "Beth Studio"
+  (`sendFromStudio`); a resposta `ponte_enviar(para="Beth Studio")` vai para a
+  pausa. O supervisor e a receita ficam segurados durante o reinício.
+- Teste isolado de ponta a ponta (host e Studio com `BETHSTUDIO_HOST_ID=pz1`,
+  `--supervise`, 3 agentes falsos que usam o servidor MCP da ponte de
+  verdade, um terminal comum): 40 de 40 verificações, nas duas últimas
+  rodadas. Pausa e PRONTO em 1 s, cancelar libera os 3, segundo clique 409,
+  Studio fechado e reaberto no meio da espera continua com o mesmo prazo,
+  sem resposta depois de 1 min, reinício com `.new` aplicado em 1,0 s,
+  retomada dos 3 e "continue" entregue aos 3 em cerca de 8 s.
+- Achados do teste: (1) um PRONTO atrasado de uma pausa cancelada contava na
+  seguinte; agora o pedido leva um número de 4 algarismos e um PRONTO com
+  outro número é recusado. (2) Na primeira rodada, o `claude --resume`
+  digitado no terminal restaurado achou o Claude real (o PATH do shell
+  restaurado não era o do teste) e 3 Claude reais ficaram na tela de boas-vindas
+  com a pasta de usuário de teste, por cerca de 4 min, até o fim do teste
+  (encerrados pela árvore do host de teste). O teste passou a usar o comando
+  de retomar configurável apontando para o agente falso.

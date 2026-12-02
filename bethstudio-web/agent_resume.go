@@ -487,11 +487,17 @@ func (h *hub) resumeIn(o resumeOffer, tmpl string) (err error) {
 // afterRestoreResume: chamado no fim da restauração.
 func (h *hub) afterRestoreResume(specs []paneSpec, m map[int]int) {
 	cfg := settings.agentResume()
-	if cfg.Mode == "off" {
+	// pausa combinada em andamento: ela retoma (em lotes) as sessões dos agentes que
+	// pausou, mesmo com "Não oferecer"; o resto segue a regra de sempre
+	pausing := h.pausa != nil && h.pausa.resumingNow()
+	if cfg.Mode == "off" && !pausing {
 		return
 	}
 	offers := dropEmptySessions(resumeOffers(specs, m), func(id string) bool { _, ok := sessionHistoryStat(id); return ok }, lifeLog)
-	if len(offers) == 0 {
+	if pausing && h.pausa.TakeOffers(offers) {
+		return
+	}
+	if cfg.Mode == "off" || len(offers) == 0 {
 		return
 	}
 	if cfg.Mode == "auto" {

@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-12-01.
+Atualizado: 2026-12-02.
 
 ---
 
@@ -142,6 +142,31 @@ and users can add their own entries in `%APPDATA%\bethstudio\shells.json`
   recorded by folder and goes to the only terminal of that side in that
   folder (none if there are two). Only on the PC. Each resume goes to
   `host-life.log`.
+- 🟢 **Reiniciar com pausa combinada** (2026-12-02). Restarts the host (and
+  applies a pending `bethstudio-host.exe.new`) without losing the agents'
+  work. Tray → **Reiniciar o host com pausa combinada…**, or Configurações →
+  Retomar sessões → **Reiniciar com pausa combinada…**. The window lists the
+  terminals with an agent and their phase. **Avisar e esperar** sends, through
+  the agent bridge and only to the agents that are **running**, a message from
+  "Beth Studio" (marked as sent by the Studio at the user's request, asking
+  only to finish the current step, write `HANDOFF-beth-studio-<date>-<session>.md`
+  in the project folder without overwriting anything, and answer `PRONTO <n>`).
+  Ready and waiting agents get nothing. Live list (pronto / terminando / sem
+  resposta), deadline 2 to 30 min (default 5), **Esperar mais**, **Continuar
+  sem esse** and **Cancelar** (tells the agents they can go on). Then the
+  Studio copies the terminal recipe to `<dados>\pausa\`, checks that every
+  live terminal is in it and that each agent's conversation file exists and
+  grew (red items block until you click **Seguir mesmo assim**), and restarts
+  the host only after **Reiniciar o host…** and **Sim, reiniciar agora**. The
+  usual restore recreates the terminals; the sessions are resumed in batches
+  of 3 (huge or already ended sessions stay in the Retomar bar, as before) and
+  each agent that was working gets "Reiniciamos o Beth Studio. Leia o seu
+  handoff e continue." when it is back on the bridge. Agents without the
+  bridge (Codex, Grok, plain terminals) or without **Ouvir sozinho** show up
+  as "sem resposta" and you decide. The state survives a Studio restart
+  (`pausa-combinada.json`), a host crash in the middle goes straight to the
+  resume step, and `events.log` gets `PAUSA` lines with counts only. Only on
+  the PC. Design: `docs/superpowers/specs/2026-12-02-pausa-combinada-design.md`.
 - 🟢 **Qual agente roda em cada terminal** (Atualizado 2026-11-24). A colored chip —
   **Claude**, **Codex**, **OpenCode**, **Cursor**, **Grok**, **Gemini** — on
   the terminal grid, the sidebar, the tab bar, the phone list and the phone grid, so a

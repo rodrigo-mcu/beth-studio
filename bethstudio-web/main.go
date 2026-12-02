@@ -144,6 +144,9 @@ func main() {
 		// Restauracao dos terminais depois de uma queda (restore*.go) e gate do WSL.
 		hub.wslGate = newWSLGate(execRunner)
 		hub.restore = newHubRestore(hub)
+		// Reiniciar com pausa combinada (pausa.go): estado persistido e respostas pela ponte.
+		hub.pausa = newHubPausa(hub)
+		go hub.runPausa(ctx)
 		// Bandeja do Studio (tray_windows.go): só sobe se a GUI antiga não estiver cuidando dela.
 		go runTrayWhenFree(ctx, hub, hub.sup, ctl)
 		// Processos deixados pelos agentes (agent_procs.go): um retrato por minuto.

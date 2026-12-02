@@ -28,6 +28,8 @@ type hub struct {
 	sup *supervisor
 	// restauracao de terminais depois de uma queda (restore*.go); nil sem supervisor
 	restore *restoreCoordinator
+	// pausa combinada (pausa.go); nil sem supervisor
+	pausa *pausaCoord
 	wslGate wslReady
 
 	mu       sync.Mutex

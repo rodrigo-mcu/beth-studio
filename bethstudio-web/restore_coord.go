@@ -68,11 +68,14 @@ type restoreCoordinator struct {
 	retries    int    // reavaliacoes feitas esperando a identidade do host
 	pendFrozen bool   // o reconcile foi congelado so' esperando a identidade do host
 	running    bool
-	timer      *time.Timer
-	pend       pendingSave
-	lastKey    string
-	lastSave   time.Time
-	wg         sync.WaitGroup
+	// held: a pausa combinada está reiniciando o host; a lista que encolhe
+	// enquanto ele fecha não vira receita nem restauração (pausa.go)
+	held     bool
+	timer    *time.Timer
+	pend     pendingSave
+	lastKey  string
+	lastSave time.Time
+	wg       sync.WaitGroup
 	// carry: pasta de trabalho de terminais WSL restaurados que abriram quebrados
 	// (id novo -> pasta); a receita a mantem em vez de gravar o "/" que eles informam.
 	carry map[int]string
@@ -121,11 +124,27 @@ func structKey(specs []paneSpec) string {
 	return b.String()
 }
 
+// hold: true segura a receita (nenhuma gravação nem decisão) durante o
+// reinício combinado; false solta.
+func (c *restoreCoordinator) hold(on bool) {
+	c.mu.Lock()
+	c.held = on
+	if on && c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
+	c.mu.Unlock()
+}
+
 func (c *restoreCoordinator) onList(list []byte) {
 	if !c.d.active() {
 		return
 	}
 	c.mu.Lock()
+	if c.held {
+		c.mu.Unlock()
+		return
+	}
 	if c.running {
 		c.mu.Unlock()
 		return
@@ -299,7 +318,7 @@ func (c *restoreCoordinator) flush() {
 	c.mu.Lock()
 	c.timer = nil
 	p := c.pend
-	running := c.running
+	running := c.running || c.held
 	c.mu.Unlock()
 	if running || p.host == "" {
 		return

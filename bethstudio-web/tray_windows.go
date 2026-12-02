@@ -359,6 +359,10 @@ func handleTrayCommand(id int) {
 		trayCtx.hub.broadcast(map[string]any{"ev": "ui_open", "what": "reload"})
 	case id == trayRestart:
 		restartStudio()
+	case id == trayPausa:
+		// a janela da pausa combinada (pausa.go) avisa, espera e só reinicia com confirmação
+		showStudioWindow()
+		trayCtx.hub.broadcast(map[string]any{"ev": "ui_open", "what": "pausa"})
 	case id == trayCPUOff:
 		trayCtx.hub.cpuLimitOff()
 	case id == trayCPUMore:

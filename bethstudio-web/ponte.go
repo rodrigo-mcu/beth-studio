@@ -125,6 +125,8 @@ type ponteHub struct {
 	// namesAt: última releitura dos nomes das sessões (ponteRefreshNames)
 	namesMu sync.Mutex
 	namesAt time.Time
+	// studioInbox: recebe as respostas a "Beth Studio" (pausa.go)
+	studioInbox func(fromID, fromName, text string) error
 }
 
 func newPonteHub() *ponteHub {
@@ -438,6 +440,9 @@ func (h *ponteHub) send(fromID, target, text string) (ponteMsg, error) {
 	if len(text) > ponteMaxText {
 		return ponteMsg{}, fmt.Errorf("mensagem grande demais (%d caracteres; máx. %d): mande um caminho de arquivo", len(text), ponteMaxText)
 	}
+	if ponteIsStudioTarget(target) {
+		return h.sendToStudio(fromID, text)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.pruneLocked()
@@ -485,6 +490,102 @@ func (h *ponteHub) send(fromID, target, text string) (ponteMsg, error) {
 	default:
 	}
 	return m, nil
+}
+
+// ---------------------------------------------------------------------------
+// o próprio Studio na ponte (pausa combinada, pausa.go)
+// ---------------------------------------------------------------------------
+
+// ponteStudioName: o remetente das mensagens que o Studio manda a pedido do
+// usuário, e o destino com que o agente responde a elas.
+const (
+	ponteStudioName = "Beth Studio"
+	ponteStudioSide = "studio"
+)
+
+// ponteIsStudioTarget: "Beth Studio", "beth-studio", "studio".
+func ponteIsStudioTarget(target string) bool {
+	k := normKey(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(target), "@")))
+	return k == normKey(ponteStudioName) || k == "studio"
+}
+
+// errPonteNoStudioAsk: resposta ao Studio sem pedido dele em andamento.
+var errPonteNoStudioAsk = errors.New("nenhum pedido do Beth Studio em andamento; nada foi entregue")
+
+// setStudioInbox: quem recebe o que os agentes mandam para "Beth Studio"
+// (nil = ninguém). fn devolve erro quando não há pedido em andamento.
+func (h *ponteHub) setStudioInbox(fn func(fromID, fromName, text string) error) {
+	h.mu.Lock()
+	h.studioInbox = fn
+	h.mu.Unlock()
+}
+
+func (h *ponteHub) sendToStudio(fromID, text string) (ponteMsg, error) {
+	h.mu.Lock()
+	h.pruneLocked()
+	from := h.agents[fromID]
+	if from == nil {
+		h.mu.Unlock()
+		return ponteMsg{}, errPonteUnknown
+	}
+	from.Seen = h.now().UnixMilli()
+	h.seq++
+	m := ponteMsg{ID: h.seq, From: from.Name, FromSide: from.Side, To: ponteStudioName, Text: text, At: h.now().UnixMilli()}
+	inbox := h.studioInbox
+	id, name := from.ID, from.Name
+	h.mu.Unlock()
+	if inbox == nil {
+		return ponteMsg{}, errPonteNoStudioAsk
+	}
+	if err := inbox(id, name, text); err != nil {
+		return ponteMsg{}, err
+	}
+	return m, nil
+}
+
+// sendFromStudio põe na fila do agente `agentID` (id na ponte) uma mensagem
+// do próprio Studio. O agente a vê como vinda do Beth Studio a pedido do
+// usuário (ponteFormat), nunca como de outro agente.
+func (h *ponteHub) sendFromStudio(agentID, text string) (ponteMsg, error) {
+	if strings.TrimSpace(text) == "" || len(text) > ponteMaxText {
+		return ponteMsg{}, errors.New("mensagem vazia ou grande demais")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pruneLocked()
+	dst := h.findForSessionLocked(agentID)
+	if dst == nil {
+		return ponteMsg{}, errPonteUnknown
+	}
+	h.seq++
+	m := ponteMsg{ID: h.seq, From: ponteStudioName, FromSide: ponteStudioSide, To: dst.Name, Text: text, At: h.now().UnixMilli()}
+	dst.lastSent = m.ID
+	dst.queue = append(dst.queue, m)
+	if len(dst.queue) > ponteMaxQueue {
+		dst.queue = dst.queue[len(dst.queue)-ponteMaxQueue:]
+	}
+	select {
+	case dst.wake <- struct{}{}:
+	default:
+	}
+	return m, nil
+}
+
+// findSession: o agente da ponte que atende a sessão do Claude `sid`.
+func (h *ponteHub) findSession(sid string) (ponteAgent, bool) {
+	if !validSessionID(sid) {
+		return ponteAgent{}, false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pruneLocked()
+	a := h.findForSessionLocked("cc-" + sid)
+	if a == nil {
+		return ponteAgent{}, false
+	}
+	cp := *a
+	cp.queue, cp.wake = nil, nil
+	return cp, true
 }
 
 // ack: o modelo leu as mensagens até o id `upto`.

@@ -121,6 +121,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveVPS(w, r, remoteKey)
 		return
 	}
+	if r.URL.Path == "/api/pausa" || strings.HasPrefix(r.URL.Path, "/api/pausa/") {
+		s.servePausa(w, r, remoteKey)
+		return
+	}
 	if r.URL.Path == "/api/ponte" || strings.HasPrefix(r.URL.Path, "/api/ponte/") {
 		s.servePonte(w, r, remoteKey)
 		return

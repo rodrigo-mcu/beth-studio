@@ -50,6 +50,7 @@ import { BackupsSection } from "./BackupsSection";
 import { PonteSection } from "./PonteSection";
 import { LaunchersSection } from "./LaunchersSection";
 import { AgentResumeSection } from "./AgentResumeSection";
+import { PausaSection } from "./PausaSection";
 import { CpuHogsSection } from "./CpuHogsSection";
 import { isRemote } from "@/lib/remote";
 import { isMacOS } from "@/lib/windowFrame";
@@ -107,6 +108,8 @@ interface Props {
   sidebar: SidebarPrefs;
   saveSidebar: (p: Partial<SidebarPrefs>) => void;
   initialSection?: SettingsSection;
+  /** abre a janela "Reiniciar com pausa combinada" (só no PC) */
+  onPausa?: () => void;
   onClose: () => void;
 }
 
@@ -315,6 +318,7 @@ export function SettingsDialog(p: Props) {
               ) : (
                 <SettingsPage title={page.title} subtitle={page.subtitle}>
                   <AgentResumeSection conn={p.conn} onMessage={p.onMessage} />
+                  {p.onPausa && <PausaSection onOpen={p.onPausa} />}
                   <CpuHogsSection conn={p.conn} onMessage={p.onMessage} />
                 </SettingsPage>
               ))}
