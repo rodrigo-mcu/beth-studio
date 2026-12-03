@@ -209,8 +209,10 @@ export function extractFileCandidates(visibleText: string): RowSpan[] {
 // Só vale com 2 segmentos ou mais (ou barra no fim): "/compact", "/model" e
 // "e/ou" ficam de fora. O pane decide depois, em routeTermLink, se o caminho
 // é resolvível (POSIX só em pane WSL).
-const FOLDER_RE = /(?:[A-Za-z]:[\/]|~[\/]|\/(?!\/))[^\s"'`<>|*?[\](){}:,;]+/g;
-const FOLDER_SEG_RE = /^[\w.@+%~-]+$/u;
+// Windows com contrabarra ("C:\Users\x") e rede ("\\servidor\pasta") também
+// (2026-12-03: antes só "C:/x"); nomes com acento ("documentação") valem.
+const FOLDER_RE = /(?:[A-Za-z]:[\\/]|\\\\(?=[\w.-])|~[\\/]|\/(?!\/))[^\s"'`<>|*?[\](){}:,;]+/g;
+const FOLDER_SEG_RE = /^[\p{L}\p{N}_.@+%~$-]+$/u;
 
 /** Pastas soltas no texto visível (sem pisar nas faixas já tomadas por arquivo). */
 export function extractFolderCandidates(visibleText: string, taken: Array<{ start: number; end: number }> = []): RowSpan[] {
@@ -225,10 +227,13 @@ export function extractFolderCandidates(visibleText: string, taken: Array<{ star
     // "a/b/c" no meio de uma palavra, data "10/15/2026", "x.y/z": não começa pasta
     if (start > 0 && /[\w.:~\/\\]/.test(visibleText[start - 1])) continue;
     if (taken.some((r) => start < r.end && end > r.start)) continue;
-    const body = uri.replace(/^(?:[A-Za-z]:[\/]|~[\/]|\/)/, "");
-    const segs = body.split(/[\/]/).filter(Boolean);
-    const trailing = /[\/]$/.test(uri);
+    const unc = uri.startsWith("\\\\");
+    const body = uri.replace(/^(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\/)/, "");
+    const segs = body.split(/[\\/]/).filter(Boolean);
+    const trailing = /[\\/]$/.test(uri);
     const posix = uri.startsWith("/");
+    // rede: precisa de servidor e compartilhamento
+    if (unc && segs.length < 2) continue;
     if (segs.length === 0) continue;
     if (posix && segs.length < 2 && !trailing) continue;
     if (!segs.every((s) => FOLDER_SEG_RE.test(s))) continue;

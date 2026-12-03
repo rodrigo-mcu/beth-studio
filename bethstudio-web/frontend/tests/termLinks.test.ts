@@ -315,6 +315,16 @@ test("pasta solta: caminho absoluto sem extensão vira link de pasta; falsos pos
   assert.deepEqual(got("https://example.com/a/b/c"), []);
   assert.deepEqual(got("arquivo /mnt/data/x.md"), []); // com extensão é arquivo
   assert.deepEqual(got("raiz /mnt/"), ["/mnt/"]);
+  // Windows com contrabarra, rede e acento (2026-12-03)
+  const B = String.fromCharCode(92);
+  const win = ["C:", "Users", "Rodrigo", "bethstudio-recuperacao-20261201"].join(B);
+  assert.deepEqual(got("Os anteriores estão em " + win + " (backup)."), [win]);
+  assert.deepEqual(got("em `" + win + B + "antes-v7-024335`"), [win + B + "antes-v7-024335"]);
+  assert.deepEqual(got("pasta " + ["C:", "mcu", "repo", "documentação"].join(B) + B + " ok"), [["C:", "mcu", "repo", "documentação"].join(B) + B]);
+  const unc = B + B + ["wsl.localhost", "Debian", "home", "rodrigo"].join(B);
+  assert.deepEqual(got("veja " + unc), [unc]);
+  assert.deepEqual(got("só " + B + B + "servidor"), []);
+  assert.deepEqual(got("arquivo " + ["C:", "x", "y.txt"].join(B)), []);
   // o fallback junta arquivos e pastas na mesma linha
   const row = "veja /mnt/data/x.md e /mnt/data/pasta/";
   const kinds = rowLinkCandidates(row).map((c) => c.uri);
