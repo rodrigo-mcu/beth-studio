@@ -318,8 +318,8 @@ export function SettingsDialog(p: Props) {
               ) : (
                 <SettingsPage title={page.title} subtitle={page.subtitle}>
                   <AgentResumeSection conn={p.conn} onMessage={p.onMessage} />
-                  {p.onPausa && <PausaSection onOpen={p.onPausa} />}
                   <CpuHogsSection conn={p.conn} onMessage={p.onMessage} />
+                  {p.onPausa && <PausaSection onOpen={p.onPausa} />}
                 </SettingsPage>
               ))}
             {sec === "antivirus" &&

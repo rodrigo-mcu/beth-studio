@@ -18,7 +18,7 @@ func TestTrayMenuOrderAndDefaultItem(t *testing.T) {
 			labels = append(labels, it.Label)
 		}
 	}
-	want := []string{"Beth Studio", "Novo terminal", "Sistema (CPU, memória, disco)", "Limitar CPU dos terminais", "Limitar RAM dos terminais", "Reiniciar Beth Studio (terminais continuam)", "Reiniciar o host com pausa combinada…", "---", "Sair da bandeja (terminais continuam)", "Encerrar tudo (fecha os terminais)"}
+	want := []string{"Beth Studio", "Novo terminal", "Sistema (CPU, memória, disco)", "Limitar CPU dos terminais", "Limitar RAM dos terminais", "Reiniciar Beth Studio (terminais continuam)", "Avançado", "---", "Sair da bandeja (terminais continuam)", "Encerrar tudo (fecha os terminais)"}
 	if strings.Join(labels, "|") != strings.Join(want, "|") {
 		t.Fatalf("itens = %v, quero %v", labels, want)
 	}
@@ -103,10 +103,25 @@ func TestHubTrayStats(t *testing.T) {
 
 func TestTrayMenuPausaGrayedWithoutHost(t *testing.T) {
 	for _, run := range []bool{true, false} {
+		found := false
 		for _, it := range trayMenu(nil, run, CPULimitState{}, RAMLimitState{}) {
-			if it.ID == trayPausa && it.Grayed == run {
-				t.Fatalf("host rodando=%v: pausa combinada cinza=%v", run, it.Grayed)
+			if it.ID == trayPausa {
+				t.Fatal("a pausa combinada fica só dentro de Avançado")
 			}
+			if it.Label != "Avançado" {
+				continue
+			}
+			for _, s := range it.Sub {
+				if s.ID == trayPausa {
+					found = true
+					if s.Grayed == run {
+						t.Fatalf("host rodando=%v: pausa combinada cinza=%v", run, s.Grayed)
+					}
+				}
+			}
+		}
+		if !found {
+			t.Fatal("pausa combinada ausente de Avançado")
 		}
 	}
 }

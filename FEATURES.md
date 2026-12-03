@@ -145,8 +145,9 @@ and users can add their own entries in `%APPDATA%\bethstudio\shells.json`
   `host-life.log`. Since 2026-12-03 the resume command first enters the folder where the session started (from the hook record, or the session history), because `claude --resume` looks the conversation up by project folder; before, a terminal restored in another folder answered "No conversation found".
 - 🟢 **Reiniciar com pausa combinada** (2026-12-02). Restarts the host (and
   applies a pending `bethstudio-host.exe.new`) without losing the agents'
-  work. Tray → **Reiniciar o host com pausa combinada…**, or Configurações →
-  Retomar sessões → **Reiniciar com pausa combinada…**. The window lists the
+  work. Tray → **Avançado** → **Reiniciar o host com pausa combinada…**, or
+  Configurações → Retomar sessões → **Avançado** (closed by default) →
+  **Reiniciar com pausa combinada…** (moved under Avançado on 2026-12-03). The window lists the
   terminals with an agent and their phase. **Avisar e esperar** sends, through
   the agent bridge and only to the agents that are **running**, a message from
   "Beth Studio" (marked as sent by the Studio at the user's request, asking

@@ -122,7 +122,10 @@ func trayMenu(shells []trayShell, hostRunning bool, cpu CPULimitState, ram RAMLi
 		cpuItem,
 		ramItem,
 		{ID: trayRestart, Label: "Reiniciar Beth Studio (terminais continuam)"},
-		{ID: trayPausa, Label: "Reiniciar o host com pausa combinada…", Grayed: !hostRunning},
+		// Avançado: reiniciar o host é raro e pesado; fica fora da vista (pedido do Rodrigo, 2026-12-03)
+		{Label: "Avançado", Sub: []trayItem{
+			{ID: trayPausa, Label: "Reiniciar o host com pausa combinada…", Grayed: !hostRunning},
+		}},
 		{Sep: true},
 		{ID: trayQuitTray, Label: "Sair da bandeja (terminais continuam)"},
 	}

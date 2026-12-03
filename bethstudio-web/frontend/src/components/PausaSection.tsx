@@ -1,22 +1,25 @@
 import { PauseCircle } from "lucide-react";
-import { SettingsBtn, SettingsHint, SettingsPanel, SettingsSectionLabel } from "./settings/SettingsUI";
+import { SettingsBtn, SettingsHint, SettingsPanel } from "./settings/SettingsUI";
 
-// Configurações > Retomar sessões: o mesmo "Reiniciar com pausa combinada" da bandeja (pausa.go).
+// Configurações > Retomar sessões > Avançado: o mesmo "Reiniciar com pausa combinada" da bandeja (pausa.go).
+// Fica fechado por padrão: reiniciar o host é raro e pesado (pedido do Rodrigo, 2026-12-03).
 export function PausaSection({ onOpen }: { onOpen: () => void }) {
   return (
-    <div className="space-y-2">
-      <SettingsSectionLabel>Reiniciar com pausa combinada</SettingsSectionLabel>
-      <SettingsPanel className="space-y-2">
+    <details className="space-y-2">
+      <summary className="cursor-pointer select-none">
+        <span className="bt-settings-label inline">Avançado</span>
+      </summary>
+      <SettingsPanel className="mt-2 space-y-2">
         <SettingsHint>
-          Reinicia o host (aplicando uma atualização pendente) sem perder o trabalho dos agentes: o Studio pede pela ponte a cada agente que
-          está rodando que pare num ponto seguro e grave onde parou, confere a receita dos terminais e as conversas, reinicia só quando você
-          confirmar e depois retoma as sessões.
+          <b>Reiniciar com pausa combinada.</b> Reinicia o host (aplicando uma atualização pendente) sem perder o trabalho dos agentes: o
+          Studio pede pela ponte a cada agente que está rodando que pare num ponto seguro e grave onde parou, confere a receita dos terminais
+          e as conversas, reinicia só quando você confirmar e depois retoma as sessões.
         </SettingsHint>
-        <SettingsBtn tone="accent" onClick={onOpen}>
+        <SettingsBtn onClick={onOpen}>
           <PauseCircle size={12} className="mr-1 inline" />
           Reiniciar com pausa combinada…
         </SettingsBtn>
       </SettingsPanel>
-    </div>
+    </details>
   );
 }
