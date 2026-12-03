@@ -7,3 +7,10 @@ a689cce14bc6282357a9267b84b8c5f7bdf4300e:bethterm-mobile/src/protocol/__tests__/
 a689cce14bc6282357a9267b84b8c5f7bdf4300e:bethterm-web/phonelink/proxy_test.go:generic-api-key:17
 a689cce14bc6282357a9267b84b8c5f7bdf4300e:bethterm-web/phonelink/proxy_test.go:generic-api-key:143
 a689cce14bc6282357a9267b84b8c5f7bdf4300e:bethterm-web/voice_test.go:generic-api-key:81
+# Fake test token "SEGREDO-FALSO-<n>" in the diag/events log tests (checked by hand on 2026-12-03).
+# The tests now build it at run time; these lines cover the commits already published.
+5f8724b67046e1d0c360e04efdeda0aa28464724:bethstudio-web/diag_log_test.go:generic-api-key:134
+5f8724b67046e1d0c360e04efdeda0aa28464724:bethstudio-web/diag_log_test.go:generic-api-key:164
+5f8724b67046e1d0c360e04efdeda0aa28464724:bethstudio-web/diag_log_test.go:generic-api-key:181
+5f8724b67046e1d0c360e04efdeda0aa28464724:bethstudio-web/diag_log_test.go:generic-api-key:185
+ce861d8cc1e9f74d86017abec085079776ad4805:bethstudio-web/events_test.go:generic-api-key:140

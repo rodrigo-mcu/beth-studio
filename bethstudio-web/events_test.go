@@ -137,7 +137,7 @@ func TestUILogDropsTerminalContent(t *testing.T) {
 		`menu: seleção="CONTEUDO-FALSO titulo falso" -> file C:\\Users\\fulano\\x`,
 		`link osc8: alvo="https://fulano:senha-falsa@h/" kind=x`,
 		`menu: clique abrir file C:\\Users\\fulano\\segredo.txt`,
-		`menu: erro abrir: open C:\\Users\\fulano\\x: token=SEGREDO-FALSO-123`,
+		`menu: erro abrir: open C:\\Users\\fulano\\x: token=` + fakeTok,
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/api/log", strings.NewReader(`{"msg":"`+strings.ReplaceAll(msg, `"`, `\"`)+`"}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -162,7 +162,7 @@ func TestActionsCarryCountsOnly(t *testing.T) {
 	var logs bytes.Buffer
 	defer captureLog(&logs)()
 	h := newHub(false)
-	s := newServer("SEGREDO-FALSO-123", 1, "", h).(*server)
+	s := newServer(fakeTok, 1, "", h).(*server)
 	h.bridge = newBridge("x", h)
 	c := &client{out: make(chan []byte, 64), watch: map[int]bool{}, gone: make(chan struct{})}
 	pane, cols, rows := 991, 120, 40

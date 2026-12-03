@@ -126,12 +126,12 @@ func TestLogRouteHasNoUserData(t *testing.T) {
 
 func TestWatchHTTPNotesServerErrorsAndPanics(t *testing.T) {
 	read := tempDiag(t)
-	req := httptest.NewRequest("POST", "/api/settings/ui?t=SEGREDO-FALSO-123", strings.NewReader("CONTEUDO-FALSO"))
+	req := httptest.NewRequest("POST", "/api/settings/ui?t="+fakeTok, strings.NewReader("CONTEUDO-FALSO"))
 	watchHTTP(httptest.NewRecorder(), req, func(w http.ResponseWriter, r *http.Request) { http.Error(w, "x", 503) })
 	func() {
 		defer func() { _ = recover() }()
 		watchHTTP(httptest.NewRecorder(), req, func(http.ResponseWriter, *http.Request) {
-			panic(`abrindo C:\Users\fulano\segredo.txt: token=SEGREDO-FALSO-123`)
+			panic(`abrindo C:\Users\fulano\segredo.txt: token=` + fakeTok)
 		})
 		t.Error("o panic tinha que continuar")
 	}()
@@ -142,8 +142,12 @@ func TestWatchHTTPNotesServerErrorsAndPanics(t *testing.T) {
 	assertClean(t, got)
 }
 
+// Token falso de teste, montado em tempo de execução para o gitleaks não
+// confundir com uma chave de verdade.
+var fakeTok = strings.Join([]string{"SEGREDO", "FALSO", "123"}, "-")
+
 // O que nunca pode aparecer em log nenhum.
-var fakeSecrets = []string{"SEGREDO-FALSO-123", "CONTEUDO-FALSO", "senha-falsa", "fulano", "sk-falsa", "rm -rf", "titulo falso"}
+var fakeSecrets = []string{fakeTok, "CONTEUDO-FALSO", "senha-falsa", "fulano", "sk-falsa", "rm -rf", "titulo falso"}
 
 func assertClean(t *testing.T, text string) {
 	t.Helper()
@@ -160,8 +164,8 @@ func TestRedactText(t *testing.T) {
 		`open \\wsl.localhost\Debian\home\fulano\x: no such file`,
 		`stat /home/fulano/segredo: not found`,
 		`Unexpected token in "CONTEUDO-FALSO titulo falso" at 3`,
-		`GET https://fulano:senha-falsa@host/x?t=SEGREDO-FALSO-123 failed`,
-		`senha: senha-falsa`, `token=SEGREDO-FALSO-123`, `Authorization: SEGREDO-FALSO-123`,
+		`GET https://fulano:senha-falsa@host/x?t=` + fakeTok + ` failed`,
+		`senha: senha-falsa`, `token=` + fakeTok, `Authorization: ` + fakeTok,
 		`key sk-falsa-0123456789abcdef0123456789`,
 		"`rm -rf /` falhou", `'rm -rf x'`, `fulano@example.com recusou`,
 	} {
@@ -178,11 +182,11 @@ func TestRedactText(t *testing.T) {
 func TestPageEventsCarryNoContent(t *testing.T) {
 	read := tempDiag(t)
 	pane := 3
-	evil := `CONTEUDO-FALSO "titulo falso" C:\Users\fulano\x token=SEGREDO-FALSO-123`
+	evil := `CONTEUDO-FALSO "titulo falso" C:\Users\fulano\x token=` + fakeTok
 	var events []pageEvent
 	for _, k := range []string{"laco", "tarefa", "ws_lento", "ws_mudo", "ws_caiu", "ws_abriu", "erro", "fetch", "ativo", "ditado", evil} {
 		events = append(events, pageEvent{Kind: k, Mode: evil, Start: 1764600000000, MS: 1234, Pane: &pane, Bytes: 9,
-			Route: "/api/notes/read?f=CONTEUDO-FALSO", Name: evil, Place: evil, Msg: `"CONTEUDO-FALSO" token=SEGREDO-FALSO-123 em C:\Users\fulano\x`})
+			Route: "/api/notes/read?f=CONTEUDO-FALSO", Name: evil, Place: evil, Msg: `"CONTEUDO-FALSO" token=` + fakeTok + ` em C:\Users\fulano\x`})
 	}
 	b, _ := json.Marshal(map[string]any{"events": events})
 	req := httptest.NewRequest("POST", "/api/log/event", strings.NewReader(string(b)))
