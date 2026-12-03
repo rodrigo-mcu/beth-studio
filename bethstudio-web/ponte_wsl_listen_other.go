@@ -11,3 +11,5 @@ func ponteWSLStatus() (string, string) { return "", "" }
 func ponteWSLAction(context.Context, string, string) (bool, string) {
 	return false, "só no Windows"
 }
+
+func ponteRunningDistros() []string { return nil }

@@ -289,7 +289,7 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   with its meaning: killed, Rust abort, out of memory, DLL init failure) and the
   state of Windows at that moment (processes, consoles, commit, free RAM). The
   host's stderr goes to `host-stderr.log` (rotated at 1 MB).
-- 🟡 **Ponte dos agentes do WSL pelo Linux** (Atualizado 2026-11-29). Optional,
+- 🟡 **Ponte dos agentes do WSL pelo Linux** (Atualizado 2026-12-03). Optional,
   in Configurações → Ponte de agentes: WSL agents run the bridge's MCP server
   as a Linux program (`bethstudio-ponte-linux-amd64`, built from the same
   `ponte_mcp.go`) instead of `bethstudio-tool.exe` through interop, so each
@@ -308,6 +308,18 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   the session before a resume, leaves the list and hands its queue and name to
   the new one. The hook wakes a session at most twice for the same unread
   message, so a message nobody can read no longer loops.
+  **Broken registration check (2026-12-03).** The WSL registration now holds
+  only literal paths (`sh <data>/bethstudio-ponte-launch.sh <server> ponte-mcp
+  --lado wsl`); the launcher that copies the server off `/mnt/c` lives in that
+  file, rewritten by the Studio. Before, the whole script went inside the
+  registration and the Studio ran `claude mcp add` through `wsl.exe -- bash`,
+  whose login shell emptied every `$` in it (`exec "" ""`), so no WSL agent
+  could join. **Verificar** and the Studio at start (Windows and the WSL
+  distros already running; read only) now spot a broken registration (empty
+  launcher, empty argument, old inline form, `$` in it, missing program or
+  launcher) and show **⚠ Registro estragado** on the card and a bar at the
+  top with **Registrar de novo**, which first copies `~/.claude.json` to
+  `~/.claude.json.antes-ponte-<data>`. Nothing is rewritten without a click.
 - 🟢 **Aviso de processos demais** (Atualizado 2026-11-29). When Windows has
   550 processes or 100 consoles (conhost + OpenConsole), a tray notification
   says so, at most once an hour. On 2026-11-29, at 676 processes and 95

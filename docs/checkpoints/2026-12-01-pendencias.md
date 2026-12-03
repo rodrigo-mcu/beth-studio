@@ -79,3 +79,12 @@ têm 0217, 0218 nem as cópias.
 - Não testado: com Claude real (o hook "Ouvir sozinho" acordando uma sessão no
   meio de um turno), agentes do WSL, a janela no WebView2 (só build e testes de
   lógica), Mac e Linux.
+
+## 2026-12-03: registro da ponte no WSL
+
+- Ramo `fix/ponte-wsl-lancador`: lançador em arquivo, `wsl.exe --exec`,
+  aviso de registro estragado com "Registrar de novo" (ver `docs/HISTORY.md`).
+  Falta: instalar; depois clicar em "Registrar de novo" no WSL só se o
+  Rodrigo quiser voltar ao modo "servidor Linux" (hoje o registro à mão usa o
+  `.exe` pelo interop, que a conferência aceita). Não testado com o Claude
+  real nem na tela no WebView2 (só build e testes de lógica).

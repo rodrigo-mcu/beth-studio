@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 // Estado de um registro no Claude de um lado (Windows / WSL), sempre visível no
 // cartão: o cartão confere sozinho ao abrir, em vez de só depois de "Verificar".
 
-export type SideState = "checking" | "on" | "off" | "error" | "stopped" | null;
+export type SideState = "checking" | "on" | "off" | "error" | "stopped" | "broken" | null;
 
 /** Estado depois de uma ação: add ok = ligado, remove ok = desligado, check = o que respondeu. */
 export function stateAfter(action: string, ok: boolean, error?: string): SideState {
@@ -23,6 +23,7 @@ export function SideBadge({ state }: { state: SideState }) {
     off: { text: "○ Desligado", cls: "bg-bg-hover text-text-2" },
     error: { text: "Erro ao verificar", cls: "bg-status-err/15 text-status-err" },
     stopped: { text: "WSL parado: clique em Verificar", cls: "bg-bg-hover text-text-3" },
+    broken: { text: "⚠ Registro estragado", cls: "bg-status-warn/15 text-status-warn" },
   };
   const m = map[state];
   return (

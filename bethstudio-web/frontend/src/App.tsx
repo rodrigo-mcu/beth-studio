@@ -24,6 +24,7 @@ import { RestoreBanner } from "@/components/RestoreBanner";
 import { createLayoutSaver } from "@/lib/layoutSave";
 import { ResumeBanner } from "@/components/ResumeBanner";
 import { AgentProcsBell } from "@/components/AgentProcsBanner";
+import { PonteRegBanner } from "@/components/PonteRegBanner";
 import { CpuHogsBell } from "@/components/CpuHogsBell";
 import { CpuLimitButton } from "@/components/CpuLimitButton";
 import { RamLimitButton } from "@/components/RamLimitButton";
@@ -1711,6 +1712,7 @@ export function App() {
             />
           )}
           <ConfigNoticeBanner conn={conn} onOpen={() => openSettings("copias")} />
+          {!readOnly && <PonteRegBanner conn={conn} onOpen={() => openSettings("ponte")} />}
           {!restoreDismissed && restoreInfo && <RestoreBanner conn={conn} info={restoreInfo} onDismiss={() => setRestoreDismissed(true)} onShowPane={(p) => act?.open(p)} />}
           {snap.resumeOffers.length > 0 && <ResumeBanner conn={conn} offers={snap.resumeOffers} nameOf={(id) => storedName(id) || undefined} />}
           <div className={cn("bt-stage flex min-h-0 flex-1", (filesOpen || filesKeep || rightOverlay) && "bt-stage-files")}>

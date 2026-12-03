@@ -1138,6 +1138,8 @@ func ponteSync(enabled bool) {
 			_ = os.Rename(tmp, p)
 			ponteAddr.published = true
 		}
+		// o registro do WSL (modo servidor Linux) roda este arquivo: ver ponteLinuxLauncher
+		_, _ = ponteWriteLauncher(ponteAddr.dir)
 		return
 	}
 	ponteRemoveOwnLocked(p)
@@ -1169,7 +1171,7 @@ func ponteRemoveOwnLocked(p string) {
 // ---------------------------------------------------------------------------
 
 // ponteToolPath: o bethstudio-tool.exe ao lado deste programa.
-func ponteToolPath() string {
+var ponteToolPath = func() string {
 	self, err := os.Executable()
 	if err != nil {
 		return ""
@@ -1182,7 +1184,7 @@ func ponteToolPath() string {
 }
 
 // ponteLinuxPath: o servidor MCP Linux (bethstudio-ponte-linux-amd64) ao lado deste programa.
-func ponteLinuxPath() string {
+var ponteLinuxPath = func() string {
 	self, err := os.Executable()
 	if err != nil {
 		return ""
@@ -1209,9 +1211,20 @@ func ponteLinuxPath() string {
 //
 // O exec mantém o pid: o pai do servidor continua sendo o Claude (o servidor
 // acha a sessão por ele). Se a cópia falhar, roda o arquivo do /mnt/c como antes.
-// Guarda as 3 cópias mais novas (fora a que vai rodar). Sem "${...}": o Claude
-// Code expande essa forma nos argumentos do servidor MCP antes do sh.
-const ponteLinuxLauncher = `src=$1; shift
+// Guarda as 3 cópias mais novas (fora a que vai rodar).
+//
+// Desde 2026-12-03 este texto vai num ARQUIVO (ponteLauncherName, na pasta de
+// dados, gravado por ponteWriteLauncher) e o registro do MCP só tem caminhos
+// literais: `sh <arquivo> <servidor> ponte-mcp --lado wsl`. Antes ia inteiro no
+// registro (`sh -c '<texto>'`) e o Studio o mandava por `wsl.exe -d D -- bash
+// -lic ...`: sem --exec o wsl.exe passa a linha pelo shell de login, que
+// expandia todos os $ antes do `claude mcp add` (o registro ficou com
+// `src=; ... exec "" ""` e todo servidor da ponte no WSL morria). Ver
+// ponte_registro.go.
+const ponteLinuxLauncher = `#!/bin/sh
+# Beth Studio: lançador do servidor da ponte de agentes no WSL (gravado pelo
+# Studio; não edite: ele é regravado). Uso: sh <este arquivo> <servidor> args...
+src=$1; shift
 d=$XDG_CACHE_HOME; [ -n "$d" ] || d=$HOME/.cache; d=$d/bethstudio-ponte
 h=$(sha256sum "$src" 2>/dev/null | cut -c1-16)
 b=$d/ponte-$h
@@ -1220,13 +1233,15 @@ if [ -n "$h" ] && { [ -x "$b" ] || { mkdir -p "$d" && cp "$src" "$b.$$" && chmod
   exec "$b" "$@"
 fi
 rm -f "$b.$$"
-exec "$src" "$@"`
+exec "$src" "$@"
+`
 
 // ponteWSLLinuxCommand: o registro do servidor Linux da ponte no Claude do WSL
-// (caminhos já no formato /mnt/c/...). Ver ponteLinuxLauncher.
+// (caminhos já no formato /mnt/c/...). Só caminhos literais: o lançador está
+// no arquivo <dados>/bethstudio-ponte-launch.sh (ver ponteLinuxLauncher).
 func ponteWSLLinuxCommand(dataDirWSL, linWSL string) string {
 	return "claude mcp add --scope user " + ponteServerName + " -e BETHSTUDIO_PONTE_DIR=" + shSingleQuote(dataDirWSL) +
-		" -- sh -c " + shSingleQuote(ponteLinuxLauncher) + " bethstudio-ponte " + shSingleQuote(linWSL) + " ponte-mcp --lado wsl"
+		" -- sh " + shSingleQuote(dataDirWSL+"/"+ponteLauncherName) + " " + shSingleQuote(linWSL) + " ponte-mcp --lado wsl"
 }
 
 func shSingleQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -1283,16 +1298,11 @@ func ponteHookSettingsPath(ctx context.Context, target, distro string) (string, 
 		}
 		return filepath.Join(home, ".claude", "settings.json"), nil
 	case "wsl":
-		if !safeDistroName(distro) {
-			return "", errors.New("distro do WSL inválida")
+		home, err := ponteWSLHomeUNC(ctx, distro) // ponte_registro.go
+		if err != nil {
+			return "", err
 		}
-		out, err := ponteRun(ctx, "wsl.exe", "-d", distro, "--", "sh", "-c", "printf %s \"$HOME\"")
-		home := strings.TrimSpace(ponteCleanBashNoise(out))
-		if err != nil || !strings.HasPrefix(home, "/") || strings.ContainsAny(home, "\r\n") {
-			return "", errors.New("não consegui descobrir a pasta do usuário no WSL")
-		}
-		unc := `\\wsl.localhost\` + distro + strings.ReplaceAll(home, "/", `\`) + `\.claude\settings.json`
-		return unc, nil
+		return home + `\.claude\settings.json`, nil
 	}
 	return "", errors.New("destino inválido")
 }
@@ -1347,10 +1357,17 @@ func ponteSetup(ctx context.Context, target, distro, action string) (bool, strin
 			out, err := ponteRun(ctx, c, "mcp", "remove", "--scope", "user", ponteServerName)
 			return false, out, err
 		case "add":
+			if err := ponteArgsLiteral(tool); err != nil {
+				return false, "", err
+			}
+			bak := ponteBackupClaudeJSON(ponteClaudeJSONPathWindows())
 			_, _ = ponteRun(ctx, c, "mcp", "remove", "--scope", "user", ponteServerName)
 			out, err := ponteRun(ctx, c, "mcp", "add", "--scope", "user", ponteServerName, "--", tool, "ponte-mcp")
 			_ = win
-			return err == nil, out, err
+			if err == nil {
+				ponteRegClear("windows", "")
+			}
+			return err == nil, ponteJoinOut(out, bak), err
 		}
 	case "wsl":
 		if !safeDistroName(distro) {
@@ -1363,13 +1380,27 @@ func ponteSetup(ctx context.Context, target, distro, action string) (bool, strin
 		case "remove":
 			script = "claude mcp remove --scope user " + ponteServerName
 		case "add":
+			if settings.ponte().WSLLinux && ponteLinuxPath() != "" {
+				if _, err := ponteWriteLauncher(dataDir()); err != nil {
+					return false, "", fmt.Errorf("não consegui gravar o lançador da ponte: %w", err)
+				}
+			}
+			if err := ponteArgsLiteral(wsl); err != nil {
+				return false, "", err
+			}
 			script = "command -v claude >/dev/null || { echo 'Claude Code não encontrado neste WSL'; exit 3; }; " +
+				ponteWSLBackupScript(time.Now()) +
 				"claude mcp remove --scope user " + ponteServerName + " >/dev/null 2>&1; " + wsl
 		default:
 			return false, "", errors.New("ação inválida")
 		}
-		// -i: o PATH do nvm costuma vir do .bashrc
-		out, err := ponteRun(ctx, "wsl.exe", "-d", distro, "--", "bash", "-lic", script)
+		// -i: o PATH do nvm costuma vir do .bashrc. --exec: sem ele o wsl.exe
+		// passa a linha pelo shell de login, que expande os $ do script antes
+		// do bash (foi assim que o registro do WSL ficou com `exec "" ""`).
+		out, err := ponteRunWSLScript(ctx, distro, script)
+		if action == "add" && err == nil {
+			ponteRegClear("wsl", distro)
+		}
 		return err == nil && action != "remove", ponteCleanBashNoise(out), func() error {
 			if action == "check" {
 				return nil
@@ -1476,6 +1507,10 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		ok, msg := ponteWSLAction(r.Context(), body.Action, body.Distro)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "message": msg})
 		return
+	case "/registro":
+		// problemas achados no registro (ao abrir ou no último Verificar)
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": settings.ponte().Enabled, "problems": ponteRegList()})
+		return
 	case "/setup":
 		if s.hub != nil && s.hub.readOnly {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "modo somente leitura"})
@@ -1494,6 +1529,18 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		var ok bool
 		var out string
 		var err error
+		// Claude Code: antes do `claude mcp get`, confere o que está gravado no
+		// ~/.claude.json (ponte_registro.go). Estragado: avisa e não roda o get
+		// (ele tentaria abrir o servidor estragado).
+		if body.Tool == "" && body.Action == "check" && (body.Target == "windows" || body.Target == "wsl") {
+			problem, found, perr := ponteRegProblemFor(r.Context(), body.Target, body.Distro)
+			ponteRegRecord(body.Target, body.Distro, problem, found, perr)
+			if perr == nil && found && problem != "" {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "problem": problem,
+					"output": "Registro estragado: " + problem + ".\nUse \"Registrar de novo\" (guarda uma cópia do .claude.json antes)."})
+				return
+			}
+		}
 		if body.Tool != "" {
 			ok, out, err = ponteSetupTool(r.Context(), body.Tool, body.Target, body.Distro, body.Action)
 		} else {

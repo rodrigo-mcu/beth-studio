@@ -13,12 +13,9 @@ import (
 // O registro do WSL não pode executar o servidor direto do /mnt/c: no WSL2 um
 // executável trocado com o mesmo nome, enquanto a versão velha ainda roda,
 // herda páginas velhas do cache e morre com SIGSEGV (2026-11-30). Ver
-// ponteLinuxLauncher.
+// ponteLinuxLauncher. Desde 2026-12-03 o lançador é um arquivo e o registro só
+// tem caminhos literais (nenhum $).
 func TestPonteWSLCommandRunsThroughLauncher(t *testing.T) {
-	// o Claude Code expande ${VAR} e ${VAR:-x} nos argumentos antes do sh
-	if strings.Contains(ponteLinuxLauncher, "${") {
-		t.Fatal("o lançador não pode usar ${...}")
-	}
 	sh := needSh(t)
 	cmd := ponteWSLLinuxCommand("/mnt/c/Users/u/AppData/Roaming/bethstudio", "/mnt/c/Users/Public/Beth Studio/bethstudio-ponte-linux-amd64")
 	// roda o comando de verdade pelo sh, com um "claude" que só imprime os argumentos
@@ -28,21 +25,31 @@ func TestPonteWSLCommandRunsThroughLauncher(t *testing.T) {
 	}
 	args := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 	want := []string{"mcp", "add", "--scope", "user", "beth-ponte", "-e", "BETHSTUDIO_PONTE_DIR=/mnt/c/Users/u/AppData/Roaming/bethstudio",
-		"--", "sh", "-c", ponteLinuxLauncher, "bethstudio-ponte", "/mnt/c/Users/Public/Beth Studio/bethstudio-ponte-linux-amd64", "ponte-mcp", "--lado", "wsl"}
+		"--", "sh", "/mnt/c/Users/u/AppData/Roaming/bethstudio/bethstudio-ponte-launch.sh",
+		"/mnt/c/Users/Public/Beth Studio/bethstudio-ponte-linux-amd64", "ponte-mcp", "--lado", "wsl"}
 	if strings.Join(args, "\n|") != strings.Join(want, "\n|") {
 		t.Fatalf("argumentos do claude mcp add:\n%q\nesperado:\n%q", args, want)
 	}
+	for _, a := range args {
+		if strings.ContainsAny(a, "$`") {
+			t.Fatalf("argumento do registro com $ ou crase: %q", a)
+		}
+	}
 }
 
-// O lançador copia o servidor para um nome que depende do conteúdo, roda a
-// cópia com os mesmos argumentos, troca de cópia quando o arquivo muda e
-// apaga as versões velhas.
+// O lançador (arquivo) copia o servidor para um nome que depende do conteúdo,
+// roda a cópia com os mesmos argumentos, troca de cópia quando o arquivo muda
+// e apaga as versões velhas.
 func TestPonteLinuxLauncherCopiesByContent(t *testing.T) {
 	sh := needSh(t)
 	if _, err := exec.LookPath("sha256sum"); err != nil {
 		t.Skip("sem sha256sum")
 	}
 	dir := t.TempDir()
+	launcher, err := ponteWriteLauncher(filepath.Join(dir, "dados"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	cache := filepath.Join(dir, "cache")
 	src := filepath.Join(dir, "mnt", "bethstudio-ponte-linux-amd64")
 	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
@@ -54,7 +61,7 @@ func TestPonteLinuxLauncherCopiesByContent(t *testing.T) {
 		if err := os.WriteFile(src, []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		c := exec.Command(sh, "-c", ponteLinuxLauncher, "bethstudio-ponte", filepath.ToSlash(src), "ponte-mcp", "--lado", "wsl")
+		c := exec.Command(sh, filepath.ToSlash(launcher), filepath.ToSlash(src), "ponte-mcp", "--lado", "wsl")
 		c.Env = append(os.Environ(), "XDG_CACHE_HOME="+filepath.ToSlash(cache))
 		var stderr bytes.Buffer
 		c.Stderr = &stderr
@@ -93,6 +100,31 @@ func TestPonteLinuxLauncherCopiesByContent(t *testing.T) {
 			names = append(names, e.Name())
 		}
 		t.Fatalf("esperava a atual mais 3 cópias, achei %v", names)
+	}
+}
+
+// O lançador é gravado com LF (o sh do Linux lê o arquivo) e só quando muda.
+func TestPonteWriteLauncherOnlyWhenChanged(t *testing.T) {
+	dir := t.TempDir()
+	p, err := ponteWriteLauncher(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	if string(b) != ponteLinuxLauncher || bytes.Contains(b, []byte("\r")) || !strings.HasPrefix(string(b), "#!/bin/sh\n") {
+		t.Fatalf("conteúdo do lançador: %q", b)
+	}
+	if err := os.WriteFile(p, []byte("velho"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ponteWriteLauncher(dir); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != ponteLinuxLauncher {
+		t.Fatal("não regravou o lançador mudado")
+	}
+	if _, err := os.Stat(p + ".tmp"); err == nil {
+		t.Fatal("sobrou o .tmp")
 	}
 }
 

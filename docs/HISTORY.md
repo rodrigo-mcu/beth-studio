@@ -514,3 +514,36 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
   a que estava sendo digitada ficou "incerta" e não foi repetida, a gigante e
   a sem conversa nunca foram digitadas, a faixa voltou com os motivos, 0
   processos sobrando.
+
+## 2026-12-03 — Registro da ponte no WSL estragado pelo shell do wsl.exe
+
+- Sintoma (madrugada de 03/12): nenhum agente do WSL aparecia na ponte. O
+  `~/.claude.json` do WSL tinha o servidor `beth-ponte` como `sh -c 'src=;
+  shift ... exec "" ""'` e o log do MCP dizia `exec: : Permission denied` /
+  `CONNECTION_CLOSED`. O Rodrigo consertou o ambiente à mão (registro simples
+  com o `.exe` e `WSLENV`, cópia `~/.claude.json.antes-ponte-*`).
+- Causa, provada no Debian desta máquina: o Studio rodava o `claude mcp add`
+  por `wsl.exe -d <distro> -- bash -lic <script>`. Sem `--exec`, o `wsl.exe`
+  passa a linha de comando pelo shell de login, e o Go põe o script entre
+  aspas duplas (tem espaço). O shell de fora expandiu `$1`, `$HOME`,
+  `$(sha256sum ...)` e `"$@"` antes do bash de dentro: o mesmo `printf` pelos
+  dois caminhos deu, sem `--exec`, exatamente o texto estragado (`src=; shift`,
+  `d=; [ -n "" ] || d=/home/rodrigo/.cache`, `exec "" ""`) e, com `--exec`, o
+  texto intacto. Não foi o Claude Code (ele só expande `${...}`, que o
+  lançador já evitava). Registro feito à mão no terminal funcionava.
+- Correção: (1) todo `wsl.exe` da ponte vai com `--exec`; (2) o registro não
+  tem nenhum `$`: o lançador virou o arquivo
+  `%APPDATA%\bethstudio\bethstudio-ponte-launch.sh` (gravado pelo Studio ao
+  ligar a ponte e ao registrar, com LF) e o registro é `sh <lançador>
+  <servidor> ponte-mcp --lado wsl`; (3) `ponte_registro.go` lê o
+  `~/.claude.json` de cada lado e acusa registro estragado no Verificar e ao
+  abrir o Studio, com "Registrar de novo" por clique (cópia
+  `.claude.json.antes-ponte-<data>` antes). Os registros de Codex, Grok e
+  Cursor foram conferidos: não têm `$`.
+- Testes: comando gerado sem `$`; o script do reparo rodado num sh de verdade
+  com `claude` falso, inclusive passando por um shell de fora entre aspas
+  duplas (o caminho antigo) sem mudar o registro; detecção com o texto real;
+  e, no WSL real (`BETHSTUDIO_TEST_WSL_DISTRO=Debian`), registro pelo
+  `wsl.exe --exec` com HOME temporário e `claude` falso, e o registro gravado
+  rodando o servidor pelo lançador. Nem o `claude` nem o `~/.claude.json`
+  reais foram tocados.

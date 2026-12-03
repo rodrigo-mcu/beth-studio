@@ -59,6 +59,8 @@ interface SetupResult {
   ok: boolean;
   output: string;
   error?: string;
+  /** Verificar do Claude: o registro gravado está estragado (ponte_registro.go) */
+  problem?: string;
 }
 
 function CommandBox({ cmd, onMessage }: { cmd: string; onMessage: (m: string) => void }) {
@@ -121,6 +123,8 @@ function SideCard(p: {
   cmd: string;
   busy: boolean;
   result: SetupResult | null;
+  /** registro estragado achado pelo Verificar (ao abrir ou no clique) */
+  problem?: string;
   onRun: (action: "add" | "check" | "remove") => void;
   onMessage: (m: string) => void;
   children?: React.ReactNode;
@@ -144,7 +148,18 @@ function SideCard(p: {
           Remover
         </SettingsBtn>
       </div>
-      {p.result && (
+      {p.problem && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded border border-status-warn/40 bg-status-warn/10 p-2 text-[12px] text-text-1">
+          <span className="min-w-0 flex-1">
+            O registro gravado no Claude deste lado está estragado: {p.problem}. Os agentes deste lado não entram na ponte. “Registrar de novo” guarda uma
+            cópia do <code>.claude.json</code> antes.
+          </span>
+          <SettingsBtn tone="accent" disabled={p.busy} onClick={() => p.onRun("add")}>
+            Registrar de novo
+          </SettingsBtn>
+        </div>
+      )}
+      {p.result && !p.result.problem && (
         <div className={cn("whitespace-pre-wrap break-words rounded bg-bg-term p-2 font-mono text-[11px]", p.result.ok ? "text-status-ok" : "text-status-err")}>
           {p.result.error ? p.result.error + (p.result.output ? "\n" : "") : ""}
           {p.result.output || (p.result.ok ? "ok" : "")}
@@ -169,6 +184,17 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
   // estado sempre visível de cada cartão (registro e "ouvir sozinho"), conferido ao abrir
   const [st, setSt] = useState<Record<string, SideState>>({});
   const setState = (k: string, s: SideState) => setSt((m) => ({ ...m, [k]: s }));
+  // registro estragado por lado ("windows" | "wsl")
+  const [prob, setProb] = useState<Record<string, string>>({});
+  const afterReg = (target: string, action: string, r: SetupResult) => {
+    if (action === "check" && r.problem) {
+      setProb((m) => ({ ...m, [target]: r.problem! }));
+      setState("reg:" + target, "broken");
+      return;
+    }
+    if (action === "check" || (action === "add" && r.ok)) setProb((m) => ({ ...m, [target]: "" }));
+    setState("reg:" + target, stateAfter(action, r.ok, r.error));
+  };
 
   const load = useCallback(() => {
     conn
@@ -204,7 +230,7 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
       .api<SetupResult>("/api/ponte/setup", { target, distro, action })
       .then((r) => {
         setRes((x) => ({ ...x, [target]: r }));
-        setState("reg:" + target, stateAfter(action, r.ok, r.error));
+        afterReg(target, action, r);
       })
       .catch((e) => {
         setRes((x) => ({ ...x, [target]: { ok: false, output: "", error: (e as Error).message } }));
@@ -242,7 +268,9 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
       conn
         .api<SetupResult>("/api/ponte/setup", { target, distro, action })
         .then((r) => {
-          if (!gone) setState(key, stateAfter(action, r.ok, r.error));
+          if (gone) return;
+          if (key.startsWith("reg:")) afterReg(target, action, r);
+          else setState(key, stateAfter(action, r.ok, r.error));
         })
         .catch(() => {
           if (!gone) setState(key, "error");
@@ -308,6 +336,7 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
               cmd={view.commands.windows}
               busy={busy === "windows"}
               result={res.windows}
+              problem={prob.windows}
               onRun={(a) => run("windows", a)}
               onMessage={onMessage}
             />
@@ -321,6 +350,7 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
                 cmd={view.commands.wsl}
                 busy={busy === "wsl"}
                 result={res.wsl}
+                problem={prob.wsl}
                 onRun={(a) => run("wsl", a)}
                 onMessage={onMessage}
               >
