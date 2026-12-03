@@ -161,6 +161,9 @@ type pausaDeps struct {
 	restartHost func(f specsFile) ([]string, error)
 	resumeIn    func(o resumeOffer) error
 	setOffers   func(o []resumeOffer)
+	// startResume: entrega a retomada à fila durável (agent_resume_queue.go), que
+	// avisa o resultado por ResumeResult; nil = lotes aqui mesmo (resumeIn)
+	startResume func(run, rest []resumeOffer)
 	logf        func(format string, args ...any)
 	changed     func()
 	// tempos (os testes encurtam)
@@ -866,15 +869,32 @@ func (c *pausaCoord) TakeOffers(offers []resumeOffer) bool {
 	var run, rest []resumeOffer
 	for _, o := range offers {
 		i, mine := bySID[o.SessionID]
+		// o mesmo limite da restauração: vale o tamanho de agora (classifyOffers)
+		// e o que a etapa salvar viu
+		if mine && o.HistoryMB == 0 && c.st.Agents[i].Hist == histBig {
+			o.HistoryMB = int(c.st.Agents[i].HistNow >> 20)
+			if o.HistoryMB == 0 {
+				o.HistoryMB = resumeBigHistory >> 20
+			}
+			o.Reason = "grande"
+		}
 		switch {
+		case o.NoHistory:
+			// sem conversa gravada: não se retoma nem se troca por outra sessão da pasta
+			rest = append(rest, o)
+			if mine {
+				c.st.Agents[i].Resume = "sem_conversa"
+			}
+		case o.HistoryMB > 0:
+			rest = append(rest, o)
+			if mine {
+				c.st.Agents[i].Resume = "grande"
+			}
 		case o.Ended:
 			rest = append(rest, o)
 			if mine {
 				c.st.Agents[i].Resume = "encerrada"
 			}
-		case c.st.Agents != nil && mine && c.st.Agents[i].Hist == histBig:
-			rest = append(rest, o)
-			c.st.Agents[i].Resume = "grande"
 		case !mine:
 			// terminal com sessão que não estava na pausa: segue a regra de sempre (faixa)
 			rest = append(rest, o)
@@ -897,10 +917,54 @@ func (c *pausaCoord) TakeOffers(offers []resumeOffer) bool {
 	c.d.logf("PAUSA retomada ofertas=%d retomar=%d na_faixa=%d", len(offers), len(run), len(rest))
 	c.persistLocked()
 	c.mu.Unlock()
+	if c.d.startResume != nil {
+		c.d.startResume(run, rest)
+		c.notify()
+		return true
+	}
 	c.d.setOffers(rest)
 	c.notify()
 	go c.resumeBatches(run)
 	return true
+}
+
+// ResumeResult: a fila de retomadas digitou (ou pulou) a sessão.
+func (c *pausaCoord) ResumeResult(sid, state string) {
+	c.mu.Lock()
+	if c.st.Stage != pausaResuming {
+		c.mu.Unlock()
+		return
+	}
+	r := ""
+	switch state {
+	case rqDone, rqAlive:
+		r = "retomado"
+	case rqFailed:
+		r = "falhou"
+	case rqBusy:
+		r = "ocupado"
+	case rqUnsure:
+		r = "incerta"
+	case rqGone, rqHostGone:
+		r = "nao_voltou"
+	default:
+		c.mu.Unlock()
+		return
+	}
+	found := false
+	for k := range c.st.Agents {
+		if c.st.Agents[k].SessionID == sid && c.st.Agents[k].Resume == "retomando" {
+			c.st.Agents[k].Resume = r
+			found = true
+		}
+	}
+	if found {
+		c.persistLocked()
+	}
+	c.mu.Unlock()
+	if found {
+		c.notify()
+	}
 }
 
 func (c *pausaCoord) resumeBatches(run []resumeOffer) {
@@ -989,7 +1053,7 @@ func (c *pausaCoord) continueStep() {
 			n["c_"+a.Continue]++
 		}
 		c.d.logf("PAUSA concluida retomados=%d na_faixa=%d nao_voltaram=%d continuar_enviados=%d continuar_sem_ponte=%d",
-			n["retomado"], n["encerrada"]+n["grande"], n["nao_voltou"], n["c_enviado"], n["c_nao_voltou"])
+			n["retomado"], n["encerrada"]+n["grande"]+n["sem_conversa"]+n["incerta"], n["nao_voltou"], n["c_enviado"], n["c_nao_voltou"])
 	}
 	if len(jobs) > 0 || c.st.Stage == pausaDone {
 		c.persistLocked()

@@ -129,6 +129,13 @@ vermelho.
   mesmo `resumeIn`; não digita nada que a faixa vá digitar de novo.
 - **O "continue" só vai para um servidor novo da ponte** (outro pid que o
   do aviso): um servidor órfão da sessão antiga leria e perderia a mensagem.
+- **Studio reaberto no meio da retomada** (2026-12-03): a fila das sessões a
+  retomar e a faixa ficam em `<dados>\retomadas.json` (agent_resume_queue.go);
+  o Studio novo continua de onde o outro parou, no mesmo host, e devolve à pausa
+  o resultado de cada uma. Antes de digitar: o terminal existe, a sessão não
+  está aberta em outro terminal e o terminal não tem agente.
+- **Mesmo limite que a restauração**: sessão sem conversa gravada e histórico
+  acima de 300 MB ficam na faixa com o motivo; "Retomar todas" não as leva.
 - **Agente que volta tarde**: a mensagem de continuar espera até 10 min o
   agente voltar à ponte; depois fica "não voltou à ponte" (a pessoa avisa).
 

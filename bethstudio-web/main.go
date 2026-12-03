@@ -140,6 +140,10 @@ func main() {
 		ctl := newHostCtl()
 		hub.sup = newSupervisor(ctl, newRestartLimiter(3, 10*time.Minute), time.Now, hub.setHost)
 		hub.sup.onRunning = newHostWatch().ensure
+		// Retomadas pendentes (agent_resume_queue.go): o Studio reaberto continua de onde
+		// parou. Antes do supervisor e da restauração, que entregam a fila nova.
+		hub.resumeQ = newHubResumeQueue(hub)
+		go hub.runResumeQueue(ctx)
 		go hub.sup.Run(ctx)
 		// Restauracao dos terminais depois de uma queda (restore*.go) e gate do WSL.
 		hub.wslGate = newWSLGate(execRunner)
@@ -148,7 +152,10 @@ func main() {
 		hub.pausa = newHubPausa(hub)
 		go hub.runPausa(ctx)
 		// Bandeja do Studio (tray_windows.go): só sobe se a GUI antiga não estiver cuidando dela.
-		go runTrayWhenFree(ctx, hub, hub.sup, ctl)
+		// Sem janela (--no-window --supervise, só nos testes): sem ícone na bandeja.
+		if !*noWindow {
+			go runTrayWhenFree(ctx, hub, hub.sup, ctl)
+		}
 		// Processos deixados pelos agentes (agent_procs.go): um retrato por minuto.
 		go hub.runAgentProcs(ctx)
 		// Limite de CPU dos terminais (cpu_limit.go): reaplica e desfaz no prazo.

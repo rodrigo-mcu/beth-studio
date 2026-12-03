@@ -184,16 +184,84 @@ func TestAttachByFolder(t *testing.T) {
 	}
 }
 
-func TestDropEmptySessionsNaoOfereceSemConversaGravada(t *testing.T) {
+func TestClassifyOffersSemConversaFicaNaFaixaSemTrocarDeSessao(t *testing.T) {
 	const vazia = "aaa5cf04-9174-4e5c-a39b-e35ec099ddd6"
-	offers := []resumeOffer{{PaneID: 1, SessionID: vazia}, {PaneID: 2, SessionID: testSID}}
+	const grande = "b80dea7c-5213-4e54-8e78-f29a227e04ba"
+	offers := []resumeOffer{{PaneID: 1, SessionID: vazia, SessionCwd: "/mnt/k/repo/mobi"}, {PaneID: 2, SessionID: testSID}, {PaneID: 3, SessionID: grande}, {PaneID: 4, SessionID: testSID, Ended: true}}
 	var logs []string
-	got := dropEmptySessions(offers, func(id string) bool { return id == testSID }, func(s string) { logs = append(logs, s) })
-	if len(got) != 1 || got[0].SessionID != testSID {
+	stat := func(id string) (int64, bool) {
+		switch id {
+		case testSID:
+			return 10 << 20, true
+		case grande:
+			return 1400 << 20, true
+		}
+		return 0, false
+	}
+	got := classifyOffers(offers, stat, func(s string) { logs = append(logs, s) })
+	if len(got) != 4 {
 		t.Fatalf("ofertas: %+v", got)
 	}
-	if len(logs) != 1 || !strings.Contains(logs[0], vazia) || !strings.Contains(logs[0], "sem conversa gravada; não retomada") {
+	// a sessão sem conversa continua a MESMA (não vira a mais recente da pasta) e não é retomável
+	if got[0].SessionID != vazia || !got[0].NoHistory || got[0].Reason != "sem_conversa" || got[0].resumable() {
+		t.Fatalf("sem conversa: %+v", got[0])
+	}
+	if !got[1].resumable() || got[1].Reason != "" {
+		t.Fatalf("normal: %+v", got[1])
+	}
+	if got[2].HistoryMB != 1400 || got[2].Reason != "grande" || got[2].resumable() {
+		t.Fatalf("grande: %+v", got[2])
+	}
+	if got[3].Reason != "encerrada" || !got[3].resumable() {
+		t.Fatalf("encerrada: %+v", got[3])
+	}
+	if len(logs) != 2 || !strings.Contains(logs[0], vazia) || !strings.Contains(logs[0], "sem conversa gravada; não retomada") || !strings.Contains(logs[1], "1400 MB") {
 		t.Fatalf("log: %q", logs)
+	}
+	// "retomar sozinho": só a aberta, com conversa e dentro do limite
+	run, rest := splitAutoResume(got, true)
+	if len(run) != 1 || run[0].PaneID != 2 || len(rest) != 3 {
+		t.Fatalf("auto: run %+v rest %+v", run, rest)
+	}
+	if run, rest := splitAutoResume(got, false); len(run) != 0 || len(rest) != 4 {
+		t.Fatal("perguntar: tudo na faixa")
+	}
+}
+
+func TestRetomarTodasNaoPassaDoLimite(t *testing.T) {
+	h := newHub(false)
+	h.resumeList = []resumeOffer{
+		{PaneID: 1, SessionID: testSID},
+		{PaneID: 2, SessionID: testSID, Ended: true, Reason: "encerrada"},
+		{PaneID: 3, SessionID: testSID, HistoryMB: 1400, Reason: "grande"},
+		{PaneID: 4, SessionID: testSID, NoHistory: true, Reason: "sem_conversa"},
+		{PaneID: 5, SessionID: testSID, Reason: rqUnsure},
+	}
+	taken := h.takeResumeOffers(nil, true, true, false)
+	if len(taken) != 2 || taken[0].PaneID != 1 || taken[1].PaneID != 2 {
+		t.Fatalf("todas: %+v", taken)
+	}
+	// a incerta só pelo botão dela
+	if got := h.takeResumeOffers([]int{5}, false, true, false); len(got) != 1 {
+		t.Fatalf("incerta: %+v", got)
+	}
+	if len(h.resumeList) != 2 {
+		t.Fatalf("na faixa: %+v", h.resumeList)
+	}
+	// "todas" com force também não leva a grande
+	if got := h.takeResumeOffers(nil, true, true, true); len(got) != 0 {
+		t.Fatalf("force em todas: %+v", got)
+	}
+	// a grande só pelo pedido daquele terminal com force; a sem conversa nunca
+	if got := h.takeResumeOffers([]int{3, 4}, false, true, false); len(got) != 0 {
+		t.Fatalf("sem force: %+v", got)
+	}
+	if got := h.takeResumeOffers([]int{3, 4}, false, true, true); len(got) != 1 || got[0].PaneID != 3 {
+		t.Fatalf("com force: %+v", got)
+	}
+	// "Esquecer" tira a sem conversa
+	if got := h.takeResumeOffers([]int{4}, false, false, false); len(got) != 1 || len(h.resumeList) != 0 {
+		t.Fatalf("esquecer: %+v %+v", got, h.resumeList)
 	}
 }
 

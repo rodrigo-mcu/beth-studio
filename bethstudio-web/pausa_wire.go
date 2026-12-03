@@ -232,6 +232,10 @@ func newHubPausa(h *hub) *pausaCoord {
 			return h.resumeIn(o, settings.agentResume().Command)
 		},
 		setOffers: h.setResumeOffers,
+		startResume: func(run, rest []resumeOffer) {
+			// lotes de 3, 8 s entre lotes, 3 s antes do primeiro (o shell novo ainda sobe)
+			h.startResumeQueue("pausa", run, rest, pausaBatchSize, 8*time.Second, 3*time.Second)
+		},
 		logf: func(format string, args ...any) {
 			eventsLog.note("studio", format, args...)
 		},

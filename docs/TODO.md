@@ -4,6 +4,14 @@ Retrato do que ficou em aberto depois do Studio remoto, do navegador de
 pastas, do "Novo arquivo" e da edição em lote no banco. Ordem: do que mais
 ajuda no dia a dia para o menos urgente. Tamanho estimado: P / M / G.
 
+## Retomar sessões (2026-12-03)
+
+- A leitura dos processos não separa terminais de hosts diferentes (só o número
+  do `WEZTERM_PANE`): num host de teste (`BETHSTUDIO_HOST_ID`) a fila confere só
+  pelos registros do hook. Ler também o `WEZTERM_UNIX_SOCKET` do processo. P
+- Ainda não visto num reinício real com a pausa: o Studio reaberto no meio da
+  fila da pausa (testado só pela restauração, isolado, e por teste de unidade). P
+
 ## Ponte de agentes (2026-12-03)
 
 - Conferir com as ferramentas reais (não testado aqui): Codex (`/hooks` para

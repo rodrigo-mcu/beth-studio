@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Agentes reconhecidos (o id vai para a interface).
@@ -179,6 +180,11 @@ func (h *hub) publishPaneAgents(m map[int]string) {
 		return
 	}
 	h.mu.Lock()
+	h.paneAgentMap = map[int]string{}
+	for k, v := range m {
+		h.paneAgentMap[k] = v
+	}
+	h.paneAgentAt = time.Now()
 	same := string(b) == string(h.paneAgentsMsg)
 	h.paneAgentsMsg = b
 	cs := h.clientsLocked()
@@ -189,4 +195,15 @@ func (h *hub) publishPaneAgents(m map[int]string) {
 	for _, c := range cs {
 		c.enqueue(b)
 	}
+}
+
+// paneAgentsNow: o agente de cada terminal pela última leitura e quando ela foi feita.
+func (h *hub) paneAgentsNow() (map[int]string, time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	m := make(map[int]string, len(h.paneAgentMap))
+	for k, v := range h.paneAgentMap {
+		m[k] = v
+	}
+	return m, h.paneAgentAt
 }

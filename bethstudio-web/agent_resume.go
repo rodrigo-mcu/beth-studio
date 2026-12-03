@@ -117,8 +117,22 @@ func agentHookMain(args []string, in io.Reader) int {
 		// Sessão aberta antes de o hook existir também conta: a pessoa sai do
 		// Claude e a sessão fica anotada (encerrada) para retomar depois.
 		var old agentRecord
-		if raw, err := os.ReadFile(file); err == nil && json.Unmarshal(raw, &old) == nil && old.SessionID == input.SessionID {
+		raw, err := os.ReadFile(file)
+		haveOld := err == nil && json.Unmarshal(raw, &old) == nil
+		if haveOld && old.SessionID == input.SessionID {
 			rec = old
+		} else if pane >= 0 {
+			// O Claude de um host que acabou de sair termina depois de o host novo
+			// gravar o host.pid: o SessionEnd dele chegava com o host NOVO e marcava
+			// o terminal de mesmo número do host novo com uma sessão que nunca rodou
+			// nele (2026-12-03: o #33 WSL ficou com a sessão do #33 Windows antigo).
+			// Fecha o registro do host antigo e não mexe no host novo.
+			if agentEndElsewhere(dir, host, pane, input.SessionID, now) {
+				return 0
+			}
+			if haveOld && old.Ended == 0 {
+				return 0 // o terminal tem outra sessão aberta: não a troca por uma encerrada
+			}
 		}
 		rec.Ended = now
 	}
@@ -126,6 +140,31 @@ func agentHookMain(args []string, in io.Reader) int {
 		_ = writeAtomic(file, out)
 	}
 	return 0
+}
+
+// agentEndElsewhere: há um registro aberto desta sessão neste terminal em outro
+// host? Marca-o encerrado e diz que sim.
+func agentEndElsewhere(dir, host string, pane int, sid string, now int64) bool {
+	files, _ := filepath.Glob(filepath.Join(dir, fmt.Sprintf("*-%d.json", pane)))
+	found := false
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		var r agentRecord
+		if err != nil || len(raw) > 16<<10 || json.Unmarshal(raw, &r) != nil {
+			continue
+		}
+		if r.Host == host || r.Pane != pane || r.SessionID != sid {
+			continue
+		}
+		found = true
+		if r.Ended == 0 {
+			r.Ended = now
+			if out, err := json.Marshal(r); err == nil {
+				_ = writeAtomic(f, out)
+			}
+		}
+	}
+	return found
 }
 
 // --- leitura no Studio ----------------------------------------------------
@@ -347,7 +386,17 @@ type resumeOffer struct {
 	// pasta antes de retomar.
 	SessionCwd string `json:"session_cwd,omitempty"`
 	Kind       string `json:"kind,omitempty"`
+	// NoHistory: a sessão não tem conversa gravada (sem .jsonl); fica na faixa só
+	// para a pessoa saber, sem botão de retomar.
+	NoHistory bool `json:"no_history,omitempty"`
+	// Reason: por que ficou na faixa em vez de ser retomada sozinha (encerrada,
+	// grande, sem_conversa, incerta, ...).
+	Reason string `json:"reason,omitempty"`
 }
+
+// resumable: dá para retomar sem pedir confirmação (nem "Retomar todas" passa
+// por cima do limite de histórico).
+func (o resumeOffer) resumable() bool { return !o.NoHistory && o.HistoryMB == 0 }
 
 // resumeBigHistory: acima disso a sessão não é retomada sozinha. Em
 // 2026-11-29 retomar uma sessão com histórico de 1,3 GB esgotou a memória do
@@ -457,20 +506,25 @@ func jsonlFirstCwd(path string) string {
 	return ""
 }
 
-// sessionHistorySize: o tamanho do .jsonl da sessão do Claude (0 se não achar).
-var sessionHistorySize = func(sessionID string) int64 {
-	n, _ := sessionHistoryStat(sessionID)
-	return n
-}
-
-// dropEmptySessions tira das ofertas as sessões sem conversa gravada (sem
-// .jsonl): não se oferece nem se digita o comando. Não troca por outra sessão.
-func dropEmptySessions(offers []resumeOffer, exists func(string) bool, logf func(string)) []resumeOffer {
-	var out []resumeOffer
+// classifyOffers: a mesma regra para a restauração e para a pausa combinada.
+// Sessão sem conversa gravada (sem .jsonl) não é retomada (e não é trocada por
+// outra sessão da mesma pasta: fica na faixa com o motivo); histórico acima de
+// resumeBigHistory não é retomado sozinho.
+func classifyOffers(offers []resumeOffer, stat func(string) (int64, bool), logf func(string)) []resumeOffer {
+	out := make([]resumeOffer, 0, len(offers))
 	for _, o := range offers {
-		if !exists(o.SessionID) {
+		n, ok := stat(o.SessionID)
+		switch {
+		case !ok:
+			o.NoHistory = true
+			o.Reason = "sem_conversa"
 			logf(fmt.Sprintf("retomar: sessão %s sem conversa gravada; não retomada (terminal #%d)", o.SessionID, o.PaneID))
-			continue
+		case n > resumeBigHistory:
+			o.HistoryMB = int(n >> 20)
+			o.Reason = "grande"
+			logf(fmt.Sprintf("retomar: sessão %s não retomada sozinha (histórico de %d MB); fica como oferta", o.SessionID, o.HistoryMB))
+		case o.Ended:
+			o.Reason = "encerrada"
 		}
 		out = append(out, o)
 	}
@@ -499,8 +553,16 @@ func resumeOffers(specs []paneSpec, m map[int]int) []resumeOffer {
 	return out
 }
 
-// setResumeOffers guarda e espalha as ofertas ({"ev":"agent_resume"}).
+// setResumeOffers guarda (retomadas.json) e espalha as ofertas.
 func (h *hub) setResumeOffers(offers []resumeOffer) {
+	if h.resumeQ != nil {
+		h.resumeQ.SetOffers(settings.hostID(), offers)
+	}
+	h.publishResumeOffers(offers)
+}
+
+// publishResumeOffers espalha as ofertas ({"ev":"agent_resume"}).
+func (h *hub) publishResumeOffers(offers []resumeOffer) {
 	if offers == nil {
 		offers = []resumeOffer{}
 	}
@@ -518,7 +580,11 @@ func (h *hub) setResumeOffers(offers []resumeOffer) {
 	}
 }
 
-func (h *hub) takeResumeOffers(ids []int, all bool) []resumeOffer {
+// takeResumeOffers tira da faixa as ofertas pedidas. Para retomar (run), "todas"
+// não leva as de histórico grande, as sem conversa gravada nem as incertas: a
+// grande só com o pedido explícito daquele terminal (force), a incerta só pelo
+// botão dela, e a sem conversa nunca.
+func (h *hub) takeResumeOffers(ids []int, all, run, force bool) []resumeOffer {
 	h.mu.Lock()
 	want := map[int]bool{}
 	for _, id := range ids {
@@ -526,7 +592,12 @@ func (h *hub) takeResumeOffers(ids []int, all bool) []resumeOffer {
 	}
 	var take, keep []resumeOffer
 	for _, o := range h.resumeList {
-		if all || want[o.PaneID] {
+		pick := all || want[o.PaneID]
+		// "incerta" (o Studio fechou enquanto digitava): só pelo botão daquele terminal
+		if pick && run && (o.NoHistory || (o.HistoryMB > 0 && (all || !force)) || (all && o.Reason == rqUnsure)) {
+			pick = false
+		}
+		if pick {
 			take = append(take, o)
 		} else {
 			keep = append(keep, o)
@@ -535,6 +606,33 @@ func (h *hub) takeResumeOffers(ids []int, all bool) []resumeOffer {
 	h.mu.Unlock()
 	h.setResumeOffers(keep)
 	return take
+}
+
+// startResumeQueue: digita `run` (em lotes) e põe `band` na faixa, pela fila
+// durável quando há uma (Studio com supervisor).
+func (h *hub) startResumeQueue(source string, run, band []resumeOffer, batch int, gap, first time.Duration) {
+	if h.resumeQ != nil {
+		h.resumeQ.Start(source, settings.hostID(), run, band, batch, gap, first)
+		return
+	}
+	h.setResumeOffers(band)
+	tmpl := settings.agentResume().Command
+	go func() {
+		time.Sleep(first)
+		for i, o := range run {
+			if batch > 0 && i > 0 && i%batch == 0 {
+				time.Sleep(gap)
+			}
+			err := h.resumeIn(o, tmpl)
+			if h.pausa != nil {
+				st := rqDone
+				if err != nil {
+					st = rqFailed
+				}
+				h.pausa.ResumeResult(o.SessionID, st)
+			}
+		}
+	}()
 }
 
 // resumeIn digita o comando de retomar no terminal e depois o Enter (separado,
@@ -576,39 +674,29 @@ func (h *hub) afterRestoreResume(specs []paneSpec, m map[int]int) {
 	if cfg.Mode == "off" && !pausing {
 		return
 	}
-	offers := dropEmptySessions(resumeOffers(specs, m), func(id string) bool { _, ok := sessionHistoryStat(id); return ok }, lifeLog)
+	offers := classifyOffers(resumeOffers(specs, m), sessionHistoryStat, lifeLog)
 	if pausing && h.pausa.TakeOffers(offers) {
 		return
 	}
 	if cfg.Mode == "off" || len(offers) == 0 {
 		return
 	}
-	if cfg.Mode == "auto" {
-		var rest []resumeOffer
-		var run []resumeOffer
-		for _, o := range offers {
-			if o.Ended {
-				rest = append(rest, o)
-				continue
-			}
-			if n := sessionHistorySize(o.SessionID); n > resumeBigHistory {
-				o.HistoryMB = int(n >> 20)
-				lifeLog(fmt.Sprintf("retomar: sessão %s não retomada sozinha (histórico de %d MB); fica como oferta", o.SessionID, o.HistoryMB))
-				rest = append(rest, o)
-				continue
-			}
+	run, rest := splitAutoResume(offers, cfg.Mode == "auto")
+	// o shell novo ainda está subindo (perfil do PowerShell, WSL): 3 s antes do primeiro
+	h.startResumeQueue("restauracao", run, rest, 0, 0, 3*time.Second)
+}
+
+// splitAutoResume: com "retomar sozinho", as abertas, com conversa gravada e
+// dentro do limite vão para a fila; o resto fica na faixa.
+func splitAutoResume(offers []resumeOffer, auto bool) (run, rest []resumeOffer) {
+	for _, o := range offers {
+		if auto && !o.Ended && o.resumable() {
 			run = append(run, o)
+		} else {
+			rest = append(rest, o)
 		}
-		h.setResumeOffers(rest)
-		go func() {
-			time.Sleep(3 * time.Second) // o shell novo ainda está subindo (perfil do PowerShell, WSL)
-			for _, o := range run {
-				_ = h.resumeIn(o, cfg.Command)
-			}
-		}()
-		return
 	}
-	h.setResumeOffers(offers)
+	return run, rest
 }
 
 // --- API -----------------------------------------------------------------
@@ -661,15 +749,21 @@ func (s *server) serveAgentResume(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			PaneIDs []int `json:"pane_ids"`
 			All     bool  `json:"all"`
+			// Force: retomar mesmo com o histórico acima do limite (só por terminal)
+			Force bool `json:"force"`
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body) != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
 			return
 		}
-		taken := s.hub.takeResumeOffers(body.PaneIDs, body.All)
+		taken := s.hub.takeResumeOffers(body.PaneIDs, body.All, path == "/run", body.Force)
 		if path == "/run" {
 			tmpl := settings.agentResume().Command
 			for _, o := range taken {
+				if why := s.hub.resumeBlocked(o); why != "" {
+					eventsLog.note("studio", "RETOMAR pulada pane=%d era=%d motivo=%s origem=faixa", o.PaneID, o.OldPane, why)
+					continue
+				}
 				if err := s.hub.resumeIn(o, tmpl); err != nil {
 					writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 					return

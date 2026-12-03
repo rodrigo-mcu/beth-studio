@@ -262,6 +262,28 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   opened and closed without a message, so there is no `.jsonl` file; `claude
   --resume` would answer "No conversation found") is not offered and not typed
   in the terminal; the Studio logs "sessão X sem conversa gravada; não retomada".
+  **Atualizado 2026-12-03:** the restore and the "Reiniciar com pausa combinada"
+  apply the same rule, and the Retomar bar now lists the sessions left out with
+  the reason ("histórico de N MB", "sem conversa gravada", "você tinha saído do
+  Claude"). **Retomar todas** skips the huge ones and the ones with no recorded
+  conversation; a huge one is resumed only by its own **Retomar mesmo assim**
+  button, and one with no conversation has no resume button (only **Esquecer**).
+  A session with no recorded conversation is never swapped for another session
+  of the same folder. (On 2026-12-03 a 1.4 GB session left in the bar by the
+  pause was typed by **Retomar todas**.)
+- 🟢 **Retomada continua depois de reabrir o Studio** (2026-12-03). The sessions
+  still to be resumed after a restore or a "pausa combinada" (new terminal, old
+  terminal, session) and the Retomar bar are saved in `<dados>\retomadas.json`.
+  A Studio restarted in the middle (for example "Reiniciar Beth Studio" in the
+  tray) continues on the same host where the other one stopped and shows the
+  bar again. Before typing, it checks that the terminal still exists, that the
+  session is not already open in another terminal and that the terminal has no
+  agent running; then it types nothing. A resume that was being typed when the
+  Studio closed is not typed again: it goes to the bar as "o Studio fechou
+  enquanto digitava: confira o terminal" (and is left out of **Retomar todas**).
+  On another host the list is dropped (those terminals no longer exist).
+  `events.log` gets `RETOMAR` lines with counts. (On 2026-12-03 the Studio was
+  restarted after 21 of 34 sessions and the new one resumed none.)
 - 🟢 **Por que o host saiu** (2026-11-30). The Studio keeps a read-only handle on
   the host and, when it exits, writes in `host-life.log` the exit code (hex,
   with its meaning: killed, Rust abort, out of memory, DLL init failure) and the

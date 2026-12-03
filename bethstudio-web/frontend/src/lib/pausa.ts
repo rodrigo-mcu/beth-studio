@@ -125,6 +125,9 @@ export function resumeText(a: PausaAgent): string | null {
     encerrada: "sessão já encerrada: na faixa Retomar",
     grande: "histórico grande: na faixa Retomar",
     nao_voltou: "não voltou na restauração",
+    sem_conversa: "sem conversa gravada: não retomada (na faixa Retomar)",
+    ocupado: "o terminal já tinha um agente: nada foi digitado",
+    incerta: "o Studio fechou enquanto digitava: confira o terminal (na faixa Retomar)",
     falhou: "falhou ao retomar",
     sem_sessao: "volta só o terminal",
   };

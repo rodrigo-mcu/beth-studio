@@ -54,6 +54,11 @@ type hub struct {
 	// ofertas de "Retomar sessão" depois da restauração (agent_resume.go)
 	resumeList []resumeOffer
 	resumeMsg  []byte
+	// retomadas pendentes, duráveis (agent_resume_queue.go); nil sem supervisor
+	resumeQ *resumeQueue
+	// paneAgentMap: agente de cada terminal pela última leitura dos processos (agent_ident.go)
+	paneAgentMap map[int]string
+	paneAgentAt  time.Time
 	// processos deixados pelos agentes (agent_procs.go)
 	agentProcsMsg []byte
 	cpuHogsMsg    []byte

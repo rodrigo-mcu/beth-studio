@@ -473,3 +473,44 @@ Pendências e como continuar: `docs/checkpoints/2026-12-01-pendencias.md`.
   1,5 s), cada um lê e responde, Claude recebe as 3 respostas e os 3 avisos
   de lida, conflito de identidade, prazo vencido com aviso, logs sem texto.
 
+## 2026-12-03 — Retomada durável e o mesmo limite de histórico na pausa
+
+Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
+`events.log` e no `host-life.log`:
+
+- **Retomada interrompida pelo reinício do Studio.** A pausa combinada recriou
+  39 terminais e começou a retomar 26 sessões em lotes; às 01:47:38 o Studio
+  foi reiniciado pela bandeja depois de 21. O novo Studio registrou
+  `PAUSA continua etapa=retomando` mas não retomou mais nenhuma: a fila só
+  existia na memória do Studio antigo (13 sessões ficaram de fora e foram
+  retomadas à mão). Agora a fila e a faixa ficam em `retomadas.json`
+  (gravação durável com `.bak`), com o mapa terminal antigo → novo; cada item
+  passa por "digitando" antes do comando ir ao terminal; o Studio reaberto
+  continua no mesmo host, não digita de novo o que estava sendo digitado (vai
+  para a faixa como "incerta"), não retoma sessão já aberta em outro terminal
+  e não digita em terminal que já tem agente (registro do hook e leitura dos
+  processos feita depois). A pausa recebe o resultado de cada um.
+- **Sessão de 1,4 GB retomada.** A receita da pausa tinha, no #33 (Windows,
+  `C:\mcu\repo\mobi`), a sessão `b80dea7c` (o hook gravou um SessionStart dela
+  nesse terminal às 01:12:34; a `3e2eaec9` era a de antes, sem `.jsonl`, e só
+  aparece em receitas anteriores). A pausa marcou corretamente "grande" e a
+  deixou na faixa, mas a oferta ia sem o tamanho e às 01:47:22 o **Retomar
+  todas** da faixa digitou as 4 ofertas dela (2 gigantes, 2 encerradas) em
+  0,9 s. Agora restauração e pausa usam a mesma classificação
+  (`classifyOffers`: sem conversa, grande, encerrada), a faixa mostra o motivo,
+  **Retomar todas** não leva as grandes nem as sem conversa (a grande só pelo
+  botão dela, com `force`) e o servidor confere isso também.
+- Achado junto: o `SessionEnd` dos Claudes do host que acabava de sair chegava
+  depois de o host novo gravar o `host.pid` e marcava o terminal de mesmo
+  número do host novo com uma sessão que nunca rodou nele (o #33 WSL novo
+  ficou com a `b80dea7c` encerrada na receita). Agora o hook fecha o registro
+  do host antigo e não troca uma sessão aberta por uma encerrada.
+- Studio sem janela (`--no-window --supervise`, só nos testes) não põe ícone
+  na bandeja.
+- Teste isolado (host e Studio isolados, `BETHSTUDIO_HOST_ID=rq6`, PATH só com
+  o System32, comando de retomar `echo RETOMAR {id}`, nenhum claude): 12
+  terminais (9 a retomar, 1 de 400 MB, 1 sem conversa, 1 encerrado), Studio
+  morto depois da 3ª retomada, o novo continuou: cada sessão digitada uma vez,
+  a que estava sendo digitada ficou "incerta" e não foi repetida, a gigante e
+  a sem conversa nunca foram digitadas, a faixa voltou com os motivos, 0
+  processos sobrando.

@@ -14,6 +14,26 @@ export interface ResumeOffer {
   session_id: string;
   /** a pessoa tinha saído do Claude antes do reinício */
   ended?: boolean;
+  /** histórico acima do limite (MB): não entra em "Retomar todas" */
+  history_mb?: number;
+  /** sem conversa gravada: não dá para retomar */
+  no_history?: boolean;
+  /** por que ficou na faixa: encerrada, grande, sem_conversa, incerta */
+  reason?: string;
+}
+
+/** Fica de fora de "Retomar todas" (histórico grande, sem conversa gravada ou incerta). */
+export function offerLeftOut(o: ResumeOffer): boolean {
+  return !!o.no_history || (o.history_mb ?? 0) > 0 || o.reason === "incerta";
+}
+
+/** O motivo, para a lista da faixa (null = nenhum a mostrar). */
+export function offerReasonText(o: ResumeOffer): string | null {
+  if (o.no_history) return "sem conversa gravada: não dá para retomar";
+  if ((o.history_mb ?? 0) > 0) return `histórico de ${o.history_mb} MB: não é retomada sozinha (retomar lê tudo na memória)`;
+  if (o.reason === "incerta") return "o Studio fechou enquanto digitava o comando: confira o terminal antes";
+  if (o.ended || o.reason === "encerrada") return "você tinha saído do Claude";
+  return null;
 }
 
 export interface AgentResumeEvent {
@@ -46,9 +66,12 @@ export function resumeBannerText(offers: ResumeOffer[]): string | null {
   const open = offers.filter((o) => !o.ended).length;
   const n = offers.length;
   const head = `${n} ${plural(n, "terminal tinha", "terminais tinham")} uma sessão do Claude antes do reinício`;
-  if (open === n) return `${head}. Retomar?`;
-  if (open === 0) return `${head} (já ${plural(n, "encerrada", "encerradas")}). Retomar?`;
-  return `${head} (${open} ${plural(open, "aberta", "abertas")}). Retomar?`;
+  const left = offers.filter(offerLeftOut).length;
+  if (left === n) return `${head}; ${plural(n, "ficou", "ficaram")} de fora da retomada (o motivo está em Escolher).`;
+  const tail = left > 0 ? ` ${left} ${plural(left, "fica", "ficam")} de fora de "Retomar todas" (o motivo está em Escolher).` : "";
+  if (open === n) return `${head}. Retomar?${tail}`;
+  if (open === 0) return `${head} (já ${plural(n, "encerrada", "encerradas")}). Retomar?${tail}`;
+  return `${head} (${open} ${plural(open, "aberta", "abertas")}). Retomar?${tail}`;
 }
 
 /** O comando que vai ser digitado, para mostrar na faixa. */
@@ -56,10 +79,11 @@ export function resumeCommandPreview(tmpl: string, sessionId: string): string {
   return (tmpl.trim() || "claude --resume {id}").split("{id}").join(sessionId);
 }
 
-export async function runResume(conn: Connection, paneIds: number[] | "all"): Promise<void> {
+/** `force`: retomar mesmo com o histórico acima do limite (só por terminal). */
+export async function runResume(conn: Connection, paneIds: number[] | "all", force = false): Promise<void> {
   const r = await conn.api<{ ok: boolean; error?: string }>(
     "/api/agent-resume/run",
-    paneIds === "all" ? { all: true } : { pane_ids: paneIds },
+    paneIds === "all" ? { all: true } : force ? { pane_ids: paneIds, force: true } : { pane_ids: paneIds },
   );
   if (!r.ok) throw new Error(r.error || "Não consegui retomar.");
 }
