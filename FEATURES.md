@@ -935,7 +935,10 @@ ends the shell together with everything it started (patch 0203).
   for the same tool in the requested folder and keeps the original session.
   A folder path in the output (absolute, no extension: `/mnt/data/dir/`,
   `~/dir`, `C:\dir`) opens that folder in Explorer; in a WSL terminal it
-  opens the WSL folder on Windows. The folder path in the terminal header
+  opens the WSL folder on Windows. Since 2026-12-03 this also covers Windows
+  paths with backslashes (`C:\Users\x\pasta`), network paths
+  (`\\server\share\dir`) and folder names with accents; Ctrl+click opens
+  them. The folder path in the terminal header
   does the same (2026-10-15); click it to type another path — **Tab**
   completes folder names (2026-11-25).
   Right-click on **selected** text that is a link, a folder or a file adds
