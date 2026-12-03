@@ -64,6 +64,20 @@ Data: 2026-12-03. Base: `2026-10-31-ponte-agentes-design.md` (a ponte) e
   (`/ack`, como hoje: `ponte_aguardar`, `ponte ler`) e então sai do disco.
   Processo novo do mesmo agente (Claude reaberto, `/mcp`, `--resume`): o que
   foi entregue ao processo velho e não foi lido é entregue de novo.
+- **Entregue e não lida** (revisão de 03/12): quem não manda `/ack` (sessão
+  de canal sem `ponte_aguardar`, Codex/Grok/Cursor parados) não pode encher
+  a ponte. Os limites (100 por caixa, 8 MB) contam só as não confirmadas;
+  das confirmadas e não lidas a caixa guarda as 20 mais novas, no máximo
+  24 h e 8 MB no total. Processo novo recebe de novo no máximo essas 20,
+  uma vez só, com "(reenvio: ...)" no começo, sem acordar a sessão (o hook
+  só acorda pelo que ainda não foi entregue). Numa sessão de canal (linha de
+  comando do Claude com `--dangerously-load-development-channels
+  server:beth-ponte`, ou `BETHSTUDIO_PONTE_CANAL=1`), entregue pelo canal
+  conta como lida.
+- **Gravação**: a cópia do estado é tirada sob a trava e o JSON é montado
+  fora dela; a `.bak` é regravada no máximo uma vez por minuto. A mensagem
+  fica "pendente" até gravar: não é oferecida, e um reenvio com o mesmo uid
+  espera o resultado (se a gravação falhar, não responde "já chegou").
 - **Estados para o remetente**: `enviada` (destino na ponte) ou `guardada`
   (destino fora) → `entregue` → `lida` (ou `venceu`, 7 dias). Nova ferramenta
   `ponte_estado` e `ponte estado` no CLI: as últimas mensagens de quem pergunta,
@@ -98,7 +112,11 @@ Data: 2026-12-03. Base: `2026-10-31-ponte-agentes-design.md` (a ponte) e
   Conectado com cliente antigo (protocolo < 2): "versão antiga" (aviso, sem
   contar como fora).
 - Os registros são conferidos ao pedir o diagnóstico completo (botão
-  "Verificar de novo") e guardados por 60 s; a lista ao vivo usa o guardado.
+  "Verificar de novo") e guardados por 5 min; a lista ao vivo usa o guardado.
+  Uma conferência por vez; antes de cada distro a lista das que rodam é lida
+  de novo (o `wsl.exe -d` e o `\\wsl.localhost` ligariam uma parada) e o
+  `$HOME` já descoberto é reaproveitado (30 min). Pedido que chega pela porta
+  do WSL nunca confere registros (sem `wsl.exe`): usa só o guardado.
 - CLI: `bethstudio-tool.exe ponte diagnostico` (e
   `bethstudio-ponte ponte diagnostico` no WSL): versão, lado, arquivo de
   descoberta e token (só "ok" e a permissão, nunca o valor), qual endereço

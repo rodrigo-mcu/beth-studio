@@ -393,6 +393,7 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 		n++
 	}
 	old := a.Name
+	prevPID := a.PID
 	a.Name, a.Side, a.Cwd, a.PID, a.Seen, a.Session = name, side, r.Cwd, pid, now, session
 	a.Online = true
 	if tool != "" {
@@ -411,6 +412,11 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 		// processo novo do agente: o que foi entregue ao velho e não foi lido
 		// é entregue de novo (protocolo 2)
 		h.redeliverLocked(id, pid)
+		if prevPID != pid {
+			// processo novo: o hook só acorda pelo que ainda não foi entregue
+			// (o entregue ao processo velho volta como "(reenvio)", quieto)
+			a.lastSent = h.boxTopLocked(id)
+		}
 	}
 	a.addAliasLocked(old)
 	a.dropAliasLocked(name)
@@ -675,7 +681,18 @@ func (h *ponteHub) sendUIDInner(fromID string, pid int, target, text, uid string
 	}
 	if uid != "" {
 		h.mu.Lock()
-		if t := h.trackByUIDLocked(fromID, uid); t != nil {
+		// o mesmo uid ainda gravando (outro pedido): espera o resultado dele,
+		// para não responder "já chegou" de uma mensagem que pode ser desfeita
+		for w := 0; w < 100; w++ {
+			t := h.trackByUIDLocked(fromID, uid)
+			if t == nil || !t.pending {
+				break
+			}
+			h.mu.Unlock()
+			time.Sleep(50 * time.Millisecond)
+			h.mu.Lock()
+		}
+		if t := h.trackByUIDLocked(fromID, uid); t != nil && !t.pending {
 			m := ponteMsg{ID: t.ID, To: t.ToName, At: t.At, State: t.State, Dup: true}
 			if from := h.agents[fromID]; from != nil {
 				m.From, m.FromSide = from.Name, from.Side
@@ -759,18 +776,29 @@ func (h *ponteHub) sendUIDInner(fromID string, pid int, target, text, uid string
 	} else {
 		m.State, m.ToSeen, t.State = "guardada", dst.Seen, "guardada"
 	}
-	h.enqueueLocked(dst.ID, m, fromID, true)
+	// pendente até gravar: não é oferecida ao destino nem confirma um reenvio
+	t.pending = true
 	h.track[m.ID] = t
-	// gravada antes de responder: o Studio pode fechar logo depois
+	h.enqueueLocked(dst.ID, m, fromID, true)
+	// gravada antes de responder: o Studio pode fechar logo depois (a cópia é
+	// tirada sob a trava; o JSON e o disco ficam fora dela)
 	snap := h.snapshotLocked()
 	h.mu.Unlock()
-	if err := h.saveSnapshot(snap); err != nil {
+	err := h.saveSnapshot(snap)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err != nil {
 		// não ficou no disco: desfaz e diz por quê (nunca "guardada" sem estar)
-		h.mu.Lock()
 		h.dropMsgLocked(dst.ID, m.ID)
 		delete(h.track, m.ID)
-		h.mu.Unlock()
 		return ponteMsg{}, fmt.Errorf("não consegui guardar a mensagem no disco (%v); nada foi enviado", err)
+	}
+	t.pending = false
+	if a := h.agents[dst.ID]; a != nil { // agora pode ser oferecida
+		select {
+		case a.wake <- struct{}{}:
+		default:
+		}
 	}
 	return m, nil
 }
@@ -1629,11 +1657,13 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 	case "/diagnostico":
 		// "Ponte: N de M agentes conectados" e o porquê de cada um fora
 		// (ponte_diag.go). full=1: confere os registros agora.
-		full := r.URL.Query().Get("full") == "1"
+		// Pela porta do WSL: nunca confere (full ignorado, nada de wsl.exe).
+		fromWSL := ponteFromWSL(r.Context())
+		full := r.URL.Query().Get("full") == "1" && !fromWSL
 		if full && s.hub != nil && s.hub.readOnly {
 			full = false
 		}
-		writeJSON(w, http.StatusOK, ponteDiagNow(r.Context(), full))
+		writeJSON(w, http.StatusOK, ponteDiagNow(r.Context(), full, !fromWSL))
 		return
 	case "/registro":
 		// problemas achados no registro (ao abrir ou no último Verificar)

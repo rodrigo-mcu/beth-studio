@@ -80,8 +80,38 @@ type ponteClient struct {
 	pendingGot []int64
 	seen       map[int64]bool
 	// discover: acha o Studio (endereço e token) sem o arquivo c.file (o
-	// programa Linux: ponte_linux_disc.go). nil = lê c.file.
+	// programa Linux: ponte_linux_shim.go). nil = lê c.file.
 	discover func() (ponteDiscovery, error)
+	// channel: a sessão abriu este servidor como canal (as mensagens entram
+	// sozinhas no contexto): entregue pelo canal = lida (ponteChannelSession)
+	channel bool
+}
+
+// ponteChannelSession: a sessão do Claude abriu a ponte como canal? Pela linha
+// de comando do Claude (Linux: /proc/<pid>/cmdline com
+// --dangerously-load-development-channels e server:beth-ponte) ou por
+// BETHSTUDIO_PONTE_CANAL=1. Não confia no initialize: uma sessão sem canal
+// descarta o push em silêncio, e "lida" seria mentira. Na dúvida, não: a
+// mensagem fica para ponte_aguardar (e a caixa a guarda no máximo
+// ponteGotKeep, ponte_caixa.go).
+func ponteChannelSession(cmdline string) bool {
+	if os.Getenv("BETHSTUDIO_PONTE_CANAL") == "1" {
+		return true
+	}
+	c := strings.ReplaceAll(cmdline, "\x00", " ")
+	return strings.Contains(c, "--dangerously-load-development-channels") && strings.Contains(c, "server:"+ponteServerName)
+}
+
+// ponteParentCmdline: a linha de comando do Claude (só no Linux, pelo /proc).
+func ponteParentCmdline(pid int) string {
+	if pid <= 0 || runtime.GOOS != "linux" {
+		return ""
+	}
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+	if err != nil || len(b) > 64<<10 {
+		return ""
+	}
+	return string(b)
 }
 
 // ponteProtoVersion: 2 = confirma o recebimento (/wait com got) e manda uid
@@ -647,11 +677,24 @@ func ponteAgentsText(agents []ponteAgent, me string) string {
 
 func (c *ponteClient) deliver(m ponteMsg) {
 	c.mu.Lock()
-	c.inbox = append(c.inbox, ponteInboxMsg{ponteMsg: m, pushed: true})
+	channel := c.channel
+	if !channel {
+		c.inbox = append(c.inbox, ponteInboxMsg{ponteMsg: m, pushed: true})
+	}
 	if m.ID > c.lastDelivered {
 		c.lastDelivered = m.ID
 	}
+	id := c.id
 	c.mu.Unlock()
+	if channel {
+		// sessão de canal: a mensagem entra sozinha no contexto do modelo;
+		// é a leitura (o Studio tira da caixa e o remetente vê "lida")
+		defer func() {
+			actx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = c.call(actx, "/ack", map[string]any{"id": id, "upto": m.ID}, nil)
+			cancel()
+		}()
+	}
 	select {
 	case c.notify <- struct{}{}:
 	default:
@@ -991,6 +1034,7 @@ func ponteMCPMain(args []string, in io.Reader, out io.Writer) int {
 		alive:    ponteClaudeAlive(side, cwd, cpid),
 		onOrphan: func() { os.Exit(0) },
 		notify:   make(chan struct{}, 1), out: &ponteOut{w: out},
+		channel:  (ferramenta == "claude" || ferramenta == "mcp") && ponteChannelSession(ponteParentCmdline(cpid)),
 	}
 	_ = c.loadDisc()
 	ctx, cancel := context.WithCancel(context.Background())

@@ -14,6 +14,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -104,6 +105,7 @@ var ponteRegCache struct {
 	mu      sync.Mutex
 	at      time.Time
 	running bool
+	done    chan struct{} // fecha quando a conferência em andamento acaba
 	m       map[string]ponteRegState // "lado|distro|ferramenta"
 }
 
@@ -167,15 +169,30 @@ func ponteRegCheckSide(side, home string, native bool, exists func(string) bool)
 }
 
 // ponteRegCheckAll confere o Windows e as distros que já rodam (nunca liga uma).
+// Uma conferência por vez: quem chega com outra em andamento espera por ela
+// (ou desiste com o ctx) em vez de abrir outra.
 func ponteRegCheckAll(ctx context.Context) {
 	ponteRegCache.mu.Lock()
 	if ponteRegCache.running {
+		done := ponteRegCache.done
 		ponteRegCache.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
 		return
 	}
 	ponteRegCache.running = true
+	done := make(chan struct{})
+	ponteRegCache.done = done
 	ponteRegCache.mu.Unlock()
 	m := map[string]ponteRegState{}
+	defer func() {
+		ponteRegCache.mu.Lock()
+		ponteRegCache.m, ponteRegCache.at, ponteRegCache.running = m, time.Now(), false
+		ponteRegCache.mu.Unlock()
+		close(done)
+	}()
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		for t, s := range ponteRegCheckSide("windows", home, false, ponteWindowsPathExists) {
 			m[ponteRegKey("windows", "", t)] = s
@@ -186,8 +203,13 @@ func ponteRegCheckAll(ctx context.Context) {
 		if ctx.Err() != nil {
 			break
 		}
+		// a distro pode ter parado durante a conferência: o wsl.exe -d e o
+		// \\wsl.localhost a ligariam de novo
+		if !ponteDistroRunning(d) {
+			continue
+		}
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
-		home, err := ponteWSLHomeUNC(c, d)
+		home, err := ponteWSLHomeCached(c, d) // o $HOME já descoberto: um wsl.exe a menos
 		cancel()
 		if err != nil {
 			continue
@@ -196,9 +218,28 @@ func ponteRegCheckAll(ctx context.Context) {
 			m[ponteRegKey("wsl", d, t)] = s
 		}
 	}
+}
+
+// ponteDistroRunning: a distro ainda roda (leitura nova; variável nos testes
+// pela ponteDiagDistros).
+func ponteDistroRunning(d string) bool {
+	return slices.Contains(ponteDiagDistros(), d)
+}
+
+// ponteRegChecking: há uma conferência em andamento.
+func ponteRegChecking() bool {
 	ponteRegCache.mu.Lock()
-	ponteRegCache.m, ponteRegCache.at, ponteRegCache.running = m, time.Now(), false
-	ponteRegCache.mu.Unlock()
+	defer ponteRegCache.mu.Unlock()
+	return ponteRegCache.running
+}
+
+// ponteFromWSLKey: no contexto do pedido que veio pela porta do WSL
+// (ponte_wsl_listen.go).
+type ponteFromWSLKey struct{}
+
+func ponteFromWSL(ctx context.Context) bool {
+	v, _ := ctx.Value(ponteFromWSLKey{}).(bool)
+	return v
 }
 
 func ponteRegCached() (map[string]ponteRegState, time.Time) {
@@ -304,8 +345,12 @@ func ponteDiagnose(in ponteDiagInput) ponteDiagView {
 			a := in.Agents[j]
 			it.Name, it.OK, it.Code, it.Reason = a.Name, true, "ok", "conectado"
 			switch {
+			case a.Ver < ponteProtoVersion && t.Side == "windows":
+				// o registro do Windows já aponta para o bethstudio-tool.exe
+				// novo: basta a sessão abrir o servidor de novo
+				it.Code, it.Reason = "old_version", "conectado com um cliente antigo da ponte (sem confirmação de recebimento): feche e abra a sessão (no Claude: /mcp e reconectar beth-ponte)"
 			case a.Ver < ponteProtoVersion:
-				it.Code, it.Reason = "old_version", "conectado com um cliente antigo da ponte (sem confirmação de recebimento): feche e abra a sessão depois de registrar de novo"
+				it.Code, it.Reason = "old_version", "conectado com um cliente antigo da ponte (sem confirmação de recebimento): use Registrar de novo e depois feche e abra a sessão"
 				it.Fix = "setup"
 			case t.Side == "wsl" && in.Native && a.Bin == "windows":
 				it.Code, it.Reason = "reg_old", "conectado pelo bethstudio-tool.exe do Windows (interop): use Registrar de novo para o programa Linux"
@@ -371,18 +416,22 @@ func ponteDiagWhy(in ponteDiagInput, t ponteTermAgent) (code, reason, fix string
 // ponteDiagNow: GET/POST /api/ponte/diagnostico[?full=1]. full confere os
 // registros agora; senão usa a conferência guardada (e a refaz em segundo
 // plano se passou de ponteRegCacheFor).
-func ponteDiagNow(ctx context.Context, full bool) ponteDiagView {
+//
+// mayCheck=false (pedido vindo da porta do WSL): nunca confere os registros
+// (nada de wsl.exe a pedido de um agente); usa só o que já foi conferido.
+func ponteDiagNow(ctx context.Context, full, mayCheck bool) ponteDiagView {
 	reg, at := ponteRegCached()
 	enabled := settings.ponte().Enabled
-	if !enabled {
-		// desligada: todos estão fora pelo mesmo motivo; nada a conferir
-	} else if full || reg == nil {
+	switch {
+	case !enabled || !mayCheck:
+		// desligada (todos fora pelo mesmo motivo) ou pedido do WSL
+	case full || reg == nil:
 		c, cancel := context.WithTimeout(ctx, 90*time.Second)
 		ponteRegCheckAll(c)
 		cancel()
 		reg, at = ponteRegCached()
-	} else if time.Since(at) > ponteRegCacheFor {
-		go ponteRegCheckAll(context.Background())
+	case time.Since(at) > ponteRegCacheFor && !ponteRegChecking():
+		go ponteRegCheckAll(context.Background()) // uma por vez (ponteRegCheckAll)
 	}
 	url, werr := ponteWSLStatus()
 	v := ponteDiagnose(ponteDiagInput{

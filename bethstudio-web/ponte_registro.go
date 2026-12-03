@@ -222,6 +222,49 @@ func ponteWSLHomeUNC(ctx context.Context, distro string) (string, error) {
 	return `\\wsl.localhost\` + distro + strings.ReplaceAll(home, "/", `\`), nil
 }
 
+// ponteWSLHomes: o $HOME já descoberto de cada distro (conferências
+// automáticas: um wsl.exe a menos a cada vez).
+var ponteWSLHomes struct {
+	mu sync.Mutex
+	m  map[string]ponteHomeEntry
+}
+
+type ponteHomeEntry struct {
+	unc string
+	at  time.Time
+}
+
+// ponteWSLHomeCached: ponteWSLHomeUNC guardado por 30 min (só para as
+// conferências automáticas; Registrar sempre pergunta de novo).
+func ponteWSLHomeCached(ctx context.Context, distro string) (string, error) {
+	ponteWSLHomes.mu.Lock()
+	e, ok := ponteWSLHomes.m[distro]
+	ponteWSLHomes.mu.Unlock()
+	if ok && time.Since(e.at) < 30*time.Minute {
+		return e.unc, nil
+	}
+	unc, err := ponteWSLHomeUNC(ctx, distro)
+	if err != nil {
+		return "", err
+	}
+	ponteWSLHomes.mu.Lock()
+	if ponteWSLHomes.m == nil {
+		ponteWSLHomes.m = map[string]ponteHomeEntry{}
+	}
+	ponteWSLHomes.m[distro] = ponteHomeEntry{unc, time.Now()}
+	ponteWSLHomes.mu.Unlock()
+	return unc, nil
+}
+
+// ponteRegProblemWSLHome: ponteRegProblemFor do WSL com o $HOME já conhecido.
+func ponteRegProblemWSLHome(home, distro string) (problem string, found bool, err error) {
+	e, found, err := ponteReadMCPEntry(home + `\.claude.json`)
+	if err != nil || !found {
+		return "", found, err
+	}
+	return ponteDiagnoseEntry(e, ponteWSLPathExists(distro)), true, nil
+}
+
 // ponteRegProblemFor lê o registro do lado e diz o que está estragado.
 // found=false: não há registro (ou não deu para ler).
 func ponteRegProblemFor(ctx context.Context, target, distro string) (problem string, found bool, err error) {
@@ -236,8 +279,7 @@ func ponteRegProblemFor(ctx context.Context, target, distro string) (problem str
 		if herr != nil {
 			return "", false, herr
 		}
-		path = home + `\.claude.json`
-		exists = ponteWSLPathExists(distro)
+		return ponteRegProblemWSLHome(home, distro)
 	default:
 		return "", false, errors.New("destino inválido")
 	}
@@ -367,12 +409,20 @@ func ponteRegStartupCheck(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		c, cancel := context.WithTimeout(ctx, 30*time.Second)
-		p, found, err := ponteRegProblemFor(c, "wsl", d)
-		// ponte v2: o programa Linux já instalado acompanha o do Studio
-		if home, herr := ponteWSLHomeUNC(c, d); herr == nil {
-			ponteWSLUpdateInstalled(c, d, home)
+		// leitura nova: a distro pode ter parado (o wsl.exe -d e o
+		// \\wsl.localhost a ligariam de novo)
+		if !ponteDistroRunning(d) {
+			continue
 		}
+		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		home, herr := ponteWSLHomeCached(c, d) // um wsl.exe só por distro
+		if herr != nil {
+			cancel()
+			continue
+		}
+		p, found, err := ponteRegProblemWSLHome(home, d)
+		// ponte v2: o programa Linux já instalado acompanha o do Studio
+		ponteWSLUpdateInstalled(c, d, home)
 		cancel()
 		ponteRegRecord("wsl", d, p, found, err)
 	}

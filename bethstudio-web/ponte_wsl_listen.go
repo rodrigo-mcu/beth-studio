@@ -93,7 +93,8 @@ func (s *server) ponteWSLHandler() http.Handler {
 			http.Error(w, "ponte desligada", http.StatusServiceUnavailable)
 			return
 		}
-		s.servePonte(w, r, "")
+		// marcado: o diagnóstico vindo do WSL nunca confere registros (wsl.exe)
+		s.servePonte(w, r.WithContext(context.WithValue(r.Context(), ponteFromWSLKey{}, true)), "")
 	})
 }
 

@@ -271,8 +271,14 @@ func TestPonteDiagnose(t *testing.T) {
 	if by[1].Code != "ok" || by[1].Name != "A" {
 		t.Fatalf("pelo pid: %+v", by[1])
 	}
-	if by[2].Code != "old_version" || !by[2].OK || by[2].Name != "GROK-B" {
+	if by[2].Code != "old_version" || !by[2].OK || by[2].Name != "GROK-B" || by[2].Fix != "setup" {
 		t.Fatalf("versão antiga: %+v", by[2])
+	}
+	// cliente antigo no Windows: reabrir a sessão, não "Registrar de novo"
+	win := ponteDiagnose(ponteDiagInput{Enabled: true, Terms: in.Terms[:1],
+		Agents: []ponteDiagAgent{{Name: "A", Side: "windows", Tool: "claude", ClaudePID: 100, Ver: 0}}})
+	if it := win.Items[0]; it.Code != "old_version" || it.Fix != "" || !strings.Contains(it.Reason, "feche e abra a sessão") {
+		t.Fatalf("versão antiga no Windows: %+v", it)
 	}
 	if by[3].Code != "reg_broken" || by[3].Fix != "setup" || !strings.Contains(by[3].Reason, `exec ""`) {
 		t.Fatalf("estragado: %+v", by[3])

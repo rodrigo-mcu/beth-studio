@@ -41,6 +41,11 @@ const (
 	ponteInFlight        = 3 * time.Second  // devolvida ao mesmo processo e ainda não confirmada
 	ponteReconnectWindow = 10 * time.Minute // volta dentro disto = reconexão (events.log)
 	ponteEstadoMax       = 20
+	// entregue e não lida (o cliente não mandou /ack: sessão de canal sem
+	// ponte_aguardar, Codex/Grok parados): fica no máximo isto na caixa, e um
+	// processo novo do agente recebe de novo no máximo ponteRedeliverMax.
+	ponteGotKeep      = 24 * time.Hour
+	ponteRedeliverMax = 20
 )
 
 // ponteKnown: um agente que já entrou na ponte (ligado ou ausente).
@@ -71,6 +76,11 @@ type ponteBoxMsg struct {
 	Got     bool  `json:"got,omitempty"`
 	SentPID int   `json:"sent_pid,omitempty"`
 	SentAt  int64 `json:"sent_at,omitempty"`
+	GotAt   int64 `json:"got_at,omitempty"` // quando foi confirmada
+	// Resent: reentregue a um processo novo do agente (vai com "(reenvio)" e
+	// não acorda a sessão); Redone: já foi reentregue uma vez (não volta de novo).
+	Resent bool `json:"resent,omitempty"`
+	Redone bool `json:"redone,omitempty"`
 }
 
 // ponteTrack: o recibo de uma mensagem guardada para um ausente (sem o texto).
@@ -92,6 +102,9 @@ type ponteTrack struct {
 	Late bool `json:"late,omitempty"`
 	// Done: quando chegou a um estado final (lida, venceu); fica ponteTrackKeep
 	Done int64 `json:"done,omitempty"`
+	// pending: aceita e ainda não gravada no disco (não é oferecida nem vale
+	// para o reenvio com o mesmo uid até gravar)
+	pending bool
 }
 
 // ponteTrackView: o estado de uma mensagem para o remetente (/estado).
@@ -328,22 +341,18 @@ func (h *ponteHub) boxStoredLocked(id string) int {
 	return n
 }
 
-// boxCountLocked: mensagens (não avisos) na caixa, entregues ou não (limite).
+// boxCountLocked: mensagens (não avisos) na caixa ainda não confirmadas (o
+// limite: as confirmadas e não lidas não enchem a caixa; ver trimGotLocked).
 func (h *ponteHub) boxCountLocked(id string) int {
-	n := 0
-	for _, m := range h.box[id] {
-		if m.Kind == "" {
-			n++
-		}
-	}
-	return n
+	return h.boxStoredLocked(id)
 }
 
-// boxTopLocked: o maior id de mensagem (não aviso) na caixa.
+// boxTopLocked: o maior id de mensagem (não aviso) ainda não entregue. As já
+// entregues (e as reentregues a um processo novo) não acordam a sessão.
 func (h *ponteHub) boxTopLocked(id string) int64 {
 	var top int64
 	for _, m := range h.box[id] {
-		if m.Kind == "" && m.ID > top {
+		if m.Kind == "" && !m.Got && !m.Resent && m.ID > top {
 			top = m.ID
 		}
 	}
@@ -351,6 +360,7 @@ func (h *ponteHub) boxTopLocked(id string) int64 {
 }
 
 // roomLocked: cabe mais uma mensagem de `size` caracteres na caixa de `id`?
+// Só contam as ainda não confirmadas.
 func (h *ponteHub) roomLocked(id, name string, size int) error {
 	if h.boxCountLocked(id) >= ponteBoxMax {
 		return &ponteSendErr{msg: fmt.Sprintf("a caixa de %s está cheia (%d mensagens não entregues). Nada foi enviado; espere ele ler.", name, ponteBoxMax)}
@@ -358,7 +368,9 @@ func (h *ponteHub) roomLocked(id, name string, size int) error {
 	total := size
 	for _, q := range h.box {
 		for _, m := range q {
-			total += len(m.Text)
+			if !m.Got {
+				total += len(m.Text)
+			}
 		}
 	}
 	if total > ponteBoxMaxBytes {
@@ -396,22 +408,34 @@ func (h *ponteHub) dropMsgLocked(dstID string, id int64) {
 	}
 }
 
-/// takeBoxLocked: entrega a caixa toda (o texto sai do Studio). Recibos:
+// takeBoxLocked: entrega a caixa toda (o texto sai do Studio). Recibos:
 // "entregue". É o /wait do cliente antigo (sem confirmação de recebimento).
 func (h *ponteHub) takeBoxLocked(id string) []ponteMsg {
 	q := h.box[id]
 	if len(q) == 0 {
 		return nil
 	}
-	delete(h.box, id)
+	var keep []ponteBoxMsg
 	out := make([]ponteMsg, 0, len(q))
 	for _, m := range q {
+		if t := h.track[m.ID]; t != nil && t.pending {
+			keep = append(keep, m) // ainda não está no disco
+			continue
+		}
 		out = append(out, m.ponteMsg)
 		if t := h.track[m.ID]; t != nil && m.Tracked && !m.Got {
 			h.noticeLocked(t, "entregue")
 		}
 	}
+	if len(keep) > 0 {
+		h.box[id] = keep
+	} else {
+		delete(h.box, id)
+	}
 	h.dirtyLocked()
+	if len(out) == 0 {
+		return nil
+	}
 	return out
 }
 
@@ -427,6 +451,9 @@ func (h *ponteHub) offerLocked(id string, pid int) []ponteMsg {
 		if m.Got {
 			continue
 		}
+		if t := h.track[m.ID]; t != nil && t.pending {
+			continue // ainda não está no disco (sendUIDInner)
+		}
 		if m.SentAt != 0 && m.SentPID == pid && now-m.SentAt < ponteInFlight.Milliseconds() {
 			continue
 		}
@@ -435,10 +462,17 @@ func (h *ponteHub) offerLocked(id string, pid int) []ponteMsg {
 			h.logLocked("PONTE REENTREGA msg=#%d para=%s", m.ID, ponteShortID(id))
 		}
 		m.SentPID, m.SentAt = pid, now
-		out = append(out, m.ponteMsg)
+		c := m.ponteMsg
+		if m.Resent {
+			c.Text = ponteResentPrefix + c.Text
+		}
+		out = append(out, c)
 	}
 	return out
 }
+
+// ponteResentPrefix: o começo do texto reentregue a um processo novo do agente.
+const ponteResentPrefix = "(reenvio: entregue antes a outra sessão deste agente e talvez não lida) "
 
 // confirmLocked: o cliente de `id` recebeu estas mensagens. Viram "entregue"
 // e ficam na caixa até a leitura (/ack).
@@ -453,10 +487,66 @@ func (h *ponteHub) confirmLocked(id string, pid int, got []int64) {
 		if !want[m.ID] || m.Got {
 			continue
 		}
-		m.Got, m.SentPID = true, pid
+		m.Got, m.SentPID, m.GotAt, m.Resent = true, pid, h.now().UnixMilli(), false
 		if t := h.track[m.ID]; t != nil && m.Tracked {
 			h.noticeLocked(t, "entregue")
 		}
+		h.dirtyLocked()
+	}
+	h.trimGotLocked(id)
+}
+
+// trimGotLocked: das entregues e não lidas, a caixa guarda só as
+// ponteRedeliverMax mais novas (é o máximo que um processo novo recebe de
+// novo) e, somando todas as caixas, até ponteBoxMaxBytes de texto.
+func (h *ponteHub) trimGotLocked(id string) {
+	q := h.box[id]
+	got := 0
+	for i := len(q) - 1; i >= 0; i-- {
+		if q[i].Got {
+			got++
+		}
+	}
+	if got > ponteRedeliverMax {
+		drop := got - ponteRedeliverMax
+		out := q[:0]
+		for _, m := range q { // em ordem de id: as mais velhas primeiro
+			if m.Got && drop > 0 {
+				drop--
+				h.dirtyLocked()
+				continue
+			}
+			out = append(out, m)
+		}
+		h.box[id] = out
+	}
+	// texto entregue somando todas as caixas: sai o mais velho
+	type ref struct {
+		box string
+		id  int64
+		at  int64
+		n   int
+	}
+	var refs []ref
+	total := 0
+	for bid, bq := range h.box {
+		for _, m := range bq {
+			if m.Got {
+				refs = append(refs, ref{bid, m.ID, m.GotAt, len(m.Text)})
+				total += len(m.Text)
+			}
+		}
+	}
+	if total <= ponteBoxMaxBytes {
+		return
+	}
+	sort.Slice(refs, func(i, j int) bool { return refs[i].at < refs[j].at })
+	for _, r := range refs {
+		if total <= ponteBoxMaxBytes {
+			break
+		}
+		h.dropMsgLocked(r.box, r.id)
+		total -= r.n
 		h.dirtyLocked()
 	}
 }
@@ -464,14 +554,51 @@ func (h *ponteHub) confirmLocked(id string, pid int, got []int64) {
 // redeliverLocked: um processo novo do agente (`pid`) entrou na ponte. O que
 // foi entregue a outro processo e não foi lido volta a ser oferecido (o
 // processo velho morreu ou foi trocado antes de o modelo ler).
+//
+// Limites: o que nunca foi confirmado volta sempre (não foi entregue). O que
+// foi confirmado volta só se foi há menos de ponteGotKeep e só as
+// ponteRedeliverMax mais novas, marcadas "(reenvio)", sem acordar a sessão
+// (boxTopLocked); as outras confirmadas saem da caixa. Volta uma vez: uma
+// mensagem reentregue e confirmada de novo não é reentregue outra vez.
 func (h *ponteHub) redeliverLocked(id string, pid int) {
 	q := h.box[id]
-	for i := range q {
+	cut := h.now().UnixMilli() - ponteGotKeep.Milliseconds()
+	var got []int // índices das confirmadas a outro processo, mais nova primeiro
+	for i := len(q) - 1; i >= 0; i-- {
 		m := &q[i]
-		if (m.Got || m.SentAt != 0) && m.SentPID != pid {
-			m.Got, m.SentAt, m.SentPID = false, 0, 0
-			h.dirtyLocked()
+		if m.SentPID == pid || (!m.Got && m.SentAt == 0) {
+			continue
 		}
+		if !m.Got {
+			m.SentAt, m.SentPID = 0, 0 // oferecida e não confirmada: não foi entregue
+			h.dirtyLocked()
+			continue
+		}
+		got = append(got, i)
+	}
+	drop := map[int64]bool{}
+	for n, i := range got {
+		m := &q[i]
+		if n >= ponteRedeliverMax || m.GotAt < cut || m.Redone {
+			drop[m.ID] = true
+			continue
+		}
+		m.Got, m.SentAt, m.SentPID, m.Resent, m.Redone = false, 0, 0, true, true
+		h.dirtyLocked()
+	}
+	if len(drop) > 0 {
+		out := q[:0]
+		for _, m := range q {
+			if !drop[m.ID] {
+				out = append(out, m)
+			}
+		}
+		if len(out) == 0 {
+			delete(h.box, id)
+		} else {
+			h.box[id] = out
+		}
+		h.dirtyLocked()
 	}
 }
 
@@ -644,7 +771,12 @@ func (h *ponteHub) purgeLocked(now int64, force bool) {
 	cut := now - h.ttl.Milliseconds()
 	for id, q := range h.box {
 		out := q[:0]
+		gotCut := now - ponteGotKeep.Milliseconds()
 		for _, m := range q {
+			if m.Got && m.GotAt != 0 && m.GotAt < gotCut {
+				h.dirtyLocked() // entregue há mais de um dia e nunca lida: sai
+				continue
+			}
 			if m.At >= cut {
 				out = append(out, m)
 				continue
@@ -745,11 +877,17 @@ type ponteStore struct {
 	dirty   uint64     // sob h.mu
 	written uint64     // sob mu
 	write   func(path string, b []byte) error
+	lastBak time.Time // sob mu: a .bak é regravada no máximo a cada ponteBakEvery
 }
 
+// ponteBakEvery: a .bak (a versão anterior do arquivo) não é regravada a cada
+// envio; uma vez por minuto basta para sobreviver a um arquivo estragado.
+const ponteBakEvery = time.Minute
+
+// ponteSnap: uma cópia do estado, tirada sob h.mu; o JSON é montado fora dela.
 type ponteSnap struct {
 	gen uint64
-	b   []byte
+	f   ponteStoreFile
 }
 
 func (h *ponteHub) dirtyLocked() {
@@ -758,34 +896,41 @@ func (h *ponteHub) dirtyLocked() {
 	}
 }
 
-// snapshotLocked: o estado para gravar (fora da trava).
+// snapshotLocked: copia o estado para gravar (a serialização e o disco ficam
+// fora da trava, em saveSnapshot).
 func (h *ponteHub) snapshotLocked() *ponteSnap {
 	if h.store == nil {
 		return nil
 	}
-	f := ponteStoreFile{Version: ponteStoreVersion, Seq: h.seq, Box: map[string][]ponteBoxMsg{}}
+	f := ponteStoreFile{Version: ponteStoreVersion, Seq: h.seq, Box: make(map[string][]ponteBoxMsg, len(h.box))}
+	f.Known = make([]*ponteKnown, 0, len(h.known))
 	for _, k := range h.known {
 		cp := *k
+		cp.Aliases = append([]string(nil), k.Aliases...) // rememberLocked reusa o vetor
 		f.Known = append(f.Known, &cp)
 	}
-	sort.Slice(f.Known, func(i, j int) bool { return f.Known[i].ID < f.Known[j].ID })
 	for id, q := range h.box {
 		f.Box[id] = append([]ponteBoxMsg(nil), q...)
 	}
+	f.Track = make([]*ponteTrack, 0, len(h.track))
 	for _, t := range h.track {
 		cp := *t
 		f.Track = append(f.Track, &cp)
 	}
-	sort.Slice(f.Track, func(i, j int) bool { return f.Track[i].ID < f.Track[j].ID })
-	b, _ := json.Marshal(f)
-	return &ponteSnap{gen: h.store.dirty, b: b}
+	return &ponteSnap{gen: h.store.dirty, f: f}
 }
 
-// saveSnapshot grava (durável, com .bak). Uma foto mais velha que a última
-// gravada não volta atrás.
+// saveSnapshot monta o JSON e grava (durável). Uma foto mais velha que a
+// última gravada não volta atrás.
 func (h *ponteHub) saveSnapshot(s *ponteSnap) error {
 	if s == nil || h.store == nil {
 		return nil
+	}
+	sort.Slice(s.f.Known, func(i, j int) bool { return s.f.Known[i].ID < s.f.Known[j].ID })
+	sort.Slice(s.f.Track, func(i, j int) bool { return s.f.Track[i].ID < s.f.Track[j].ID })
+	b, err := json.Marshal(s.f)
+	if err != nil {
+		return err
 	}
 	st := h.store
 	st.mu.Lock()
@@ -793,7 +938,7 @@ func (h *ponteHub) saveSnapshot(s *ponteSnap) error {
 	if s.gen < st.written {
 		return nil
 	}
-	if err := st.write(st.path, s.b); err != nil {
+	if err := st.write(st.path, b); err != nil {
 		return err
 	}
 	st.written = s.gen
@@ -827,11 +972,25 @@ func ponteWriteStore(path string, b []byte) error {
 	return writeDurablePerm(path, b, 0o600)
 }
 
+// writeThrottled: a gravação padrão. A .bak só é regravada se passou
+// ponteBakEvery desde a última (chamada sob st.mu).
+func (st *ponteStore) writeThrottled(path string, b []byte) error {
+	if time.Since(st.lastBak) >= ponteBakEvery {
+		if old, err := os.ReadFile(path); err == nil && json.Valid(old) {
+			if writeDurablePerm(path+".bak", old, 0o600) == nil {
+				st.lastBak = time.Now()
+			}
+		}
+	}
+	return writeDurablePerm(path, b, 0o600)
+}
+
 // openStore lê o arquivo (ou a .bak, se ele estiver ilegível) e passa a
 // gravar nele. Chamado uma vez, antes de a ponte receber pedidos.
 func (h *ponteHub) openStore(path string, write func(string, []byte) error) error {
+	st := &ponteStore{path: path, write: write}
 	if write == nil {
-		write = ponteWriteStore
+		st.write = st.writeThrottled
 	}
 	var f ponteStoreFile
 	var loadErr error
@@ -853,7 +1012,7 @@ func (h *ponteHub) openStore(path string, write func(string, []byte) error) erro
 	ok := read(path) || read(path+".bak")
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.store = &ponteStore{path: path, write: write}
+	h.store = st
 	if !ok {
 		return loadErr
 	}
