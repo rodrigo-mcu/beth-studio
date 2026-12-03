@@ -547,3 +547,29 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
   `wsl.exe --exec` com HOME temporário e `claude` falso, e o registro gravado
   rodando o servidor pelo lançador. Nem o `claude` nem o `~/.claude.json`
   reais foram tocados.
+
+## 2026-12-03 — Conversa grande e Nova sessão com handoff
+
+- Medido no MOBI-WIN: o `.jsonl` da conversa tinha 1,4 GB com 54
+  compactações. O `/compact` do Claude Code resume o contexto, mas o arquivo
+  da sessão continua crescendo, e cada `claude --resume` lê o arquivo
+  inteiro. O indicador do terminal só olhava RAM (1 GB) e CPU ocioso.
+- `session_handoff.go`: o tamanho do `.jsonl` da sessão conhecida (stat a
+  cada 30 s, Windows e `\\wsl.localhost`) e a contagem de
+  `"subtype":"compact_boundary"` em fundo, só acima do limite, um arquivo por
+  vez, depois só o que cresceu. Limite em Configurações > Retomar sessões
+  (padrão 200 MB). "Nova sessão com handoff" (aviso e menu do terminal):
+  pede o HANDOFF, espera `● PRONTO` na tela (o próprio pedido termina em
+  "responda PRONTO." e pode quebrar a linha antes da palavra, por isso só
+  vale a linha de resposta), digita `/clear` e a primeira mensagem.
+- Dois limites de propósito, não unificados na junção com o main: o aviso
+  (200 MB, ajustável, `big_session_mb`) e o de não retomar sozinho (300 MB,
+  fixo, `resumeBigHistory`: retomada automática, pausa e "Retomar todas"). A
+  seção "4. Conversa grande" mostra os dois (`resume_big_mb` vem de
+  `GET /api/agent-resume`); o comportamento de retomada não mudou.
+- Teste isolado (host e Studio com `BETHSTUDIO_HOST_ID=hf1`, `--supervise`,
+  USERPROFILE de teste, um `claude.exe` FALSO que registra a sessão como o
+  Claude no Windows e responde `● PRONTO`, um `.jsonl` falso de 210 MB com 54
+  compactações e a palavra dentro de mensagens): 14 de 14 verificações, 0
+  processos sobrando. Achado: o PATH do shell do terminal não herda o do
+  teste; o roteiro digita o caminho completo do agente falso.

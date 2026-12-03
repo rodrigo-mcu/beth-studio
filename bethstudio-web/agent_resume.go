@@ -308,6 +308,10 @@ type AgentResumeSettings struct {
 	// WSLAuto: quando o WSL cai com o host no ar, reabre sozinho os terminais
 	// WSL (restore_wsl_lost.go); senão pergunta na faixa.
 	WSLAuto bool `json:"wsl_auto,omitempty"`
+	// BigSessionMB: acima disso o .jsonl da sessão do Claude deixa o
+	// indicador do terminal amarelo e oferece "Nova sessão com handoff"
+	// (session_handoff.go). 0 = padrão (200).
+	BigSessionMB int `json:"big_session_mb,omitempty"`
 }
 
 const defaultResumeCommand = "claude --resume {id}"
@@ -320,6 +324,14 @@ func (a AgentResumeSettings) normalized() AgentResumeSettings {
 	}
 	if strings.TrimSpace(a.Command) == "" {
 		a.Command = defaultResumeCommand
+	}
+	switch {
+	case a.BigSessionMB <= 0:
+		a.BigSessionMB = defaultBigSessionMB
+	case a.BigSessionMB < 10:
+		a.BigSessionMB = 10
+	case a.BigSessionMB > 100000:
+		a.BigSessionMB = 100000
 	}
 	return a
 }
@@ -703,7 +715,7 @@ func splitAutoResume(offers []resumeOffer, auto bool) (run, rest []resumeOffer) 
 
 // serveAgentResume:
 //
-//	GET  /api/agent-resume                  -> {settings, offers, tool}
+//	GET  /api/agent-resume                  -> {settings, offers, tool, resume_big_mb}
 //	POST /api/agent-resume/settings {mode, command}
 //	POST /api/agent-resume/run      {pane_ids, all}   (retoma)
 //	POST /api/agent-resume/dismiss  {pane_ids, all}   (esquece a oferta)
@@ -718,7 +730,7 @@ func (s *server) serveAgentResume(w http.ResponseWriter, r *http.Request) {
 		if distros == nil {
 			distros = []string{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"settings": settings.agentResume(), "offers": offers, "tool": ponteToolPath(), "default_command": defaultResumeCommand, "distros": distros})
+		writeJSON(w, http.StatusOK, map[string]any{"settings": settings.agentResume(), "offers": offers, "tool": ponteToolPath(), "default_command": defaultResumeCommand, "distros": distros, "resume_big_mb": resumeBigHistory >> 20})
 		return
 	}
 	if r.Method != http.MethodPost {
