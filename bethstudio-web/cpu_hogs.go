@@ -480,16 +480,26 @@ func (s *server) serveCPUHogs(w http.ResponseWriter, r *http.Request) {
 // Windows ficou sem memória para janelas de console (programas falhando com
 // 0xc0000142), o host morreu e depois o PC travou. O aviso vem antes disso.
 
+// Dois níveis (2026-12-03): o PC do Rodrigo vive entre 620 e 660 processos,
+// e o aviso de hora em hora virou ruído. "Atenção" (550/100) avisa no máximo
+// a cada 4 h, ou antes se o total subiu 50 desde o último aviso; "urgente"
+// (650/120, perto do travamento de 29/11) avisa já, no máximo a cada 30 min.
 const (
-	procsWarn    = 550 // processos no Windows
-	consolesWarn = 100 // conhost + OpenConsole
+	procsWarn      = 550 // processos no Windows
+	consolesWarn   = 100 // conhost + OpenConsole
+	procsUrgent    = 650
+	consolesUrgent = 120
+	procsWarnEvery = 4 * time.Hour
+	procsWarnJump  = 50 // processos a mais que antecipam o aviso de atenção
+	procsUrgEvery  = 30 * time.Minute
 )
 
 const agentProcsWarn = 40 // processos debaixo de um mesmo agente
 
 type procCountWatch struct {
-	mu   sync.Mutex
-	last map[string]time.Time // por aviso (total ou agente): no máximo um por hora
+	mu        sync.Mutex
+	last      map[string]time.Time // por aviso (total ou agente): no máximo um por hora
+	lastCount int                  // processos no último aviso de total
 }
 
 var tooManyProcs = &procCountWatch{}
@@ -604,6 +614,27 @@ func (w *procCountWatch) allow(key string, now time.Time) bool {
 	return true
 }
 
+// allowTotal: o aviso do total do PC. Urgente: no máximo a cada 30 min.
+// Atenção: a cada 4 h, ou antes se o total subiu procsWarnJump desde o último.
+func (w *procCountWatch) allowTotal(urgent bool, count int, now time.Time) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.last == nil {
+		w.last = map[string]time.Time{}
+	}
+	key, every := "total", procsWarnEvery
+	if urgent {
+		key, every = "total-urgente", procsUrgEvery
+	}
+	t, seen := w.last[key]
+	if seen && now.Sub(t) < every && !(!urgent && count >= w.lastCount+procsWarnJump) {
+		return false
+	}
+	w.last[key] = now
+	w.lastCount = count
+	return true
+}
+
 // check: o total do PC perto do limite, ou um agente sozinho com processos
 // demais (um agente que abre programas para testar e não os fecha).
 func (w *procCountWatch) check(win []apNode, now time.Time, titles map[int]string, paneOf func(apNode) (int, bool)) (title, text string, ok bool) {
@@ -614,8 +645,9 @@ func (w *procCountWatch) check(win []apNode, now time.Time, titles map[int]strin
 		}
 	}
 	owners := procOwners(win, titles, paneOf)
-	if len(win) >= procsWarn || consoles >= consolesWarn {
-		if !w.allow("total", now) {
+	urgent := len(win) >= procsUrgent || consoles >= consolesUrgent
+	if urgent || len(win) >= procsWarn || consoles >= consolesWarn {
+		if !w.allowTotal(urgent, len(win), now) {
 			return "", "", false
 		}
 		var top []string
@@ -626,10 +658,15 @@ func (w *procCountWatch) check(win []apNode, now time.Time, titles map[int]strin
 			top = append(top, fmt.Sprintf("%s: %d", o.Label, o.Procs))
 		}
 		msg := fmt.Sprintf("%d processos e %d consoles abertos; perto disso o Windows começa a falhar e pode travar.", len(win), consoles)
+		title := "Processos demais abertos"
+		if urgent {
+			msg = fmt.Sprintf("%d processos e %d consoles abertos: no travamento de 29/11 eram 676 e 122. Feche o que sobrou dos agentes agora.", len(win), consoles)
+			title = "Risco de travar: processos demais"
+		}
 		if len(top) > 0 {
 			msg += " Quem mais abriu: " + strings.Join(top, "; ") + "."
 		}
-		return "Processos demais abertos", msg, true
+		return title, msg, true
 	}
 	for _, o := range owners {
 		if o.Agent && o.Procs >= agentProcsWarn && w.allow(o.Key, now) {

@@ -351,9 +351,11 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   `PONTE ATRASO`, `PONTE REENTREGA`, `PONTE RECONEXAO`, `PONTE ENVIO-RECUSADO`
   (ids and reasons only, never text). Needs only the new Studio and tool; the
   host does not restart. Design: `docs/superpowers/specs/2026-12-03-ponte-v2-design.md`.
-- 🟢 **Aviso de processos demais** (Atualizado 2026-11-29). When Windows has
-  550 processes or 100 consoles (conhost + OpenConsole), a tray notification
-  says so, at most once an hour. On 2026-11-29, at 676 processes and 95
+- 🟢 **Aviso de processos demais** (Atualizado 2026-12-03). Two levels. At
+  550 processes or 100 consoles (conhost + OpenConsole) a tray notification
+  says so at most every 4 hours, or sooner if the total grew by 50 since the
+  last one. At 650 processes or 120 consoles an urgent one ("Risco de
+  travar") comes right away, at most every 30 minutes. On 2026-11-29, at 676 processes and 95
   conhost, programs started failing (0xc0000142), the host died and the PC
   froze.
   The notice says who opened them: each Studio terminal (by `WEZTERM_PANE`,

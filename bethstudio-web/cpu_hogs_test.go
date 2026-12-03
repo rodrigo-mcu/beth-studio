@@ -103,7 +103,7 @@ func TestCPUHogAlertText(t *testing.T) {
 	}
 }
 
-func TestTooManyProcsWarnsOncePerHour(t *testing.T) {
+func TestTooManyProcsWarnsEvery4hOrWhenItGrows(t *testing.T) {
 	w := &procCountWatch{}
 	now := time.Unix(1_000_000, 0)
 	few := make([]apNode, 100)
@@ -114,14 +114,36 @@ func TestTooManyProcsWarnsOncePerHour(t *testing.T) {
 	for i := 0; i < 110; i++ {
 		many[i] = apNode{PID: 1000 + i, PPID: 1, Name: "conhost", Start: 10}
 	}
-	if _, text, ok := w.check(many, now, nil, nil); !ok || text == "" {
-		t.Fatal("110 consoles devia avisar")
+	if title, text, ok := w.check(many, now, nil, nil); !ok || text == "" || title != "Processos demais abertos" {
+		t.Fatalf("110 consoles devia avisar (atenção): %q", title)
 	}
-	if _, _, ok := w.check(many, now.Add(30*time.Minute), nil, nil); ok {
-		t.Fatal("no máximo uma vez por hora")
+	if _, _, ok := w.check(many, now.Add(61*time.Minute), nil, nil); ok {
+		t.Fatal("atenção: não repete em 1 h")
 	}
-	if _, _, ok := w.check(many, now.Add(61*time.Minute), nil, nil); !ok {
-		t.Fatal("depois de 1 h avisa de novo")
+	more := append(append([]apNode{}, many...), make([]apNode, 50)...)
+	if _, _, ok := w.check(more, now.Add(62*time.Minute), nil, nil); !ok {
+		t.Fatal("subiu 50: avisa antes das 4 h")
+	}
+	if _, _, ok := w.check(more, now.Add(62*time.Minute+4*time.Hour), nil, nil); !ok {
+		t.Fatal("depois de 4 h avisa de novo")
+	}
+}
+
+func TestTooManyProcsUrgentAt650(t *testing.T) {
+	w := &procCountWatch{}
+	now := time.Unix(1_000_000, 0)
+	if _, _, ok := w.check(make([]apNode, 600), now, nil, nil); !ok {
+		t.Fatal("600: atenção")
+	}
+	title, text, ok := w.check(make([]apNode, 660), now.Add(time.Minute), nil, nil)
+	if !ok || title != "Risco de travar: processos demais" || !strings.Contains(text, "676") {
+		t.Fatalf("660 logo depois do aviso de atenção devia dar o urgente: %v %q %q", ok, title, text)
+	}
+	if _, _, ok := w.check(make([]apNode, 660), now.Add(20*time.Minute), nil, nil); ok {
+		t.Fatal("urgente: no máximo a cada 30 min")
+	}
+	if _, _, ok := w.check(make([]apNode, 660), now.Add(32*time.Minute), nil, nil); !ok {
+		t.Fatal("urgente: de novo depois de 30 min")
 	}
 }
 
@@ -138,7 +160,7 @@ func TestTooManyProcsNamesTheAgent(t *testing.T) {
 		nodes = append(nodes, apNode{PID: 1000 + i, PPID: 130, Name: "conhost", Start: 9})
 	}
 	nodes = append(nodes, apNode{PID: 2000, PPID: 77, Name: "tail", Start: 9, Cmd: `C:\Program Files\Git\usr\bin\tail.exe -F x`}) // sobra de agente
-	nodes = append(nodes, apNode{PID: 2001, PPID: 78, Name: "chrome", Start: 9, Cmd: `C:\chrome.exe`})                              // órfão comum
+	nodes = append(nodes, apNode{PID: 2001, PPID: 78, Name: "chrome", Start: 9, Cmd: `C:\chrome.exe`})                            // órfão comum
 	owners := procOwners(nodes, map[int]string{9: "CARDEA"}, nil)
 	if owners[0].Label != "agente claude no terminal CARDEA" || owners[0].Procs != 47 || owners[0].Consoles != 45 {
 		t.Fatalf("dono: %+v", owners[0])
