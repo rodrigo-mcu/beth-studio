@@ -22,6 +22,20 @@ interface PonteAgent {
   name: string;
   side: "windows" | "wsl";
   cwd: string;
+  /** ferramenta: claude, codex, cursor, grok, terminal... */
+  tool?: string;
+  /** na ponte agora; false = ausente conhecido (recebe na caixa) */
+  online?: boolean;
+  /** mensagens guardadas na caixa */
+  stored?: number;
+  /** visto pela última vez (unix ms) */
+  seen?: number;
+}
+
+interface PonteTool {
+  id: string;
+  label: string;
+  files: string[];
 }
 
 interface PonteView {
@@ -35,6 +49,10 @@ interface PonteView {
   wsl_linux_path?: string;
   wsl_url?: string;
   wsl_error?: string;
+  /** outras ferramentas (Codex, Grok, Cursor): ponte_tools.go */
+  tools?: PonteTool[];
+  manual?: Record<string, { windows: string; wsl: string }>;
+  snippets?: { windows: string; wsl: string };
 }
 
 interface SetupResult {
@@ -46,7 +64,7 @@ interface SetupResult {
 function CommandBox({ cmd, onMessage }: { cmd: string; onMessage: (m: string) => void }) {
   return (
     <div className="flex items-start gap-2 rounded-md border border-border bg-bg-term px-2.5 py-1.5">
-      <code className="min-w-0 flex-1 select-all break-all font-mono text-[12px] text-text-1">{cmd}</code>
+      <code className="min-w-0 flex-1 select-all whitespace-pre-wrap break-all font-mono text-[12px] text-text-1">{cmd}</code>
       <button
         type="button"
         className="shrink-0 rounded p-1 text-text-2 hover:bg-bg-hover hover:text-text-1"
@@ -256,8 +274,10 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
     return <SettingsHint>{err ? `Não consegui carregar: ${err}` : "Carregando…"}</SettingsHint>;
   }
 
-  const wslCount = view.agents.filter((a) => a.side === "wsl").length;
-  const winCount = view.agents.length - wslCount;
+  const online = view.agents.filter((a) => a.online !== false);
+  const absent = view.agents.filter((a) => a.online === false);
+  const wslCount = online.filter((a) => a.side === "wsl").length;
+  const winCount = online.length - wslCount;
 
   return (
     <div className="space-y-5 text-[13px]">
@@ -368,31 +388,62 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
             </ul>
           </div>
 
+          {view.tools && view.tools.length > 0 && (
+            <div className="space-y-2">
+              <SettingsSectionLabel>Outros agentes (Codex, Grok, Cursor)</SettingsSectionLabel>
+              <SettingsHint className="mb-2">
+                A mesma ponte serve a outras ferramentas: elas ganham as ferramentas <code>ponte_…</code> e, ao abrir uma sessão, um aviso com o nome delas na
+                ponte e quantas mensagens estão guardadas. Quem está fora da ponte recebe quando voltar (até 7 dias). “Registrar” mexe só nos arquivos listados,
+                guarda uma cópia do original e “Remover” tira só a entrada da ponte. Sem MCP, qualquer agente usa a ponte pelo terminal com o trecho abaixo.
+              </SettingsHint>
+              {view.tools.map((t) => (
+                <ToolCard key={t.id} conn={conn} tool={t} distros={view.distros} distro={distro} manual={view.manual?.[t.id]} onMessage={onMessage} />
+              ))}
+              {view.snippets && (
+                <details className="text-[12px] text-text-2">
+                  <summary className="cursor-pointer text-text-1">Pelo terminal: trecho para o AGENTS.md do projeto</summary>
+                  <div className="mt-2 space-y-2">
+                    <p>No Windows:</p>
+                    <CommandBox cmd={view.snippets.windows} onMessage={onMessage} />
+                    {view.distros.length > 0 && (
+                      <>
+                        <p>No WSL:</p>
+                        <CommandBox cmd={view.snippets.wsl} onMessage={onMessage} />
+                      </>
+                    )}
+                  </div>
+                </details>
+              )}
+            </div>
+          )}
+
           <div>
             <SettingsSectionLabel>
               Na ponte agora <span className="font-normal text-text-3">({winCount} Windows · {wslCount} WSL)</span>
             </SettingsSectionLabel>
-            {view.agents.length === 0 ? (
+            {online.length === 0 ? (
               <SettingsHint>Ninguém ainda. Abra o Claude (com a ponte registrada) em um terminal.</SettingsHint>
             ) : (
               <SettingsGroup>
-                {view.agents.map((a) => (
-                  <SettingsRow
-                    key={a.id}
-                    label={
-                      <span className="flex items-center gap-2">
-                        <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase", a.side === "wsl" ? "bg-status-ok/15 text-status-ok" : "bg-accent-soft text-accent-text")}>
-                          {a.side}
-                        </span>
-                        <span className="font-mono">{a.name}</span>
-                      </span>
-                    }
-                    hint={<span className="truncate" title={a.cwd}>{a.cwd}</span>}
-                  />
+                {online.map((a) => (
+                  <AgentRow key={a.id} a={a} />
                 ))}
               </SettingsGroup>
             )}
           </div>
+
+          {absent.length > 0 && (
+            <div>
+              <SettingsSectionLabel>
+                Fora da ponte <span className="font-normal text-text-3">(recebem quando voltarem)</span>
+              </SettingsSectionLabel>
+              <SettingsGroup>
+                {absent.map((a) => (
+                  <AgentRow key={a.id} a={a} />
+                ))}
+              </SettingsGroup>
+            </div>
+          )}
 
           <details className="text-[12px] text-text-2">
             <summary className="cursor-pointer text-text-1">Opcional: a mensagem chegar sozinha, sem o outro lado ficar ouvindo (experimental)</summary>
@@ -408,6 +459,113 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
         </>
       )}
     </div>
+  );
+}
+
+function seenText(ms?: number): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  const hm = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return sameDay ? `visto às ${hm}` : `visto em ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${hm}`;
+}
+
+function AgentRow({ a }: { a: PonteAgent }) {
+  const off = a.online === false;
+  const extra = [a.tool && a.tool !== "mcp" ? a.tool : "", off ? seenText(a.seen) : "", a.stored ? `${a.stored} guardada${a.stored > 1 ? "s" : ""}` : ""]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <SettingsRow
+      label={
+        <span className={cn("flex items-center gap-2", off && "opacity-70")}>
+          <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase", a.side === "wsl" ? "bg-status-ok/15 text-status-ok" : "bg-accent-soft text-accent-text")}>
+            {a.side}
+          </span>
+          <span className="font-mono">{a.name}</span>
+          {extra && <span className="text-[11px] text-text-3">{extra}</span>}
+        </span>
+      }
+      hint={<span className="truncate" title={a.cwd}>{a.cwd}</span>}
+    />
+  );
+}
+
+/** Registrar a ponte no Codex, no Grok ou no Cursor, de um lado (Windows ou WSL). */
+function ToolCard(p: {
+  conn: Connection;
+  tool: PonteTool;
+  distros: string[];
+  distro: string;
+  manual?: { windows: string; wsl: string };
+  onMessage: (m: string) => void;
+}) {
+  const [target, setTarget] = useState<"windows" | "wsl">("windows");
+  const [busy, setBusy] = useState(false);
+  const [state, setState] = useState<SideState>(null);
+  const [result, setResult] = useState<SetupResult | null>(null);
+  const run = (action: "add" | "check" | "remove") => {
+    setBusy(true);
+    setResult(null);
+    void p.conn
+      .api<SetupResult>("/api/ponte/setup", { tool: p.tool.id, target, distro: p.distro, action })
+      .then((r) => {
+        setResult(r);
+        setState(stateAfter(action, r.ok, r.error));
+      })
+      .catch((e) => {
+        setResult({ ok: false, output: "", error: (e as Error).message });
+        setState("error");
+      })
+      .finally(() => setBusy(false));
+  };
+  return (
+    <SettingsPanel className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex-1 text-[13px] font-semibold text-text-1">{p.tool.label}</div>
+        <SideBadge state={state} />
+        {p.distros.length > 0 && (
+          <select
+            className="h-7 bt-field bg-bg-term px-2 text-[12px] text-text-1"
+            value={target}
+            onChange={(e) => {
+              setTarget(e.target.value as "windows" | "wsl");
+              setState(null);
+              setResult(null);
+            }}
+          >
+            <option value="windows">Windows</option>
+            <option value="wsl">WSL ({p.distro})</option>
+          </select>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <SettingsBtn tone="accent" disabled={busy} onClick={() => run("add")}>
+          {busy ? <Loader2 size={12} className="mr-1 inline animate-spin" /> : null}
+          Registrar
+        </SettingsBtn>
+        <SettingsBtn disabled={busy} onClick={() => run("check")}>
+          Verificar
+        </SettingsBtn>
+        <SettingsBtn disabled={busy} onClick={() => run("remove")}>
+          Remover
+        </SettingsBtn>
+      </div>
+      <p className="text-[11px] text-text-3">Arquivos: {p.tool.files.map((f) => "~/" + f).join(", ")}</p>
+      {result && (
+        <div className={cn("whitespace-pre-wrap break-words rounded bg-bg-term p-2 font-mono text-[11px]", result.ok ? "text-status-ok" : "text-text-2")}>
+          {result.error ? <span className="text-status-err">{result.error}</span> : result.output}
+        </div>
+      )}
+      {p.manual && (
+        <details className="text-[12px] text-text-2">
+          <summary className="cursor-pointer text-text-1">Prefere fazer à mão? A configuração para colar</summary>
+          <div className="mt-2">
+            <CommandBox cmd={target === "wsl" ? p.manual.wsl : p.manual.windows} onMessage={p.onMessage} />
+          </div>
+        </details>
+      )}
+    </SettingsPanel>
   );
 }
 

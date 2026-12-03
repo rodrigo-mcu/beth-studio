@@ -196,6 +196,9 @@ func claudeSessionName(dirs []string, sid string, pid int) string { return "" }
 
 func ponteSessionLookup(r ponteNameReq) ponteNameInfo { return ponteNameInfo{} }
 
+// ponteClaudeProcAlive: no Mac a ponte não sabe se o Claude vive (ponte_names.go no Windows).
+func ponteClaudeProcAlive(side, cwd string, pid int) (alive, known bool) { return false, false }
+
 func windowsParentPID(pid int) int { return 0 }
 
 func ponteDataDir() string { return dataDir() }

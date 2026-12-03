@@ -1,29 +1,61 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
-// 2026-11-29: terminais WSL abertos em "/" (disco ainda não montado, ou
-// `cd pasta && claude --resume` numa linha só) gravavam "/" na receita, e a
-// restauração seguinte os abria fora da pasta da sessão.
-func TestAttachAgentSessionsFixesRootCwd(t *testing.T) {
+// A retomada entra na pasta onde a sessão começou: `claude --resume` procura a
+// conversa pela pasta do projeto, e o terminal pode estar noutra.
+func TestResumeUsesSessionStartFolder(t *testing.T) {
+	old := sessionStartCwd
+	sessionStartCwd = func(string) string { return `C:\repo\do-jsonl` }
+	t.Cleanup(func() { sessionStartCwd = old })
+
 	specs := []paneSpec{
-		{PaneID: 3, Kind: "wsl", Cwd: "/"},
-		{PaneID: 4, Kind: "wsl", Cwd: "/mnt/kingston/outra/"},
-		{PaneID: 5, Kind: "pwsh", Cwd: `C:\x\`},
+		{PaneID: 1, Kind: "wsl", Cwd: "/home/u"},
+		{PaneID: 2, Kind: "powershell", Cwd: `C:\Users\u`},
+		{PaneID: 3, Kind: "cmd", Cwd: `C:\x`},
 	}
 	recs := []agentRecord{
-		{Agent: "claude", SessionID: "a", Pane: 3, Side: "wsl", Cwd: "/mnt/kingston/mcu/repo/mobi", At: 10},
-		{Agent: "claude", SessionID: "b", Pane: 4, Side: "wsl", Cwd: "/mnt/kingston/mcu/repo/infra", At: 10},
-		{Agent: "claude", SessionID: "c", Pane: 5, Side: "windows", Cwd: `C:\y`, At: 10},
+		{Agent: "claude", SessionID: "aaaaaaaa-1111", Pane: 1, Cwd: "/mnt/c/mcu/repo/app", Side: "wsl", At: 1},
+		{Agent: "claude", SessionID: "bbbbbbbb-2222", Pane: 2, Cwd: `C:\mcu\repo\beth`, Side: "windows", At: 1},
+		{Agent: "claude", SessionID: "cccccccc-3333", Pane: 3, Side: "windows", At: 1}, // sem pasta no registro
 	}
-	out := attachAgentSessions(specs, recs)
-	if out[0].Cwd != "/mnt/kingston/mcu/repo/mobi" {
-		t.Fatalf("pasta \"/\" devia virar a da sessão: %q", out[0].Cwd)
+	specs = attachAgentSessions(specs, recs)
+	if specs[0].Resume.Cwd != "/mnt/c/mcu/repo/app" {
+		t.Fatalf("receita: %+v", specs[0].Resume)
 	}
-	if out[1].Cwd != "/mnt/kingston/outra/" {
-		t.Fatalf("pasta de verdade fica como está: %q", out[1].Cwd)
+	offers := resumeOffers(specs, map[int]int{1: 11, 2: 12, 3: 13})
+	want := map[int]string{
+		11: "cd '/mnt/c/mcu/repo/app' && ",
+		12: `Set-Location -LiteralPath 'C:\mcu\repo\beth'; `,
+		13: `cd /d "C:\repo\do-jsonl" && `, // do .jsonl
 	}
-	if out[2].Cwd != `C:\x\` {
-		t.Fatalf("Windows não muda: %q", out[2].Cwd)
+	for _, o := range offers {
+		if got := resumeCdPrefix(o.Kind, o.SessionCwd, o.Cwd); got != want[o.PaneID] {
+			t.Fatalf("pane %d: %q", o.PaneID, got)
+		}
+	}
+	// mesma pasta, lado trocado, aspas: nada antes do comando
+	for _, c := range [][3]string{
+		{"wsl", "/home/u/", "/home/u"},
+		{"wsl", `C:\x`, "/home"},
+		{"powershell", "/home/u", `C:\`},
+		{"powershell", `C:\it's`, `C:\`},
+		{"other", `C:\x`, `C:\`},
+	} {
+		if got := resumeCdPrefix(c[0], c[1], c[2]); got != "" {
+			t.Fatalf("%v: %q", c, got)
+		}
+	}
+}
+
+func TestJsonlFirstCwd(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "s.jsonl")
+	os.WriteFile(p, []byte(`{"type":"summary"}`+"\n"+`{"type":"user","cwd":"C:\\mcu\\repo\\beth"}`+"\n"), 0o600)
+	if got := jsonlFirstCwd(p); got != `C:\mcu\repo\beth` {
+		t.Fatalf("%q", got)
 	}
 }

@@ -100,8 +100,9 @@ func TestPontePrunesSilentAgents(t *testing.T) {
 	h.now = func() time.Time { return now }
 	h.register("", "velho", "wsl", "", 1)
 	now = now.Add(ponteStale + time.Second)
-	if l := h.list(); len(l) != 0 {
-		t.Fatalf("agente sem sinal continuou: %+v", l)
+	// sai da ponte, mas continua conhecido (ausente: a caixa guarda para ele)
+	if l := h.list(); len(l) != 1 || l[0].Online {
+		t.Fatalf("agente sem sinal continuou ligado: %+v", l)
 	}
 }
 
@@ -262,7 +263,7 @@ func TestPonteMCPEndToEnd(t *testing.T) {
 	if got := win.call(t, "ponte_aguardar", map[string]any{"segundos": 2}); !strings.Contains(got, "6.6") {
 		t.Fatalf("windows recebeu: %s", got)
 	}
-	if got := win.call(t, "ponte_agentes", map[string]any{}); !strings.Contains(got, "wsl-b (wsl)") || !strings.Contains(got, "← você") {
+	if got := win.call(t, "ponte_agentes", map[string]any{}); !strings.Contains(got, "wsl-b (wsl") || !strings.Contains(got, "← você") {
 		t.Fatalf("agentes: %s", got)
 	}
 

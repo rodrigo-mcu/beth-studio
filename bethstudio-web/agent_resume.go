@@ -16,6 +16,7 @@ package main
 // digita `claude --resume <id>` no terminal novo.
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -190,7 +191,7 @@ func sameCwd(a, b string) bool {
 // terminal ali sem sessão; com mais de um registro na pasta, o mais recente.
 func attachAgentSessions(specs []paneSpec, recs []agentRecord) []paneSpec {
 	set := func(i int, r agentRecord) {
-		specs[i].Resume = &resumeSpec{Agent: r.Agent, SessionID: r.SessionID, Ended: r.Ended != 0, At: r.At}
+		specs[i].Resume = &resumeSpec{Agent: r.Agent, SessionID: r.SessionID, Ended: r.Ended != 0, At: r.At, Cwd: r.Cwd}
 		// O shell só avisa a pasta no prompt: com `cd pasta && claude --resume`
 		// numa linha, ou com o terminal aberto em "/" antes do disco montar, a
 		// receita ficava com "/" e o terminal voltava fora da pasta do agente
@@ -250,6 +251,10 @@ type resumeSpec struct {
 	SessionID string `json:"session_id"`
 	Ended     bool   `json:"ended,omitempty"` // a pessoa tinha saído do Claude
 	At        int64  `json:"at,omitempty"`
+	// Cwd: a pasta onde a sessão começou (registro do hook). `claude --resume`
+	// procura a conversa pela pasta do projeto: retomar noutra pasta dá "No
+	// conversation found".
+	Cwd string `json:"cwd,omitempty"`
 }
 
 // --- configuração ---------------------------------------------------------
@@ -337,6 +342,11 @@ type resumeOffer struct {
 	// HistoryMB: tamanho do histórico da sessão quando passa do limite; o
 	// Studio não a retoma sozinho (retomar lê o histórico inteiro na memória).
 	HistoryMB int `json:"history_mb,omitempty"`
+	// SessionCwd: a pasta onde a sessão começou; Kind: o shell do terminal
+	// (wsl, powershell, pwsh, cmd, gitbash). Com os dois, o comando entra na
+	// pasta antes de retomar.
+	SessionCwd string `json:"session_cwd,omitempty"`
+	Kind       string `json:"kind,omitempty"`
 }
 
 // resumeBigHistory: acima disso a sessão não é retomada sozinha. Em
@@ -380,6 +390,73 @@ func sessionHistoryGlobs(home string, distros []string, sessionID string) []stri
 	return globs
 }
 
+// resumeCdPrefix: entrar na pasta onde a sessão começou antes de retomar,
+// quando ela é outra que a do terminal. "" quando não precisa ou não dá para
+// escrever com segurança (aspas na pasta, lado trocado, shell desconhecido).
+func resumeCdPrefix(kind, sessionCwd, paneCwd string) string {
+	c := strings.TrimSpace(sessionCwd)
+	if c == "" || sameCwd(c, paneCwd) || strings.ContainsAny(c, "'\"`$\r\n%!") {
+		return ""
+	}
+	linux := strings.HasPrefix(c, "/")
+	win := len(c) >= 3 && c[1] == ':' && (c[2] == '\\' || c[2] == '/')
+	switch kind {
+	case "wsl":
+		if linux {
+			return "cd '" + c + "' && "
+		}
+	case "gitbash":
+		if win {
+			return "cd '" + strings.ReplaceAll(c, `\`, "/") + "' && "
+		}
+	case "powershell", "pwsh":
+		if win {
+			return "Set-Location -LiteralPath '" + c + "'; "
+		}
+	case "cmd":
+		if win {
+			return `cd /d "` + c + `" && `
+		}
+	}
+	return ""
+}
+
+// sessionStartCwd: a pasta onde a sessão começou, pelo .jsonl da sessão (o
+// campo "cwd" das primeiras linhas), quando o registro do hook não a tem.
+var sessionStartCwd = func(sessionID string) string {
+	if !agentSessionIDRe.MatchString(sessionID) {
+		return ""
+	}
+	for _, g := range sessionHistoryGlobs(windowsHomeDir(), listWSLDistros(), sessionID) {
+		if m, _ := filepath.Glob(g); len(m) > 0 {
+			return jsonlFirstCwd(m[0])
+		}
+	}
+	return ""
+}
+
+// jsonlFirstCwd: o primeiro "cwd" nos primeiros 256 KB do .jsonl.
+func jsonlFirstCwd(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, _ := io.ReadAll(io.LimitReader(f, 256<<10))
+	for _, line := range bytes.Split(b, []byte("\n")) {
+		if !bytes.Contains(line, []byte(`"cwd"`)) {
+			continue
+		}
+		var v struct {
+			Cwd string `json:"cwd"`
+		}
+		if json.Unmarshal(line, &v) == nil && strings.TrimSpace(v.Cwd) != "" {
+			return v.Cwd
+		}
+	}
+	return ""
+}
+
 // sessionHistorySize: o tamanho do .jsonl da sessão do Claude (0 se não achar).
 var sessionHistorySize = func(sessionID string) int64 {
 	n, _ := sessionHistoryStat(sessionID)
@@ -411,7 +488,12 @@ func resumeOffers(specs []paneSpec, m map[int]int) []resumeOffer {
 		if !ok {
 			continue
 		}
-		out = append(out, resumeOffer{PaneID: nid, OldPane: s.PaneID, Title: s.Title, Cwd: s.Cwd, Agent: s.Resume.Agent, SessionID: s.Resume.SessionID, Ended: s.Resume.Ended})
+		sc := s.Resume.Cwd
+		if sc == "" {
+			sc = sessionStartCwd(s.Resume.SessionID)
+		}
+		out = append(out, resumeOffer{PaneID: nid, OldPane: s.PaneID, Title: s.Title, Cwd: s.Cwd, Agent: s.Resume.Agent, SessionID: s.Resume.SessionID, Ended: s.Resume.Ended,
+			SessionCwd: sc, Kind: s.Kind})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].PaneID < out[j].PaneID })
 	return out
@@ -472,6 +554,7 @@ func (h *hub) resumeIn(o resumeOffer, tmpl string) (err error) {
 	if err != nil {
 		return err
 	}
+	cmd = resumeCdPrefix(o.Kind, o.SessionCwd, o.Cwd) + cmd
 	if err := h.bridge.write(map[string]any{"op": "send", "pane_id": o.PaneID, "data": cmd}); err != nil {
 		return err
 	}

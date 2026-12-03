@@ -68,6 +68,16 @@ type ponteMsg struct {
 	To       string `json:"to"`
 	Text     string `json:"text"`
 	At       int64  `json:"at"` // unix ms
+	// Kind: "" = mensagem; "aviso" = aviso da ponte ao remetente (entregue,
+	// lida, venceu) de uma mensagem guardada (ponte_caixa.go).
+	Kind string `json:"kind,omitempty"`
+	// Ref: no aviso, o id da mensagem de que ele fala.
+	Ref int64 `json:"ref,omitempty"`
+	// State: na resposta do envio, "entregue" (o destino está na ponte) ou
+	// "guardada" (ausente: fica na caixa); no aviso, o estado novo.
+	State string `json:"state,omitempty"`
+	// ToSeen: na resposta "guardada", quando o destino foi visto pela última vez.
+	ToSeen int64 `json:"to_seen,omitempty"`
 }
 
 type ponteAgent struct {
@@ -90,8 +100,18 @@ type ponteAgent struct {
 	// (ponteRefreshNames). Um servidor antigo que volta com o nome velho não o
 	// desfaz.
 	sessName string
-	queue    []ponteMsg
-	wake     chan struct{}
+	// Tool: claude, codex, cursor, grok... ("" = servidor antigo, não disse)
+	Tool string `json:"tool,omitempty"`
+	// Online: está na ponte agora (false = ausente conhecido, recebe na caixa)
+	Online bool `json:"online"`
+	// Stored: mensagens guardadas na caixa, ainda não entregues
+	Stored int `json:"stored,omitempty"`
+	// transient: entrou pelo CLI (`ponte ler`, `ponte enviar`): só enquanto
+	// o comando roda; outro processo do mesmo agente não o substitui.
+	transient bool
+	// claudePID: o pid do Claude que abriu o servidor (conflito de sessão)
+	claudePID int
+	wake      chan struct{}
 	// maior id de mensagem entregue a este agente e maior já lida pelo modelo
 	// (ponte_aguardar avisa por /ack). Entregue > lida = há mensagem não lida:
 	// é o que o hook "ouvir sozinho" espera para acordar a sessão.
@@ -127,10 +147,23 @@ type ponteHub struct {
 	namesAt time.Time
 	// studioInbox: recebe as respostas a "Beth Studio" (pausa.go)
 	studioInbox func(fromID, fromName, text string) error
+
+	// Caixa de entrada persistente (ponte_caixa.go): todo agente que já entrou
+	// fica conhecido; a caixa guarda o que ainda não foi entregue, também para
+	// quem está fora da ponte.
+	known   map[string]*ponteKnown
+	box     map[string][]ponteBoxMsg
+	track   map[int64]*ponteTrack
+	ttl     time.Duration
+	purgeAt int64
+	store   *ponteStore // nil = sem arquivo (testes)
+	// logf: events.log (conflito de sessão); nil = nada
+	logf func(format string, args ...any)
 }
 
 func newPonteHub() *ponteHub {
-	return &ponteHub{agents: map[string]*ponteAgent{}, gone: map[string]ponteGone{}, now: time.Now}
+	return &ponteHub{agents: map[string]*ponteAgent{}, gone: map[string]ponteGone{}, now: time.Now,
+		known: map[string]*ponteKnown{}, box: map[string][]ponteBoxMsg{}, track: map[int64]*ponteTrack{}, ttl: ponteBoxTTL}
 }
 
 // ponteFixFolderName: o servidor Linux antigo montava o nome com o caminho
@@ -161,19 +194,30 @@ func normSide(s string) string {
 	return "windows"
 }
 
-// pruneLocked tira quem não dá sinal de vida há ponteStale.
+// pruneLocked tira da ponte quem não dá sinal de vida há ponteStale (ele
+// continua conhecido, como ausente) e limpa a caixa vencida.
 func (h *ponteHub) pruneLocked() {
-	cut := h.now().Add(-ponteStale).UnixMilli()
+	now := h.now()
+	cut := now.Add(-ponteStale).UnixMilli()
 	for id, a := range h.agents {
 		if a.Seen < cut {
+			h.rememberLocked(a)
 			delete(h.agents, id)
 		}
 	}
+	h.purgeLocked(now.UnixMilli(), false)
 }
 
+// nameTakenLocked: o nome é de outro agente, ligado ou ausente conhecido
+// (reserva de nome: ponte_caixa.go).
 func (h *ponteHub) nameTakenLocked(name, exceptID string) bool {
 	for _, a := range h.agents {
 		if a.ID != exceptID && strings.EqualFold(a.Name, name) {
+			return true
+		}
+	}
+	for id, k := range h.known {
+		if id != exceptID && h.agents[id] == nil && strings.EqualFold(k.Name, name) {
 			return true
 		}
 	}
@@ -191,6 +235,13 @@ type ponteJoin struct {
 	ID, Name, Side, Cwd string
 	PID                 int
 	Session             string // id atual da sessão do Claude ("" = não sabe)
+	// Tool: claude, codex, cursor, grok... Sem id e com Tool, a identidade é
+	// estável pela pasta, lado e nome (ag-...).
+	Tool string
+	// Transient: chamada do CLI (só enquanto o comando roda).
+	Transient bool
+	// ClaudePID: o pid do Claude que abriu o servidor (0 = não sabe).
+	ClaudePID int
 }
 
 // validSessionID: o mesmo filtro do id que vem do Claude.
@@ -201,7 +252,9 @@ func validSessionID(s string) bool {
 // join entra na ponte. Um servidor novo que diz atender a sessão S assume o
 // lugar de qualquer outro que atendia S (servidor órfão de um Claude que
 // morreu, ou o anterior a um --resume): herda a fila e, se for o caso, o nome;
-// o processo antigo não volta (errPonteSuperseded).
+// o processo antigo não volta (errPonteSuperseded). Exceção (conflito de
+// sessão): se o outro ainda está vivo e atende outra pasta ou ferramenta, o
+// novo fica com id e nome próprios.
 func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -212,12 +265,16 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 			delete(h.gone, gid)
 		}
 	}
+	side := normSide(r.Side)
+	tool := ponteCleanTool(r.Tool)
+	name := cleanAgentName(ponteFixFolderName(strings.TrimSpace(r.Name), side))
 	id, pid := r.ID, r.PID
+	if id == "" && tool != "" {
+		id, name = h.stableIDLocked(side, r.Cwd, tool, name)
+	}
 	if g, ok := h.gone[id]; ok && id != "" && pid != 0 && g.pid == pid {
 		return nil, errPonteSuperseded
 	}
-	side := normSide(r.Side)
-	name := cleanAgentName(ponteFixFolderName(strings.TrimSpace(r.Name), side))
 	if name == "" {
 		name = side
 	}
@@ -226,28 +283,71 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 		session = ""
 	}
 	a := h.agents[id]
+	conflict := false
+	if a != nil && a.PID != 0 && pid != 0 && a.PID != pid {
+		switch {
+		case r.Transient:
+			// o CLI do mesmo agente: não tira o lugar de quem já está ligado
+			a.Seen = now
+			h.rememberLocked(a)
+			return h.viewLocked(a), nil
+		case a.transient:
+			// o servidor MCP assume o lugar de uma chamada do CLI
+		case h.conflictLocked(a, r.Cwd, tool, r.ClaudePID, now):
+			conflict = true
+			old := id
+			id = h.conflictIDLocked(id, r.Cwd, pid, now)
+			a = h.agents[id]
+			h.logLocked("PONTE CONFLITO sessao=%s lado=%s: outro servidor vivo já atende este id em outra pasta ou ferramenta; o novo ficou com id e nome próprios", ponteShortID(old), side)
+		default:
+			// mesmo id, outro processo: o novo é o que vale (e fica com o nome
+			// que os outros já usam, se ele só trouxe o da pasta)
+			h.gone[id] = ponteGone{pid: a.PID, until: now + ponteGoneFor.Milliseconds()}
+			if ponteDefaultish(name, side) && a.Name != "" && !ponteDefaultish(a.Name, a.Side) {
+				name = a.Name
+			}
+		}
+	}
 	if id == "" || a == nil {
 		if id == "" {
 			id = randomToken()[:16]
 		}
-		a = &ponteAgent{ID: id, Since: now, wake: make(chan struct{}, 1)}
+		a = &ponteAgent{ID: id, Since: now, wake: make(chan struct{}, 1), transient: r.Transient}
+		if k := h.known[id]; k != nil {
+			// voltou (mesma sessão do Claude, ou mesmo agente do CLI/MCP)
+			a.Since = k.Since
+			for _, al := range k.Aliases {
+				a.addAliasLocked(al)
+			}
+			if k.Name != "" && (strings.HasPrefix(id, "ag-") || ponteDefaultish(name, side) || strings.EqualFold(name, k.Name) || conflict) {
+				name = k.Name
+			} else {
+				a.addAliasLocked(k.Name)
+			}
+		} else if !conflict && !strings.HasPrefix(id, "ag-") {
+			// sessão nova do mesmo agente: mesma pasta, ferramenta e nome de
+			// um ausente conhecido -> herda a caixa e os apelidos dele
+			if k := h.adoptableLocked(side, r.Cwd, tool, name); k != nil {
+				name = k.Name
+				for _, al := range k.Aliases {
+					a.addAliasLocked(al)
+				}
+				h.moveIDLocked(k.ID, id)
+			}
+		}
 		h.agents[id] = a
-	} else if a.PID != 0 && pid != 0 && a.PID != pid {
-		// mesmo id, outro processo: o novo é o que vale
-		h.gone[id] = ponteGone{pid: a.PID, until: now + ponteGoneFor.Milliseconds()}
+	} else if !r.Transient {
+		a.transient = false
 	}
-	if session != "" {
+	if session != "" && !conflict {
 		for oid, o := range h.agents {
 			if oid == id || !(o.Session == session || (o.Session == "" && oid == "cc-"+session)) {
 				continue
 			}
-			for _, m := range o.queue {
-				a.queue = append(a.queue, m)
-				if m.ID > a.lastSent {
-					a.lastSent = m.ID
-				}
+			if o.PID != pid && h.conflictLocked(o, r.Cwd, tool, r.ClaudePID, now) {
+				h.logLocked("PONTE CONFLITO sessao=%s lado=%s: dois servidores vivos dizem atender a mesma sessão em pastas diferentes; não fundi", ponteShortID("cc-"+session), side)
+				continue
 			}
-			sort.Slice(a.queue, func(i, j int) bool { return a.queue[i].ID < a.queue[j].ID })
 			if ponteDefaultish(name, side) && !ponteDefaultish(o.Name, o.Side) {
 				name = o.Name // o nome que os outros agentes já usam
 			}
@@ -261,12 +361,7 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 				h.gone[oid] = ponteGone{pid: o.PID, until: now + ponteGoneFor.Milliseconds()}
 			}
 			delete(h.agents, oid)
-		}
-		if len(a.queue) > 0 {
-			select {
-			case a.wake <- struct{}{}:
-			default:
-			}
+			h.moveIDLocked(oid, id)
 		}
 	}
 	// O Studio já leu o nome atual da sessão (um /rename): um servidor antigo
@@ -281,11 +376,34 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 	}
 	old := a.Name
 	a.Name, a.Side, a.Cwd, a.PID, a.Seen, a.Session = name, side, r.Cwd, pid, now, session
+	a.Online = true
+	if tool != "" {
+		a.Tool = tool
+	}
+	if r.ClaudePID > 0 {
+		a.claudePID = r.ClaudePID
+	}
 	a.addAliasLocked(old)
 	a.dropAliasLocked(name)
+	if top := h.boxTopLocked(id); top > a.lastSent {
+		a.lastSent = top
+	}
+	if len(h.box[id]) > 0 {
+		select {
+		case a.wake <- struct{}{}:
+		default:
+		}
+	}
+	h.rememberLocked(a)
+	return h.viewLocked(a), nil
+}
+
+// viewLocked: cópia para fora da trava, com a contagem da caixa.
+func (h *ponteHub) viewLocked(a *ponteAgent) *ponteAgent {
 	cp := *a
-	cp.queue, cp.wake = nil, nil
-	return &cp, nil
+	cp.wake = nil
+	cp.Stored = h.boxStoredLocked(a.ID)
+	return &cp
 }
 
 // findForSessionLocked: o agente que atende a sessão do hook ("cc-<sessão>"):
@@ -305,24 +423,42 @@ func (h *ponteHub) findForSessionLocked(id string) *ponteAgent {
 	return h.agents[id]
 }
 
-func (h *ponteHub) bye(id string) {
+func (h *ponteHub) bye(id string) { h.byeAs(id, 0) }
+
+// byeAs: sai da ponte (continua conhecido). pid != 0: só se for o processo
+// que está ligado (uma chamada do CLI não derruba o servidor MCP do agente).
+func (h *ponteHub) byeAs(id string, pid int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	a := h.agents[id]
+	if a == nil || (pid != 0 && a.PID != 0 && a.PID != pid) {
+		return
+	}
+	a.Seen = h.now().UnixMilli()
+	h.rememberLocked(a)
 	delete(h.agents, id)
 }
 
-// list: agentes vivos, por lado e nome.
+// list: os ligados e os ausentes conhecidos (com a contagem da caixa).
 func (h *ponteHub) list() []ponteAgent {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.pruneLocked()
-	out := make([]ponteAgent, 0, len(h.agents))
+	out := make([]ponteAgent, 0, len(h.agents)+len(h.known))
 	for _, a := range h.agents {
-		cp := *a
-		cp.queue, cp.wake = nil, nil
-		out = append(out, cp)
+		out = append(out, *h.viewLocked(a))
+	}
+	for id, k := range h.known {
+		if h.agents[id] == nil {
+			v := k.agent()
+			v.Stored = h.boxStoredLocked(id)
+			out = append(out, *v)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].Online != out[j].Online {
+			return out[i].Online
+		}
 		if out[i].Side != out[j].Side {
 			return out[i].Side < out[j].Side
 		}
@@ -368,7 +504,17 @@ func (h *ponteHub) resolveLocked(target, fromID string) []*ponteAgent {
 	var byID, exact, key, alias, side, nameIn, nameOut, folderEq, folderIn, folderOut []*ponteAgent
 	nameInLen, folderInLen := map[string]int{}, map[string]int{}
 	sid := strings.TrimPrefix(raw, "cc-")
+	// os ligados e os ausentes conhecidos (a caixa guarda para estes)
+	cands := make([]*ponteAgent, 0, len(h.agents)+len(h.known))
 	for _, a := range h.agents {
+		cands = append(cands, a)
+	}
+	for id, k := range h.known {
+		if h.agents[id] == nil {
+			cands = append(cands, k.agent())
+		}
+	}
+	for _, a := range cands {
 		if a.ID == fromID {
 			continue
 		}
@@ -383,8 +529,8 @@ func (h *ponteHub) resolveLocked(target, fromID string) []*ponteAgent {
 			key = append(key, a)
 		case a.aliasMatchLocked(raw, t):
 			alias = append(alias, a)
-		case (t == "wsl" || t == "wsl2" || t == "linux") && a.Side == "wsl",
-			(t == "windows" || t == "win") && a.Side == "windows":
+		case a.Online && ((t == "wsl" || t == "wsl2" || t == "linux") && a.Side == "wsl" ||
+			(t == "windows" || t == "win") && a.Side == "windows"):
 			side = append(side, a)
 		case len(n) >= 3 && len(t) > len(n) && strings.Contains(t, n): // o nome está dentro do que foi dito
 			nameIn = append(nameIn, a)
@@ -419,6 +565,16 @@ func (h *ponteHub) resolveLocked(target, fromID string) []*ponteAgent {
 	}
 	for _, l := range [][]*ponteAgent{byID, exact, key, alias, side, longest(nameIn, nameInLen), nameOut, folderEq, longest(folderIn, folderInLen), folderOut} {
 		if len(l) > 0 {
+			// no mesmo grupo, um ligado vale mais que um ausente
+			var on []*ponteAgent
+			for _, a := range l {
+				if a.Online {
+					on = append(on, a)
+				}
+			}
+			if len(on) > 0 {
+				l = on
+			}
 			sort.Slice(l, func(i, j int) bool { return l[i].Name < l[j].Name })
 			return l
 		}
@@ -434,20 +590,40 @@ type ponteSendErr struct {
 func (e *ponteSendErr) Error() string { return e.msg }
 
 func (h *ponteHub) send(fromID, target, text string) (ponteMsg, error) {
+	return h.sendAs(fromID, 0, target, text)
+}
+
+// sendAs: pid = o processo que manda (0 = servidor antigo, não diz). Uma
+// sessão do Claude (cc-) só manda pelo processo que está na ponte com ela: um
+// servidor que herdou o id de outra sessão não fala em nome dela (o cliente
+// entra de novo e recebe a identidade própria).
+func (h *ponteHub) sendAs(fromID string, pid int, target, text string) (ponteMsg, error) {
+	if pid != 0 && strings.HasPrefix(fromID, "cc-") {
+		h.mu.Lock()
+		a := h.agents[fromID]
+		bad := a != nil && a.PID != 0 && a.PID != pid
+		h.mu.Unlock()
+		if bad {
+			return ponteMsg{}, errPonteUnknown
+		}
+	}
 	if strings.TrimSpace(text) == "" {
 		return ponteMsg{}, errors.New("mensagem vazia")
 	}
 	if len(text) > ponteMaxText {
 		return ponteMsg{}, fmt.Errorf("mensagem grande demais (%d caracteres; máx. %d): mande um caminho de arquivo", len(text), ponteMaxText)
 	}
-	if ponteIsStudioTarget(target) {
+	if what := ponteLooksSecret(text); what != "" {
+		return ponteMsg{}, &ponteSendErr{msg: "o texto parece ter um segredo (" + what + "). A ponte não leva senhas, tokens nem chaves: nada foi enviado. Mande o caminho do arquivo ou peça ao usuário."}
+	}
+	if ponteIsStudioTarget(target) && !h.agentNamed(target) {
 		return h.sendToStudio(fromID, text)
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.pruneLocked()
 	from := h.agents[fromID]
 	if from == nil {
+		h.mu.Unlock()
 		return ponteMsg{}, errPonteUnknown
 	}
 	from.Seen = h.now().UnixMilli()
@@ -459,35 +635,63 @@ func (h *ponteHub) send(fromID, target, text string) (ponteMsg, error) {
 				n = append(n, ponteLabel(a))
 			}
 		}
+		for id, k := range h.known {
+			if id != fromID && h.agents[id] == nil {
+				n = append(n, ponteLabel(k.agent())+" [fora da ponte]")
+			}
+		}
 		sort.Strings(n)
 		return n
 	}
 	switch {
 	case len(to) == 0:
 		o := others()
+		h.mu.Unlock()
 		if len(o) == 0 {
-			return ponteMsg{}, &ponteSendErr{msg: "ninguém mais está na ponte agora. Abra o Claude do outro lado (com a ponte registrada nele) e tente de novo."}
+			return ponteMsg{}, &ponteSendErr{msg: "ninguém mais está na ponte nem é conhecido dela. Abra o agente do outro lado (com a ponte registrada nele) e tente de novo."}
 		}
-		return ponteMsg{}, &ponteSendErr{msg: fmt.Sprintf("ninguém responde por %q. Na ponte agora:\n- %s\nRepita ponte_enviar com o nome de um deles (só o nome, sem o lado e a pasta).", target, strings.Join(o, "\n- ")), names: o}
+		return ponteMsg{}, &ponteSendErr{msg: fmt.Sprintf("ninguém responde por %q. Conhecidos da ponte:\n- %s\nRepita com o nome de um deles (só o nome, sem o lado e a pasta). Quem está fora da ponte recebe quando voltar.", target, strings.Join(o, "\n- ")), names: o}
 	case len(to) > 1:
 		var n []string
 		for _, a := range to {
-			n = append(n, ponteLabel(a))
+			l := ponteLabel(a)
+			if !a.Online {
+				l += " [fora da ponte]"
+			}
+			n = append(n, l)
 		}
+		h.mu.Unlock()
 		return ponteMsg{}, &ponteSendErr{msg: "mais de um agente responde por " + fmt.Sprintf("%q", target) + ":\n- " + strings.Join(n, "\n- ") +
 			"\nNada foi enviado. Se a pessoa já disse qual é, use esse nome exato; senão pergunte a ela qual.", names: n}
 	}
 	dst := to[0]
+	if err := h.roomLocked(dst.ID, dst.Name, len(text)); err != nil {
+		h.mu.Unlock()
+		return ponteMsg{}, err
+	}
 	h.seq++
 	m := ponteMsg{ID: h.seq, From: from.Name, FromSide: from.Side, To: dst.Name, Text: text, At: h.now().UnixMilli()}
-	dst.lastSent = m.ID
-	dst.queue = append(dst.queue, m)
-	if len(dst.queue) > ponteMaxQueue {
-		dst.queue = dst.queue[len(dst.queue)-ponteMaxQueue:]
+	live := h.agents[dst.ID]
+	if live != nil {
+		m.State = "entregue"
+		h.enqueueLocked(dst.ID, m, fromID, false)
+		h.dirtyLocked()
+		h.mu.Unlock()
+		return m, nil
 	}
-	select {
-	case dst.wake <- struct{}{}:
-	default:
+	// ausente: fica na caixa, gravada antes de responder
+	m.State, m.ToSeen = "guardada", dst.Seen
+	h.enqueueLocked(dst.ID, m, fromID, true)
+	h.track[m.ID] = &ponteTrack{ID: m.ID, FromID: fromID, ToID: dst.ID, ToName: dst.Name, At: m.At, State: "guardada"}
+	snap := h.snapshotLocked()
+	h.mu.Unlock()
+	if err := h.saveSnapshot(snap); err != nil {
+		// não ficou no disco: desfaz e diz por quê (nunca "guardada" sem estar)
+		h.mu.Lock()
+		h.dropMsgLocked(dst.ID, m.ID)
+		delete(h.track, m.ID)
+		h.mu.Unlock()
+		return ponteMsg{}, fmt.Errorf("não consegui guardar a mensagem no disco (%v); nada foi enviado", err)
 	}
 	return m, nil
 }
@@ -507,6 +711,29 @@ const (
 func ponteIsStudioTarget(target string) bool {
 	k := normKey(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(target), "@")))
 	return k == normKey(ponteStudioName) || k == "studio"
+}
+
+// agentNamed: algum agente (ligado ou conhecido) tem exatamente esse nome? Um
+// agente chamado "BETH-STUDIO" não pode virar o próprio Studio pela busca
+// tolerante ("beth-studio" = "Beth Studio").
+func (h *ponteHub) agentNamed(target string) bool {
+	t := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(target), "@"))
+	if strings.EqualFold(t, ponteStudioName) {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, a := range h.agents {
+		if strings.EqualFold(a.Name, t) {
+			return true
+		}
+	}
+	for _, k := range h.known {
+		if strings.EqualFold(k.Name, t) {
+			return true
+		}
+	}
+	return false
 }
 
 // errPonteNoStudioAsk: resposta ao Studio sem pedido dele em andamento.
@@ -559,15 +786,8 @@ func (h *ponteHub) sendFromStudio(agentID, text string) (ponteMsg, error) {
 	}
 	h.seq++
 	m := ponteMsg{ID: h.seq, From: ponteStudioName, FromSide: ponteStudioSide, To: dst.Name, Text: text, At: h.now().UnixMilli()}
-	dst.lastSent = m.ID
-	dst.queue = append(dst.queue, m)
-	if len(dst.queue) > ponteMaxQueue {
-		dst.queue = dst.queue[len(dst.queue)-ponteMaxQueue:]
-	}
-	select {
-	case dst.wake <- struct{}{}:
-	default:
-	}
+	h.enqueueLocked(dst.ID, m, "", false)
+	h.dirtyLocked()
 	return m, nil
 }
 
@@ -583,9 +803,7 @@ func (h *ponteHub) findSession(sid string) (ponteAgent, bool) {
 	if a == nil {
 		return ponteAgent{}, false
 	}
-	cp := *a
-	cp.queue, cp.wake = nil, nil
-	return cp, true
+	return *h.viewLocked(a), true
 }
 
 // ack: o modelo leu as mensagens até o id `upto`.
@@ -595,6 +813,7 @@ func (h *ponteHub) ack(id string, upto int64) {
 	if a := h.agents[id]; a != nil && upto > a.lastRead {
 		a.lastRead = upto
 	}
+	h.readLocked(id, upto)
 }
 
 // unread: registered=false se o agente não está na ponte; n = mensagens
@@ -683,14 +902,15 @@ func (h *ponteHub) waitAs(ctx context.Context, id string, pid int, timeout time.
 			return nil, errPonteSuperseded
 		}
 		a.Seen = h.now().UnixMilli()
-		if len(a.queue) > 0 {
-			q := a.queue
-			a.queue = nil
+		if q := h.takeBoxLocked(id); len(q) > 0 {
 			h.mu.Unlock()
 			return q, nil
 		}
 		wake := a.wake
 		h.mu.Unlock()
+		if timeout <= 0 {
+			return []ponteMsg{}, nil
+		}
 		select {
 		case <-wake:
 		case <-deadline.C:
@@ -858,9 +1078,7 @@ func (h *ponteHub) refreshOne(id string) (ponteAgent, bool) {
 	if a == nil {
 		return ponteAgent{}, false
 	}
-	cp := *a
-	cp.queue, cp.wake = nil, nil
-	return cp, true
+	return *h.viewLocked(a), true
 }
 
 // runPonteNames: releitura de fundo dos nomes enquanto a ponte estiver ligada.
@@ -1190,6 +1408,11 @@ type ponteView struct {
 	ToolPath     string            `json:"tool_path"`
 	Distros      []string          `json:"distros"`
 	Commands     map[string]string `json:"commands"`
+	// outras ferramentas (ponte_tools.go): lista, configuração à mão e o
+	// trecho do AGENTS.md, por lado
+	Tools    []ponteToolInfo              `json:"tools"`
+	Manual   map[string]map[string]string `json:"manual"`
+	Snippets map[string]string            `json:"snippets"`
 }
 
 func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey string) {
@@ -1208,10 +1431,15 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 			distros = []string{}
 		}
 		wurl, werr := ponteWSLStatus()
+		manual := map[string]map[string]string{}
+		for _, t := range ponteOtherTools {
+			manual[t.ID] = map[string]string{"windows": ponteToolManual(t.ID, "windows", tool), "wsl": ponteToolManual(t.ID, "wsl", tool)}
+		}
 		writeJSON(w, http.StatusOK, ponteView{
 			WSLLinux: settings.ponte().WSLLinux, WSLLinuxPath: ponteLinuxPath(), WSLURL: wurl, WSLError: werr,
 			Enabled: settings.ponte().Enabled, Agents: ponte.list(), ToolPath: tool, Distros: distros,
 			Commands: map[string]string{"windows": win, "wsl": wsl, "windows_push": winPush, "wsl_push": wslPush},
+			Tools:    ponteOtherTools, Manual: manual, Snippets: map[string]string{"windows": ponteToolSnippet("windows", tool), "wsl": ponteToolSnippet("wsl", tool)},
 		})
 		return
 	case "/enable":
@@ -1257,12 +1485,20 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 			Target string `json:"target"`
 			Distro string `json:"distro"`
 			Action string `json:"action"`
+			Tool   string `json:"tool"` // codex | grok | cursor ("" = Claude Code)
 		}
 		if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
 			return
 		}
-		ok, out, err := ponteSetup(r.Context(), body.Target, body.Distro, body.Action)
+		var ok bool
+		var out string
+		var err error
+		if body.Tool != "" {
+			ok, out, err = ponteSetupTool(r.Context(), body.Tool, body.Target, body.Distro, body.Action)
+		} else {
+			ok, out, err = ponteSetup(r.Context(), body.Target, body.Distro, body.Action)
+		}
 		resp := map[string]any{"ok": ok, "output": out}
 		if err != nil {
 			resp["error"] = err.Error()
@@ -1291,6 +1527,10 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		Upto      int64  `json:"upto"`
 		AutoName  bool   `json:"auto_name"` // o nome veio da pasta, não de uma escolha
 		Session   string `json:"session"`   // id atual da sessão do Claude (registro do Claude)
+		Tool      string `json:"tool"`      // claude, codex, cursor, grok...
+		Transient bool   `json:"transient"` // chamada do CLI (ponte ler/enviar)
+		ClaudePID int    `json:"claude_pid"`
+		NoWait    bool   `json:"nowait"` // /wait: devolve na hora (ponte ler)
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, ponteMaxText*4+64<<10)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON inválido ou grande demais"})
@@ -1301,7 +1541,8 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		// O nome que o usuário conhece (o atual da sessão do Claude, inclusive
 		// depois de um /rename) o Studio relê no registro do Claude, também
 		// para servidores antigos que mandam o nome velho ou o da pasta.
-		a, err := ponte.join(ponteJoin{ID: req.ID, Name: req.Name, Side: normSide(req.Side), Cwd: req.Cwd, PID: req.PID, Session: req.Session})
+		a, err := ponte.join(ponteJoin{ID: req.ID, Name: req.Name, Side: normSide(req.Side), Cwd: req.Cwd, PID: req.PID, Session: req.Session,
+			Tool: req.Tool, Transient: req.Transient, ClaudePID: req.ClaudePID})
 		if err != nil {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
@@ -1316,7 +1557,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		// alguém pode ter sido renomeado agora (/rename): relê os nomes antes
 		// de achar o destino (no máximo a cada ponteNamesMinGap)
 		ponte.refreshNames(false)
-		m, err := ponte.send(req.ID, req.To, req.Text)
+		m, err := ponte.sendAs(req.ID, req.PID, req.To, req.Text)
 		if err != nil {
 			code := http.StatusBadRequest
 			if errors.Is(err, errPonteUnknown) {
@@ -1330,6 +1571,9 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		d := time.Duration(req.TimeoutMS) * time.Millisecond
 		if d <= 0 || d > ponteMaxWait {
 			d = ponteMaxWait
+		}
+		if req.NoWait {
+			d = 0
 		}
 		msgs, err := ponte.waitAs(r.Context(), req.ID, req.PID, d)
 		if errors.Is(err, errPonteSuperseded) {
@@ -1355,7 +1599,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		reg, n := ponte.notifyWait(r.Context(), req.ID, d)
 		writeJSON(w, http.StatusOK, map[string]any{"registered": reg, "unread": n})
 	case "/bye":
-		ponte.bye(req.ID)
+		ponte.byeAs(req.ID, req.PID)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	default:
 		http.NotFound(w, r)

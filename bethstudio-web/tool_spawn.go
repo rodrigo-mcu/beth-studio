@@ -42,6 +42,10 @@ func toolHelperMain(args []string) (code int, handled bool) {
 	if len(args) >= 1 && args[0] == ponteMCPFlag {
 		return ponteMCPMain(args[1:], os.Stdin, os.Stdout), true
 	}
+	// Ponte pelo terminal (ponte_cli.go): ponte entrar|quem|enviar|ler|esperar.
+	if len(args) >= 1 && args[0] == ponteCLIFlag {
+		return ponteCLIMain(args[1:], os.Stdin, os.Stdout, os.Stderr), true
+	}
 	// Hook "ouvir sozinho" (ponte_hook.go): acorda a sessão parada.
 	if len(args) >= 1 && args[0] == ponteHookFlag {
 		return ponteHookMain(args[1:], os.Stdin, os.Stderr), true

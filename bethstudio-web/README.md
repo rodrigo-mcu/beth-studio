@@ -135,6 +135,26 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   estado fica em `pausa-combinada.json` (gravação durável). Rotas
   `/api/pausa/*` só no PC. Desenho:
   `docs/superpowers/specs/2026-12-02-pausa-combinada-design.md`.
+- **Ponte de agentes: caixa de entrada e outras ferramentas**
+  (`ponte_caixa.go`, `ponte_cli.go`, `ponte_tools.go`). Toda mensagem passa
+  pela caixa do destino; quem está fora da ponte recebe quando voltar (até 7
+  dias; 100 por caixa; 8 MB no total). Tudo fica em
+  `%APPDATA%\bethstudio\ponte-caixa.json` (0600, gravação durável com `.bak`);
+  o texto sai do arquivo na entrega. O remetente de uma mensagem guardada
+  recebe avisos de entregue, lida ou venceu (remetente "Beth Studio", lado
+  `aviso`, não acordam a sessão). Codex, Grok e Cursor usam o mesmo servidor
+  MCP (`ponte-mcp --ferramenta codex|grok|cursor`) e um hook de início
+  (`ponte inicio`, só o nome e a contagem); qualquer agente usa o CLI
+  `bethstudio-tool.exe ponte entrar|quem|enviar|ler|esperar` (no WSL também
+  `bethstudio-ponte-linux-amd64 ponte ...`). Registro por clique em
+  Configurações > Ponte de agentes > Outros agentes, com cópia
+  `<arquivo>.beth-ponte.bak` e "Remover". Identidade: `cc-<sessão>` (Claude)
+  ou `ag-<hash de lado, pasta e nome>`; nome reservado para a pasta e a
+  ferramenta; dois servidores vivos com a mesma sessão em Claudes vivos
+  diferentes não se fundem (`PONTE CONFLITO` no `events.log`). Texto com cara
+  de segredo é recusado. `BETHSTUDIO_PONTE_PRAZO_S` encurta o prazo só em
+  teste. Desenho:
+  `docs/superpowers/specs/2026-12-02-ponte-caixa-de-entrada-design.md`.
 - **Microfone e IA de voz** ("Voz e IA"): grava, transcreve
   (Whisper-compatível) e opcionalmente corrige o texto com um LLM antes
   de colar no terminal (sem Enter — o usuário revisa e confirma), com

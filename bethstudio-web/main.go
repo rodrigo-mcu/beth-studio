@@ -183,6 +183,13 @@ func main() {
 	}
 	go web.(*server).runPhoneLink(ctx)
 	go web.(*server).runPhoneCloudflare(ctx)
+	// Caixa de entrada da ponte (ponte_caixa.go): lida antes do primeiro pedido.
+	ponte.ttl = ponteTTLFromEnv()
+	ponte.logf = func(format string, args ...any) { eventsLog.note("studio", format, args...) }
+	if err := ponte.openStore(filepath.Join(dataDir(), ponteStoreName), nil); err != nil {
+		eventsLog.note("studio", "PONTE caixa: %v", err)
+	}
+	go runPonteStore(ctx, ponte)
 	go web.(*server).runPonteWSL(ctx) // ponte dos agentes do WSL pela placa do WSL
 	go runPonteNames(ctx)             // nome atual das sessões (/rename) na ponte
 	go func() {
@@ -209,6 +216,7 @@ func main() {
 	startTempClean()
 	startStaleCopiesClean() // stale_copies.go: *.running / *.exe.old da instalação
 	defer ponteUnpublish()
+	defer func() { _ = ponte.flush() }()
 	fmt.Fprintln(os.Stdout, url)
 
 	if *noWindow {

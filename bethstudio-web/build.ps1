@@ -96,7 +96,7 @@ try {
     # do Windows por agente. Vai na mesma pasta do Studio.
     $env:CGO_ENABLED = '0'; $env:GOOS = 'linux'; $env:GOARCH = 'amd64'
     try {
-        Invoke-Checked 'go build (ponte linux)' { go build -p $goP -trimpath -tags ponteshim -ldflags "-s -w" -o bethstudio-ponte-linux-amd64 ponte_mcp.go ponte_linux_shim.go }
+        Invoke-Checked 'go build (ponte linux)' { go build -p $goP -trimpath -tags ponteshim -ldflags "-s -w" -o bethstudio-ponte-linux-amd64 ponte_mcp.go ponte_cli.go ponte_linux_shim.go }
     } finally {
         Remove-Item Env:\CGO_ENABLED, Env:\GOOS, Env:\GOARCH -ErrorAction SilentlyContinue
     }

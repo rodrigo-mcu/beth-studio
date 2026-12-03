@@ -429,3 +429,47 @@ Pendências e como continuar: `docs/checkpoints/2026-12-01-pendencias.md`.
   com a pasta de usuário de teste, por cerca de 4 min, até o fim do teste
   (encerrados pela árvore do host de teste). O teste passou a usar o comando
   de retomar configurável apontando para o agente falso.
+
+## 2026-12-03 — Ponte: caixa de entrada, outros agentes e nome estável
+
+- Pedido do Rodrigo (02/12): a ponte recusava mensagem a quem não estava
+  esperando ("ninguém responde por X") e agentes que entram e saem (Grok,
+  Cursor, Codex) perdiam tudo. Desenho em
+  `docs/superpowers/specs/2026-12-02-ponte-caixa-de-entrada-design.md`;
+  código em `ponte_caixa.go`, `ponte_cli.go`, `ponte_tools.go`, `ponte.go`,
+  `ponte_mcp.go` e `PonteSection.tsx`.
+- Caixa persistente por agente (7 dias, `ponte-caixa.json`), avisos de
+  entregue/lida/venceu ao remetente, ausentes na lista, CLI `ponte`, servidor
+  MCP com `--ferramenta`, registro por clique para Codex, Grok e Cursor.
+- Pesquisa da documentação oficial (02/12, só leitura): Codex lê
+  `~/.codex/config.toml` (`[mcp_servers.x]`) e tem hooks com `SessionStart`
+  (`~/.codex/hooks.json`, texto da saída entra no contexto, hook novo precisa
+  ser marcado como confiável); o Grok CLI oficial (Grok Build, `grok`) lê
+  `~/.grok/config.toml` e hooks em `~/.grok/hooks/*.json` (saída do
+  SessionStart provavelmente ignorada); a página do Cursor CLI agora diz
+  "Cursor is now Grok Build" e as páginas de docs redirecionam para o Grok
+  Build, que documenta `~/.cursor/mcp.json` e `~/.cursor/hooks.json`
+  (`sessionStart` com `additional_context`). Nada disso foi testado com as
+  ferramentas reais.
+- Item 3 (a sessão do app aparecia como BETH-STUDIO): além da 0218, a ponte
+  agora não funde dois servidores vivos que alegam a mesma sessão com Claudes
+  vivos diferentes; o segundo fica com id e nome próprios e o conflito vai ao
+  `events.log`. O teste de ponta a ponta achou mais um furo: o segundo
+  servidor, antes de terminar de entrar, mandava mensagem com o id herdado,
+  em nome do primeiro. Agora o servidor entra na ponte antes da primeira
+  ferramenta e o Studio recusa envio de uma sessão do Claude vindo de outro
+  processo.
+- Achado nos testes: um agente chamado "BETH-STUDIO" era tomado pela busca
+  tolerante como o próprio Studio ("Beth Studio"), e as mensagens a ele iam
+  para a caixa da pausa combinada. Nome exato de agente agora vale antes.
+- Retomar sessões: o comando entra antes na pasta onde a sessão começou
+  (registro do hook, ou o `cwd` do `.jsonl`), porque `claude --resume` procura
+  a conversa pela pasta do projeto.
+- Teste isolado de ponta a ponta (host e Studio isolados, `BETHSTUDIO_HOST_ID=cx7`,
+  PATH só com o System32, agentes falsos: um "Claude" pelo MCP, Grok e Cursor
+  pelo CLI, Codex pelo MCP com `--ferramenta codex`): 36 de 36 verificações,
+  0 processos sobrando. Envio a 3 ausentes guardado e no disco, Studio
+  reiniciado no meio com a caixa intacta (o servidor MCP do Claude voltou em
+  1,5 s), cada um lê e responde, Claude recebe as 3 respostas e os 3 avisos
+  de lida, conflito de identidade, prazo vencido com aviso, logs sem texto.
+

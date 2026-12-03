@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 	"unsafe"
@@ -174,4 +175,40 @@ func windowsParentPID(pid int) int {
 		}
 	}
 	return 0
+}
+
+// ponteClaudeProcAlive: o Claude (pid) ainda existe? No Windows pelo
+// processo; no WSL pelo /proc da distro (só quando a pasta diz qual é).
+// known=false quando não dá para saber.
+func ponteClaudeProcAlive(side, cwd string, pid int) (alive, known bool) {
+	if pid <= 0 {
+		return false, false
+	}
+	if side != "wsl" {
+		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+		if err != nil {
+			if err == windows.ERROR_INVALID_PARAMETER {
+				return false, true // não existe
+			}
+			return false, false
+		}
+		defer windows.CloseHandle(h)
+		var code uint32
+		if windows.GetExitCodeProcess(h, &code) != nil {
+			return false, false
+		}
+		return code == 259, true // STILL_ACTIVE
+	}
+	root := ponteWSLRoot(cwd)
+	if root == "" {
+		return false, false
+	}
+	if _, err := os.Stat(root + `\proc\1`); err != nil {
+		return false, false
+	}
+	_, err := os.Stat(root + `\proc\` + strconv.Itoa(pid))
+	if err == nil {
+		return true, true
+	}
+	return false, os.IsNotExist(err)
 }

@@ -36,6 +36,10 @@ type ponteMsg struct {
 	To       string `json:"to"`
 	Text     string `json:"text"`
 	At       int64  `json:"at"`
+	Kind     string `json:"kind,omitempty"`
+	Ref      int64  `json:"ref,omitempty"`
+	State    string `json:"state,omitempty"`
+	ToSeen   int64  `json:"to_seen,omitempty"`
 }
 
 type ponteAgent struct {
@@ -48,6 +52,9 @@ type ponteAgent struct {
 	Seen  int64  `json:"seen"`
 	// nomes que o agente já teve (antes de um /rename)
 	Aliases []string `json:"aliases,omitempty"`
+	Tool    string   `json:"tool,omitempty"`
+	Online  bool     `json:"online"`
+	Stored  int      `json:"stored,omitempty"`
 }
 
 type ponteDiscovery struct {
@@ -100,6 +107,9 @@ func claudeSessionName(dirs []string, sid string, pid int) string { return "" }
 
 func main() {
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == ponteCLIFlag {
+		os.Exit(ponteCLIMain(args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if len(args) > 0 && args[0] == ponteMCPFlag {
 		args = args[1:]
 	}

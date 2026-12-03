@@ -4,6 +4,18 @@ Retrato do que ficou em aberto depois do Studio remoto, do navegador de
 pastas, do "Novo arquivo" e da edição em lote no banco. Ordem: do que mais
 ajuda no dia a dia para o menos urgente. Tamanho estimado: P / M / G.
 
+## Ponte de agentes (2026-12-03)
+
+- Conferir com as ferramentas reais (não testado aqui): Codex (`/hooks` para
+  confiar no hook; se o texto do `ponte inicio` entra no contexto), Grok
+  Build (se a saída do SessionStart chega ao modelo; senão vale o trecho do
+  `AGENTS.md`), Cursor (se o CLI antigo ainda existe e lê `~/.cursor/hooks.json`). P
+- Outras ferramentas no WSL usam o `.exe` pelo interop; usar o servidor Linux
+  (`bethstudio-ponte-linux-amd64`) quando "Agentes do WSL pelo Linux" estiver
+  ligado. P
+- Acordar sozinho uma sessão parada do Codex, Grok ou Cursor (não há
+  equivalente ao `asyncRewake` do Claude). M
+
 ## Banco de dados
 
 1. **Aplicar no resultado de consulta do editor SQL** (M). A visão de
