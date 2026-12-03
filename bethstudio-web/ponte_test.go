@@ -244,7 +244,7 @@ func TestPonteMCPEndToEnd(t *testing.T) {
 	}
 
 	r := win.call(t, "ponte_enviar", map[string]any{"para": "wsl", "mensagem": "qual a versão do kernel?"})
-	if !strings.Contains(r, "Entregue a wsl-b") {
+	if !strings.Contains(r, "Enviada a wsl-b") {
 		t.Fatalf("enviar: %s", r)
 	}
 	// do lado WSL: o canal empurra e o aguardar devolve
@@ -257,11 +257,15 @@ func TestPonteMCPEndToEnd(t *testing.T) {
 		t.Fatalf("aguardar: %s", got)
 	}
 	// resposta volta para o Windows
-	if r := wsl.call(t, "ponte_enviar", map[string]any{"para": "win-a", "mensagem": "6.6"}); !strings.Contains(r, "Entregue") {
+	if r := wsl.call(t, "ponte_enviar", map[string]any{"para": "win-a", "mensagem": "6.6"}); !strings.Contains(r, "Enviada a win-a") {
 		t.Fatalf("resposta: %s", r)
 	}
 	if got := win.call(t, "ponte_aguardar", map[string]any{"segundos": 2}); !strings.Contains(got, "6.6") {
 		t.Fatalf("windows recebeu: %s", got)
+	}
+	// ponte v2: o remetente vê que foi lida (o aguardar do Windows leu)
+	if got := wsl.call(t, "ponte_estado", map[string]any{}); !strings.Contains(got, "para win-a") || !strings.Contains(got, ": lida") {
+		t.Fatalf("estado: %s", got)
 	}
 	if got := win.call(t, "ponte_agentes", map[string]any{}); !strings.Contains(got, "wsl-b (wsl") || !strings.Contains(got, "← você") {
 		t.Fatalf("agentes: %s", got)
@@ -345,7 +349,7 @@ func (p *mcpProc) init(t *testing.T) {
 	p.send(t, map[string]any{"jsonrpc": "2.0", "id": p.next, "method": "tools/list"})
 	tl := p.recv(t)
 	tools, _ := tl["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 3 {
+	if len(tools) != 4 { // agentes, enviar, aguardar, estado (ponte v2)
 		t.Fatalf("tools/list: %+v", tl)
 	}
 }

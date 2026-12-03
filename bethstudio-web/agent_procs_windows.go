@@ -205,6 +205,7 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 	h.adminPanes = adminShellPanes(win, winByPID)
 	h.mu.Unlock()
 	h.publishPaneAgents(agents)
+	ponteNoteTerminals(win, linux) // diagnóstico da ponte (ponte_diag.go)
 	winPane := func(n apNode) (int, bool) {
 		if p := winByPID[n.PID]; p != nil && apUnix(p.Created) == n.Start {
 			return apPaneEnv(p)

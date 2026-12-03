@@ -78,6 +78,9 @@ type ponteMsg struct {
 	State string `json:"state,omitempty"`
 	// ToSeen: na resposta "guardada", quando o destino foi visto pela última vez.
 	ToSeen int64 `json:"to_seen,omitempty"`
+	// Dup: na resposta do envio, o mesmo uid já tinha sido enviado (reenvio
+	// idempotente: nada foi duplicado).
+	Dup bool `json:"dup,omitempty"`
 }
 
 type ponteAgent struct {
@@ -106,6 +109,13 @@ type ponteAgent struct {
 	Online bool `json:"online"`
 	// Stored: mensagens guardadas na caixa, ainda não entregues
 	Stored int `json:"stored,omitempty"`
+	// Ver: versão do protocolo do cliente (2 = confirma o recebimento; 0 =
+	// cliente antigo). Bin: o programa do cliente ("linux" = o nativo do WSL,
+	// "windows" = o bethstudio-tool.exe; no lado wsl, pelo interop).
+	Ver int    `json:"ver,omitempty"`
+	Bin string `json:"bin,omitempty"`
+	// ppid: o processo que abriu o servidor (Codex, Grok...): diagnóstico
+	ppid int
 	// transient: entrou pelo CLI (`ponte ler`, `ponte enviar`): só enquanto
 	// o comando roda; outro processo do mesmo agente não o substitui.
 	transient bool
@@ -155,6 +165,7 @@ type ponteHub struct {
 	box     map[string][]ponteBoxMsg
 	track   map[int64]*ponteTrack
 	ttl     time.Duration
+	late    time.Duration // aviso de atraso (0 = ponteLateAfter)
 	purgeAt int64
 	store   *ponteStore // nil = sem arquivo (testes)
 	// logf: events.log (conflito de sessão); nil = nada
@@ -242,6 +253,10 @@ type ponteJoin struct {
 	Transient bool
 	// ClaudePID: o pid do Claude que abriu o servidor (0 = não sabe).
 	ClaudePID int
+	// Ver, Bin, PPID: versão do protocolo, programa e pai do cliente (diagnóstico).
+	Ver  int
+	Bin  string
+	PPID int
 }
 
 // validSessionID: o mesmo filtro do id que vem do Claude.
@@ -313,6 +328,9 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 			id = randomToken()[:16]
 		}
 		a = &ponteAgent{ID: id, Since: now, wake: make(chan struct{}, 1), transient: r.Transient}
+		if k := h.known[id]; k != nil && !r.Transient && k.Seen > 0 && now-k.Seen < ponteReconnectWindow.Milliseconds() {
+			h.logLocked("PONTE RECONEXAO agente=%s lado=%s fora=%ds guardadas=%d", ponteShortID(id), side, (now-k.Seen)/1000, h.boxStoredLocked(id))
+		}
 		if k := h.known[id]; k != nil {
 			// voltou (mesma sessão do Claude, ou mesmo agente do CLI/MCP)
 			a.Since = k.Since
@@ -375,6 +393,7 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 		n++
 	}
 	old := a.Name
+	prevPID := a.PID
 	a.Name, a.Side, a.Cwd, a.PID, a.Seen, a.Session = name, side, r.Cwd, pid, now, session
 	a.Online = true
 	if tool != "" {
@@ -382,6 +401,22 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 	}
 	if r.ClaudePID > 0 {
 		a.claudePID = r.ClaudePID
+	}
+	if !r.Transient {
+		if r.Ver > 0 || r.Bin != "" {
+			a.Ver, a.Bin = r.Ver, r.Bin
+		}
+		if r.PPID > 0 {
+			a.ppid = r.PPID
+		}
+		// processo novo do agente: o que foi entregue ao velho e não foi lido
+		// é entregue de novo (protocolo 2)
+		h.redeliverLocked(id, pid)
+		if prevPID != pid {
+			// processo novo: o hook só acorda pelo que ainda não foi entregue
+			// (o entregue ao processo velho volta como "(reenvio)", quieto)
+			a.lastSent = h.boxTopLocked(id)
+		}
 	}
 	a.addAliasLocked(old)
 	a.dropAliasLocked(name)
@@ -598,6 +633,40 @@ func (h *ponteHub) send(fromID, target, text string) (ponteMsg, error) {
 // servidor que herdou o id de outra sessão não fala em nome dela (o cliente
 // entra de novo e recebe a identidade própria).
 func (h *ponteHub) sendAs(fromID string, pid int, target, text string) (ponteMsg, error) {
+	return h.sendUID(fromID, pid, target, text, "")
+}
+
+// ponteValidUID: o id que o cliente sorteia para cada mensagem (reenvio
+// idempotente): letras, números, - e _, até 64.
+func ponteValidUID(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// sendUID: sendAs com o uid do cliente. O mesmo (remetente, uid) devolve a
+// mensagem já aceita, sem duplicar (a resposta do primeiro envio se perdeu e o
+// cliente repetiu).
+func (h *ponteHub) sendUID(fromID string, pid int, target, text, uid string) (ponteMsg, error) {
+	m, err := h.sendUIDInner(fromID, pid, target, text, uid)
+	if err != nil && !errors.Is(err, errPonteUnknown) {
+		// só o começo do motivo, nunca o texto da mensagem
+		why := err.Error()
+		if i := strings.IndexAny(why, ".:\n"); i > 0 {
+			why = why[:i]
+		}
+		h.logNow("PONTE ENVIO-RECUSADO de=%s motivo=%q", ponteShortID(fromID), why)
+	}
+	return m, err
+}
+
+func (h *ponteHub) sendUIDInner(fromID string, pid int, target, text, uid string) (ponteMsg, error) {
 	if pid != 0 && strings.HasPrefix(fromID, "cc-") {
 		h.mu.Lock()
 		a := h.agents[fromID]
@@ -606,6 +675,33 @@ func (h *ponteHub) sendAs(fromID string, pid int, target, text string) (ponteMsg
 		if bad {
 			return ponteMsg{}, errPonteUnknown
 		}
+	}
+	if !ponteValidUID(uid) {
+		uid = ""
+	}
+	if uid != "" {
+		h.mu.Lock()
+		// o mesmo uid ainda gravando (outro pedido): espera o resultado dele,
+		// para não responder "já chegou" de uma mensagem que pode ser desfeita
+		for w := 0; w < 100; w++ {
+			t := h.trackByUIDLocked(fromID, uid)
+			if t == nil || !t.pending {
+				break
+			}
+			h.mu.Unlock()
+			time.Sleep(50 * time.Millisecond)
+			h.mu.Lock()
+		}
+		if t := h.trackByUIDLocked(fromID, uid); t != nil && !t.pending {
+			m := ponteMsg{ID: t.ID, To: t.ToName, At: t.At, State: t.State, Dup: true}
+			if from := h.agents[fromID]; from != nil {
+				m.From, m.FromSide = from.Name, from.Side
+				from.Seen = h.now().UnixMilli()
+			}
+			h.mu.Unlock()
+			return m, nil
+		}
+		h.mu.Unlock()
 	}
 	if strings.TrimSpace(text) == "" {
 		return ponteMsg{}, errors.New("mensagem vazia")
@@ -672,26 +768,37 @@ func (h *ponteHub) sendAs(fromID string, pid int, target, text string) (ponteMsg
 	h.seq++
 	m := ponteMsg{ID: h.seq, From: from.Name, FromSide: from.Side, To: dst.Name, Text: text, At: h.now().UnixMilli()}
 	live := h.agents[dst.ID]
+	// Toda mensagem entre agentes tem recibo (estado para o remetente e aviso
+	// de atraso). A quem está ligado: "enviada", sem avisos de entregue/lida.
+	t := &ponteTrack{ID: m.ID, FromID: fromID, ToID: dst.ID, ToName: dst.Name, At: m.At, UID: uid}
 	if live != nil {
-		m.State = "entregue"
-		h.enqueueLocked(dst.ID, m, fromID, false)
-		h.dirtyLocked()
-		h.mu.Unlock()
-		return m, nil
+		m.State, t.State, t.Quiet = "enviada", "enviada", true
+	} else {
+		m.State, m.ToSeen, t.State = "guardada", dst.Seen, "guardada"
 	}
-	// ausente: fica na caixa, gravada antes de responder
-	m.State, m.ToSeen = "guardada", dst.Seen
+	// pendente até gravar: não é oferecida ao destino nem confirma um reenvio
+	t.pending = true
+	h.track[m.ID] = t
 	h.enqueueLocked(dst.ID, m, fromID, true)
-	h.track[m.ID] = &ponteTrack{ID: m.ID, FromID: fromID, ToID: dst.ID, ToName: dst.Name, At: m.At, State: "guardada"}
+	// gravada antes de responder: o Studio pode fechar logo depois (a cópia é
+	// tirada sob a trava; o JSON e o disco ficam fora dela)
 	snap := h.snapshotLocked()
 	h.mu.Unlock()
-	if err := h.saveSnapshot(snap); err != nil {
+	err := h.saveSnapshot(snap)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err != nil {
 		// não ficou no disco: desfaz e diz por quê (nunca "guardada" sem estar)
-		h.mu.Lock()
 		h.dropMsgLocked(dst.ID, m.ID)
 		delete(h.track, m.ID)
-		h.mu.Unlock()
 		return ponteMsg{}, fmt.Errorf("não consegui guardar a mensagem no disco (%v); nada foi enviado", err)
+	}
+	t.pending = false
+	if a := h.agents[dst.ID]; a != nil { // agora pode ser oferecida
+		select {
+		case a.wake <- struct{}{}:
+		default:
+		}
 	}
 	return m, nil
 }
@@ -884,6 +991,17 @@ func (h *ponteHub) wait(ctx context.Context, id string, timeout time.Duration) (
 // waitAs: pid = o processo que pede (0 = servidor antigo, não diz). Um
 // processo substituído por outro da mesma sessão não recebe mais nada.
 func (h *ponteHub) waitAs(ctx context.Context, id string, pid int, timeout time.Duration) ([]ponteMsg, error) {
+	return h.waitProto(ctx, id, pid, timeout, false, nil)
+}
+
+// waitV2: o /wait do protocolo 2. got = os ids que o cliente recebeu desde o
+// último /wait (viram "entregue"); a caixa só esvazia na leitura (/ack), e o
+// que foi devolvido e não confirmado volta no próximo /wait.
+func (h *ponteHub) waitV2(ctx context.Context, id string, pid int, timeout time.Duration, got []int64) ([]ponteMsg, error) {
+	return h.waitProto(ctx, id, pid, timeout, true, got)
+}
+
+func (h *ponteHub) waitProto(ctx context.Context, id string, pid int, timeout time.Duration, v2 bool, got []int64) ([]ponteMsg, error) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	for {
@@ -902,7 +1020,17 @@ func (h *ponteHub) waitAs(ctx context.Context, id string, pid int, timeout time.
 			return nil, errPonteSuperseded
 		}
 		a.Seen = h.now().UnixMilli()
-		if q := h.takeBoxLocked(id); len(q) > 0 {
+		var q []ponteMsg
+		if v2 {
+			if len(got) > 0 {
+				h.confirmLocked(id, pid, got)
+				got = nil
+			}
+			q = h.offerLocked(id, pid)
+		} else {
+			q = h.takeBoxLocked(id)
+		}
+		if len(q) > 0 {
 			h.mu.Unlock()
 			return q, nil
 		}
@@ -1140,6 +1268,8 @@ func ponteSync(enabled bool) {
 		}
 		// o registro do WSL (modo servidor Linux) roda este arquivo: ver ponteLinuxLauncher
 		_, _ = ponteWriteLauncher(ponteAddr.dir)
+		// ponte v2: o instalador do programa Linux (o comando "à mão" usa este arquivo)
+		_, _ = ponteWriteInstaller(ponteAddr.dir)
 		return
 	}
 	ponteRemoveOwnLocked(p)
@@ -1257,8 +1387,10 @@ func ponteCommands(tool string) (win, wsl, wslPush, winPush string) {
 	// (--resume, /clear) e percebe quando o Claude morreu.
 	wsl = "claude mcp add --scope user " + ponteServerName + " -e WSLENV=CLAUDE_CODE_SESSION_ID:CLAUDE_CODE_MESSAGING_SOCKET -- " + shSingleQuote(windowsPathToWSLMount(tool)) + " ponte-mcp --lado wsl"
 	// Servidor Linux pela placa do WSL: sem processo do Windows por agente.
+	// Ponte v2: o programa instalado em ~/.local/bin, chamado direto
+	// (ponte_wsl_native.go).
 	if lin := ponteLinuxPath(); lin != "" && settings.ponte().WSLLinux {
-		wsl = ponteWSLLinuxCommand(windowsPathToWSLMount(dataDir()), windowsPathToWSLMount(lin))
+		wsl = ponteWSLManualCommand(windowsPathToWSLMount(dataDir()), windowsPathToWSLMount(lin))
 	}
 	winPush = "claude --dangerously-load-development-channels server:" + ponteServerName
 	wslPush = winPush
@@ -1318,10 +1450,21 @@ func ponteSetupHook(ctx context.Context, target, distro, action string) (bool, s
 		return false, "", err
 	}
 	op := strings.TrimPrefix(action, "hook-")
-	on, msg, err := ponteHookApply(path, op, ponteHookCommand(tool, target == "wsl"))
+	command := ponteHookCommand(tool, target == "wsl")
+	installed := ""
+	if target == "wsl" && op == "add" && ponteNativeWSL() {
+		// ponte v2: o hook chama o programa Linux direto (sem o .exe pelo interop)
+		bin, out, ierr := ponteWSLInstallNative(ctx, distro)
+		if ierr != nil {
+			return false, out, ierr
+		}
+		command, installed = shSingleQuote(bin)+" "+ponteHookMarker, out
+	}
+	on, msg, err := ponteHookApply(path, op, command)
 	if err != nil {
 		return false, "", err
 	}
+	msg = ponteJoinOut(msg, installed)
 	if op == "check" {
 		if on {
 			msg = "Ligado neste lado."
@@ -1373,17 +1516,21 @@ func ponteSetup(ctx context.Context, target, distro, action string) (bool, strin
 		if !safeDistroName(distro) {
 			return false, "", errors.New("distro do WSL inválida")
 		}
-		var script string
+		var script, installed string
 		switch action {
 		case "check":
 			script = "command -v claude >/dev/null || { echo 'Claude Code não encontrado neste WSL'; exit 3; }; claude mcp get " + ponteServerName
 		case "remove":
 			script = "claude mcp remove --scope user " + ponteServerName
 		case "add":
-			if settings.ponte().WSLLinux && ponteLinuxPath() != "" {
-				if _, err := ponteWriteLauncher(dataDir()); err != nil {
-					return false, "", fmt.Errorf("não consegui gravar o lançador da ponte: %w", err)
+			if ponteNativeWSL() {
+				// ponte v2: instala o programa Linux em ~/.local/bin e registra
+				// esse caminho direto (migra o registro antigo, .exe ou lançador)
+				bin, out, err := ponteWSLInstallNative(ctx, distro)
+				if err != nil {
+					return false, out, err
 				}
+				wsl, installed = ponteWSLClaudeAdd(bin), out
 			}
 			if err := ponteArgsLiteral(wsl); err != nil {
 				return false, "", err
@@ -1401,7 +1548,7 @@ func ponteSetup(ctx context.Context, target, distro, action string) (bool, strin
 		if action == "add" && err == nil {
 			ponteRegClear("wsl", distro)
 		}
-		return err == nil && action != "remove", ponteCleanBashNoise(out), func() error {
+		return err == nil && action != "remove", ponteJoinOut(ponteCleanBashNoise(out), installed), func() error {
 			if action == "check" {
 				return nil
 			}
@@ -1507,6 +1654,17 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		ok, msg := ponteWSLAction(r.Context(), body.Action, body.Distro)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "message": msg})
 		return
+	case "/diagnostico":
+		// "Ponte: N de M agentes conectados" e o porquê de cada um fora
+		// (ponte_diag.go). full=1: confere os registros agora.
+		// Pela porta do WSL: nunca confere (full ignorado, nada de wsl.exe).
+		fromWSL := ponteFromWSL(r.Context())
+		full := r.URL.Query().Get("full") == "1" && !fromWSL
+		if full && s.hub != nil && s.hub.readOnly {
+			full = false
+		}
+		writeJSON(w, http.StatusOK, ponteDiagNow(r.Context(), full, !fromWSL))
+		return
 	case "/registro":
 		// problemas achados no registro (ao abrir ou no último Verificar)
 		writeJSON(w, http.StatusOK, map[string]any{"enabled": settings.ponte().Enabled, "problems": ponteRegList()})
@@ -1578,6 +1736,12 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		Transient bool   `json:"transient"` // chamada do CLI (ponte ler/enviar)
 		ClaudePID int    `json:"claude_pid"`
 		NoWait    bool   `json:"nowait"` // /wait: devolve na hora (ponte ler)
+		// protocolo 2 (ponte v2): confirmação de recebimento e reenvio idempotente
+		V    int     `json:"v"`
+		Got  []int64 `json:"got"` // /wait: ids recebidos desde o último /wait
+		UID  string  `json:"uid"` // /send: id do cliente para a mensagem
+		Bin  string  `json:"bin"` // /register: linux | windows
+		PPID int     `json:"ppid"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, ponteMaxText*4+64<<10)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON inválido ou grande demais"})
@@ -1589,7 +1753,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		// depois de um /rename) o Studio relê no registro do Claude, também
 		// para servidores antigos que mandam o nome velho ou o da pasta.
 		a, err := ponte.join(ponteJoin{ID: req.ID, Name: req.Name, Side: normSide(req.Side), Cwd: req.Cwd, PID: req.PID, Session: req.Session,
-			Tool: req.Tool, Transient: req.Transient, ClaudePID: req.ClaudePID})
+			Tool: req.Tool, Transient: req.Transient, ClaudePID: req.ClaudePID, Ver: req.V, Bin: req.Bin, PPID: req.PPID})
 		if err != nil {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
@@ -1604,7 +1768,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		// alguém pode ter sido renomeado agora (/rename): relê os nomes antes
 		// de achar o destino (no máximo a cada ponteNamesMinGap)
 		ponte.refreshNames(false)
-		m, err := ponte.sendAs(req.ID, req.PID, req.To, req.Text)
+		m, err := ponte.sendUID(req.ID, req.PID, req.To, req.Text, req.UID)
 		if err != nil {
 			code := http.StatusBadRequest
 			if errors.Is(err, errPonteUnknown) {
@@ -1622,7 +1786,16 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		if req.NoWait {
 			d = 0
 		}
-		msgs, err := ponte.waitAs(r.Context(), req.ID, req.PID, d)
+		if len(req.Got) > 500 {
+			req.Got = req.Got[:500]
+		}
+		var msgs []ponteMsg
+		var err error
+		if req.V >= 2 {
+			msgs, err = ponte.waitV2(r.Context(), req.ID, req.PID, d, req.Got)
+		} else {
+			msgs, err = ponte.waitAs(r.Context(), req.ID, req.PID, d)
+		}
 		if errors.Is(err, errPonteSuperseded) {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
@@ -1635,6 +1808,9 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 	case "/ack":
 		ponte.ack(req.ID, req.Upto)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	case "/estado":
+		// as últimas mensagens deste agente e o estado de cada uma
+		writeJSON(w, http.StatusOK, map[string]any{"messages": ponte.estado(req.ID)})
 	case "/notify":
 		d := time.Duration(req.TimeoutMS) * time.Millisecond
 		if d < 0 {

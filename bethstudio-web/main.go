@@ -192,6 +192,7 @@ func main() {
 	go web.(*server).runPhoneCloudflare(ctx)
 	// Caixa de entrada da ponte (ponte_caixa.go): lida antes do primeiro pedido.
 	ponte.ttl = ponteTTLFromEnv()
+	ponte.late = ponteLateFromEnv()
 	ponte.logf = func(format string, args ...any) { eventsLog.note("studio", format, args...) }
 	if err := ponte.openStore(filepath.Join(dataDir(), ponteStoreName), nil); err != nil {
 		eventsLog.note("studio", "PONTE caixa: %v", err)

@@ -45,8 +45,9 @@ func TestPonteRegistrationsHaveNoDollar(t *testing.T) {
 		for _, c := range []string{win, wsl, wslPush, winPush} {
 			check("comando do Claude", c)
 		}
-		if linux && !strings.Contains(wsl, "bethstudio-ponte-launch.sh") {
-			t.Fatalf("modo Linux sem o lançador em arquivo: %s", wsl)
+		// ponte v2: instala o programa Linux e registra ~/.local/bin/bethstudio-ponte direto
+		if linux && (!strings.Contains(wsl, ponteInstallerName) || !strings.Contains(wsl, "-- ~/.local/bin/bethstudio-ponte ponte-mcp --lado wsl") || strings.Contains(wsl, "sh -c")) {
+			t.Fatalf("modo Linux sem o programa instalado: %s", wsl)
 		}
 	}
 	for _, ft := range ponteOtherTools {
@@ -150,28 +151,46 @@ func TestPonteSetupWSLAddRepairs(t *testing.T) {
 	t.Cleanup(func() { ponteToolPath, ponteLinuxPath, ponteRun = oldTool, oldLin, oldRun })
 	ponteToolPath = func() string { return `C:\Users\Public\BethStudio\bethstudio-tool.exe` }
 	ponteLinuxPath = func() string { return `C:\Users\Public\BethStudio\bethstudio-ponte-linux-amd64` }
-	var gotArgs []string
+	// ponte v2: primeiro o instalador do programa Linux (wsl.exe --exec sh
+	// <instalador> <programa> <pasta>), depois o `claude mcp add` com o caminho
+	// que ele devolveu
+	var calls [][]string
 	ponteRun = func(_ context.Context, name string, args ...string) (string, error) {
-		gotArgs = append([]string{name}, args...)
+		calls = append(calls, append([]string{name}, args...))
+		if len(calls) == 1 {
+			return "Programa da ponte instalado: /home/u/.local/bin/bethstudio-ponte\nBETHSTUDIO_PONTE_BIN=/home/u/.local/bin/bethstudio-ponte", nil
+		}
 		return "", nil
 	}
 	ponteRegSet("wsl", "Debian", "estragado")
-	if ok, _, err := ponteSetup(context.Background(), "wsl", "Debian", "add"); !ok || err != nil {
-		t.Fatalf("add: %v %v", ok, err)
+	ok, out, err := ponteSetup(context.Background(), "wsl", "Debian", "add")
+	if !ok || err != nil || !strings.Contains(out, "Programa da ponte instalado") || strings.Contains(out, "BETHSTUDIO_PONTE_BIN") {
+		t.Fatalf("add: %v %q %v", ok, out, err)
 	}
+	if len(calls) != 2 {
+		t.Fatalf("chamadas: %q", calls)
+	}
+	inst := calls[0]
+	wantInst := []string{"wsl.exe", "-d", "Debian", "--exec", "sh", windowsPathToWSLMount(dir) + "/" + ponteInstallerName,
+		"/mnt/c/Users/Public/BethStudio/bethstudio-ponte-linux-amd64", windowsPathToWSLMount(dir)}
+	if strings.Join(inst, "|") != strings.Join(wantInst, "|") {
+		t.Fatalf("instalador:\n%q\nesperado\n%q", inst, wantInst)
+	}
+	gotArgs := calls[1]
 	if len(gotArgs) != 7 || gotArgs[0] != "wsl.exe" || gotArgs[3] != "--exec" || gotArgs[4] != "bash" || gotArgs[5] != "-lic" {
 		t.Fatalf("chamada do wsl.exe: %q", gotArgs)
 	}
 	if len(ponteRegList()) != 0 {
 		t.Fatalf("o aviso não saiu depois do reparo: %+v", ponteRegList())
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, ponteLauncherName)); err != nil || string(b) != ponteLinuxLauncher {
-		t.Fatalf("lançador não gravado na pasta de dados: %v", err)
+	if b, err := os.ReadFile(filepath.Join(dir, ponteInstallerName)); err != nil || string(b) != ponteLinuxInstaller {
+		t.Fatalf("instalador não gravado na pasta de dados: %v", err)
 	}
 	script := gotArgs[6]
-	wantReg := []string{"mcp", "add", "--scope", "user", "beth-ponte", "-e", "BETHSTUDIO_PONTE_DIR=" + windowsPathToWSLMount(dir),
-		"--", "sh", windowsPathToWSLMount(dir) + "/bethstudio-ponte-launch.sh",
-		"/mnt/c/Users/Public/BethStudio/bethstudio-ponte-linux-amd64", "ponte-mcp", "--lado", "wsl"}
+	if strings.Contains(script, "BETHSTUDIO_PONTE_DIR") || strings.Contains(script, "bethstudio-tool") {
+		t.Fatalf("registro v2 com variável ou .exe: %s", script)
+	}
+	wantReg := []string{"mcp", "add", "--scope", "user", "beth-ponte", "--", "/home/u/.local/bin/bethstudio-ponte", "ponte-mcp", "--lado", "wsl"}
 	run := func(how string, wrap func(string) []string) {
 		t.Helper()
 		home := t.TempDir()

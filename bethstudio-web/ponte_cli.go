@@ -33,6 +33,8 @@ const ponteCLIHelp = `Ponte de agentes do Beth Studio pelo terminal.
   ponte enviar <para> --arquivo F  o texto vem do arquivo F ("-" = entrada padrão)
   ponte ler                        as mensagens que chegaram (não espera)
   ponte esperar [segundos]         espera chegar mensagem (padrão 120, máx. 600)
+  ponte estado                     se as suas últimas mensagens foram entregues e lidas
+  ponte diagnostico                o que impede a ponte de funcionar aqui, e como resolver
   ponte inicio [--formato cursor]  para o hook de início de sessão: só diz quantas há
 
 Opções: --nome X (o seu nome na ponte; fica reservado para esta pasta),
@@ -107,7 +109,7 @@ func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
 	if file == "" {
 		file = filepath.Join(ponteDataDir(), ponteFileName)
 	}
-	c := &ponteClient{file: file, http: &http.Client{Timeout: 60 * time.Second},
+	c := &ponteClient{file: file, http: &http.Client{Timeout: 60 * time.Second}, discover: ponteClientDiscover(file),
 		name: strings.TrimSpace(nome), side: side, cwd: cwd, toolName: ferramenta, transient: true,
 		notify: make(chan struct{}, 1), out: &ponteOut{w: io.Discard}}
 	// o comando para repetir (com o nome, para o agente não precisar lembrar)
@@ -121,6 +123,9 @@ func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
 
 	if cmd == "inicio" {
 		return ponteCLIInicio(c, formato, prog, out)
+	}
+	if cmd == "diagnostico" || cmd == "diagnóstico" || cmd == "diag" {
+		return ponteCLIDiag(c, out) // ponte_diag_cli.go
 	}
 	if err := c.loadDisc(); err != nil {
 		fmt.Fprintln(errOut, "ponte: "+err.Error())
@@ -184,12 +189,20 @@ func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
 			fmt.Fprintln(errOut, "ponte: mensagem vazia")
 			return 2
 		}
-		var m ponteMsg
-		if err := c.call(ctx, "/send", map[string]any{"id": me.ID, "to": to, "text": text, "pid": os.Getpid()}, &m); err != nil {
+		m, err := c.sendReliable(ctx, to, text)
+		if err != nil {
 			fmt.Fprintln(errOut, "Não enviei: "+err.Error())
 			return 1
 		}
-		fmt.Fprintln(out, ponteSentText(m, "Para ver a resposta: "+prog+" esperar"))
+		fmt.Fprintln(out, strings.ReplaceAll(ponteSentText(m, "Para ver a resposta: "+prog+" esperar"), "ponte_estado", prog+" estado"))
+		return 0
+	case "estado":
+		list, err := c.estado(ctx)
+		if err != nil {
+			fmt.Fprintln(errOut, "ponte: "+err.Error())
+			return 1
+		}
+		fmt.Fprintln(out, ponteEstadoText(list))
 		return 0
 	case "ler":
 		n, err := ponteCLIRead(ctx, c, 0, prog, out)
@@ -236,7 +249,8 @@ func ponteCLIRead(ctx context.Context, c *ponteClient, wait time.Duration, prog 
 	deadline := time.Now().Add(wait)
 	for {
 		left := time.Until(deadline)
-		body := map[string]any{"id": c.id, "pid": os.Getpid(), "nowait": left <= 0}
+		// protocolo 2: a mensagem só sai da caixa no /ack (depois de impressa)
+		body := map[string]any{"id": c.id, "pid": os.Getpid(), "nowait": left <= 0, "v": ponteProtoVersion}
 		if left > 0 {
 			step := left
 			if step > 20*time.Second {
