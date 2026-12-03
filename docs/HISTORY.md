@@ -473,3 +473,23 @@ Pendências e como continuar: `docs/checkpoints/2026-12-01-pendencias.md`.
   1,5 s), cada um lê e responde, Claude recebe as 3 respostas e os 3 avisos
   de lida, conflito de identidade, prazo vencido com aviso, logs sem texto.
 
+## 2026-12-03 — Conversa grande e Nova sessão com handoff
+
+- Medido no MOBI-WIN: o `.jsonl` da conversa tinha 1,4 GB com 54
+  compactações. O `/compact` do Claude Code resume o contexto, mas o arquivo
+  da sessão continua crescendo, e cada `claude --resume` lê o arquivo
+  inteiro. O indicador do terminal só olhava RAM (1 GB) e CPU ocioso.
+- `session_handoff.go`: o tamanho do `.jsonl` da sessão conhecida (stat a
+  cada 30 s, Windows e `\\wsl.localhost`) e a contagem de
+  `"subtype":"compact_boundary"` em fundo, só acima do limite, um arquivo por
+  vez, depois só o que cresceu. Limite em Configurações > Retomar sessões
+  (padrão 200 MB). "Nova sessão com handoff" (aviso e menu do terminal):
+  pede o HANDOFF, espera `● PRONTO` na tela (o próprio pedido termina em
+  "responda PRONTO." e pode quebrar a linha antes da palavra, por isso só
+  vale a linha de resposta), digita `/clear` e a primeira mensagem.
+- Teste isolado (host e Studio com `BETHSTUDIO_HOST_ID=hf1`, `--supervise`,
+  USERPROFILE de teste, um `claude.exe` FALSO que registra a sessão como o
+  Claude no Windows e responde `● PRONTO`, um `.jsonl` falso de 210 MB com 54
+  compactações e a palavra dentro de mensagens): 14 de 14 verificações, 0
+  processos sobrando. Achado: o PATH do shell do terminal não herda o do
+  teste; o roteiro digita o caminho completo do agente falso.

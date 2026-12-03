@@ -70,6 +70,7 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
   const [err, setErr] = useState<string | null>(null);
   const [procs, setProcs] = useState<AgentProcSettings | null>(null);
   const [minutes, setMinutes] = useState("30");
+  const [bigMB, setBigMB] = useState("200");
 
   useEffect(() => {
     conn
@@ -99,19 +100,26 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
       .then((v) => {
         setView(v);
         setCommand(v.settings.command);
+        setBigMB(String(v.settings.big_session_mb ?? 200));
         setDistro((d) => d || v.distros[0] || "");
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
   }, [conn]);
   useEffect(load, [load]);
 
-  const save = (mode: ResumeMode, cmd: string, wslAuto = view?.settings.wsl_auto ?? false) => {
+  const save = (mode: ResumeMode, cmd: string, wslAuto = view?.settings.wsl_auto ?? false, bigSessionMB = view?.settings.big_session_mb) => {
     setErr(null);
     conn
-      .api<{ settings: AgentResumeView["settings"] }>("/api/agent-resume/settings", { mode, command: cmd, wsl_auto: wslAuto })
+      .api<{ settings: AgentResumeView["settings"] }>("/api/agent-resume/settings", {
+        mode,
+        command: cmd,
+        wsl_auto: wslAuto,
+        big_session_mb: bigSessionMB,
+      })
       .then((r) => {
         setView((v) => (v ? { ...v, settings: r.settings } : v));
         setCommand(r.settings.command);
+        setBigMB(String(r.settings.big_session_mb ?? 200));
         onMessage("Salvo");
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
@@ -254,6 +262,32 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
         </SettingsGroup>
         <SettingsHint className="mt-2">
           <code className="font-mono">{"{id}"}</code> vira o id da sessão. Ex.: <code className="font-mono">claude --dangerously-skip-permissions --resume {"{id}"}</code>
+        </SettingsHint>
+      </div>
+      <div>
+        <SettingsSectionLabel>4. Conversa grande</SettingsSectionLabel>
+        <SettingsGroup>
+          <SettingsRow label="Avisar quando a conversa passar de" hint="Padrão: 200 MB">
+            <input
+              className="w-20 rounded border border-border bg-bg-term px-2 py-1 text-right font-mono text-[12px]"
+              inputMode="numeric"
+              aria-label="Limite da conversa em MB"
+              value={bigMB}
+              onChange={(e) => setBigMB(e.target.value.replace(/\D/g, ""))}
+              onBlur={() => {
+                const n = Number(bigMB);
+                if (n && n !== view.settings.big_session_mb) save(mode, view.settings.command, view.settings.wsl_auto ?? false, n);
+                else setBigMB(String(view.settings.big_session_mb ?? 200));
+              }}
+            />
+            <span className="text-text-3">MB</span>
+          </SettingsRow>
+        </SettingsGroup>
+        <SettingsHint className="mt-2">
+          O /compact do Claude resume o contexto, mas o arquivo da sessão continua crescendo, e cada{" "}
+          <code className="font-mono">claude --resume</code> lê o arquivo inteiro. Passado o limite, o indicador do terminal fica amarelo, com o
+          tamanho e o número de compactações, e oferece <b>Nova sessão com handoff</b>: o Claude grava onde parou num arquivo HANDOFF na pasta
+          do projeto, o Studio digita <code className="font-mono">/clear</code> e a sessão nova continua pelo arquivo.
         </SettingsHint>
       </div>
       {procs && (

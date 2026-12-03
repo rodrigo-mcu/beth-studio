@@ -227,6 +227,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		serveWorktreeDiff(w, r)
 	case "/api/pane/clear", "/api/pane/agent-restart", "/api/pane/usage":
 		s.servePaneClear(w, r)
+	case "/api/pane/agent-handoff":
+		s.serveAgentHandoff(w, r)
 	case "/api/pane/scrollback", "/api/pane/scrollback/save":
 		s.servePaneScrollback(w, r)
 	case "/api/pane/screenshot/save":

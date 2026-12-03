@@ -125,6 +125,15 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   SGR 97, branco brilhante, e sumia nos temas claros).
 - **Avisos de agente**: ponto/contador quando um painel espera resposta
   (sino, OSC 9 toast ou `claude_status`-like; patch 0175/0181).
+- **Conversa grande e Nova sessão com handoff** (`session_handoff.go`,
+  `HandoffDialog.tsx`): com a sessão do Claude conhecida, o indicador de CPU e
+  memória do terminal fica amarelo quando o `.jsonl` passa do limite de
+  Configurações > Retomar sessões (padrão 200 MB; `big_session_mb`), com o
+  tamanho e as compactações (contadas em fundo, só acima do limite). A ação
+  (aviso ou menu do terminal) usa `POST /api/pane/agent-handoff` com
+  `step` = `ask` (digita o pedido do HANDOFF), `check` (PRONTO na tela e o
+  arquivo), `continue` (`/clear` e "Leia ... e continue") ou `cancel`. Só por
+  clique; `events.log` sem conteúdo.
 - **Reiniciar com pausa combinada** (`pausa.go`, `pausa_wire.go`,
   `PausaDialog.tsx`): bandeja ou Configurações > Retomar sessões. O Studio
   manda pela ponte, como "Beth Studio" e a pedido do usuário, só aos agentes

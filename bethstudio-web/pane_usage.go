@@ -68,6 +68,11 @@ type paneAgentUse struct {
 	// sugerir como nome da aba; TitleSource: "user" (/rename) ou "ai".
 	Title       string `json:"title,omitempty"`
 	TitleSource string `json:"title_source,omitempty"`
+	// SessionBytes: tamanho do .jsonl da sessão do Claude; Compacts: quantas
+	// compactações ele tem (CompactsKnown = contagem completa). session_handoff.go.
+	SessionBytes  int64 `json:"session_bytes,omitempty"`
+	Compacts      int   `json:"compacts,omitempty"`
+	CompactsKnown bool  `json:"compacts_known,omitempty"`
 
 	cmd      string // linha de comando (não vai para a interface)
 	sessName string // Claude no Windows: "name" do registro do processo
@@ -85,6 +90,9 @@ type PaneUsage struct {
 	// HotCPU com "agente ocioso".
 	HeavyMem bool `json:"heavy_mem,omitempty"`
 	HotCPU   bool `json:"hot_cpu,omitempty"`
+	// BigSession: o .jsonl da sessão do Claude passou do limite de
+	// Configurações > Retomar sessões (retomar fica pesado; handoff).
+	BigSession bool `json:"big_session,omitempty"`
 }
 
 // paneSide: a leitura de um lado (Windows, uma distro do WSL, o Mac).
@@ -441,5 +449,6 @@ func (h *hub) feedPaneUsage(sides []paneSide, now time.Time) {
 	if reqs := titleRequests(m, paneCwd); len(reqs) > 0 {
 		m = paneUsage.withTitles(agentTitles.resolve(reqs, now))
 	}
+	m = feedSessionSizes(m, now)
 	h.publishPaneUsage(m)
 }

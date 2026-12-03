@@ -441,8 +441,8 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   even after the `wsl.exe` on Windows has gone; the `wsl.exe` itself is no
   longer listed. Studio terminals (`-bash`) and the VS Code/Cursor server
   are left out.
-- 🟢 **CPU e memória de cada terminal, Reiniciar sessão e Limpar histórico**
-  (Atualizado 2026-11-29). The header of each terminal shows a small
+- 🟢 **CPU e memória de cada terminal, Reiniciar sessão, Nova sessão com
+  handoff e Limpar histórico** (Atualizado 2026-12-03). The header of each terminal shows a small
   "112% · 610 MB": the CPU (in % of one core, like `top`) and memory of the
   whole process tree of that terminal, Windows and WSL, refreshed with the
   15 s process reading (no new scan). The tooltip details the agent and the
@@ -465,6 +465,27 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   would put the next text in the middle of the screen). Made after a Claude Code open for 3 h
   spent 105–130% CPU idle and slowed typing; after `/exit` and
   `claude --resume` the same conversation ran at 6.6%.
+  **Conversa grande** (2026-12-03): the indicator also turns yellow when the
+  `.jsonl` of the terminal's known Claude session passes a limit
+  (Configurações > Retomar sessões > "4. Conversa grande", default 200 MB),
+  Windows and WSL (through `\\wsl.localhost`). The tooltip says "Conversa
+  grande (1,4 GB, 54 compactações). Retomar fica pesado; prefira uma sessão
+  nova com handoff." The size is one file stat at most every 30 s; the
+  compactions (`"subtype":"compact_boundary"` lines) are counted in the
+  background only for files above the limit, one file at a time, then only
+  the part that grew. Claude's `/compact` shortens the context but the
+  session file keeps growing, and every `--resume` reads all of it (the
+  MOBI-WIN conversation had 1.4 GB and 54 compactions). The indicator and
+  the right-click menu of any terminal with a known Claude session offer
+  **Nova sessão com handoff**: after the click (Esc first, with a warning, if
+  Claude is working) the Studio types "Grave agora em
+  `<pasta do projeto>/HANDOFF-beth-studio-<data>-<sessão8>.md` onde parou,
+  pendências e decisões, sem segredos e sem commit, e responda PRONTO.",
+  waits for a `● PRONTO` line on the screen (and checks the file appeared;
+  up to 5 min, with **Seguir sem esperar** and **Cancelar**), then types
+  `/clear` and "Leia `<arquivo>` e continue de onde parou." The dialog shows
+  the file path; `events.log` records each step without the text. Not
+  offered for other agents.
 - 🟢 **Sugerir o nome da aba pelo nome da sessão do agente** (Atualizado
   2026-11-29). When a terminal runs Claude Code, Codex or Cursor
   (`cursor-agent`) and the session has a name, the Studio offers it as the

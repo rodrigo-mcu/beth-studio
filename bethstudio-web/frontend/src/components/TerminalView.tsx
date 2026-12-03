@@ -56,8 +56,9 @@ import { type PaneLinkCtx } from "@/lib/localFile";
 import { markScreen } from "@/lib/startup";
 import { fallbackLinksTouching, linkHoverHint, routeActions, routeSelection, routeTermLink, shouldActivateLink, suppressAppMouseDown, type CellLike, type LinkRoute, type LinkRow } from "@/lib/termLinks";
 import { reasonLabel, screenLooksWorking, type AgentInfo } from "@/lib/agents";
-import { agentTitle, clearHistory, isHeavy, type PaneUsage } from "@/lib/paneUsage";
+import { agentTitle, canHandoff, clearHistory, isHeavy, type PaneUsage } from "@/lib/paneUsage";
 import { PaneUsageBadge, RestartSessionDialog } from "./PaneUsageBadge";
+import { HandoffDialog } from "./HandoffDialog";
 import { IMAGE_TYPES, MAX_PENDING_IMAGES, filesFromTransfer, isImageFile, planUpload, uploadURL } from "@/lib/pasteMedia";
 import { PANE_MIME } from "@/lib/dnd";
 import { fixedFontFor, fontSizeLabel, nextFontSize, smallGridHint } from "@/lib/fontStep";
@@ -466,6 +467,7 @@ export function TerminalView({
   const usageWorking = useMemo(() => (usage?.agent ? screenLooksWorking(conn.lastScreenText(paneId)) : false), [usage, conn, paneId]);
   const usageHeavy = isHeavy(usage, usageWorking);
   const [restartOpen, setRestartOpen] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
   const doClearHistory = useCallback(async () => {
     try {
       const r = await clearHistory(conn, paneId);
@@ -1549,7 +1551,13 @@ Arraste para outra aba ou para a borda de outro terminal`
           </span>
         )}
         {usage && (
-          <PaneUsageBadge usage={usage} heavy={usageHeavy} readOnly={readOnly} onRestart={() => setRestartOpen(true)} />
+          <PaneUsageBadge
+            usage={usage}
+            heavy={usageHeavy}
+            readOnly={readOnly}
+            onRestart={() => setRestartOpen(true)}
+            onHandoff={() => setHandoffOpen(true)}
+          />
         )}
         <div className="bt-termbar">
         {size && (
@@ -2033,6 +2041,18 @@ Arraste para outra aba ou para a borda de outro terminal`
                   }}
                 />
               )}
+              {canHandoff(usage) && (
+                <MenuItem
+                  icon={<FileText size={14} />}
+                  symbol="file-text"
+                  label="Nova sessão com handoff…"
+                  title="Pede ao Claude um arquivo HANDOFF com onde parou, digita /clear e continua numa sessão nova a partir do arquivo"
+                  onClick={() => {
+                    setMenu(null);
+                    setHandoffOpen(true);
+                  }}
+                />
+              )}
             </>
           )}
           {onAskSeparate && !aloneInHost && (
@@ -2085,6 +2105,20 @@ Arraste para outra aba ou para a borda de outro terminal`
           onDone={(msg) => flash(msg)}
           onClose={() => {
             setRestartOpen(false);
+            termRef.current?.focus();
+          }}
+        />
+      )}
+
+      {handoffOpen && (
+        <HandoffDialog
+          conn={conn}
+          pane={paneId}
+          usage={usage}
+          working={usageWorking}
+          onDone={(msg) => flash(msg)}
+          onClose={() => {
+            setHandoffOpen(false);
             termRef.current?.focus();
           }}
         />

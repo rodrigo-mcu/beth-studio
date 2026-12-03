@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Gauge, Loader2, RotateCw } from "lucide-react";
 import type { Connection } from "@/lib/connection";
-import { agentTitle, cpuText, memText, restartAgent, usageTooltip, type PaneUsage } from "@/lib/paneUsage";
+import { agentTitle, cpuText, isBigSession, memText, restartAgent, usageTooltip, type PaneUsage } from "@/lib/paneUsage";
 import { cn } from "@/lib/utils";
 import { AppSheet, SettingsBtn, SettingsHint, SettingsPanel } from "./settings/SettingsUI";
 
@@ -9,29 +9,37 @@ import { AppSheet, SettingsBtn, SettingsHint, SettingsPanel } from "./settings/S
  * Indicador discreto de CPU e memória do terminal (soma da árvore de
  * processos, Windows e WSL), no cabeçalho do terminal. Com o agente pesado
  * fica em destaque e, se o Studio sabe a sessão, oferece "Reiniciar sessão".
+ * Com a conversa do Claude grande (o .jsonl passou do limite), também fica
+ * em destaque e oferece "Nova sessão com handoff" (HandoffDialog).
  */
 export function PaneUsageBadge({
   usage,
   heavy,
   readOnly,
   onRestart,
+  onHandoff,
 }: {
   usage: PaneUsage;
   heavy: boolean;
   readOnly: boolean;
   onRestart: () => void;
+  onHandoff?: () => void;
 }) {
-  const canRestart = heavy && !readOnly && !!usage.agent?.resume;
+  const big = isBigSession(usage);
+  const canHandoff = big && !readOnly && !!onHandoff;
+  // conversa grande: retomar não resolve; o handoff vem no lugar do Reiniciar
+  const canRestart = heavy && !canHandoff && !readOnly && !!usage.agent?.resume;
+  const warn = heavy || big;
   return (
     <span
       className={cn(
         "flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[11px]",
-        heavy ? "bg-status-warn/15 text-status-warn ring-1 ring-status-warn/40" : "text-text-3",
+        warn ? "bg-status-warn/15 text-status-warn ring-1 ring-status-warn/40" : "text-text-3",
       )}
       title={usageTooltip(usage, heavy)}
       data-no-drag
     >
-      {heavy && <Gauge size={11} className="shrink-0" />}
+      {warn && <Gauge size={11} className="shrink-0" />}
       {cpuText(usage.cpu)} · {memText(usage.mem)}
       {canRestart && (
         <button
@@ -40,6 +48,15 @@ export function PaneUsageBadge({
           onClick={onRestart}
         >
           Reiniciar sessão
+        </button>
+      )}
+      {canHandoff && (
+        <button
+          className="ml-0.5 rounded-full px-1.5 font-sans font-semibold hover:bg-status-warn/20"
+          title="Pede ao Claude um arquivo HANDOFF com onde parou, limpa a conversa (/clear) e continua numa sessão nova"
+          onClick={onHandoff}
+        >
+          Nova sessão com handoff
         </button>
       )}
     </span>

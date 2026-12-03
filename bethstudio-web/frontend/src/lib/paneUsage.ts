@@ -32,6 +32,11 @@ export interface PaneAgentUse {
   title?: string;
   /** "user" = /rename no agente; "ai" = título dado pelo agente */
   title_source?: "user" | "ai";
+  /** tamanho do .jsonl da sessão do Claude (session_handoff.go) */
+  session_bytes?: number;
+  /** compactações no .jsonl; vale só com compacts_known */
+  compacts?: number;
+  compacts_known?: boolean;
 }
 
 export interface PaneUsage {
@@ -43,6 +48,8 @@ export interface PaneUsage {
   agent?: PaneAgentUse;
   heavy_mem?: boolean;
   hot_cpu?: boolean;
+  /** o .jsonl da sessão do Claude passou do limite (Configurações > Retomar sessões) */
+  big_session?: boolean;
 }
 
 export interface PaneUsageEvent {
@@ -91,6 +98,23 @@ export function isHeavy(u: PaneUsage | undefined, working: boolean): boolean {
   return !!u.heavy_mem || (!!u.hot_cpu && !working);
 }
 
+/** Conversa grande: oferece "Nova sessão com handoff" (só Claude com sessão conhecida). */
+export function isBigSession(u: PaneUsage | undefined): boolean {
+  return !!u?.big_session && canHandoff(u);
+}
+
+/** O Studio sabe fazer o handoff: Claude com sessão conhecida. */
+export function canHandoff(u: PaneUsage | undefined): boolean {
+  return u?.agent?.agent === "claude" && !!u.agent.resume;
+}
+
+/** "Conversa grande (1,4 GB, 54 compactações)" */
+export function bigSessionText(a: PaneAgentUse): string {
+  const parts = [memText(a.session_bytes ?? 0)];
+  if (a.compacts_known) parts.push(`${a.compacts ?? 0} ${(a.compacts ?? 0) === 1 ? "compactação" : "compactações"}`);
+  return `Conversa grande (${parts.join(", ")})`;
+}
+
 /** Texto do tooltip: "claude.exe: 105% CPU, 530 MB · total do terminal: 112%, 610 MB (7 processos)" */
 export function usageTooltip(u: PaneUsage, heavy: boolean): string {
   const lines: string[] = [];
@@ -104,6 +128,10 @@ export function usageTooltip(u: PaneUsage, heavy: boolean): string {
     .map((p) => `${exe(p)}${p.count ? ` (${p.count})` : ""}: ${cpuText(p.cpu)}, ${memText(p.mem)}`);
   let out = head;
   if (rest.length) out += `\nMais pesados: ${rest.join("; ")}`;
+  if (u.big_session && a && canHandoff(u)) {
+    out += `
+${bigSessionText(a)}. Retomar fica pesado; prefira uma sessão nova com handoff.`;
+  }
   if (heavy && a) {
     out += a.resume
       ? `\nO ${agentTitle(a.agent)} está pesado. "Reiniciar sessão" sai dele, limpa o terminal e retoma a mesma conversa.`
@@ -123,6 +151,32 @@ export interface RestartResult {
 
 export function restartAgent(conn: Connection, pane: number, opts: { force?: boolean; interrupt?: boolean } = {}) {
   return conn.api<RestartResult>("/api/pane/agent-restart", { pane_id: pane, force: !!opts.force, interrupt: !!opts.interrupt });
+}
+
+export interface HandoffResult {
+  ok: boolean;
+  error?: string;
+  /** o arquivo HANDOFF, no lado do agente */
+  path?: string;
+  /** PRONTO apareceu na tela */
+  done?: boolean;
+  /** o arquivo existe (mexido depois do pedido) */
+  written?: boolean;
+  /** o Studio consegue ver o arquivo */
+  checkable?: boolean;
+}
+
+export type HandoffStep = "ask" | "check" | "continue" | "cancel";
+
+export function agentHandoff(conn: Connection, pane: number, step: HandoffStep, opts: { interrupt?: boolean; forced?: boolean } = {}) {
+  return conn.api<HandoffResult>("/api/pane/agent-handoff", { pane_id: pane, step, interrupt: !!opts.interrupt, forced: !!opts.forced });
+}
+
+/** Depois do PRONTO: seguir sozinho, ou perguntar (arquivo não apareceu). */
+export function handoffNext(r: HandoffResult): "continue" | "missing" | "wait" {
+  if (!r.done) return "wait";
+  if (r.checkable && !r.written) return "missing";
+  return "continue";
 }
 
 export function clearHistory(conn: Connection, pane: number) {

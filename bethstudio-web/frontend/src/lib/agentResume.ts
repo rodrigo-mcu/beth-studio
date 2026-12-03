@@ -28,6 +28,8 @@ export interface AgentResumeSettings {
   command: string;
   /** o WSL caiu com o host no ar: reabrir sozinho os terminais WSL (senão pergunta) */
   wsl_auto?: boolean;
+  /** acima disso (MB) o .jsonl da sessão do Claude deixa o indicador amarelo e oferece o handoff */
+  big_session_mb?: number;
 }
 
 export interface AgentResumeView {

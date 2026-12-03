@@ -141,6 +141,7 @@ const SYMBOL: Record<string, string> = {
   power: "power",
   "rotate-ccw": "arrow.uturn.backward",
   copy: "doc.on.doc",
+  "file-text": "doc.text",
   scissors: "scissors",
   paste: "doc.on.clipboard",
   "text-select": "selection.pin.in.out",
