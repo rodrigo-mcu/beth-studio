@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { SideBadge, stateAfter, type SideState } from "./SideStatus";
 import {
   isPonteDiagView,
+  ponteDiagFixAll,
   ponteDiagFixLabel,
   ponteDiagFixRequest,
   ponteDiagFolder,
@@ -543,6 +544,7 @@ function PonteDiagCard({ conn, onMessage, onFixed }: { conn: Connection; onMessa
   const [diag, setDiag] = useState<PonteDiagView | null>(null);
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [progress, setProgress] = useState("");
   const fetchDiag = useCallback(
     (full: boolean) => {
       if (full) setChecking(true);
@@ -565,6 +567,36 @@ function PonteDiagCard({ conn, onMessage, onFixed }: { conn: Connection; onMessa
   }, [fetchDiag]);
   if (!diag) return null;
   const problems = ponteDiagProblems(diag);
+  const allSteps = ponteDiagFixAll(diag);
+  // "Registrar tudo": os registros da lista, um de cada vez (cada um mexe num arquivo do usuário, com cópia)
+  const fixAll = async () => {
+    setBusy("all");
+    let done = 0;
+    const failed: string[] = [];
+    for (const [i, s] of allSteps.entries()) {
+      setProgress(`${s.label} (${i + 1} de ${allSteps.length})…`);
+      try {
+        if (s.hookIfOn) {
+          const c = await conn.api<{ ok: boolean }>(s.path, { ...s.body, action: "hook-check" });
+          if (!c.ok) continue;
+        }
+        const r = await conn.api<{ ok: boolean; output?: string; message?: string; error?: string }>(s.path, s.body);
+        if (r.ok) done++;
+        else failed.push(`${s.label}: ${r.error || r.message || "erro"}`);
+      } catch (e) {
+        failed.push(`${s.label}: ${(e as Error).message}`);
+      }
+    }
+    setProgress("");
+    setBusy(null);
+    onMessage(
+      failed.length
+        ? `Registrei ${done}; não deu em ${failed.length}: ${failed.join("; ")}`
+        : `Pronto: ${done} registro(s). Agora reabra as sessões dos agentes (no Claude: /mcp e reconectar beth-ponte).`,
+    );
+    onFixed();
+    await fetchDiag(true);
+  };
   const tone = ponteDiagTone(diag);
   const fix = (it: PonteDiagItem) => {
     const req = ponteDiagFixRequest(it);
@@ -592,11 +624,18 @@ function PonteDiagCard({ conn, onMessage, onFixed }: { conn: Connection; onMessa
         >
           {diag.summary}
         </div>
+        {allSteps.length > 0 && (
+          <SettingsBtn tone="accent" disabled={busy !== null} onClick={() => void fixAll()}>
+            {busy === "all" ? <Loader2 size={12} className="mr-1 inline animate-spin" /> : null}
+            Registrar tudo
+          </SettingsBtn>
+        )}
         <SettingsBtn disabled={checking} onClick={() => void fetchDiag(true)}>
           {checking ? <Loader2 size={12} className="mr-1 inline animate-spin" /> : null}
           Verificar de novo
         </SettingsBtn>
       </div>
+      {progress && <p className="text-[12px] text-text-2">Registrando: {progress}</p>}
       {(diag.notes ?? []).map((n) => (
         <p key={n} className="text-[12px] text-status-warn">
           {n}

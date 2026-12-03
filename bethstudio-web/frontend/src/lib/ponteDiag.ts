@@ -77,3 +77,41 @@ export function ponteDiagTone(v: Pick<PonteDiagView, "enabled" | "total" | "conn
 export function ponteDiagProblems(v: PonteDiagView): PonteDiagItem[] {
   return v.items.filter((it) => !it.ok || it.code !== "ok");
 }
+
+/** Um passo do "Registrar tudo": o pedido e o rótulo de progresso. */
+export interface PonteFixStep {
+  path: string;
+  body: Record<string, string>;
+  label: string;
+  /** "ouvir sozinho": só regrava se já estava ligado neste lado (hook-check antes) */
+  hookIfOn?: boolean;
+}
+
+/**
+ * "Registrar tudo": um registro por ferramenta e lado (sem repetir), na ordem
+ * da lista; o firewall fica de fora (pede administrador, tem botão próprio).
+ * Onde o Claude é registrado de novo, o "ouvir sozinho" daquele lado também é
+ * migrado, se já estava ligado.
+ */
+export function ponteDiagFixAll(v: PonteDiagView): PonteFixStep[] {
+  const steps: PonteFixStep[] = [];
+  const seen = new Set<string>();
+  for (const it of ponteDiagProblems(v)) {
+    if (it.fix !== "setup") continue;
+    const req = ponteDiagFixRequest(it);
+    if (!req) continue;
+    const key = `${it.tool}|${it.side}|${it.distro ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    steps.push({ ...req, label: ponteDiagWho(it) });
+    if (it.tool === "claude") {
+      steps.push({
+        path: "/api/ponte/setup",
+        body: { target: it.side, distro: it.distro ?? "", action: "hook-add" },
+        label: `Ouvir sozinho (${it.side === "wsl" ? "WSL" : "Windows"})`,
+        hookIfOn: true,
+      });
+    }
+  }
+  return steps;
+}

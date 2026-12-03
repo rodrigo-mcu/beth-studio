@@ -342,7 +342,10 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   sees running in its terminals) and, for each one off the bridge, why
   (broken or missing registration, old registration, WSL port closed, MCP
   server not connected, old client) with the button that fixes it
-  (**Registrar de novo**, **Liberar no firewall**). In a terminal:
+  (**Registrar de novo**, **Liberar no firewall**). **Registrar tudo**
+  (2026-12-03) runs every registration the list asks for, one tool and side
+  at a time, and moves the "ouvir sozinho" hook of that side too when it was
+  on; the firewall stays a separate button (needs admin). In a terminal:
   `bethstudio-tool.exe ponte diagnostico` (in WSL,
   `~/.local/bin/bethstudio-ponte ponte diagnostico`). `events.log` gets
   `PONTE ATRASO`, `PONTE REENTREGA`, `PONTE RECONEXAO`, `PONTE ENVIO-RECUSADO`

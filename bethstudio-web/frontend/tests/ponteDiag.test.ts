@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   isPonteDiagView,
+  ponteDiagFixAll,
   ponteDiagFixLabel,
   ponteDiagFixRequest,
   ponteDiagFolder,
@@ -62,4 +63,31 @@ test("tom do resumo e o que aparece", () => {
   assert.equal(ponteDiagTone({ ...v, connected: 3 }), "ok");
   assert.equal(ponteDiagTone({ ...v, total: 0, connected: 0 }), "muted");
   assert.equal(ponteDiagTone({ ...v, connected: 3, notes: ["porta fechada"] }), "warn");
+});
+
+test("Registrar tudo: um passo por ferramenta e lado, hook junto do Claude, sem firewall", () => {
+  const v: PonteDiagView = {
+    enabled: true,
+    total: 6,
+    connected: 1,
+    summary: "Ponte: 1 de 6",
+    items: [
+      item({ pane: 1, side: "wsl", distro: "Debian", tool: "claude", code: "reg_old", fix: "setup" }),
+      item({ pane: 2, side: "wsl", distro: "Debian", tool: "claude", code: "reg_old", fix: "setup" }),
+      item({ pane: 3, side: "wsl", distro: "Debian", tool: "grok", code: "reg_missing", fix: "setup" }),
+      item({ pane: 4, side: "wsl", distro: "Debian", tool: "claude", code: "wsl_port", fix: "firewall" }),
+      item({ pane: 5, side: "windows", tool: "claude", code: "old_client", fix: "" }),
+      item({ pane: 6, side: "windows", tool: "claude", ok: true, code: "ok" }),
+    ],
+  };
+  const steps = ponteDiagFixAll(v);
+  assert.deepEqual(
+    steps.map((s) => [s.body.tool ?? "claude", s.body.target, s.body.action, !!s.hookIfOn]),
+    [
+      ["claude", "wsl", "add", false],
+      ["claude", "wsl", "hook-add", true],
+      ["grok", "wsl", "add", false],
+    ],
+  );
+  assert.equal(steps[0].body.distro, "Debian");
 });
