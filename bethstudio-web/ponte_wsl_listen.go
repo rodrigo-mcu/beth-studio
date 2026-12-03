@@ -282,9 +282,13 @@ func ponteWSLReachable(ctx context.Context, distro string) (bool, string) {
 	c, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	script := "timeout 4 bash -c '</dev/tcp/" + ip + "/" + strconv.Itoa(ponteWSLPort) + "' && echo ok"
-	out, _ := ponteRun(c, "wsl.exe", "-d", distro, "--", "bash", "-c", script)
+	out, _ := ponteRun(c, "wsl.exe", "-d", distro, "--exec", "bash", "-c", script)
 	if strings.Contains(out, "ok") {
 		return true, "O WSL alcança a ponte em " + ip + ":" + strconv.Itoa(ponteWSLPort) + "."
 	}
 	return false, "O WSL não alcança a porta " + strconv.Itoa(ponteWSLPort) + " do Windows: crie a regra do firewall (e, se usa o simplewall, libere o bethstudio-web.exe para entrada)."
 }
+
+// ponteRunningDistros: as distros já ligadas (a conferência do registro ao
+// abrir nunca liga uma parada).
+func ponteRunningDistros() []string { return apRunningDistros() }

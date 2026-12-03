@@ -213,6 +213,8 @@ func main() {
 	log.Printf("bethstudio-web: servindo em %s", base)
 	// Ponte de agentes (ponte.go): publica <dados>\ponte.json se estiver ligada.
 	ponteSetAddr(dataDir(), base, token)
+	// confere o registro da ponte no Claude (só lê; reparo por clique): ponte_registro.go
+	go ponteRegStartupCheck(ctx)
 	startTempClean()
 	startStaleCopiesClean() // stale_copies.go: *.running / *.exe.old da instalação
 	defer ponteUnpublish()

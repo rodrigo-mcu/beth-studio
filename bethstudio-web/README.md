@@ -155,6 +155,19 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   de segredo é recusado. `BETHSTUDIO_PONTE_PRAZO_S` encurta o prazo só em
   teste. Desenho:
   `docs/superpowers/specs/2026-12-02-ponte-caixa-de-entrada-design.md`.
+- **Registro da ponte no Claude** (`ponte_registro.go`). O registro só tem
+  caminhos literais, nunca `$`: no WSL, modo servidor Linux, é `sh
+  <dados>/bethstudio-ponte-launch.sh <servidor> ponte-mcp --lado wsl`; o
+  lançador (cópia do servidor para `~/.cache/bethstudio-ponte`, ver
+  `ponteLinuxLauncher`) é um arquivo que o Studio grava. Todo `wsl.exe` da
+  ponte usa `--exec`: sem ele o shell de login do `wsl.exe` expande os `$` do
+  script (foi o que estragou o registro em 03/12). O Verificar e o Studio ao
+  abrir leem `mcpServers.beth-ponte` do `~/.claude.json` de cada lado
+  (Windows; no WSL só distros já rodando) e acusam registro estragado em
+  `GET /api/ponte/registro` (faixa no topo e cartão "⚠ Registro estragado").
+  "Registrar de novo" copia o arquivo para `.claude.json.antes-ponte-<data>`
+  antes. Teste no WSL real, com HOME temporário e `claude` falso:
+  `BETHSTUDIO_TEST_WSL_DISTRO=Debian go test -run TestPonteWSLRealFakeClaude .`
 - **Microfone e IA de voz** ("Voz e IA"): grava, transcreve
   (Whisper-compatível) e opcionalmente corrige o texto com um LLM antes
   de colar no terminal (sem Enter — o usuário revisa e confirma), com
