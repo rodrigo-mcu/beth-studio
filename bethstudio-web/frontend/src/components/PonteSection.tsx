@@ -5,6 +5,17 @@ import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { SideBadge, stateAfter, type SideState } from "./SideStatus";
 import {
+  isPonteDiagView,
+  ponteDiagFixLabel,
+  ponteDiagFixRequest,
+  ponteDiagFolder,
+  ponteDiagProblems,
+  ponteDiagTone,
+  ponteDiagWho,
+  type PonteDiagItem,
+  type PonteDiagView,
+} from "@/lib/ponteDiag";
+import {
   SettingsBtn,
   SettingsGroup,
   SettingsHint,
@@ -324,6 +335,8 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
 
       {view.enabled && (
         <>
+          <PonteDiagCard conn={conn} onMessage={onMessage} onFixed={load} />
+
           <div className="space-y-2">
             <SettingsSectionLabel>1. Registre a ponte no Claude de cada lado (uma vez só)</SettingsSectionLabel>
             {!view.tool_path && (
@@ -518,6 +531,105 @@ function AgentRow({ a }: { a: PonteAgent }) {
       }
       hint={<span className="truncate" title={a.cwd}>{a.cwd}</span>}
     />
+  );
+}
+
+/**
+ * Diagnóstico (ponte v2, ponte_diag.go): quantos agentes dos terminais estão
+ * na ponte e, para cada um fora, o porquê e o botão que resolve. Só
+ * informação e os mesmos botões que já existem nos cartões abaixo.
+ */
+function PonteDiagCard({ conn, onMessage, onFixed }: { conn: Connection; onMessage: (m: string) => void; onFixed: () => void }) {
+  const [diag, setDiag] = useState<PonteDiagView | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const fetchDiag = useCallback(
+    (full: boolean) => {
+      if (full) setChecking(true);
+      return conn
+        .api<unknown>(full ? "/api/ponte/diagnostico?full=1" : "/api/ponte/diagnostico")
+        .then((v) => {
+          if (isPonteDiagView(v)) setDiag(v);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (full) setChecking(false);
+        });
+    },
+    [conn],
+  );
+  useEffect(() => {
+    void fetchDiag(false);
+    const t = window.setInterval(() => void fetchDiag(false), 10000);
+    return () => window.clearInterval(t);
+  }, [fetchDiag]);
+  if (!diag) return null;
+  const problems = ponteDiagProblems(diag);
+  const tone = ponteDiagTone(diag);
+  const fix = (it: PonteDiagItem) => {
+    const req = ponteDiagFixRequest(it);
+    if (!req) return;
+    const key = `${it.side}|${it.distro ?? ""}|${it.tool}|${it.fix}`;
+    setBusy(key);
+    void conn
+      .api<{ ok: boolean; output?: string; message?: string; error?: string }>(req.path, req.body)
+      .then((r) => {
+        onMessage(r.ok ? `${ponteDiagWho(it)}: pronto. Reabra a sessão do agente.` : `Não deu: ${r.error || r.message || r.output || "erro"}`);
+        onFixed();
+        return fetchDiag(true);
+      })
+      .catch((e) => onMessage(`Não deu: ${(e as Error).message}`))
+      .finally(() => setBusy(null));
+  };
+  return (
+    <SettingsPanel className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          className={cn(
+            "flex-1 text-[13px] font-semibold",
+            tone === "ok" ? "text-status-ok" : tone === "warn" ? "text-status-warn" : "text-text-2",
+          )}
+        >
+          {diag.summary}
+        </div>
+        <SettingsBtn disabled={checking} onClick={() => void fetchDiag(true)}>
+          {checking ? <Loader2 size={12} className="mr-1 inline animate-spin" /> : null}
+          Verificar de novo
+        </SettingsBtn>
+      </div>
+      {(diag.notes ?? []).map((n) => (
+        <p key={n} className="text-[12px] text-status-warn">
+          {n}
+        </p>
+      ))}
+      {problems.length > 0 && (
+        <ul className="space-y-1.5">
+          {problems.map((it) => {
+            const label = ponteDiagFixLabel(it);
+            const key = `${it.side}|${it.distro ?? ""}|${it.tool}|${it.fix}`;
+            const folder = ponteDiagFolder(it.cwd);
+            return (
+              <li key={`${it.side}|${it.distro ?? ""}|${it.pane}|${it.pid ?? 0}`} className="flex flex-wrap items-center gap-2 text-[12px]">
+                <span className={cn("min-w-0 flex-1", it.ok ? "text-text-2" : "text-text-1")}>
+                  <strong>{ponteDiagWho(it)}</strong>
+                  {it.name ? <span className="font-mono"> {it.name}</span> : null}
+                  {folder ? <span className="text-text-3"> — {folder}</span> : null}: {it.reason}
+                </span>
+                {label && (
+                  <SettingsBtn tone={it.ok ? undefined : "accent"} disabled={busy !== null} onClick={() => fix(it)}>
+                    {busy === key ? <Loader2 size={12} className="mr-1 inline animate-spin" /> : null}
+                    {label}
+                  </SettingsBtn>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="text-[11px] text-text-3">
+        Também no terminal: <code>bethstudio-tool.exe ponte diagnostico</code> (no WSL: <code>~/.local/bin/bethstudio-ponte ponte diagnostico</code>).
+      </p>
+    </SettingsPanel>
   );
 }
 

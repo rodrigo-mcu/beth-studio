@@ -35,6 +35,12 @@ const (
 	ponteStoreName     = "ponte-caixa.json"
 	ponteStoreVersion  = 1
 	pontePurgeEvery    = 30 * time.Second
+	// ponte v2 (docs/superpowers/specs/2026-12-03-ponte-v2-design.md)
+	ponteLateAfter       = 10 * time.Minute // aviso de "ainda não entregue"
+	ponteTrackKeep       = 24 * time.Hour   // recibo final (lida, venceu) e o uid do reenvio
+	ponteInFlight        = 3 * time.Second  // devolvida ao mesmo processo e ainda não confirmada
+	ponteReconnectWindow = 10 * time.Minute // volta dentro disto = reconexão (events.log)
+	ponteEstadoMax       = 20
 )
 
 // ponteKnown: um agente que já entrou na ponte (ligado ou ausente).
@@ -59,7 +65,12 @@ func (k *ponteKnown) agent() *ponteAgent {
 type ponteBoxMsg struct {
 	ponteMsg
 	FromID  string `json:"from_id,omitempty"`
-	Tracked bool   `json:"tracked,omitempty"` // guardada para ausente: tem recibo
+	Tracked bool   `json:"tracked,omitempty"` // tem recibo (ponteTrack)
+	// protocolo 2: Got = o cliente confirmou o recebimento (fica até a
+	// leitura); SentPID/SentAt = a quem e quando foi devolvida pela última vez.
+	Got     bool  `json:"got,omitempty"`
+	SentPID int   `json:"sent_pid,omitempty"`
+	SentAt  int64 `json:"sent_at,omitempty"`
 }
 
 // ponteTrack: o recibo de uma mensagem guardada para um ausente (sem o texto).
@@ -69,9 +80,27 @@ type ponteTrack struct {
 	ToID   string `json:"to_id"`
 	ToName string `json:"to_name"`
 	At     int64  `json:"at"`
-	State  string `json:"state"` // guardada | entregue
+	State  string `json:"state"` // enviada | guardada | entregue | lida | venceu
 	// Notice: o aviso ainda não pego pelo remetente (atualizado no lugar)
 	Notice int64 `json:"notice,omitempty"`
+	// UID: o id do cliente (reenvio idempotente)
+	UID string `json:"uid,omitempty"`
+	// Quiet: o destino estava ligado: sem avisos de entregue/lida (só o de
+	// atraso; depois dele, os outros também).
+	Quiet bool `json:"quiet,omitempty"`
+	// Late: o aviso de atraso já foi dado
+	Late bool `json:"late,omitempty"`
+	// Done: quando chegou a um estado final (lida, venceu); fica ponteTrackKeep
+	Done int64 `json:"done,omitempty"`
+}
+
+// ponteTrackView: o estado de uma mensagem para o remetente (/estado).
+type ponteTrackView struct {
+	ID    int64  `json:"id"`
+	To    string `json:"to"`
+	At    int64  `json:"at"`
+	State string `json:"state"`
+	Late  bool   `json:"late,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -281,12 +310,26 @@ func (h *ponteHub) logLocked(format string, args ...any) {
 	}
 }
 
+// logNow: o mesmo, fora da trava (logf é posto uma vez, antes dos pedidos).
+func (h *ponteHub) logNow(format string, args ...any) { h.logLocked(format, args...) }
+
 // ---------------------------------------------------------------------------
 // caixa
 // ---------------------------------------------------------------------------
 
-// boxStoredLocked: mensagens (não avisos) na caixa.
+// boxStoredLocked: mensagens (não avisos) na caixa ainda não entregues.
 func (h *ponteHub) boxStoredLocked(id string) int {
+	n := 0
+	for _, m := range h.box[id] {
+		if m.Kind == "" && !m.Got {
+			n++
+		}
+	}
+	return n
+}
+
+// boxCountLocked: mensagens (não avisos) na caixa, entregues ou não (limite).
+func (h *ponteHub) boxCountLocked(id string) int {
 	n := 0
 	for _, m := range h.box[id] {
 		if m.Kind == "" {
@@ -309,7 +352,7 @@ func (h *ponteHub) boxTopLocked(id string) int64 {
 
 // roomLocked: cabe mais uma mensagem de `size` caracteres na caixa de `id`?
 func (h *ponteHub) roomLocked(id, name string, size int) error {
-	if h.boxStoredLocked(id) >= ponteBoxMax {
+	if h.boxCountLocked(id) >= ponteBoxMax {
 		return &ponteSendErr{msg: fmt.Sprintf("a caixa de %s está cheia (%d mensagens não entregues). Nada foi enviado; espere ele ler.", name, ponteBoxMax)}
 	}
 	total := size
@@ -353,8 +396,8 @@ func (h *ponteHub) dropMsgLocked(dstID string, id int64) {
 	}
 }
 
-// takeBoxLocked: entrega a caixa toda (o texto sai do Studio). Recibos:
-// "entregue".
+/// takeBoxLocked: entrega a caixa toda (o texto sai do Studio). Recibos:
+// "entregue". É o /wait do cliente antigo (sem confirmação de recebimento).
 func (h *ponteHub) takeBoxLocked(id string) []ponteMsg {
 	q := h.box[id]
 	if len(q) == 0 {
@@ -364,7 +407,7 @@ func (h *ponteHub) takeBoxLocked(id string) []ponteMsg {
 	out := make([]ponteMsg, 0, len(q))
 	for _, m := range q {
 		out = append(out, m.ponteMsg)
-		if t := h.track[m.ID]; t != nil && m.Tracked {
+		if t := h.track[m.ID]; t != nil && m.Tracked && !m.Got {
 			h.noticeLocked(t, "entregue")
 		}
 	}
@@ -372,12 +415,156 @@ func (h *ponteHub) takeBoxLocked(id string) []ponteMsg {
 	return out
 }
 
-// readLocked: o agente `id` leu até `upto`. Recibos: "lida".
+// offerLocked: o /wait do protocolo 2. Devolve o que ainda não foi confirmado
+// (sem tirar da caixa). O que acabou de ser devolvido a este mesmo processo
+// espera ponteInFlight pela confirmação antes de ir de novo.
+func (h *ponteHub) offerLocked(id string, pid int) []ponteMsg {
+	q := h.box[id]
+	now := h.now().UnixMilli()
+	var out []ponteMsg
+	for i := range q {
+		m := &q[i]
+		if m.Got {
+			continue
+		}
+		if m.SentAt != 0 && m.SentPID == pid && now-m.SentAt < ponteInFlight.Milliseconds() {
+			continue
+		}
+		if m.SentAt != 0 {
+			// devolvida antes e não confirmada: a resposta se perdeu
+			h.logLocked("PONTE REENTREGA msg=#%d para=%s", m.ID, ponteShortID(id))
+		}
+		m.SentPID, m.SentAt = pid, now
+		out = append(out, m.ponteMsg)
+	}
+	return out
+}
+
+// confirmLocked: o cliente de `id` recebeu estas mensagens. Viram "entregue"
+// e ficam na caixa até a leitura (/ack).
+func (h *ponteHub) confirmLocked(id string, pid int, got []int64) {
+	want := make(map[int64]bool, len(got))
+	for _, g := range got {
+		want[g] = true
+	}
+	q := h.box[id]
+	for i := range q {
+		m := &q[i]
+		if !want[m.ID] || m.Got {
+			continue
+		}
+		m.Got, m.SentPID = true, pid
+		if t := h.track[m.ID]; t != nil && m.Tracked {
+			h.noticeLocked(t, "entregue")
+		}
+		h.dirtyLocked()
+	}
+}
+
+// redeliverLocked: um processo novo do agente (`pid`) entrou na ponte. O que
+// foi entregue a outro processo e não foi lido volta a ser oferecido (o
+// processo velho morreu ou foi trocado antes de o modelo ler).
+func (h *ponteHub) redeliverLocked(id string, pid int) {
+	q := h.box[id]
+	for i := range q {
+		m := &q[i]
+		if (m.Got || m.SentAt != 0) && m.SentPID != pid {
+			m.Got, m.SentAt, m.SentPID = false, 0, 0
+			h.dirtyLocked()
+		}
+	}
+}
+
+// readLocked: o agente `id` leu até `upto`. Recibos: "lida". O texto do que
+// foi lido sai da caixa (e do disco).
+//
+// Protocolo 2: só sai da caixa o que já foi devolvido a um processo do agente
+// (Got ou SentAt): a leitura pode chegar antes da confirmação do recebimento
+// (o modelo leu enquanto o laço do cliente ainda não tinha confirmado).
 func (h *ponteHub) readLocked(id string, upto int64) {
+	if q := h.box[id]; len(q) > 0 {
+		out := q[:0]
+		var gone []int64
+		for _, m := range q {
+			if m.ID <= upto && (m.Got || m.SentAt != 0) {
+				if t := h.track[m.ID]; t != nil && m.Tracked && !m.Got {
+					gone = append(gone, m.ID)
+				}
+				h.dirtyLocked()
+				continue
+			}
+			out = append(out, m)
+		}
+		if len(out) == 0 {
+			delete(h.box, id)
+		} else {
+			h.box[id] = out
+		}
+		for _, g := range gone {
+			if t := h.track[g]; t != nil {
+				h.noticeLocked(t, "entregue")
+			}
+		}
+	}
 	for _, t := range h.track {
 		if t.ToID == id && t.ID <= upto && t.State == "entregue" {
 			h.noticeLocked(t, "lida")
 		}
+	}
+}
+
+// trackByUIDLocked: o recibo de um envio anterior com o mesmo uid.
+func (h *ponteHub) trackByUIDLocked(fromID, uid string) *ponteTrack {
+	if uid == "" {
+		return nil
+	}
+	for _, t := range h.track {
+		if t.UID == uid && t.FromID == fromID {
+			return t
+		}
+	}
+	return nil
+}
+
+// estado: as últimas mensagens de `fromID` e o estado de cada uma.
+func (h *ponteHub) estado(fromID string) []ponteTrackView {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []ponteTrackView
+	for _, t := range h.track {
+		if t.FromID == fromID && fromID != "" {
+			out = append(out, ponteTrackView{ID: t.ID, To: t.ToName, At: t.At, State: t.State, Late: t.Late})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	if len(out) > ponteEstadoMax {
+		out = out[:ponteEstadoMax]
+	}
+	if out == nil {
+		out = []ponteTrackView{}
+	}
+	return out
+}
+
+// lateLocked: mensagem ainda não entregue depois de h.late: um aviso ao
+// remetente (uma vez) e a linha PONTE ATRASO.
+func (h *ponteHub) lateLocked(now int64) {
+	late := h.late
+	if late <= 0 {
+		late = ponteLateAfter
+	}
+	cut := now - late.Milliseconds()
+	for _, t := range h.track {
+		if t.Late || (t.State != "enviada" && t.State != "guardada") || t.At > cut {
+			continue
+		}
+		t.Late, t.Quiet = true, false
+		why := "fora da ponte"
+		if h.agents[t.ToID] != nil {
+			why = "na ponte, sem confirmar o recebimento"
+		}
+		h.logLocked("PONTE ATRASO msg=#%d de=%s para=%s destino=%q", t.ID, ponteShortID(t.FromID), ponteShortID(t.ToID), why)
+		h.noticeLocked(t, "atrasada")
 	}
 }
 
@@ -391,32 +578,41 @@ func ponteClock(ms int64) string {
 
 // noticeLocked: muda o estado do recibo e avisa o remetente. Um aviso ainda
 // não pego por ele é atualizado no lugar (entregue + lida = um aviso só).
+// Recibo quieto (o destino estava ligado): só muda o estado. "atrasada" não
+// muda o estado: só avisa.
 func (h *ponteHub) noticeLocked(t *ponteTrack, state string) {
 	now := h.now().UnixMilli()
 	var text string
 	switch state {
 	case "entregue":
-		text = fmt.Sprintf("sua mensagem #%d para %s (guardada às %s) foi entregue às %s; ainda não lida.", t.ID, t.ToName, ponteClock(t.At), ponteClock(now))
+		text = fmt.Sprintf("sua mensagem #%d para %s (enviada às %s) foi entregue às %s; ainda não lida.", t.ID, t.ToName, ponteClock(t.At), ponteClock(now))
+		if t.State == "guardada" {
+			text = fmt.Sprintf("sua mensagem #%d para %s (guardada às %s) foi entregue às %s; ainda não lida.", t.ID, t.ToName, ponteClock(t.At), ponteClock(now))
+		}
 	case "lida":
-		text = fmt.Sprintf("sua mensagem #%d para %s (guardada às %s) foi lida às %s.", t.ID, t.ToName, ponteClock(t.At), ponteClock(now))
+		text = fmt.Sprintf("sua mensagem #%d para %s (enviada às %s) foi lida às %s.", t.ID, t.ToName, ponteClock(t.At), ponteClock(now))
 	case "venceu":
 		text = fmt.Sprintf("sua mensagem #%d para %s (guardada às %s) venceu sem ser entregue (prazo de %s) e foi apagada.", t.ID, t.ToName, ponteClock(t.At), ponteTTLText(h.ttl))
+	case "atrasada":
+		text = fmt.Sprintf("sua mensagem #%d para %s (enviada às %s) ainda não foi entregue: %s não confirmou o recebimento. Ela continua guardada e será entregue quando %s voltar à ponte; você recebe outro aviso quando for entregue.",
+			t.ID, t.ToName, ponteClock(t.At), t.ToName, t.ToName)
 	default:
 		return
 	}
-	t.State = state
-	final := state != "entregue"
-	if final {
-		delete(h.track, t.ID)
+	if state != "atrasada" {
+		t.State = state
+	}
+	if state == "lida" || state == "venceu" {
+		t.Done = now
 	}
 	h.dirtyLocked()
-	if t.FromID == "" {
+	if t.FromID == "" || (t.Quiet && state != "atrasada") {
 		return
 	}
 	if t.Notice != 0 {
 		q := h.box[t.FromID]
 		for i := range q {
-			if q[i].ID == t.Notice && q[i].Kind == "aviso" {
+			if q[i].ID == t.Notice && q[i].Kind == "aviso" && !q[i].Got && q[i].SentAt == 0 {
 				q[i].Text, q[i].State, q[i].At = text, state, now
 				return
 			}
@@ -453,7 +649,7 @@ func (h *ponteHub) purgeLocked(now int64, force bool) {
 				out = append(out, m)
 				continue
 			}
-			if t := h.track[m.ID]; t != nil && m.Tracked {
+			if t := h.track[m.ID]; t != nil && m.Tracked && !m.Got && (t.State == "guardada" || t.State == "enviada") {
 				defer h.noticeLocked(t, "venceu") // depois do laço: o aviso entra noutra caixa
 			}
 			h.dirtyLocked()
@@ -464,12 +660,20 @@ func (h *ponteHub) purgeLocked(now int64, force bool) {
 			h.box[id] = out
 		}
 	}
+	keep := now - ponteTrackKeep.Milliseconds()
 	for id, t := range h.track {
-		if t.At < cut && t.State != "guardada" {
+		switch {
+		case t.Done != 0:
+			if t.Done < keep {
+				delete(h.track, id) // final (lida, venceu): some depois de um dia
+				h.dirtyLocked()
+			}
+		case t.At < cut && t.State != "guardada" && t.State != "enviada":
 			delete(h.track, id) // entregue e nunca lida: sem mais avisos
 			h.dirtyLocked()
 		}
 	}
+	h.lateLocked(now)
 	var absent []*ponteKnown
 	for id, k := range h.known {
 		if h.agents[id] != nil {
@@ -682,15 +886,33 @@ func (h *ponteHub) openStore(path string, write func(string, []byte) error) erro
 func runPonteStore(ctx context.Context, h *ponteHub) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
-	for {
+	for n := 0; ; n++ {
 		select {
 		case <-ctx.Done():
 			_ = h.flush()
 			return
 		case <-t.C:
+			if n%10 == 0 {
+				h.tick() // prazo e aviso de atraso, mesmo sem nenhum agente ativo
+			}
 			_ = h.flush()
 		}
 	}
+}
+
+// tick: limpeza e aviso de atraso (no máximo a cada pontePurgeEvery).
+func (h *ponteHub) tick() {
+	h.mu.Lock()
+	h.purgeLocked(h.now().UnixMilli(), false)
+	h.mu.Unlock()
+}
+
+// ponteLateFromEnv: BETHSTUDIO_PONTE_ATRASO_S encurta o aviso de atraso (só para testes).
+func ponteLateFromEnv() time.Duration {
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("BETHSTUDIO_PONTE_ATRASO_S"))); err == nil && v >= 5 && time.Duration(v)*time.Second < ponteLateAfter {
+		return time.Duration(v) * time.Second
+	}
+	return ponteLateAfter
 }
 
 // ponteTTLFromEnv: BETHSTUDIO_PONTE_PRAZO_S encurta o prazo (só para testes).

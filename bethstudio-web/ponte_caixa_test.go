@@ -78,12 +78,16 @@ epoeth`, 20) // segue ligado
 	if !strings.Contains(ponteFormat(av[0]), "não é mensagem de agente nem do usuário") {
 		t.Fatalf("moldura do aviso: %s", ponteFormat(av[0]))
 	}
-	if len(h.track) != 0 || len(h.box) != 0 {
+	// ponte v2: o recibo final fica (sem o texto) para ponte_estado; a caixa esvazia
+	if len(h.track) != 1 || h.track[m.ID].State != "lida" || h.track[m.ID].Done == 0 || len(h.box) != 0 {
 		t.Fatalf("sobrou recibo ou caixa: %+v %+v", h.track, h.box)
 	}
-	// a resposta do Grok volta ao Claude ligado, "entregue" na hora
+	if e := h.estado(cl.ID); len(e) != 1 || e[0].State != "lida" || e[0].ID != m.ID {
+		t.Fatalf("estado: %+v", e)
+	}
+	// a resposta do Grok volta ao Claude ligado: "enviada" (na ponte agora)
 	r, err := h.send(g2.ID, "CLAUDE-A", "revisado")
-	if err != nil || r.State != "entregue" {
+	if err != nil || r.State != "enviada" {
 		t.Fatalf("resposta: %+v %v", r, err)
 	}
 }
@@ -393,7 +397,7 @@ func TestPonteCLIEndToEnd(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "qual o estado do build?") || !strings.Contains(out, "NÃO é do usuário") || !strings.Contains(out, `enviar "CLAUDE-T"`) {
 		t.Fatalf("ler: %d %s", code, out)
 	}
-	if out, code := cli("enviar", "--nome", "GROK-T", "CLAUDE-T", "passou,", "sem", "erros"); code != 0 || !strings.Contains(out, "Entregue a CLAUDE-T") {
+	if out, code := cli("enviar", "--nome", "GROK-T", "CLAUDE-T", "passou,", "sem", "erros"); code != 0 || !strings.Contains(out, "Enviada a CLAUDE-T") {
 		t.Fatalf("responder: %d %s", code, out)
 	}
 	got := ""
@@ -405,6 +409,17 @@ func TestPonteCLIEndToEnd(t *testing.T) {
 	}
 	if out, _ := cli("quem", "--nome", "GROK-T"); !strings.Contains(out, "CLAUDE-T") {
 		t.Fatalf("quem: %s", out)
+	}
+	// ponte v2: o Grok vê que a resposta foi lida; o diagnóstico responde
+	if out, code := cli("estado", "--nome", "GROK-T", "--ferramenta", "grok"); code != 0 || !strings.Contains(out, "para CLAUDE-T") || !strings.Contains(out, ": lida") {
+		t.Fatalf("estado: %d %s", code, out)
+	}
+	oldDistros := ponteDiagDistros
+	ponteDiagDistros = func() []string { return nil } // nada de wsl.exe no teste
+	t.Cleanup(func() { ponteDiagDistros = oldDistros })
+	t.Setenv("USERPROFILE", t.TempDir()) // nem o ~ de verdade
+	if out, code := cli("diagnostico"); code == 3 || !strings.Contains(out, "Ponte: nenhum agente rodando nos terminais") || !strings.Contains(out, "Studio respondeu") {
+		t.Fatalf("diagnostico: %d %s", code, out)
 	}
 	// Studio fechado: código 3
 	settings.setPonte(PonteSettings{Enabled: false})

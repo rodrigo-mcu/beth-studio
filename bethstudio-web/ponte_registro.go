@@ -369,7 +369,13 @@ func ponteRegStartupCheck(ctx context.Context) {
 		}
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
 		p, found, err := ponteRegProblemFor(c, "wsl", d)
+		// ponte v2: o programa Linux já instalado acompanha o do Studio
+		if home, herr := ponteWSLHomeUNC(c, d); herr == nil {
+			ponteWSLUpdateInstalled(c, d, home)
+		}
 		cancel()
 		ponteRegRecord("wsl", d, p, found, err)
 	}
+	// diagnóstico da tela da ponte (ponte_diag.go): a primeira conferência
+	ponteRegCheckAll(ctx)
 }

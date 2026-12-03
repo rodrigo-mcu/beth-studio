@@ -42,6 +42,8 @@ const (
 var ponteWSLPaths = map[string]bool{
 	"/api/ponte/register": true, "/api/ponte/agents": true, "/api/ponte/send": true, "/api/ponte/wait": true,
 	"/api/ponte/ack": true, "/api/ponte/notify": true, "/api/ponte/bye": true,
+	// ponte v2: o estado das mensagens do agente e o diagnóstico (só leitura)
+	"/api/ponte/estado": true, "/api/ponte/diagnostico": true,
 }
 
 type ponteWSLState struct {
