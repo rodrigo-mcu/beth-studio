@@ -18,7 +18,7 @@ func TestTrayMenuOrderAndDefaultItem(t *testing.T) {
 			labels = append(labels, it.Label)
 		}
 	}
-	want := []string{"Beth Studio", "Novo terminal", "Sistema (CPU, memória, disco)", "Limitar CPU dos terminais", "Limitar RAM dos terminais", "Reiniciar Beth Studio (terminais continuam)", "Avançado", "---", "Sair da bandeja (terminais continuam)", "Encerrar tudo (fecha os terminais)"}
+	want := []string{"Beth Studio", "Novo terminal", "Sistema (CPU, memória, disco)", "Limitar CPU dos terminais", "Limitar RAM dos terminais", "Reiniciar Beth Studio (terminais continuam)", "Avançado", "---", "Encerrar tudo (fecha os terminais)"}
 	if strings.Join(labels, "|") != strings.Join(want, "|") {
 		t.Fatalf("itens = %v, quero %v", labels, want)
 	}
@@ -122,6 +122,18 @@ func TestTrayMenuPausaGrayedWithoutHost(t *testing.T) {
 		}
 		if !found {
 			t.Fatal("pausa combinada ausente de Avançado")
+		}
+		quit := false
+		for _, it := range trayMenu(nil, run, CPULimitState{}, RAMLimitState{}) {
+			if it.ID == trayQuitTray {
+				t.Fatal("Sair da bandeja fica só dentro de Avançado")
+			}
+			for _, s := range it.Sub {
+				quit = quit || (it.Label == "Avançado" && s.ID == trayQuitTray)
+			}
+		}
+		if !quit {
+			t.Fatal("Sair da bandeja ausente de Avançado")
 		}
 	}
 }

@@ -621,7 +621,7 @@ ends the shell together with everything it started (patch 0203).
   host crashes it is restarted, at most 3 times in 10 minutes; after that a
   banner says **Host indisponível** with **Tentar de novo**. Closing the window
   hides it to the tray. The tray menu has **Beth Studio**, **Novo terminal**,
-  **Sistema**, **Reiniciar Beth Studio** (2026-11-21: opens a new Studio and closes this one; the new one waits for the old one and its WebView2 to exit; terminals and host untouched; replaces "Reiniciar interface"), **Sair da bandeja** (terminals keep running) and **Encerrar
+  **Sistema**, **Reiniciar Beth Studio** (2026-11-21: opens a new Studio and closes this one; the new one waits for the old one and its WebView2 to exit; terminals and host untouched; replaces "Reiniciar interface"), **Sair da bandeja** (terminals keep running; inside **Avançado** since 2026-12-03, away from Reiniciar) and **Encerrar
   tudo** (asks first, then closes every terminal). The icon gets an amber dot
   while an agent waits for you.
 - 🟢 **Terminals come back after a host crash** (2026-10-03). The Studio keeps a recipe

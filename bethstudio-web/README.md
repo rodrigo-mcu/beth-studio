@@ -63,7 +63,7 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   na pasta extra em outro disco ele só vai no Windows (DPAPI). Uma chave apagada
   continua, cifrada, nas cópias até elas vencerem.
 - A janela principal, ao fechar, esconde na bandeja (o ícone fica no relógio);
-  **Sair da bandeja** fecha o Studio e deixa o host e os terminais rodando.
+  **Avançado → Sair da bandeja** fecha o Studio e deixa o host e os terminais rodando.
 - Fechar uma aba/visualização no web nunca encerra um terminal — só
   "Encerrar terminal…" com confirmação explícita (patch 0180) faz isso.
 - Os terminais abertos pelo Studio herdam o ambiente do `bethstudio-web.exe`
