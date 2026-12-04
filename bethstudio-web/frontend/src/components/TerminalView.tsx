@@ -71,7 +71,8 @@ import { registerTerm } from "@/lib/termFocus";
 import { ZONE_ICON } from "./SplitShellMenu";
 import { MsgQueueStrip } from "./MsgQueueStrip";
 import { ChatView } from "./ChatView";
-import { cycleMode, MODE_LABEL, type ChatMode } from "@/lib/chat";
+import { ChatModeSwitch, useChatSplit } from "./ChatModeSwitch";
+import { MODE_LABEL, type ChatMode } from "@/lib/chat";
 import { isQueueShortcut, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
 import { SPLIT_ZONES, ZONE_LABEL, type SplitZone } from "@/lib/splitSpawn";
 
@@ -393,6 +394,7 @@ export function TerminalView({
     [conn, paneId],
   );
   const areaRef = useRef<HTMLDivElement>(null);
+  const split = useChatSplit(!!chat && chat.mode === "both");
   const termElRef = useRef<HTMLDivElement>(null);
   const repairViewRef = useRef<() => void>(() => {});
   const termRef = useRef<Terminal | null>(null);
@@ -1658,16 +1660,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             <Grid2x2 size={14} />
           </button>
         )}
-        {chat && (
-          <button
-            title={`Visão do agente: ${MODE_LABEL[chat.mode]} (clique para trocar; Ctrl+Shift+K alterna terminal e chat)`}
-            aria-label={`Visão do agente: ${MODE_LABEL[chat.mode]}`}
-            className={cn(chat.mode !== "terminal" && "bt-on")}
-            onClick={() => chat.onMode(cycleMode(chat.mode))}
-          >
-            <MessagesSquare size={14} />
-          </button>
-        )}
+        {chat && <ChatModeSwitch mode={chat.mode} onMode={chat.onMode} />}
         {onSpeak && !readOnly && (
           <button title="Falar (microfone): ditar um texto para este terminal" onClick={onSpeak}>
             <Mic size={14} />
@@ -1726,10 +1719,10 @@ Arraste para outra aba ou para a borda de outro terminal`
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div ref={split.boxRef} className={cn("flex min-h-0 flex-1", chat?.mode === "both" && split.stacked && "flex-col")}>
       <div
         ref={areaRef}
-        className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
+        className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", chat?.mode === "both" && split.stacked && "min-h-[120px]")}
         style={{ background: colors.background }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -1960,15 +1953,19 @@ Arraste para outra aba ou para a borda de outro terminal`
         )}
       </div>
       {chat && chat.mode === "both" && (
-        <ChatView
-          conn={conn}
-          pane={paneId}
-          mode="both"
-          waiting={chat.waiting}
-          readOnly={readOnly}
-          onShowTerminal={() => termRef.current?.focus()}
-          className="w-[45%] min-w-[260px] shrink-0 border-l border-border"
-        />
+        <>
+          <div {...split.dividerProps} />
+          <ChatView
+            conn={conn}
+            pane={paneId}
+            mode="both"
+            waiting={chat.waiting}
+            readOnly={readOnly}
+            onShowTerminal={() => termRef.current?.focus()}
+            className={cn("shrink-0", split.stacked ? "min-h-[180px]" : "min-w-[260px]")}
+            style={split.stacked ? { height: `${split.pct}%` } : { width: `${split.pct}%` }}
+          />
+        </>
       )}
       </div>
 

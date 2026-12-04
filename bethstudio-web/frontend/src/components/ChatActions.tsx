@@ -1,0 +1,113 @@
+import { useState } from "react";
+import { ChevronRight, FileText, Globe, ListChecks, Pencil, Search, SquareTerminal, Wrench, Sparkles } from "lucide-react";
+import type { ChatBlock } from "@/lib/chat";
+import { actionsSummary, clipResult, editStat, shortArg, toolKind, toolStatus, type ToolKind, type ToolStatus } from "@/lib/chatView";
+import { cn } from "@/lib/utils";
+
+// Ações do agente (arquivos lidos, comandos, buscas...) como "chips" de uma linha sob a bolha.
+// Clicar abre a entrada e o resultado. Várias seguidas viram um grupo "N ações".
+
+const ICON: Record<ToolKind, typeof FileText> = {
+  read: FileText,
+  edit: Pencil,
+  bash: SquareTerminal,
+  search: Search,
+  web: Globe,
+  task: ListChecks,
+  other: Wrench,
+};
+
+const VERB: Record<ToolKind, string> = {
+  read: "Ler",
+  edit: "Editar",
+  bash: "Comando",
+  search: "Buscar",
+  web: "Web",
+  task: "Tarefa",
+  other: "",
+};
+
+const STATUS_LABEL: Record<ToolStatus, string> = { running: "executando", ok: "concluído", err: "erro", none: "" };
+
+function Dot({ status }: { status: ToolStatus }) {
+  if (status === "none") return <span className="bc-dot" data-status="none" aria-hidden />;
+  return <span className="bc-dot" data-status={status} role="img" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]} />;
+}
+
+function Chip({ b }: { b: ChatBlock }) {
+  const [open, setOpen] = useState(false);
+  const kind = toolKind(b.tool);
+  const Icon = ICON[kind];
+  const status = toolStatus(b);
+  const arg = shortArg(kind, b.brief);
+  const stat = editStat(b);
+  const label = VERB[kind] || b.tool || "Ferramenta";
+  const res = b.has_result ? clipResult(b.result || "", 6000) : null;
+  return (
+    <div className="bc-chipwrap" data-status={status}>
+      <button type="button" className="bc-chip" aria-expanded={open} title={b.brief || undefined} onClick={() => setOpen(!open)}>
+        <Icon size={13} className="bc-chip-ico" aria-hidden />
+        <span className="bc-chip-verb">{label}</span>
+        {arg && <span className="bc-chip-arg">{arg}</span>}
+        {stat && (
+          <span className="bc-chip-diff" aria-label={`${stat.add} linhas postas, ${stat.del} tiradas`}>
+            <span className="bc-add">+{stat.add}</span>
+            <span className="bc-del">−{stat.del}</span>
+          </span>
+        )}
+        <Dot status={status} />
+        <ChevronRight size={12} className={cn("bc-chev", open && "bc-chev-open")} aria-hidden />
+      </button>
+      {open && (
+        <div className="bc-detail">
+          {b.input && <pre className="bc-pre">{b.input}</pre>}
+          {res && (
+            <pre className={cn("bc-pre", b.err && "bc-pre-err")}>
+              {res.text || "(sem saída)"}
+              {(res.cut || b.big) && "\n… (resultado grande: o resto está no terminal)"}
+            </pre>
+          )}
+          {!b.input && !res && <div className="bc-pre-empty">Sem detalhes.</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ActionRun({ blocks }: { blocks: ChatBlock[] }) {
+  const [open, setOpen] = useState(false);
+  if (blocks.length === 1) return <Chip b={blocks[0]} />;
+  const sum = actionsSummary(blocks);
+  return (
+    <div className="bc-chipwrap bc-run" data-status={sum.status}>
+      <button type="button" className="bc-chip bc-chip-group" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Wrench size={13} className="bc-chip-ico" aria-hidden />
+        <span className="bc-chip-verb">{blocks.length} ações</span>
+        <span className="bc-chip-arg">{sum.text}</span>
+        <Dot status={sum.status} />
+        <ChevronRight size={12} className={cn("bc-chev", open && "bc-chev-open")} aria-hidden />
+      </button>
+      {open && (
+        <div className="bc-run-list">
+          {blocks.map((b, i) => (
+            <Chip key={i} b={b} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Thinking({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="bc-think">
+      <button type="button" className="bc-think-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Sparkles size={12} aria-hidden />
+        Pensamento
+        <ChevronRight size={12} className={cn("bc-chev", open && "bc-chev-open")} aria-hidden />
+      </button>
+      {open && <div className="bc-think-body">{text}</div>}
+    </div>
+  );
+}
