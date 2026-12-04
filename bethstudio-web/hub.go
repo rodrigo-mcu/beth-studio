@@ -32,6 +32,8 @@ type hub struct {
 	pausa *pausaCoord
 	// fila de mensagens ao agente (msg_queue.go); nil sem supervisor
 	msgq *mqCoord
+	// chat nativo do agente (chat_api.go): leitores sob demanda, nenhum com tudo em "Só terminal"
+	chat *chatCoord
 	wslGate wslReady
 
 	mu       sync.Mutex

@@ -125,6 +125,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.servePausa(w, r, remoteKey)
 		return
 	}
+	if r.URL.Path == "/api/chat" || strings.HasPrefix(r.URL.Path, "/api/chat/") {
+		s.serveChat(w, r, remoteKey)
+		return
+	}
 	if r.URL.Path == "/api/msgqueue" || strings.HasPrefix(r.URL.Path, "/api/msgqueue/") {
 		s.serveMsgQueue(w, r, remoteKey)
 		return

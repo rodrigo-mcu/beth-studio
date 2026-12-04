@@ -131,6 +131,8 @@ func main() {
 	phone.onDrop = hub.dropPhone
 	br := newBridge(exe, hub)
 	hub.bridge = br
+	// Chat nativo (chat_api.go): opcional; sem ninguém pedindo não há leitor nenhum.
+	hub.chat = newHubChat()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
