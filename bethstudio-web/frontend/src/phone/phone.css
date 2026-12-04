@@ -1321,3 +1321,356 @@ button:disabled {
   vertical-align: 2px;
   letter-spacing: 0.01em;
 }
+
+/* --- chat nativo (ChatBubbles.tsx): conversa em balões, pensada para toque ----------- */
+
+.p-term-wrap[hidden] {
+  display: none;
+}
+
+.pc-root {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.pc-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pc-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 10px 18px;
+  font-size: 15.5px;
+  line-height: 1.5;
+}
+
+.pc-grp {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pc-grp[data-side="user"] {
+  align-items: flex-end;
+}
+
+.pc-grp[data-side="agent"] {
+  align-items: flex-start;
+}
+
+.pc-brow {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 94%;
+  min-width: 0;
+}
+
+.pc-grp[data-side="user"] .pc-brow {
+  flex-direction: row-reverse;
+}
+
+.pc-b {
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+
+.pc-b[data-side="user"] {
+  background: color-mix(in srgb, var(--ink) 13%, var(--surface));
+  color: var(--ink);
+  border-bottom-right-radius: 5px;
+}
+
+.pc-b[data-side="agent"] {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-bottom-left-radius: 5px;
+}
+
+.pc-utext {
+  white-space: pre-wrap;
+}
+
+.pc-imgs {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.pc-meta {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0 6px;
+}
+
+.pc-copy {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.pc-copy:active {
+  background: var(--surface2);
+}
+
+.pc-md > :first-child {
+  margin-top: 0;
+}
+
+.pc-md > :last-child {
+  margin-bottom: 0;
+}
+
+.pc-md p,
+.pc-md ul,
+.pc-md ol {
+  margin: 0.5em 0;
+}
+
+.pc-md ul,
+.pc-md ol {
+  padding-left: 1.3em;
+}
+
+.pc-md a {
+  color: var(--brand);
+}
+
+.pc-md code {
+  font-family: var(--term-font);
+  font-size: 0.88em;
+  background: var(--surface2);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.pc-md pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  background: var(--term-bg);
+  color: var(--term-ink);
+  border-radius: 0 0 8px 8px;
+  font-size: 13px;
+}
+
+.pc-md pre code {
+  background: none;
+  padding: 0;
+}
+
+.pc-md .bc-code {
+  margin: 0.5em 0;
+}
+
+.pc-md .bc-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  font-size: 12px;
+  background: var(--surface2);
+  color: var(--muted);
+  border-radius: 8px 8px 0 0;
+}
+
+.pc-md .bc-copy {
+  color: var(--brand);
+  font-size: 13px;
+  min-height: 32px;
+  padding: 0 8px;
+}
+
+.pc-md table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.pc-md th,
+.pc-md td {
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+}
+
+.pc-md img {
+  max-width: 100%;
+}
+
+.pc-actions {
+  max-width: 94%;
+}
+
+.pc-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.pc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.pc-actions[data-status="ok"] .pc-dot {
+  background: var(--ok);
+}
+
+.pc-actions[data-status="running"] .pc-dot {
+  background: var(--wait);
+}
+
+.pc-actions[data-status="err"] .pc-dot {
+  background: var(--rec);
+}
+
+.pc-chev {
+  transition: transform 0.15s;
+}
+
+.pc-chev--open {
+  transform: rotate(90deg);
+}
+
+.pc-actlist {
+  margin: 4px 0 0;
+  padding: 0 4px 0 18px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.pc-note button {
+  color: var(--muted);
+  font-size: 12.5px;
+  min-height: 32px;
+  text-align: left;
+}
+
+.pc-note pre {
+  margin: 4px 0 0;
+  padding: 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  background: var(--surface);
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.pc-day,
+.pc-center {
+  align-self: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.pc-older {
+  align-self: center;
+}
+
+.pc-older button {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  color: var(--brand);
+}
+
+.pc-empty {
+  align-self: center;
+  max-width: 420px;
+  padding: 24px 8px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
+.pc-band {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--wait-soft);
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.pc-band span {
+  flex: 1;
+}
+
+.pc-band button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+
+.pc-typing {
+  display: flex;
+  gap: 5px;
+  padding: 12px 14px;
+}
+
+.pc-typing i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: pc-blink 1.2s infinite ease-in-out;
+}
+
+.pc-typing i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.pc-typing i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes pc-blink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-typing i {
+    animation: none;
+    opacity: 0.6;
+  }
+}

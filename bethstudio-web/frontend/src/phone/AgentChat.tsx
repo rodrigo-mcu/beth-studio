@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
-import { ALargeSmall, ArrowDown, ChevronLeft } from "lucide-react";
+import { ALargeSmall, ArrowDown, ChevronLeft, MessageSquare, Terminal } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { AgentInfo } from "@/lib/agents";
 import type { PaneInfo } from "@/lib/types";
 import { nextScrollOffset, plainScreen } from "@/lib/phoneScreen";
+import { loadPhoneView, otherView, savePhoneView, type PhoneView } from "@/lib/phoneChat";
+import { ChatBubbles } from "./ChatBubbles";
 import { Composer } from "./Composer";
 import { ThemePicker } from "./theme";
 import { detectAgent, screenLines, waitedFor, type AgentKind } from "./text";
@@ -54,6 +56,12 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
   const [scrollback, setScrollback] = useState(0);
   const [prefs, setPrefs] = useState(loadPrefs);
   const [menu, setMenu] = useState(false);
+  const [view, setViewMode] = useState<PhoneView>(() => loadPhoneView());
+  const switchView = () => {
+    const next = otherView(view);
+    setViewMode(next);
+    savePhoneView(next);
+  };
   const screenRef = useRef<HTMLDivElement>(null);
   const offsetRef = useRef(0);
   const scrollbackRef = useRef(0);
@@ -183,6 +191,15 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
             {status}
           </div>
         </div>
+        <button
+          type="button"
+          className="p-icon-btn"
+          aria-label={view === "chat" ? "Mostrar a tela do terminal" : "Mostrar como chat"}
+          aria-pressed={view === "chat"}
+          onClick={switchView}
+        >
+          {view === "chat" ? <Terminal size={22} /> : <MessageSquare size={22} />}
+        </button>
         <button type="button" className="p-icon-btn" aria-label="Texto e tema" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
           <ALargeSmall size={22} />
         </button>
@@ -212,7 +229,12 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
         </>
       )}
       {banner}
-      <div className="p-term-wrap">
+      {view === "chat" && (
+        <div className="p-term-wrap">
+          <ChatBubbles conn={conn} pane={info.pane_id} waiting={false} onShowTerminal={switchView} />
+        </div>
+      )}
+      <div className="p-term-wrap" hidden={view === "chat"}>
         <div
           ref={screenRef}
           className={prefs.wrap ? "p-term p-term--wrap" : "p-term p-term--nowrap"}

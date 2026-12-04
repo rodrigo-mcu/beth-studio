@@ -1,0 +1,323 @@
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, Check, ChevronRight, Copy, MessageSquareDashed, TerminalSquare } from "lucide-react";
+import type { Connection } from "@/lib/connection";
+import { copyText } from "@/lib/clipboard";
+import { renderMarkdownSafe } from "@/lib/markdownSafe";
+import { applyPoll, EMPTY_CHAT, needsTerminal, pollDelayMs, stateMessage, type ChatBlock, type ChatModel, type ChatPoll } from "@/lib/chat";
+import { actionsSummary, buildRows, decorateCode, followEnd, isNearBottom, shortArg, toolKind, type ChatRow } from "@/lib/chatView";
+import { extractUserImages, hideImageMarkdown } from "@/lib/chatImages";
+import { screenLooksLikePrompt } from "@/lib/msgQueue";
+import { phoneChatRoute } from "@/lib/phoneChat";
+
+// Chat do agente no celular: a mesma conversa do Studio (lib/chat.ts, lib/chatView.ts), desenhada
+// para tela estreita. Só leitura: quem manda mensagem é o campo do celular (Composer), que também
+// tem microfone e imagem. Toque no lugar de mouse: Copiar sempre visível, ações tocam para abrir.
+// Nada da conversa vai a log.
+
+const PAGE = 60;
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [ok, setOk] = useState(false);
+  const t = useRef(0);
+  useEffect(() => () => window.clearTimeout(t.current), []);
+  return (
+    <button
+      type="button"
+      className="pc-copy"
+      aria-label={label}
+      onClick={() => {
+        void copyText(text).then((done) => {
+          setOk(done);
+          window.clearTimeout(t.current);
+          t.current = window.setTimeout(() => setOk(false), 1400);
+        });
+      }}
+    >
+      {ok ? <Check size={14} /> : <Copy size={14} />}
+    </button>
+  );
+}
+
+function Md({ text }: { text: string }) {
+  const html = useMemo(() => decorateCode(renderMarkdownSafe(text)), [text]);
+  return (
+    <div
+      className="pc-md"
+      onClick={(e) => {
+        const t = e.target as Element;
+        const copy = t.closest?.("[data-bc-copy]");
+        if (copy) {
+          const code = copy.closest(".bc-code")?.querySelector("pre")?.textContent ?? "";
+          void copyText(code).then((ok) => {
+            copy.textContent = ok ? "Copiado" : "Falhou";
+            window.setTimeout(() => (copy.textContent = "Copiar"), 1400);
+          });
+          return;
+        }
+        // links do agente: nada de abrir arquivos do PC; imagens do disco não existem no celular
+        if (t.closest?.("[data-local-href]")) e.preventDefault();
+      }}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+function Actions({ blocks }: { blocks: ChatBlock[] }) {
+  const [open, setOpen] = useState(false);
+  const sum = actionsSummary(blocks);
+  return (
+    <div className="pc-actions" data-status={sum.status}>
+      <button type="button" className="pc-chip" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="pc-dot" aria-hidden />
+        <span className="pc-chip__t">{sum.text}</span>
+        <ChevronRight size={14} className={open ? "pc-chev pc-chev--open" : "pc-chev"} aria-hidden />
+      </button>
+      {open && (
+        <ul className="pc-actlist">
+          {blocks.map((b, i) => {
+            const k = toolKind(b.tool);
+            return (
+              <li key={i}>
+                <b>{b.tool || "ferramenta"}</b> {shortArg(k, b.brief)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Note({ title, raw }: { title: string; raw: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="pc-note">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {title}
+      </button>
+      {open && <pre>{raw.length > 4000 ? raw.slice(0, 4000) + "\n…" : raw}</pre>}
+    </div>
+  );
+}
+
+const Group = memo(function Group({ row }: { row: Extract<ChatRow, { type: "group" }> }) {
+  if (row.side === "user") {
+    return (
+      <div className="pc-grp" data-side="user">
+        {row.items.map((it) => {
+          const paths = extractUserImages(it.text ?? "");
+          const text = hideImageMarkdown(it.text ?? "", () => false);
+          return (
+            <div className="pc-brow" key={it.id}>
+              <div className="pc-b" data-side="user">
+                {text || paths.length === 0 ? <div className="pc-utext">{text}</div> : null}
+                {paths.length > 0 && <div className="pc-imgs">{paths.length === 1 ? "1 imagem" : `${paths.length} imagens`}</div>}
+                {!!it.images && <div className="pc-imgs">{it.images === 1 ? "1 imagem" : `${it.images} imagens`}</div>}
+              </div>
+              {!!it.text && <CopyButton text={it.text} label="Copiar mensagem" />}
+            </div>
+          );
+        })}
+        <div className="pc-meta">{row.time ? `Você · ${row.time}` : "Você"}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="pc-grp" data-side="agent">
+      {row.segments.map((s) =>
+        s.kind === "actions" ? (
+          <Actions key={s.key} blocks={s.blocks} />
+        ) : s.kind === "thinking" ? null : (
+          <div className="pc-brow" key={s.key}>
+            <div className="pc-b" data-side="agent">
+              <Md text={s.text} />
+            </div>
+            <CopyButton text={s.text} label="Copiar resposta" />
+          </div>
+        ),
+      )}
+      <div className="pc-meta">{row.time ? `Claude · ${row.time}` : "Claude"}</div>
+    </div>
+  );
+});
+
+interface Props {
+  conn: Connection;
+  pane: number;
+  /** o agente avisou que espera uma resposta (precisa do terminal) */
+  waiting: boolean;
+  onShowTerminal: () => void;
+}
+
+export function ChatBubbles({ conn, pane, waiting, onShowTerminal }: Props) {
+  const [model, setModel] = useState<ChatModel>(EMPTY_CHAT);
+  const modelRef = useRef<ChatModel>(EMPTY_CHAT);
+  const [shown, setShown] = useState(PAGE);
+  const [away, setAway] = useState(false);
+  const [screenPrompt, setScreenPrompt] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const lastTop = useRef(0);
+
+  useEffect(() => {
+    let stop = false;
+    let timer = 0;
+    modelRef.current = EMPTY_CHAT;
+    setModel(EMPTY_CHAT);
+    stick.current = true;
+    const tick = async () => {
+      if (stop) return;
+      const hidden = document.visibilityState === "hidden";
+      if (!hidden) {
+        const m = modelRef.current;
+        try {
+          const poll = await conn.api<ChatPoll>(phoneChatRoute("poll"), { pane, session: m.session, epoch: m.epoch, since: m.rev });
+          if (stop) return;
+          const next = applyPoll(modelRef.current, poll);
+          if (next !== modelRef.current) {
+            modelRef.current = next;
+            setModel(next);
+          }
+        } catch {
+          /* sem rede agora: o próximo ciclo tenta de novo */
+        }
+      }
+      timer = window.setTimeout(() => void tick(), pollDelayMs(modelRef.current, hidden));
+    };
+    void tick();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+      void conn.api(phoneChatRoute("close"), { pane }).catch(() => undefined);
+    };
+  }, [conn, pane]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setScreenPrompt(screenLooksLikePrompt(conn.lastScreenText(pane)));
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [conn, pane]);
+
+  const items = model.items;
+  const visible = useMemo(() => (items.length > shown ? items.slice(items.length - shown) : items), [items, shown]);
+  const rows = useMemo(() => buildRows(visible), [visible]);
+  const typing = model.phase === "busy" && !needsTerminal(waiting, screenPrompt);
+
+  // fica no fim enquanto a pessoa não subir; o teclado abrindo (área encolhe) também mantém o fim
+  useEffect(() => {
+    const el = listRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [model.rev, shown, typing, items.length]);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const onScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    const near = isNearBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
+    const delta = el.scrollTop - lastTop.current;
+    lastTop.current = el.scrollTop;
+    stick.current = followEnd(stick.current, near, delta);
+    setAway(!stick.current && !near);
+  };
+
+  const older = () => {
+    if (items.length > shown) {
+      setShown((n) => n + PAGE);
+      return;
+    }
+    conn
+      .api<ChatPoll>(phoneChatRoute("older"), { pane })
+      .then((poll) => {
+        const next = applyPoll(modelRef.current, poll);
+        modelRef.current = next;
+        setModel(next);
+        setShown((n) => n + PAGE);
+      })
+      .catch(() => undefined);
+  };
+
+  return (
+    <div className="pc-root">
+      {needsTerminal(waiting, screenPrompt) && (
+        <div role="status" className="pc-band">
+          <TerminalSquare size={16} aria-hidden />
+          <span>O agente espera uma resposta no terminal.</span>
+          <button type="button" onClick={onShowTerminal}>
+            Abrir
+          </button>
+        </div>
+      )}
+      <div ref={listRef} role="log" aria-label="Conversa com o agente" className="pc-scroll" onScroll={onScroll}>
+        <div className="pc-col">
+          {model.state !== "ok" && (
+            <div className="pc-empty">
+              <MessageSquareDashed size={24} aria-hidden />
+              <p>{stateMessage(model.state)}</p>
+            </div>
+          )}
+          {model.state === "ok" && model.switched && <div className="pc-center">O terminal começou outra sessão: esta é a conversa nova.</div>}
+          {model.state === "ok" && (items.length > shown || model.hasOlder) && (
+            <div className="pc-older">
+              <button type="button" onClick={older}>
+                Mostrar anteriores
+              </button>
+            </div>
+          )}
+          {model.state === "ok" && items.length === 0 && (
+            <div className="pc-empty">
+              <p>Nenhuma mensagem ainda.</p>
+            </div>
+          )}
+          {rows.map((r) =>
+            r.type === "day" ? (
+              <div key={r.key} className="pc-day">
+                <span>{r.label}</span>
+              </div>
+            ) : r.type === "sep" ? (
+              <div key={r.key} className="pc-center">
+                {r.item.text}
+              </div>
+            ) : r.type === "note" ? (
+              <Note key={r.key} title={r.note.title} raw={r.note.raw} />
+            ) : (
+              <Group key={r.key} row={r} />
+            ),
+          )}
+          {typing && (
+            <div className="pc-grp" data-side="agent" aria-hidden>
+              <div className="pc-b pc-typing" data-side="agent">
+                <i />
+                <i />
+                <i />
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+      {away && (
+        <button
+          type="button"
+          className="p-live"
+          onClick={() => {
+            stick.current = true;
+            const el = listRef.current;
+            if (el) el.scrollTop = el.scrollHeight;
+            setAway(false);
+          }}
+        >
+          <ArrowDown size={16} />
+          Ir ao fim
+        </button>
+      )}
+    </div>
+  );
+}

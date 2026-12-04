@@ -268,6 +268,9 @@ func (s *server) servePhoneAuthed(w http.ResponseWriter, r *http.Request, device
 		s.servePhoneLaunchers(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/voice"):
 		s.servePhoneVoice(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api/phone/chat/"):
+		// chat nativo (phone_chat.go): só leitura da conversa de um terminal
+		s.servePhoneChat(w, r)
 	default:
 		http.NotFound(w, r)
 	}
