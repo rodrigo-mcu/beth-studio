@@ -881,6 +881,8 @@ export function App() {
   const [restoreDismissed, setRestoreDismissed] = useState(false);
   // página de início (nenhuma aba com terminal): "Terminal novo" mostra o quadro de nova aba
   const [startHidden, setStartHidden] = useState(false);
+  // aberta de propósito com abas já abertas ("Página de início / restaurar abas")
+  const [startOpen, setStartOpen] = useState(false);
   const noTerminalsInTabs = !!layout && layoutIsEmpty(layout);
   useEffect(() => {
     if (!noTerminalsInTabs) setStartHidden(false);
@@ -1754,7 +1756,7 @@ export function App() {
             )}
             {!layout || !act ? (
               <div className="flex flex-1 items-center justify-center text-text-2">Carregando…</div>
-            ) : !activeTab?.root && noTerminalsInTabs && !startHidden ? (
+            ) : startOpen || (!activeTab?.root && noTerminalsInTabs && !startHidden) ? (
               <StartPage
                 conn={conn}
                 layout={layout}
@@ -1765,6 +1767,7 @@ export function App() {
                 restoreFinishedAt={snap.restoreFinishedAt}
                 readOnly={readOnly}
                 onNewTerminal={() => setStartHidden(true)}
+                onClose={startOpen ? () => setStartOpen(false) : undefined}
               />
             ) : !activeTab?.root ? (
               <EmptyTabBoard
@@ -2067,6 +2070,7 @@ export function App() {
           focused={focusedPane !== null ? paneById.get(focusedPane) : undefined}
           readOnly={readOnly}
           onEmptyTab={() => commit(L.addTab(layout, ""))}
+          onStartPage={() => setStartOpen(true)}
           onCreated={(pane, name, opts) =>
             setPendingSpawn({
               pane,

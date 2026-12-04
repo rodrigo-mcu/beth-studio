@@ -512,6 +512,7 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   and **Desistir** (the WSL terminals stay saved in the pending list, "N
   aguardando o WSL", and `restore-pending-recipe.json` keeps them until they
   open or are discarded, so a Studio restart recreates them).
+- 🟢 **Página de início com abas abertas: "Página de início / restaurar abas"** (2026-12-04) — the same start page can be opened on purpose while tabs already exist: **Terminal novo** has a button **Página de início / restaurar abas** (next to **Aba vazia**). There, **Restaurar** only ADDS the picked old tabs: the current tabs are not closed, moved or renamed; a terminal that is already in a tab stays there and is skipped (tabs that are fully in a tab start unchecked and are marked "já está numa aba"); a name that clashes gets a suffix ("ERP (2)"). **Voltar às abas** closes it. Off by default; the automatic page when no tab has a terminal is unchanged.
 - 🟢 **Página de início quando nenhuma aba tem terminal** (2026-12-04). When
   no open tab has a terminal (for example after a reboot, when the host came
   back with 40 terminals but the tabs came back as an empty "Aba 1"), the main

@@ -15,6 +15,9 @@ import {
   openLoose,
   restoreSummary,
   restoreTabs,
+  addRestoredTabs,
+  inTabs,
+  uniqueTabName,
   startTabName,
   terminalCounts,
   type StartLayout,
@@ -173,4 +176,49 @@ test("resumo: terminais por tipo, agentes e tempos", () => {
   assert.equal(restoreSummary(1, 1, 2), "1 aba, 1 terminal (2 serão recriados antes)");
   assert.equal(startTabName(seven.tabs[1], 1), "VIDEO-IA");
   assert.equal(startTabName(seven.tabs[0], 0), "COORDENADOR");
+});
+
+test("addRestoredTabs soma as abas sem tirar nem renomear as de agora", () => {
+  let cur = L.addTab(L.emptyLayout(), "ATUAL", 50);
+  cur = L.addTab(cur, "COORDENADOR", 51);
+  const before = cur.tabs.map((t) => ({ id: t.id, name: t.name }));
+  const r = addRestoredTabs(cur, seven, new Set(["a", "b", "c"]), new Set([6, 7, 8, 50, 51]));
+  assert.equal(r.tabs, 3);
+  assert.equal(r.panes, 3);
+  assert.deepEqual(r.layout.tabs.slice(0, before.length).map((t) => ({ id: t.id, name: t.name })), before);
+  assert.deepEqual(r.layout.tabs.slice(before.length).map((t) => t.name), ["COORDENADOR (2)", "", ""]);
+  assert.equal(r.layout.active, r.layout.tabs[before.length].id);
+});
+
+test("addRestoredTabs não duplica terminal que já está numa aba e pula a aba que ficaria vazia", () => {
+  const cur = L.addTab(L.emptyLayout(), "x", 8); // o 8 (VIDEO-IA) já está numa aba
+  const r = addRestoredTabs(cur, seven, new Set(["a", "b", "c"]), new Set([6, 7, 8]));
+  assert.equal(r.tabs, 2);
+  assert.equal(r.skipped, 1);
+  assert.deepEqual([...L.livePanes(r.layout)].sort(), [6, 7, 8]);
+  assert.equal(L.findPane(r.layout, 8)?.tabId, L.findPane(cur, 8)?.tabId, "o 8 continua onde estava");
+  const none = addRestoredTabs(cur, seven, new Set(["b"]), new Set([8]));
+  assert.equal(none.layout, cur);
+  assert.equal(none.tabs, 0);
+  assert.equal(none.skipped, 1);
+});
+
+test("addRestoredTabs: aba parcialmente em uso entra só com o que sobra; marcar já-em-aba", () => {
+  const two: StartLayout = {
+    ...seven,
+    tabs: [{ id: "s", name: "DUPLA", root: { type: "split", dir: "row", sizes: [0.5, 0.5], children: [leafAt(6), leafAt(7)] }, leaves: [] }],
+  };
+  const cur = L.addTab(L.emptyLayout(), "x", 6);
+  const r = addRestoredTabs(cur, two, new Set(["s"]), new Set([6, 7]));
+  assert.equal(r.panes, 1);
+  assert.equal(r.skipped, 1);
+  assert.equal(L.countLeaves(r.layout.tabs[1].root), 1);
+  assert.deepEqual([...inTabs(cur, two.tabs[0])], [6]);
+});
+
+test("uniqueTabName põe sufixo sem diferenciar maiúscula", () => {
+  assert.equal(uniqueTabName("erp", ["ERP"]), "erp (2)");
+  assert.equal(uniqueTabName("ERP", ["ERP", "ERP (2)"]), "ERP (3)");
+  assert.equal(uniqueTabName("", ["ERP"]), "");
+  assert.equal(uniqueTabName("A", ["B"]), "A");
 });

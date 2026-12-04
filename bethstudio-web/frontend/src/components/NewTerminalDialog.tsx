@@ -62,13 +62,15 @@ interface Props {
   focused: PaneInfo | undefined;
   readOnly: boolean;
   onEmptyTab: () => void;
+  /** abre a página de início (restaurar abas) mesmo com abas abertas */
+  onStartPage?: () => void;
   onCreated: (pane: number, tabName: string, opts?: SpawnCreatedOpts) => void;
   onOpenTools: (kind: ToolKind) => void;
   onClose: () => void;
 }
 
 /** "Novo terminal": escolhe o shell e cria o terminal no host (patch 0176). */
-export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab, onCreated, onOpenTools, onClose }: Props) {
+export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab, onStartPage, onCreated, onOpenTools, onClose }: Props) {
   const [shell, setShell] = useState<ShellInfo | null>(null);
   const [cwd, setCwd] = useState("");
   const [cwdTouched, setCwdTouched] = useState(false);
@@ -195,6 +197,17 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
             >
               Aba vazia
             </SettingsBtn>
+            {onStartPage && (
+              <SettingsBtn
+                onClick={() => {
+                  onStartPage();
+                  onClose();
+                }}
+                title="Restaura abas de antes e abre terminais soltos, sem fechar as abas de agora"
+              >
+                Página de início / restaurar abas
+              </SettingsBtn>
+            )}
             <div className="flex-1" />
             <SettingsBtn onClick={onClose}>Cancelar</SettingsBtn>
             {!readOnly && (

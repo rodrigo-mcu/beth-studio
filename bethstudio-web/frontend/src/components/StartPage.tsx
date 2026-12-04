@@ -6,11 +6,13 @@ import type { AgentState } from "@/lib/agents";
 import type { RestoreEvent } from "@/lib/restoreBanner";
 import * as L from "@/lib/layout";
 import {
+  addRestoredTabs,
   agentCounts,
   defaultLayout,
   defaultList,
   fmtUptime,
   fmtWhen,
+  inTabs,
   loosePanes,
   openLoose,
   restoreSummary,
@@ -19,6 +21,7 @@ import {
   terminalCounts,
   usefulLists,
   type LooseMode,
+  type StartLayout,
   type StartView,
 } from "@/lib/startPage";
 
@@ -39,10 +42,13 @@ interface Props {
   readOnly: boolean;
   /** "Abrir um terminal novo": mostra o quadro de nova aba */
   onNewTerminal: () => void;
+  /** aberta de propósito com abas já abertas: soma as restauradas às de agora, sem mexer nelas */
+  onClose?: () => void;
 }
 
 /** Nenhuma aba com terminal: restaurar a organização de antes, abrir os soltos e um resumo. */
-export function StartPage({ conn, layout, commit, panes, agents, restore, restoreFinishedAt, readOnly, onNewTerminal }: Props) {
+export function StartPage({ conn, layout, commit, panes, agents, restore, restoreFinishedAt, readOnly, onNewTerminal, onClose }: Props) {
+  const embedded = !!onClose;
   const [view, setView] = useState<StartView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -86,11 +92,21 @@ export function StartPage({ conn, layout, commit, panes, agents, restore, restor
     if (!view || layoutId !== null) return;
     const lay = defaultLayout(view);
     setLayoutId(lay?.id ?? "");
-    setPickTabs(new Set(lay?.tabs.map((t) => t.id) ?? []));
+    setPickTabs(defaultPick(lay));
     const lst = defaultList(view, lay);
     setListId(lst?.id ?? "");
     setPickPanes(new Set(lst?.missing.map((m) => m.pane_id) ?? []));
   }, [view, layoutId]);
+
+  /** na página aberta com abas: as que já estão todas numa aba começam desmarcadas */
+  const defaultPick = (c: StartLayout | null | undefined): Set<string> => {
+    if (!c) return new Set();
+    return new Set(c.tabs.filter((t) => !embedded || !allInTabs(t)).map((t) => t.id));
+  };
+  const allInTabs = (t: StartLayout["tabs"][number]) => {
+    const here = t.leaves.filter((l) => l.pane >= 0);
+    return here.length > 0 && inTabs(layout, t).size === here.length;
+  };
 
   const cand = view?.layouts.find((l) => l.id === layoutId) ?? null;
   const lists = view ? usefulLists(view) : [];
@@ -101,6 +117,16 @@ export function StartPage({ conn, layout, commit, panes, agents, restore, restor
     (v: StartView, id: string | null, tabs: Set<string>, aliveNow: Set<number>) => {
       const c = v.layouts.find((l) => l.id === id);
       if (!c) return;
+      if (embedded) {
+        const a = addRestoredTabs(layout, c, tabs, aliveNow);
+        if (a.tabs === 0) {
+          setNote(a.skipped > 0 ? "Os terminais dessas abas já estão em abas abertas." : "Nenhum terminal dessas abas está no host.");
+          return;
+        }
+        commit(a.layout);
+        onClose?.();
+        return;
+      }
       const r = restoreTabs(layout, c, tabs, aliveNow);
       if (r.tabs === 0) {
         setNote("Nenhum terminal dessas abas está no host.");
@@ -108,7 +134,7 @@ export function StartPage({ conn, layout, commit, panes, agents, restore, restor
       }
       commit(r.layout);
     },
-    [layout, commit],
+    [layout, commit, embedded, onClose],
   );
 
   // a restauração pedida aqui terminou: lê de novo (o mapa era→agora mudou) e monta as abas
@@ -169,15 +195,21 @@ export function StartPage({ conn, layout, commit, panes, agents, restore, restor
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4 text-[13px] text-text-1">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <div className="bt-settings-page__title text-[22px]">Nenhuma aba com terminal</div>
+          <div className="bt-settings-page__title text-[22px]">{embedded ? "Página de início / restaurar abas" : "Nenhuma aba com terminal"}</div>
           <div className="bt-settings-page__sub">
+            {embedded && "As abas restauradas são somadas às de agora; nada é fechado nem renomeado e terminal que já está numa aba não é duplicado. "}
             O host tem {counts.total} {counts.total === 1 ? "terminal" : "terminais"}. Ponha de volta as abas de antes, abra os que estão soltos ou comece um terminal novo.
           </div>
         </div>
         <button type="button" className={BTN} onClick={() => void load()} disabled={loading} title="Ler de novo">
           {loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
         </button>
-        {!readOnly && (
+        {embedded && (
+          <button type="button" className={BTN} onClick={onClose}>
+            Voltar às abas
+          </button>
+        )}
+        {!readOnly && !embedded && (
           <button type="button" className={BTN} onClick={onNewTerminal}>
             <span className="flex items-center gap-1">
               <Plus size={14} /> Terminal novo
@@ -206,7 +238,7 @@ export function StartPage({ conn, layout, commit, panes, agents, restore, restor
                     onChange={(e) => {
                       const c = view.layouts.find((l) => l.id === e.target.value);
                       setLayoutId(e.target.value);
-                      setPickTabs(new Set(c?.tabs.map((t) => t.id) ?? []));
+                      setPickTabs(defaultPick(c));
                     }}
                   >
                     <option value="">Nenhuma</option>
@@ -222,6 +254,7 @@ export function StartPage({ conn, layout, commit, panes, agents, restore, restor
                 <ul className="flex max-h-56 flex-col gap-0.5 overflow-auto rounded border border-border p-1">
                   {cand.tabs.map((t, i) => {
                     const found = t.leaves.filter((l) => l.pane >= 0).length;
+                    const placed = embedded ? inTabs(layout, t).size : 0;
                     return (
                       <li key={t.id}>
                         <label className="flex items-start gap-2 rounded px-1 py-0.5 hover:bg-bg-hover">
@@ -233,6 +266,7 @@ export function StartPage({ conn, layout, commit, panes, agents, restore, restor
                             </span>
                           </span>
                           <span className="shrink-0 text-[11px] text-text-3">
+                            {placed > 0 && <span className="mr-1 text-status-warn">{placed === found ? "já está numa aba" : `${placed} já em aba`}</span>}
                             {found}/{t.leaves.length}
                           </span>
                         </label>

@@ -162,6 +162,61 @@ export function restoreTabs(current: L.Layout, cand: StartLayout, pick: Set<stri
   return { layout: next, tabs: placed.length, panes: placed.reduce((n, t) => n + L.countLeaves(t.root), 0) };
 }
 
+/** Nome sem repetir um existente (sem diferenciar maiúscula): "ERP" vira "ERP (2)". Vazio fica vazio. */
+export function uniqueTabName(name: string, existing: string[]): string {
+  if (!name) return name;
+  const taken = new Set(existing.map((n) => n.trim().toLowerCase()));
+  if (!taken.has(name.trim().toLowerCase())) return name;
+  for (let i = 2; ; i++) {
+    const c = `${name} (${i})`;
+    if (!taken.has(c.toLowerCase())) return c;
+  }
+}
+
+/** Os terminais desta aba anterior que já estão numa aba aberta agora. */
+export function inTabs(current: L.Layout, t: StartTab): Set<number> {
+  const open = L.livePanes(current);
+  const out = new Set<number>();
+  for (const { leaf } of L.leaves(t.root)) if (!leaf.gone && leaf.pane >= 0 && open.has(leaf.pane)) out.add(leaf.pane);
+  return out;
+}
+
+/**
+ * Soma as abas escolhidas às de agora (página de início aberta com abas): não tira, não move
+ * e não renomeia nada. Terminal que já está numa aba fica onde está e é pulado (`skipped`);
+ * a aba que ficaria vazia não entra. Nome repetido ganha sufixo. A primeira restaurada fica ativa.
+ */
+export function addRestoredTabs(
+  current: L.Layout,
+  cand: StartLayout,
+  pick: Set<string>,
+  alive: Set<number>,
+): { layout: L.Layout; tabs: number; panes: number; skipped: number } {
+  const open = L.livePanes(current);
+  const free = new Set([...alive].filter((p) => !open.has(p)));
+  const names = current.tabs.map((t) => t.name);
+  const add: L.WebTab[] = [];
+  let skipped = 0;
+  for (const t of cand.tabs) {
+    if (!pick.has(t.id)) continue;
+    skipped += inTabs(current, t).size;
+    const root = keepAlive(t.root, free);
+    if (!root) continue;
+    const name = uniqueTabName(t.name ?? "", names);
+    if (name) names.push(name);
+    add.push({ id: L.newTabId(), name, root });
+  }
+  const room = Math.max(0, MAX_TABS - current.tabs.length);
+  const placed = add.slice(0, room);
+  if (placed.length === 0) return { layout: current, tabs: 0, panes: 0, skipped };
+  return {
+    layout: { ...current, tabs: [...current.tabs, ...placed], active: placed[0].id },
+    tabs: placed.length,
+    panes: placed.reduce((n, t) => n + L.countLeaves(t.root), 0),
+    skipped,
+  };
+}
+
 /** Os terminais vivos que não estão em nenhuma aba aberta. */
 export function loosePanes(layout: L.Layout, panes: PaneInfo[]): PaneInfo[] {
   const inTabs = L.livePanes(layout);
