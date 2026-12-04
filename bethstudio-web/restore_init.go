@@ -249,7 +249,7 @@ func (h *hub) skipInit(distro string) bool {
 	return true
 }
 
-// restoreAnswerHandler: POST /api/restore/answer {"distro","action":"run"|"skip"|"continue"|"wait"}.
+// restoreAnswerHandler: POST /api/restore/answer {"distro","action":"run"|"skip"|"continue"|"wait"|"retry_wsl"|"giveup_wsl"}.
 func restoreAnswerHandler(h *hub, readOnly bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -300,6 +300,9 @@ func restoreAnswerHandler(h *hub, readOnly bool) http.Handler {
 				h.setRestore(map[string]any{"stage": "finished", "total": 0, "done": 0})
 				found = true
 			}
+		case "retry_wsl", "giveup_wsl":
+			// a distro não subiu no prazo (AskWSLDown): a pergunta usa o mesmo canal da do init
+			found = h.answerInit(req.Distro, req.Action == "retry_wsl")
 		case "run":
 			found = h.answerInit(req.Distro, true)
 		case "skip":
@@ -329,6 +332,22 @@ func (e *hubRestoreEnv) AskInit(ctx context.Context, distro string, missing []st
 	select {
 	case run := <-ch:
 		return run, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+}
+
+// AskWSLDown: a distro não subiu no prazo; a faixa pergunta "Tentar de novo" ou
+// "Desistir" e a resposta chega por POST /api/restore/answer (retry_wsl / giveup_wsl).
+func (e *hubRestoreEnv) AskWSLDown(ctx context.Context, distro string, waited time.Duration) (bool, error) {
+	lifeLog(fmt.Sprintf("WSL (%s) não subiu em %s; perguntando se tenta de novo (os terminais dele continuam na receita)", distro, limitText(waited)))
+	eventsLog.note("studio", "RESTAURA wsl_nao_subiu distro=%s esperou_s=%d", distro, int(waited/time.Second))
+	ch := e.h.awaitInitAnswer(distro)
+	defer e.h.dropInitAnswer(distro)
+	select {
+	case retry := <-ch:
+		lifeLog(fmt.Sprintf("WSL (%s): %s", distro, map[bool]string{true: "tentar de novo", false: "desistir (terminais guardados)"}[retry]))
+		return retry, nil
 	case <-ctx.Done():
 		return false, ctx.Err()
 	}

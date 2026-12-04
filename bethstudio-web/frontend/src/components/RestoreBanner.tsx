@@ -23,7 +23,7 @@ export function RestoreBanner({
   const [err, setErr] = useState<string | null>(null);
   const failed = info.details.length > 0;
   const pending = info.pending ?? [];
-  const attention = failed || pending.length > 0 || !!info.ask || !!info.reopen || !!info.saved || !!info.initTimeout;
+  const attention = failed || pending.length > 0 || !!info.ask || !!info.reopen || !!info.saved || !!info.initTimeout || !!info.wslDown;
 
   /** Uma ação por vez: o botão fica parado até a resposta, e o erro aparece na faixa. */
   const run = (f: () => Promise<unknown>) => {
@@ -108,6 +108,26 @@ export function RestoreBanner({
             Continuar assim mesmo
           </button>
         )}
+        {info.wslDown && (
+          <>
+            <button
+              className={BTN_MAIN}
+              disabled={working}
+              title="Espera o WSL subir de novo; depois segue com a pergunta do init e abre os terminais"
+              onClick={() => answer(info.wslDown!.distro, "retry_wsl")}
+            >
+              Tentar de novo
+            </button>
+            <button
+              className={BTN}
+              disabled={working}
+              title="Para de esperar; os terminais WSL ficam guardados na lista para abrir depois"
+              onClick={() => answer(info.wslDown!.distro, "giveup_wsl")}
+            >
+              Desistir
+            </button>
+          </>
+        )}
         {info.initTimeout && (
           <>
             <button
@@ -138,7 +158,7 @@ export function RestoreBanner({
             {open ? "Esconder detalhes" : "Ver detalhes"}
           </button>
         )}
-        {!info.busy && !info.ask && !info.reopen && !info.saved && !info.initTimeout && (
+        {!info.busy && !info.ask && !info.reopen && !info.saved && !info.initTimeout && !info.wslDown && (
           <button className="shrink-0 text-text-2 hover:text-text-1" onClick={onDismiss}>
             Fechar
           </button>

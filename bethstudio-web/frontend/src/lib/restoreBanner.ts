@@ -17,11 +17,13 @@ export interface RestorePendingItem {
   cwd: string;
   /** "Guardar": o Studio para de tentar sozinho */
   keep?: boolean;
+  /** nao abriu porque a distro nao subiu (nao por falta de pasta) */
+  wsl_down?: boolean;
 }
 
 export interface RestoreEvent {
   ev: "restore";
-  stage: "start" | "wsl" | "dirs" | "ask_init" | "ask_reopen" | "ask_saved" | "init" | "init_timeout" | "spawn" | "done" | "finished";
+  stage: "start" | "wsl" | "wsl_down" | "dirs" | "ask_init" | "ask_reopen" | "ask_saved" | "init" | "init_timeout" | "spawn" | "done" | "finished";
   total: number;
   done: number;
   distro?: string;
@@ -35,7 +37,7 @@ export interface RestoreEvent {
   low_mem?: boolean;
   /** init e init_timeout: o terminal do init */
   pane?: number;
-  /** init_timeout: o tempo máximo do init, em segundos */
+  /** init_timeout: o tempo máximo do init; wsl_down: quanto se esperou a distro subir (em segundos) */
   timeout_sec?: number;
   /** finished: distros cujos terminais abriram sem esperar o init (passou do tempo) */
   no_init?: { distro: string; timeout_sec: number }[];
@@ -51,6 +53,8 @@ export interface RestoreBannerInfo {
   ask?: { distro: string; missing: string[] };
   /** init em andamento: "continuar assim mesmo" */
   init?: { distro: string };
+  /** a distro não subiu no prazo: "Tentar de novo", "Desistir" */
+  wslDown?: { distro: string };
   /** o init passou do tempo: "Esperar mais", "Abrir os terminais assim mesmo", "Ver o terminal do init" */
   initTimeout?: { distro: string; pane?: number };
   /** terminais aguardando a pasta (so' presente quando ha algum) */
@@ -71,6 +75,7 @@ export function restoreStep(stage: RestoreEvent["stage"]): number {
   switch (stage) {
     case "start":
     case "wsl":
+    case "wsl_down":
       return 0;
     case "dirs":
       return 1;
@@ -135,6 +140,16 @@ export function restoreBanner(r: RestoreEvent | null, now = Date.now(), finished
     const distro = r.distro ?? "";
     return { text: r.message || `Executando o init do WSL (${distro})…`, busy: true, details: [], init: { distro }, steps: { labels: RESTORE_STEPS, current: 2 } };
   }
+  if (r.stage === "wsl_down") {
+    const distro = r.distro ?? "";
+    return {
+      text: `O WSL (${distro}) não subiu em ${initLimitText(r.timeout_sec ?? 0)}. Os terminais WSL dele continuam guardados e não abriram.`,
+      busy: false,
+      details: [],
+      wslDown: { distro },
+      steps: { labels: RESTORE_STEPS, current: 0 },
+    };
+  }
   if (r.stage === "init_timeout") {
     const distro = r.distro ?? "";
     const out: RestoreBannerInfo = {
@@ -170,14 +185,16 @@ export function restoreBanner(r: RestoreEvent | null, now = Date.now(), finished
       ]
     : [`${r.done} de ${r.total} restaurados`];
   if (failed.length) parts.push(`${failed.length} não ${plural(failed.length, "voltou", "voltaram")}`);
-  if (pending.length) parts.push(`${pending.length} aguardando a pasta`);
+  const waitingWSL = pending.filter((p) => p.wsl_down).length;
+  if (waitingWSL) parts.push(`${waitingWSL} aguardando o WSL`);
+  if (pending.length - waitingWSL) parts.push(`${pending.length - waitingWSL} aguardando a pasta`);
   const details = [...failed.map((f) => `${f.title || `Terminal ${f.pane_id}`}: ${f.reason}`), ...warnings];
   const out: RestoreBannerInfo = { text: parts.join(", ") + ".", busy: false, details };
   if (pending.length) out.pending = pending;
   return out;
 }
 
-export type InitAnswer = "run" | "skip" | "continue" | "wait" | "reopen" | "discard" | "restore_saved" | "discard_saved";
+export type InitAnswer = "run" | "skip" | "continue" | "wait" | "retry_wsl" | "giveup_wsl" | "reopen" | "discard" | "restore_saved" | "discard_saved";
 export type PendingAction = "retry" | "default" | "keep" | "discard";
 
 /** Responde a pergunta do init ("run" / "skip"), manda seguir sem esperar o init ("continue") ou pede mais tempo para ele ("wait"). */

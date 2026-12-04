@@ -174,3 +174,29 @@ test("abriu sem esperar o init: uma frase só, sem parecer que falhou", () => {
   const c = restoreBanner(ev({ stage: "finished", total: 5, done: 4, failed: [{ pane_id: 2, reason: "x" }], no_init: [{ distro: "Debian", timeout_sec: 300 }] }));
   assert.equal(c!.text, "4 de 5 terminais restaurados, sem esperar o init do WSL Debian (não terminou em 5 min), 1 não voltou.");
 });
+
+test("o WSL não subiu: pergunta tentar de novo ou desistir, sem dar os terminais por perdidos", () => {
+  const b = restoreBanner(ev({ stage: "wsl_down", distro: "Debian", timeout_sec: 300, total: 39, done: 5 }));
+  assert.equal(b!.text, "O WSL (Debian) não subiu em 5 min. Os terminais WSL dele continuam guardados e não abriram.");
+  assert.equal(b!.busy, false);
+  assert.deepEqual(b!.wslDown, { distro: "Debian" });
+  assert.equal(b!.steps!.current, 0);
+  assert.match(restoreBanner(ev({ stage: "wsl_down", distro: "Debian", timeout_sec: 60 }))!.text, /não subiu em 1 min/);
+});
+
+test("resumo: terminais guardados porque o WSL não subiu contam à parte", () => {
+  const b = restoreBanner(
+    ev({
+      stage: "finished",
+      total: 39,
+      done: 5,
+      pending: [
+        { pane_id: 1, distro: "Debian", cwd: "/home/dev", keep: true, wsl_down: true },
+        { pane_id: 2, distro: "Debian", cwd: "/mnt/x", keep: true, wsl_down: true },
+        { pane_id: 3, distro: "Ubuntu", cwd: "/srv" },
+      ],
+    }),
+  );
+  assert.equal(b!.text, "5 de 39 restaurados, 2 aguardando o WSL, 1 aguardando a pasta.");
+  assert.equal(b!.pending!.length, 3);
+});

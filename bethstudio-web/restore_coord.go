@@ -59,10 +59,14 @@ type restoreCoordinator struct {
 	retryDelay time.Duration
 	maxRetries int
 
-	mu         sync.Mutex
-	wsl        wslLostState
-	saved      savedState
-	resumed    bool   // já tentou continuar uma restauração interrompida
+	mu      sync.Mutex
+	wsl     wslLostState
+	saved   savedState
+	resumed bool // já tentou continuar uma restauração interrompida
+	// keepMarker: terminais WSL cuja distro não subiu ficaram guardados; o marcador
+	// fica com eles (e só eles) para um Studio seguinte não os perder (holdMarker).
+	keepMarker bool
+	markerHost string
 	lastNote   string // ultima decisao registrada no log (nao repete a cada lista)
 	lastWhy    string // idem, no events.log (restore_why.go)
 	retries    int    // reavaliacoes feitas esperando a identidade do host
@@ -191,6 +195,7 @@ func (c *restoreCoordinator) onList(list []byte) {
 			return
 		}
 		c.running = true
+		c.resumed = true // o marcador gravado logo abaixo é desta restauração, não de uma interrompida
 		// a receita em disco continua sendo a do host antigo até a próxima gravação, e um
 		// terminal WSL novo ainda não informou a pasta: sem isto a faixa oferecia de novo
 		// o que acabou de ser recriado (restore_saved.go)
@@ -349,14 +354,71 @@ func (c *restoreCoordinator) flush() {
 }
 
 // finished: a restauração terminou (com ou sem falhas); volta a gravar a receita.
+// O marcador some, a não ser que guarde terminais WSL cuja distro não subiu (holdMarker).
 func (c *restoreCoordinator) finished() {
 	c.mu.Lock()
 	c.running = false
 	c.lastKey = ""
+	keep := c.keepMarker
+	c.mu.Unlock()
+	if c.d.clearMarker != nil && !keep {
+		c.d.clearMarker()
+	}
+}
+
+// holdMarker: a distro não subiu e os terminais WSL dela ficaram guardados. O
+// marcador passa a ter só eles: se o Studio sair antes de abri-los, o próximo
+// recria o que falta em vez de gravar a receita sem eles (2026-12-04).
+func (c *restoreCoordinator) holdMarker(host string, specs []paneSpec) {
+	if c.d.saveMarker == nil || len(specs) == 0 {
+		return
+	}
+	f := specsFile{Version: specsVersion, SavedAt: c.d.now().Format(time.RFC3339), HostID: host, Specs: specs}
+	if err := c.d.saveMarker(f); err != nil {
+		log.Printf("restore: não gravei o marcador dos terminais WSL guardados: %v", err)
+		return
+	}
+	c.mu.Lock()
+	c.keepMarker, c.markerHost = true, host
+	c.mu.Unlock()
+}
+
+// syncHeldMarker: a lista de pendentes mudou (abriu, descartou). O marcador
+// acompanha os terminais WSL ainda guardados e some quando não sobra nenhum.
+func (c *restoreCoordinator) syncHeldMarker(list []restorePending) {
+	c.mu.Lock()
+	keep, host, running := c.keepMarker, c.markerHost, c.running
+	c.mu.Unlock()
+	if !keep || running {
+		return
+	}
+	var specs []paneSpec
+	for _, p := range list {
+		if p.WSLDown {
+			specs = append(specs, p.Spec)
+		}
+	}
+	if len(specs) > 0 {
+		c.holdMarker(host, specs)
+		return
+	}
+	c.mu.Lock()
+	c.keepMarker = false
 	c.mu.Unlock()
 	if c.d.clearMarker != nil {
 		c.d.clearMarker()
 	}
+}
+
+// wslDownSpecs: as receitas dos pendentes cuja distro não subiu.
+func wslDownSpecs(list []restorePending) []paneSpec {
+	var out []paneSpec
+	for _, p := range list {
+		if p.WSLDown {
+			out = append(out, p.Spec)
+		}
+	}
+	return out
 }
 
 // markerMaxAge: depois disso uma restauração interrompida não é retomada (a

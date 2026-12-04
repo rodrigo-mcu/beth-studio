@@ -70,6 +70,7 @@ func newTestGate(f *fakeWSL) *wslGate {
 	g := newWSLGate(f.run)
 	g.now = func() time.Time { return f.clk }
 	g.sleep = func(d time.Duration) { f.clk = f.clk.Add(d) }
+	g.uptime = func() time.Duration { return 0 } // não depende de quando o PC de teste ligou
 	return g
 }
 
@@ -229,5 +230,64 @@ func TestBootIDTrimsOutput(t *testing.T) {
 	g := newTestGate(f)
 	if got := g.BootID(context.Background(), "Debian"); got != "abc-123" {
 		t.Fatalf("BootID = %q", got)
+	}
+}
+
+// Incidente de 2026-12-04: o Windows ligou às 10:43, o Studio restaurou às 10:44
+// e a Debian só respondeu uns minutos depois. Com o Windows recém-ligado, Ensure
+// espera até 5 min em vez de 60 s.
+func TestEnsureWaitsLongerRightAfterWindowsBoot(t *testing.T) {
+	f := &fakeWSL{running: map[string]bool{}, bootID: "b1"}
+	g := newTestGate(f)
+	g.uptime = func() time.Duration { return 90 * time.Second }
+	start := f.clk
+	// `wsl.exe --exec true` falha durante os primeiros 90 s
+	f.startOK = 1 << 30
+	run := g.run
+	g.run = func(ctx context.Context, to time.Duration, name string, args ...string) ([]byte, error) {
+		if f.clk.Sub(start) >= 90*time.Second {
+			f.startOK = 0
+		}
+		return run(ctx, to, name, args...)
+	}
+	if err := g.Ensure(context.Background(), "Debian"); err != nil {
+		t.Fatalf("a distro respondeu aos 90 s, dentro do prazo de logo depois do boot: %v", err)
+	}
+	if !f.running["Debian"] {
+		t.Fatal("a distro deveria estar rodando")
+	}
+}
+
+func TestEnsureColdBootStillGivesUpAfterFiveMinutes(t *testing.T) {
+	f := &fakeWSL{running: map[string]bool{}, startOK: 1 << 30, bootID: "b1"}
+	g := newTestGate(f)
+	g.uptime = func() time.Duration { return time.Minute }
+	start := f.clk
+	err := g.Ensure(context.Background(), "Debian")
+	if err == nil {
+		t.Fatal("distro que nunca sobe deveria dar erro")
+	}
+	if waited := f.clk.Sub(start); waited < 5*time.Minute || waited > 5*time.Minute+30*time.Second {
+		t.Fatalf("esperou %v, quero cerca de 5 min", waited)
+	}
+	if !strings.Contains(err.Error(), "5 min") {
+		t.Fatalf("a mensagem deveria dizer o prazo: %v", err)
+	}
+}
+
+func TestEnsureLimitDependsOnUptime(t *testing.T) {
+	for _, c := range []struct {
+		up   time.Duration
+		want time.Duration
+	}{
+		{0, wslEnsureTimeout}, // não se sabe: o prazo normal
+		{time.Minute, wslEnsureColdTimeout},
+		{9 * time.Minute, wslEnsureColdTimeout},
+		{10 * time.Minute, wslEnsureTimeout},
+		{3 * time.Hour, wslEnsureTimeout},
+	} {
+		if got := ensureLimitFor(c.up); got != c.want {
+			t.Errorf("ensureLimitFor(%v) = %v, quero %v", c.up, got, c.want)
+		}
 	}
 }

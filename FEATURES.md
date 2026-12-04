@@ -471,7 +471,7 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   the Studio's session to the new terminal. Variables that configure Claude
   (`ANTHROPIC_*`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_USE_BEDROCK`...) stay. List
   in `upstream-wezterm/patches/0218-session-env-marks.md`.
-- 🟢 **Restauração que continua depois de interrompida** (Atualizado 2026-11-29).
+- 🟢 **Restauração que continua depois de interrompida** (Atualizado 2026-12-04).
   While the Studio recreates terminals after a host crash, the recipe being
   restored is kept in `restore-pending-recipe.json` (removed when it ends)
   and the previous recipe is copied to `pane-specs.before-restore.json`. A
@@ -490,6 +490,16 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   assim mesmo** and **Ver o terminal do init**; if the init ends meanwhile,
   the restore goes on as usual. The summary then reads "17 de 17 terminais
   restaurados, sem esperar o init do WSL Debian (não terminou em 5 min)."
+  WSL right after Windows starts (2026-12-04): when Windows started less than
+  10 min ago, the restore waits up to 5 min (otherwise 60 s) for the WSL
+  distro to answer, once per distro, and the banner says so. If it still does
+  not answer, its terminals are no longer marked as failed nor dropped from
+  `pane-specs.json`: the Windows terminals open, and the banner asks "O WSL
+  (Debian) não subiu em 5 min." with **Tentar de novo** (waits again, then the
+  usual folder check and `init-wsl2` question before the WSL terminals open)
+  and **Desistir** (the WSL terminals stay saved in the pending list, "N
+  aguardando o WSL", and `restore-pending-recipe.json` keeps them until they
+  open or are discarded, so a Studio restart recreates them).
 - 🟢 **Consumo alto de CPU** (Atualizado 2026-11-29). Every 15 s the Studio
   measures the CPU of each Windows process and of each process in the WSL
   distros already running. One that stays above the limit (default 1 core

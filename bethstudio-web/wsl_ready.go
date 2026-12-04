@@ -17,9 +17,39 @@ import (
 
 const (
 	wslEnsureTimeout = 60 * time.Second
-	wslDirTimeout    = 30 * time.Second
-	wslCmdTimeout    = 20 * time.Second
+	// Logo depois de o Windows ligar, a primeira VM do WSL demora bem mais: em
+	// 2026-12-04 a Debian não respondeu nos 60 s (o Windows tinha ligado 1 min
+	// antes) e respondeu normalmente uns minutos depois.
+	wslEnsureColdTimeout = 5 * time.Minute
+	wslColdBootWindow    = 10 * time.Minute
+	wslDirTimeout        = 30 * time.Second
+	wslCmdTimeout        = 20 * time.Second
 )
+
+// windowsUptime: há quanto tempo o Windows ligou (0 = não se sabe).
+func windowsUptime() time.Duration {
+	b := bootTime()
+	if b.IsZero() {
+		return 0
+	}
+	return time.Since(b)
+}
+
+// ensureLimitFor: quanto Ensure espera a distro, conforme o tempo desde que o Windows ligou.
+func ensureLimitFor(uptime time.Duration) time.Duration {
+	if uptime > 0 && uptime < wslColdBootWindow {
+		return wslEnsureColdTimeout
+	}
+	return wslEnsureTimeout
+}
+
+// limitText: "5 min" (minutos inteiros) ou "60 s".
+func limitText(d time.Duration) string {
+	if d >= 2*time.Minute && d%time.Minute == 0 {
+		return fmt.Sprintf("%d min", int(d/time.Minute))
+	}
+	return fmt.Sprintf("%d s", int(d/time.Second))
+}
 
 // cmdRunner executa um programa sem janela, com limite de tempo.
 type cmdRunner func(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error)
@@ -48,13 +78,23 @@ func spawnErrorWithRequest(reqID string, err error) string {
 }
 
 type wslGate struct {
-	run   cmdRunner
-	now   func() time.Time
-	sleep func(time.Duration)
+	run    cmdRunner
+	now    func() time.Time
+	sleep  func(time.Duration)
+	uptime func() time.Duration // há quanto tempo o Windows ligou (0 = não se sabe)
 }
 
 func newWSLGate(run cmdRunner) *wslGate {
-	return &wslGate{run: run, now: time.Now, sleep: time.Sleep}
+	return &wslGate{run: run, now: time.Now, sleep: time.Sleep, uptime: windowsUptime}
+}
+
+// EnsureLimit: quanto Ensure espera agora (mais logo depois de o Windows ligar).
+func (g *wslGate) EnsureLimit() time.Duration {
+	var up time.Duration
+	if g.uptime != nil {
+		up = g.uptime()
+	}
+	return ensureLimitFor(up)
 }
 
 func (g *wslGate) running(ctx context.Context, distro string) bool {
@@ -79,12 +119,13 @@ func (g *wslGate) BootID(ctx context.Context, distro string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// Ensure deixa a distro rodando; err é fatal (a distro não subiu no prazo).
+// Ensure deixa a distro rodando; err: a distro não subiu no prazo (EnsureLimit).
 func (g *wslGate) Ensure(ctx context.Context, distro string) error {
 	if g.running(ctx, distro) {
 		return nil
 	}
-	deadline := g.now().Add(wslEnsureTimeout)
+	limit := g.EnsureLimit()
+	deadline := g.now().Add(limit)
 	wait := time.Second
 	var last error
 	for {
@@ -97,7 +138,7 @@ func (g *wslGate) Ensure(ctx context.Context, distro string) error {
 			last = e
 		}
 		if !g.now().Before(deadline) {
-			return fmt.Errorf("a distro %s não respondeu em %d s: %v", distro, int(wslEnsureTimeout/time.Second), last)
+			return fmt.Errorf("a distro %s não respondeu em %s: %v", distro, limitText(limit), last)
 		}
 		g.sleep(wait)
 		if wait < 5*time.Second {

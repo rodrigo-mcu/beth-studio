@@ -28,8 +28,35 @@ type fakeRestoreEnv struct {
 	inits                  []string
 	onInit                 func(distro string)
 	initOut                initOutcome
-	events                 []string // "spawn:<id>", "ask:<distro>", "init:<distro>", na ordem
+	events                 []string // "spawn:<id>", "ask:<distro>", "init:<distro>", "wsl_down:<distro>", na ordem
 	sawWindowsBeforeAnswer bool
+
+	// a distro não subiu (AskWSLDown)
+	wslDownAnswers []bool              // respostas em ordem (acabou: "Desistir")
+	wslDownBlock   bool                // a pergunta nunca é respondida (só o ctx a encerra)
+	onWSLDown      func(distro string) // chamado antes de responder
+	wslDownWaited  []time.Duration
+}
+
+func (e *fakeRestoreEnv) AskWSLDown(ctx context.Context, d string, waited time.Duration) (bool, error) {
+	e.mu.Lock()
+	e.events = append(e.events, "wsl_down:"+d)
+	e.wslDownWaited = append(e.wslDownWaited, waited)
+	block, fn := e.wslDownBlock, e.onWSLDown
+	retry := false
+	if len(e.wslDownAnswers) > 0 {
+		retry = e.wslDownAnswers[0]
+		e.wslDownAnswers = e.wslDownAnswers[1:]
+	}
+	e.mu.Unlock()
+	if block {
+		<-ctx.Done()
+		return false, ctx.Err()
+	}
+	if fn != nil {
+		fn(d)
+	}
+	return retry, nil
 }
 
 func newFakeEnv() *fakeRestoreEnv {
@@ -210,17 +237,25 @@ func TestRunRestoreOneFailureDoesNotStopTheOthers(t *testing.T) {
 	}
 }
 
-func TestRunRestoreDistroThatNeverStartsFailsOnlyItsTerminals(t *testing.T) {
+// A distro que não sobe não derruba os terminais dela: o usuário desiste e eles
+// ficam guardados (pendentes), nunca como falhos; os outros abrem normalmente.
+func TestRunRestoreDistroThatNeverStartsKeepsItsTerminalsPending(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	gate.ensureErr["Debian"] = errors.New("a distro Debian não respondeu em 60 s")
 	gate.dirOK["Ubuntu|/srv"] = true
 	res := runRestore(context.Background(), specsForTest(), env, gate, 1)
-	failed := map[int]bool{}
-	for _, f := range res.Failed {
-		failed[f.PaneID] = true
+	if len(res.Failed) != 0 {
+		t.Fatalf("nenhum terminal pode falhar porque a distro não subiu: %+v", res.Failed)
 	}
-	if !failed[2] || !failed[3] || len(failed) != 2 {
-		t.Fatalf("deveriam falhar só os da Debian (2 e 3): %+v", res.Failed)
+	pend := map[int]restorePending{}
+	for _, p := range res.Pending {
+		pend[p.PaneID] = p
+	}
+	if len(pend) != 2 || !pend[2].WSLDown || !pend[3].WSLDown || !pend[2].Keep {
+		t.Fatalf("os da Debian (2 e 3) deveriam ficar guardados: %+v", res.Pending)
+	}
+	if !env.hasEvent("wsl_down:Debian") {
+		t.Fatal("a faixa deveria perguntar se tenta de novo")
 	}
 	for _, id := range []int{1, 4, 5} {
 		if _, ok := res.Map[id]; !ok {

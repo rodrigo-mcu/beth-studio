@@ -320,6 +320,8 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 	}
 	// um terminal WSL que abrir quebrado informa "/": a receita guarda a pasta de antes
 	c.setCarry(carryCwds(file.Specs, res.Map))
+	// a distro não subiu: os terminais dela ficam no marcador (finished não o apaga)
+	c.holdMarker(file.HostID, wslDownSpecs(res.Pending))
 
 	// o reconcile só pode voltar quando a lista já mostra os terminais novos
 	ids := make([]int, 0, len(res.Map))
@@ -408,6 +410,9 @@ func (h *hub) publishPending(list []restorePending) {
 	}
 	ev["pending"] = list
 	h.setRestore(ev)
+	if h.restore != nil {
+		h.restore.syncHeldMarker(list)
+	}
 }
 
 // startPendingRetry reconfere os pendentes a cada 15 s por 5 min (renovado a cada chamada).

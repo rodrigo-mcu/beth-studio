@@ -31,6 +31,9 @@ type restoreEnv interface {
 	AskInit(ctx context.Context, distro string, missing []string) (run bool, err error)
 	// RunInit roda o init num terminal visível e espera terminar.
 	RunInit(ctx context.Context, distro string, cfg WSLInitCfg) initOutcome
+	// AskWSLDown: a distro não subiu no prazo; pergunta se tenta de novo e
+	// bloqueia até a resposta (ou até ctx acabar). retry=false é "Desistir".
+	AskWSLDown(ctx context.Context, distro string, waited time.Duration) (retry bool, err error)
 }
 
 // wslReady: o gate do WSL (wsl_ready.go implementa).
@@ -69,14 +72,15 @@ func (o initOutcome) warning(distro string) string {
 type restoreProgress struct {
 	Total   int    `json:"total"`
 	Done    int    `json:"done"`
-	Stage   string `json:"stage"` // start | wsl | dirs | ask_init | init | init_timeout | spawn | done
+	Stage   string `json:"stage"` // start | wsl | wsl_down | dirs | ask_init | init | init_timeout | spawn | done
 	Distro  string `json:"distro,omitempty"`
 	Message string `json:"message,omitempty"`
 	// Missing: as pastas que faltam (estágio ask_init).
 	Missing []string `json:"missing,omitempty"`
 	// Pane: o terminal do init (estágios init e init_timeout), para "Ver o terminal do init".
 	Pane int `json:"pane,omitempty"`
-	// TimeoutSec: o tempo máximo do init (estágio init_timeout).
+	// TimeoutSec: o tempo máximo do init (estágio init_timeout) ou quanto se
+	// esperou a distro subir (estágio wsl_down).
 	TimeoutSec int `json:"timeout_sec,omitempty"`
 }
 
@@ -95,12 +99,14 @@ type restoreFailure struct {
 
 // restorePending: terminal WSL que não abriu porque a pasta dele não existe.
 type restorePending struct {
-	PaneID int      `json:"pane_id"`
-	Title  string   `json:"title,omitempty"`
-	Distro string   `json:"distro"`
-	Cwd    string   `json:"cwd"`
-	Keep   bool     `json:"keep,omitempty"` // "Guardar": para de tentar sozinho
-	Spec   paneSpec `json:"-"`
+	PaneID int    `json:"pane_id"`
+	Title  string `json:"title,omitempty"`
+	Distro string `json:"distro"`
+	Cwd    string `json:"cwd"`
+	Keep   bool   `json:"keep,omitempty"` // "Guardar": para de tentar sozinho
+	// WSLDown: não abriu porque a distro não subiu (não por falta de pasta).
+	WSLDown bool     `json:"wsl_down,omitempty"`
+	Spec    paneSpec `json:"-"`
 	// OldHost: o host que tinha o terminal; é o HostID da folha encerrada dele no layout.
 	OldHost string `json:"-"`
 	// Name e Look: o nome de aba e a aparência que o terminal tinha (indexados pelo id antigo,
@@ -123,6 +129,22 @@ func wslDirSpec(s paneSpec) bool {
 }
 
 func dirKey(distro, path string) string { return strings.ToLower(distro) + "|" + path }
+
+// ensureLimitOf: quanto o gate espera a distro subir (60 s se ele não diz).
+func ensureLimitOf(gate wslReady) time.Duration {
+	if g, ok := gate.(interface{ EnsureLimit() time.Duration }); ok {
+		return g.EnsureLimit()
+	}
+	return wslEnsureTimeout
+}
+
+// wslWaitMessage: o texto da faixa enquanto a distro sobe.
+func wslWaitMessage(distro string, limit time.Duration) string {
+	if limit > wslEnsureTimeout {
+		return fmt.Sprintf("Aguardando o WSL (%s)… o Windows acabou de ligar e a primeira subida pode levar até %s.", distro, limitText(limit))
+	}
+	return fmt.Sprintf("Aguardando o WSL (%s)…", distro)
+}
 
 // runRestore recria os terminais na ordem de `Order`, até `parallel` ao mesmo
 // tempo. A falha de um terminal (ou de uma distro) não interrompe os outros.
@@ -175,8 +197,12 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 
 	report(restoreProgress{Stage: "start"}, false)
 
-	// 1. cada distro sobe uma vez (as distros conhecidas, na ordem de aparição)
-	badDistro := map[string]string{}
+	// 1. cada distro sobe uma vez (as distros conhecidas, na ordem de aparição).
+	// A que não sobe no prazo NÃO derruba os terminais dela como falhos: a faixa
+	// pergunta "Tentar de novo" ou "Desistir" (2026-12-04: logo depois do boot a
+	// Debian não respondeu em 60 s e os 34 terminais WSL sumiram da receita).
+	down := map[string]bool{}   // lower(distro): não subiu (ainda); sob mu depois do passo 1
+	gaveUp := map[string]bool{} // lower(distro): o usuário desistiu de esperar; sob mu
 	var distros []string
 	seen := map[string]bool{}
 	for _, s := range ordered {
@@ -190,9 +216,9 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 		if ctx.Err() != nil {
 			break
 		}
-		report(restoreProgress{Stage: "wsl", Distro: d, Message: fmt.Sprintf("Aguardando o WSL (%s)…", d)}, false)
-		if err := gate.Ensure(ctx, d); err != nil {
-			badDistro[strings.ToLower(d)] = err.Error()
+		report(restoreProgress{Stage: "wsl", Distro: d, Message: wslWaitMessage(d, ensureLimitOf(gate))}, false)
+		if err := gate.Ensure(ctx, d); err != nil && ctx.Err() == nil {
+			down[strings.ToLower(d)] = true
 		}
 	}
 
@@ -258,8 +284,8 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 		if ctx.Err() != nil {
 			break
 		}
-		if _, bad := badDistro[strings.ToLower(d)]; bad {
-			continue
+		if down[strings.ToLower(d)] {
+			continue // as pastas dela são conferidas quando (e se) ela subir
 		}
 		cfg, configured := env.InitConfig(d)
 		asks := configured && cfg.Enabled && strings.TrimSpace(cfg.Command) != ""
@@ -282,8 +308,14 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 				break
 			}
 			if s.Kind == "wsl" && s.Distro != "" {
-				if why, bad := badDistro[strings.ToLower(s.Distro)]; bad {
-					fail(s, why)
+				mu.Lock()
+				l := strings.ToLower(s.Distro)
+				held := gaveUp[l] || down[l]
+				if held { // a distro não subiu: o terminal fica guardado, nunca falho
+					res.Pending = append(res.Pending, restorePending{PaneID: s.PaneID, Title: s.Title, Distro: s.Distro, Cwd: s.Cwd, Keep: true, WSLDown: true, Spec: s})
+				}
+				mu.Unlock()
+				if held {
 					continue
 				}
 			}
@@ -316,12 +348,77 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 		wg.Wait()
 	}
 
-	if len(askNeeded) == 0 {
+	// waitWSL: a distro não subiu. Pergunta, e a cada "Tentar de novo" roda o
+	// Ensure outra vez; true quando ela sobe, false quando o usuário desiste
+	// (ou a restauração acaba).
+	waitWSL := func(d string) bool {
+		l := strings.ToLower(d)
+		for {
+			if ctx.Err() != nil {
+				return false
+			}
+			limit := ensureLimitOf(gate)
+			report(restoreProgress{Stage: "wsl_down", Distro: d, TimeoutSec: int(limit / time.Second)}, false)
+			retry, err := env.AskWSLDown(ctx, d, limit)
+			if ctx.Err() != nil {
+				return false
+			}
+			if err != nil || !retry {
+				mu.Lock()
+				gaveUp[l] = true
+				n := 0
+				for _, s := range ordered {
+					if s.Kind == "wsl" && strings.EqualFold(s.Distro, d) {
+						n++
+					}
+				}
+				res.Warnings = append(res.Warnings, fmt.Sprintf("O WSL (%s) não subiu; %d %s guardados (Continuar tentando abre quando ele responder).", d, n, map[bool]string{true: "terminal ficou", false: "terminais ficaram"}[n == 1]))
+				mu.Unlock()
+				return false
+			}
+			report(restoreProgress{Stage: "wsl", Distro: d, Message: wslWaitMessage(d, limit)}, false)
+			if gate.Ensure(ctx, d) == nil {
+				mu.Lock()
+				delete(down, l)
+				mu.Unlock()
+				return true
+			}
+		}
+	}
+	// askAndInit: a pergunta do init e o init de uma distro com pasta faltando.
+	askAndInit := func(d string) {
+		report(restoreProgress{Stage: "ask_init", Distro: d, Missing: missingOf[strings.ToLower(d)]}, false)
+		run, err := env.AskInit(ctx, d, missingOf[strings.ToLower(d)])
+		if err != nil || !run {
+			return
+		}
+		cfg, _ := env.InitConfig(d)
+		report(restoreProgress{Stage: "init", Distro: d, Message: fmt.Sprintf("Executando o init do WSL (%s)…", d)}, false)
+		out := env.RunInit(ctx, d, cfg)
+		mu.Lock()
+		if w := out.warning(d); w != "" {
+			res.Warnings = append(res.Warnings, w)
+		}
+		if out.TimedOut {
+			res.NoInit = append(res.NoInit, restoreNoInit{Distro: d, TimeoutSec: int(out.Limit / time.Second)})
+		}
+		mu.Unlock()
+		checkDirs(d, true) // o init costuma montar o disco: reconfere com folga
+	}
+
+	if len(askNeeded) == 0 && len(down) == 0 {
 		spawnAll(ordered) // caminho comum: tudo em ordem, como sempre
 	} else {
 		blocked := map[string]bool{}
 		for _, d := range askNeeded {
 			blocked[strings.ToLower(d)] = true
+		}
+		for l := range down {
+			blocked[l] = true
+		}
+		asked := map[string]bool{}
+		for _, d := range askNeeded {
+			asked[strings.ToLower(d)] = true
 		}
 		var early, late []paneSpec
 		for _, s := range ordered {
@@ -335,27 +432,34 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 		var wg sync.WaitGroup
 		wg.Add(1)
 		go func() { defer wg.Done(); spawnAll(early) }()
-		for _, d := range askNeeded {
+		for _, d := range distros {
 			if ctx.Err() != nil {
 				break
 			}
-			report(restoreProgress{Stage: "ask_init", Distro: d, Missing: missingOf[strings.ToLower(d)]}, false)
-			run, err := env.AskInit(ctx, d, missingOf[strings.ToLower(d)])
-			if err != nil || !run {
+			l := strings.ToLower(d)
+			if !blocked[l] {
 				continue
 			}
-			cfg, _ := env.InitConfig(d)
-			report(restoreProgress{Stage: "init", Distro: d, Message: fmt.Sprintf("Executando o init do WSL (%s)…", d)}, false)
-			out := env.RunInit(ctx, d, cfg)
 			mu.Lock()
-			if w := out.warning(d); w != "" {
-				res.Warnings = append(res.Warnings, w)
-			}
-			if out.TimedOut {
-				res.NoInit = append(res.NoInit, restoreNoInit{Distro: d, TimeoutSec: int(out.Limit / time.Second)})
-			}
+			isDown := down[l]
 			mu.Unlock()
-			checkDirs(d, true) // o init costuma montar o disco: reconfere com folga
+			if isDown {
+				if !waitWSL(d) {
+					continue
+				}
+				// subiu: as pastas e, se faltar alguma, a pergunta do init, como sempre
+				cfg, configured := env.InitConfig(d)
+				asks := configured && cfg.Enabled && strings.TrimSpace(cfg.Command) != ""
+				m := checkDirs(d, !asks)
+				if len(m) == 0 || !asks {
+					continue
+				}
+				missingOf[l] = m
+				asked[l] = true
+			}
+			if asked[l] {
+				askAndInit(d)
+			}
 		}
 		spawnAll(late)
 		wg.Wait()
@@ -376,7 +480,8 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 		}
 		for _, s := range ordered {
 			if !handled[s.PaneID] {
-				res.Pending = append(res.Pending, restorePending{PaneID: s.PaneID, Title: s.Title, Distro: s.Distro, Cwd: s.Cwd, Spec: s})
+				wslDown := s.Kind == "wsl" && down[strings.ToLower(s.Distro)]
+				res.Pending = append(res.Pending, restorePending{PaneID: s.PaneID, Title: s.Title, Distro: s.Distro, Cwd: s.Cwd, WSLDown: wslDown, Spec: s})
 			}
 		}
 		mu.Unlock()
