@@ -243,3 +243,14 @@ export function decorateCode(html: string): string {
     })
     .replace(/<\/code><\/pre>/g, "</code></pre></div>");
 }
+
+/**
+ * "Seguir o fim" com histerese. Subir (scrollTop diminuiu) solta o fim na hora, mesmo no meio de uma
+ * rolagem nossa: a nossa só desce. Voltar a seguir exige chegar perto do fim. Crescimento do conteúdo
+ * (scrollTop igual, distância maior) não solta quem já seguia.
+ */
+export function followEnd(prevStick: boolean, near: boolean, topDelta: number): boolean {
+  if (topDelta < -1) return false;
+  if (near) return true;
+  return prevStick;
+}

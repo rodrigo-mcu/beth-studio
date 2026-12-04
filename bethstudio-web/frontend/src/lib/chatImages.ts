@@ -1,0 +1,46 @@
+import { IMAGE_FILE_EXT, isUncPath, isWindowsAbsolutePath, windowsDriveInPosixForm } from "./localFile.ts";
+
+export interface ChatImage {
+  src: string;
+  /** caminho no disco (Windows ou UNC), quando é arquivo local */
+  path?: string;
+  name: string;
+}
+
+const IMG_EXT = IMAGE_FILE_EXT.map((e) => e.slice(1)).join("|");
+// ![alt](caminho) ou um caminho absoluto solto terminado em extensão de imagem
+const MD_RE = /!\[[^\]]*\]\(\s*<?([^)\s>]+(?:\s[^)>]*)?)>?\s*\)/g;
+const BARE_RE = new RegExp(String.raw`(?:[A-Za-z]:[\\/]|\\\\|/mnt/[a-zA-Z]/)[^\s"'<>|*?]+?\.(?:${IMG_EXT})(?![\w])`, "gi");
+
+/** Caminho local de imagem que o Studio pode abrir (Windows, UNC ou /mnt/c); sem "..". Senão null. */
+export function localImagePath(raw: string): string | null {
+  let p = raw.trim().replace(/^<|>$/g, "");
+  if (!p || /^[a-z][a-z0-9+.-]*:\/\//i.test(p) || p.includes("..")) return null;
+  const drive = windowsDriveInPosixForm(p);
+  if (drive) p = drive;
+  if (!isWindowsAbsolutePath(p) && !isUncPath(p)) return null;
+  if (!new RegExp(String.raw`\.(${IMG_EXT})$`, "i").test(p)) return null;
+  return p;
+}
+
+/** Imagens locais citadas no texto de uma mensagem (na ordem, sem repetir). */
+export function extractUserImages(text: string): string[] {
+  const out: string[] = [];
+  const add = (r: string) => {
+    const p = localImagePath(r);
+    if (p && !out.includes(p)) out.push(p);
+  };
+  for (const m of text.matchAll(MD_RE)) add(m[1]);
+  const rest = text.replace(MD_RE, " ");
+  for (const m of rest.matchAll(BARE_RE)) add(m[0]);
+  return out;
+}
+
+export function imageName(path: string): string {
+  return path.split(/[\/]/).pop() || path;
+}
+
+/** Índice vizinho com volta nas pontas. */
+export function stepIndex(i: number, n: number, d: number): number {
+  return n <= 0 ? 0 : (((i + d) % n) + n) % n;
+}

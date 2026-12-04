@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { saveChatWidth, useChatWidth } from "@/lib/chatWidth";
 import type { Connection } from "@/lib/connection";
-import { EMPTY_CHAT_STATE, MODE_LABEL, type ChatMode, type ChatState } from "@/lib/chat";
+import { CHAT_WIDTH_LABEL, EMPTY_CHAT_STATE, MODE_LABEL, type ChatWidth, type ChatMode, type ChatState } from "@/lib/chat";
 import { SettingsChoice, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
 // Configurações > Retomar sessões > Chat do agente (chat_api.go). O padrão é "Só terminal":
@@ -30,6 +31,7 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
       })
       .catch((e: Error) => onMessage(e.message));
 
+  const width = useChatWidth();
   const cur = st ?? EMPTY_CHAT_STATE;
   return (
     <>
@@ -46,6 +48,17 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
             />
           ))}
         </div>
+        <div className="flex gap-2 px-3 py-2" role="group" aria-label="Largura do chat">
+          {(["comfort", "wide", "full"] as ChatWidth[]).map((w) => (
+            <SettingsChoice
+              key={w}
+              on={width === w}
+              title={CHAT_WIDTH_LABEL[w]}
+              sub={w === "comfort" ? "Coluna estreita" : w === "wide" ? "Padrão" : "Usa a janela toda"}
+              onClick={() => saveChatWidth(w)}
+            />
+          ))}
+        </div>
         <SettingsRow label="Mostrar o pensamento do agente" hint="Inclui no chat os blocos de raciocínio que o Claude grava na conversa. Desligado por padrão.">
           <SettingsSwitch
             on={cur.internal}
@@ -57,7 +70,7 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
       </SettingsGroup>
       <SettingsHint>
         Mostra a conversa do Claude Code (lida do arquivo que ele grava) como mensagens, no Windows e no WSL. O agente continua no terminal de sempre: o que você escreve no
-        chat vai ao terminal como se tivesse digitado. Escolha por terminal no botão do chat na barra dele (ou Ctrl+Shift+K). Só funciona em terminais cuja sessão o
+        chat vai ao terminal como se tivesse digitado. Escolha por terminal no botão do chat na barra dele (ou Ctrl+Shift+K). A largura vale só no modo Só chat. Só funciona em terminais cuja sessão o
         Retomar sessões gravou. Pedidos de permissão e telas do agente (/model, /config…) continuam no terminal: o chat avisa e abre o terminal num clique. Com
         &quot;Só terminal&quot; nada é lido. No máximo 6 conversas ao vivo ao mesmo tempo, só dos terminais à vista.
       </SettingsHint>

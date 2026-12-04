@@ -104,6 +104,8 @@ export function applyPoll(prev: ChatModel, poll: ChatPoll): ChatModel {
     return { ...prev, state: poll.state, session: poll.session ?? prev.session };
   }
   const session = poll.session ?? "";
+  // nada mudou: devolve o mesmo objeto, para o React não redesenhar a conversa a cada consulta
+  if (!poll.reset && poll.items.length === 0 && prev.state === "ok" && poll.rev === prev.rev && poll.epoch === prev.epoch && session === prev.session && (poll.phase ?? "") === prev.phase && poll.has_older === prev.hasOlder) return prev;
   const switched = prev.session !== "" && session !== prev.session ? true : prev.switched;
   let items: ChatItem[];
   if (poll.reset) {
@@ -187,4 +189,34 @@ export function resendable(it: ChatItem): boolean {
 /** Atalho do chat: alterna Terminal e Chat. O padrão evita as teclas do terminal e do Studio. */
 export function chatShortcutDefault(mac: boolean): string {
   return mac ? "meta+shift+k" : "ctrl+shift+k";
+}
+
+export interface ComposerKey {
+  key: string;
+  shiftKey: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey?: boolean;
+  isComposing?: boolean;
+}
+
+/** O que o Enter faz no campo do chat: Enter puro envia; Shift/Alt/Ctrl+Enter quebram a linha; durante composição (IME) nada. */
+export function composerKeyAction(e: ComposerKey): "send" | "newline" | "none" {
+  if (e.key !== "Enter" || e.isComposing) return "none";
+  if (e.shiftKey) return "none"; // o próprio textarea quebra a linha
+  if (e.altKey || e.ctrlKey || e.metaKey) return "newline"; // o textarea não quebra sozinho: inserimos
+  return "send";
+}
+
+/** Insere "\n" na seleção; devolve o novo texto e a posição do cursor. */
+export function insertNewline(value: string, start: number, end: number): { value: string; cursor: number } {
+  const s = Math.max(0, Math.min(start, value.length));
+  const e = Math.max(s, Math.min(end, value.length));
+  return { value: value.slice(0, s) + "\n" + value.slice(e), cursor: s + 1 };
+}
+
+export type ChatWidth = "comfort" | "wide" | "full";
+export const CHAT_WIDTH_LABEL: Record<ChatWidth, string> = { comfort: "Confortável", wide: "Larga", full: "Tela cheia" };
+export function parseChatWidth(v: string | null | undefined): ChatWidth {
+  return v === "comfort" || v === "full" ? v : "wide";
 }

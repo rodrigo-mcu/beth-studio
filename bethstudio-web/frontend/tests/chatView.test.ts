@@ -172,3 +172,13 @@ test("decorateCode: barra com linguagem e Copiar em cada bloco; sem bloco, nada 
   assert.match(decorateCode("<pre><code>y</code></pre>"), /bc-lang">código</);
   assert.equal(decorateCode("<p>só texto</p>"), "<p>só texto</p>");
 });
+
+import { followEnd as _followEnd } from "../src/lib/chatView.ts";
+test("followEnd: subir solta, descer perto do fim volta, crescer mantém", () => {
+  assert.equal(_followEnd(true, false, -40), false); // usuário subiu durante a rolagem suave
+  assert.equal(_followEnd(true, true, -5), false); // subir solta mesmo estando perto
+  assert.equal(_followEnd(false, false, 30), false); // descendo mas ainda longe
+  assert.equal(_followEnd(false, true, 30), true); // chegou perto do fim
+  assert.equal(_followEnd(true, false, 0), true); // conteúdo cresceu, continua seguindo
+  assert.equal(_followEnd(false, false, 0), false);
+});

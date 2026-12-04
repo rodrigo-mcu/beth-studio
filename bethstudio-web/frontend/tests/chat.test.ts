@@ -158,3 +158,29 @@ test("chat: ferramentas, reenvio e comandos de barra", () => {
   assert.equal(chatEnterDelayMs("curto"), 400);
   assert.equal(chatEnterDelayMs("x".repeat(100000)), 1500);
 });
+
+import { composerKeyAction, insertNewline, parseChatWidth, applyPoll as _apply, EMPTY_CHAT as _E } from "../src/lib/chat.ts";
+test("composerKeyAction: Enter envia; Alt/Ctrl quebram; composição e Shift não enviam", () => {
+  const k = { key: "Enter", shiftKey: false, altKey: false, ctrlKey: false };
+  assert.equal(composerKeyAction(k), "send");
+  assert.equal(composerKeyAction({ ...k, altKey: true }), "newline");
+  assert.equal(composerKeyAction({ ...k, ctrlKey: true }), "newline");
+  assert.equal(composerKeyAction({ ...k, shiftKey: true }), "none");
+  assert.equal(composerKeyAction({ ...k, isComposing: true }), "none");
+  assert.equal(composerKeyAction({ ...k, key: "a" }), "none");
+});
+test("insertNewline na posição do cursor e sobre a seleção", () => {
+  assert.deepEqual(insertNewline("abcd", 2, 2), { value: "ab\ncd", cursor: 3 });
+  assert.deepEqual(insertNewline("abcd", 1, 3), { value: "a\nd", cursor: 2 });
+});
+test("parseChatWidth: padrão larga", () => {
+  assert.equal(parseChatWidth(null), "wide");
+  assert.equal(parseChatWidth("full"), "full");
+  assert.equal(parseChatWidth("comfort"), "comfort");
+  assert.equal(parseChatWidth("x"), "wide");
+});
+test("applyPoll sem mudança devolve o mesmo modelo", () => {
+  const m = _apply(_E, { state: "ok", session: "s", epoch: 1, rev: 3, items: [], reset: true, has_older: false, phase: "idle" } as never);
+  const again = _apply(m, { state: "ok", session: "s", epoch: 1, rev: 3, items: [], has_older: false, phase: "idle" } as never);
+  assert.equal(again, m);
+});

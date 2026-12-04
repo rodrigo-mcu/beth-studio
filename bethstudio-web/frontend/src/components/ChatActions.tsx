@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronRight, FileText, Globe, ListChecks, Pencil, Search, SquareTerminal, Wrench, Sparkles } from "lucide-react";
 import type { ChatBlock } from "@/lib/chat";
 import { actionsSummary, clipResult, editStat, shortArg, toolKind, toolStatus, type ToolKind, type ToolStatus } from "@/lib/chatView";
+import { CopyBtn } from "./ChatCopy";
 import { cn } from "@/lib/utils";
 
 // Ações do agente (arquivos lidos, comandos, buscas...) como "chips" de uma linha sob a bolha.
@@ -60,7 +61,12 @@ function Chip({ b }: { b: ChatBlock }) {
       </button>
       {open && (
         <div className="bc-detail">
-          {b.input && <pre className="bc-pre">{b.input}</pre>}
+          {b.input && (
+            <div className="bc-prewrap">
+              <pre className="bc-pre">{b.input}</pre>
+              <CopyBtn text={b.input} label="Copiar entrada" />
+            </div>
+          )}
           {res && (
             <pre className={cn("bc-pre", b.err && "bc-pre-err")}>
               {res.text || "(sem saída)"}

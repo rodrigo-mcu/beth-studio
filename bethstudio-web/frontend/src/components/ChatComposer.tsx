@@ -3,13 +3,13 @@ import { ArrowUp, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { chatImageURL, imageFilesFrom, imageProblem, insertAtSelection, pruneChips, removeChip, type ChatChip } from "@/lib/chatAttach";
 import { imageContentType } from "@/lib/pasteMedia";
-import { chatEnterDelayMs, isSlashCommand } from "@/lib/chat";
+import { chatEnterDelayMs, composerKeyAction, insertNewline, isSlashCommand } from "@/lib/chat";
 import { growRows } from "@/lib/chatView";
 import { cn } from "@/lib/utils";
 
 // Campo de mensagem do chat: caixa arredondada que cresce até 8 linhas, botão de enviar,
 // estado do agente (trabalhando/pronto) e as miniaturas das imagens coladas.
-// Enter envia, Shift+Enter quebra a linha. O texto vai ao PTY como colar + Enter (igual ao celular).
+// Enter envia; Shift, Alt ou Ctrl+Enter quebram a linha. O texto vai ao PTY como colar + Enter (igual ao celular).
 
 const LINE = 21; // line-height do campo, em px
 const PAD = 20; // padding vertical somado
@@ -22,8 +22,8 @@ export interface ComposerHandle {
 
 export const ChatComposer = forwardRef<
   ComposerHandle,
-  { conn: Connection; pane: number; readOnly: boolean; busy: boolean; agent: string; onSent: () => void }
->(function ChatComposer({ conn, pane, readOnly, busy, agent, onSent }, ref) {
+  { conn: Connection; pane: number; readOnly: boolean; busy: boolean; agent: string; onSent: () => void; onViewImages?: (images: { src: string; name: string }[], start: number) => void }
+>(function ChatComposer({ conn, pane, readOnly, busy, agent, onSent, onViewImages }, ref) {
   const [draft, setDraft] = useState("");
   const [note, setNote] = useState("");
   const [chips, setChips] = useState<ChatChip[]>([]);
@@ -136,9 +136,16 @@ export const ChatComposer = forwardRef<
   };
 
   const onKey = (e: RKeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    const act = composerKeyAction({ ...e, isComposing: e.nativeEvent.isComposing });
+    if (act === "send") {
       e.preventDefault();
       send();
+    } else if (act === "newline") {
+      e.preventDefault();
+      const ta = e.currentTarget;
+      const r = insertNewline(ta.value, ta.selectionStart, ta.selectionEnd);
+      setDraft(r.value);
+      requestAnimationFrame(() => ta.setSelectionRange(r.cursor, r.cursor));
     }
   };
 
@@ -154,7 +161,15 @@ export const ChatComposer = forwardRef<
           <div className="bc-attach">
             {chips.map((c) => (
               <span key={c.id} className="bc-attach-chip">
-                <img src={c.thumb} alt="" />
+                <button
+                  type="button"
+                  className="bc-attach-view"
+                  title="Abrir a imagem"
+                  aria-label={`Abrir ${c.name}`}
+                  onClick={() => onViewImages?.(chips.map((x) => ({ src: x.thumb, name: x.name })), chips.indexOf(c))}
+                >
+                  <img src={c.thumb} alt="" />
+                </button>
                 <span className="bc-attach-name">{c.name}</span>
                 <button type="button" aria-label={`Tirar ${c.name}`} title="Tirar esta imagem da mensagem" onClick={() => dropChip(c.id)}>
                   <X size={12} />
@@ -200,7 +215,7 @@ export const ChatComposer = forwardRef<
               `${agent} pronto`
             )}
           </span>
-          <span className="bc-hint">Enter envia · Shift+Enter quebra a linha</span>
+          <span className="bc-hint">Enter envia · Shift/Alt+Enter quebra a linha</span>
         </div>
       </div>
     </div>

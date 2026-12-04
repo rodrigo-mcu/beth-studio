@@ -67,11 +67,25 @@ const items: ChatItem[] = [
 for (let i = 0; i < 6; i++) items.splice(2 + i, 0, A(`f${i}`, 1.5 + i / 20, day(1, 17, 42 + i), [{ kind: "text", text: `Mensagem de enchimento ${i + 1}: texto curto do agente.` }]));
 items.sort((a, b) => a.seq - b.seq);
 
+// ?many=300: conversa longa; ?grow=1: chega uma mensagem nova a cada segundo (conferir a rolagem)
+const many = Number(q.get("many") ?? 0);
+for (let i = 0; i < many; i++) items.push(A(`m${i}`, 100 + i, day(0, 10, i % 60), [{ kind: "text", text: md }]));
+items.push(U("img1", 99999, day(0, 11, 0), "veja ![image](C:/tmp/bethstudio/clipboard-images/nao-existe.png) isto"));
+const grow = q.get("grow") === "1";
+let rev = 1;
+let sent = 0;
 const busy = q.get("busy") === "1";
 const conn = {
   api: async (path: string): Promise<unknown> => {
     if (path === "/api/chat/poll") {
-      const p: ChatPoll = { state: "ok", session: "demo", epoch: 1, rev: 1, reset: true, items, phase: busy ? "busy" : "idle", has_older: false, stats: { lines: 0, skipped: 0, read_kb: 0 } };
+      const first = sent === 0;
+      const extra: ChatItem[] = [];
+      if (grow && !first) {
+        rev++;
+        extra.push(A(`g${rev}`, 200000 + rev, day(0, 12, 0), [{ kind: "text", text: `Mensagem nova ${rev}: ${md.slice(0, 200)}` }]));
+      }
+      sent++;
+      const p: ChatPoll = { state: "ok", session: "demo", epoch: 1, rev, reset: first, items: first ? items : extra, phase: busy ? "busy" : "idle", has_older: false, stats: { lines: 0, skipped: 0, read_kb: 0 } };
       return p;
     }
     return {};

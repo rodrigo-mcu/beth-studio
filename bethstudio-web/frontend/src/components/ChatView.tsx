@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowDown, MessageSquareDashed, Pencil, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
@@ -18,7 +18,12 @@ import {
   type ChatModel,
   type ChatPoll,
 } from "@/lib/chat";
-import { buildRows, decorateCode, isNearBottom, type ChatRow, type Segment } from "@/lib/chatView";
+import { buildRows, decorateCode, followEnd, isNearBottom, type ChatRow, type Segment } from "@/lib/chatView";
+import { CopyBtn } from "./ChatCopy";
+import { ChatImageViewer } from "./ChatImageViewer";
+import { extractUserImages, imageName, type ChatImage } from "@/lib/chatImages";
+import { localFileURL } from "@/lib/localFile";
+import { useChatWidth } from "@/lib/chatWidth";
 import { ActionRun, Thinking } from "./ChatActions";
 import { ChatComposer, type ComposerHandle } from "./ChatComposer";
 
@@ -73,6 +78,36 @@ function join(segs: Segment[], i: number): string {
   return top && bot ? "mid" : top ? "bot" : bot ? "top" : "one";
 }
 
+/** Mesmo grupo de antes (os itens e blocos são os mesmos objetos): não redesenha. */
+function sameRow(
+  a: { row: Extract<ChatRow, { type: "group" }>; conn: Connection; onResend?: (t: string) => void },
+  b: { row: Extract<ChatRow, { type: "group" }>; conn: Connection; onResend?: (t: string) => void },
+): boolean {
+  if (a.conn !== b.conn || !!a.onResend !== !!b.onResend) return false;
+  const x = a.row;
+  const y = b.row;
+  if (x.key !== y.key || x.time !== y.time || x.side !== y.side || x.items.length !== y.items.length || x.segments.length !== y.segments.length) return false;
+  if (x.items.some((it, i) => it !== y.items[i])) return false;
+  return x.segments.every((s, i) => {
+    const t = y.segments[i];
+    if (s.kind !== t.kind || s.key !== t.key) return false;
+    if (s.kind === "actions" && t.kind === "actions") return s.blocks.length === t.blocks.length && s.blocks.every((bl, j) => bl === t.blocks[j]);
+    return (s as { text: string }).text === (t as { text: string }).text;
+  });
+}
+
+function UserImages({ text }: { text: string }) {
+  const paths = useMemo(() => extractUserImages(text), [text]);
+  if (paths.length === 0) return null;
+  return (
+    <div className="bc-uimgs">
+      {paths.map((p) => (
+        <img key={p} className="bc-uimg" src={localFileURL(p)} alt={imageName(p)} title={p} data-bc-path={p} loading="lazy" />
+      ))}
+    </div>
+  );
+}
+
 function Avatar() {
   return (
     <span className="bc-avatar" aria-hidden>
@@ -81,7 +116,8 @@ function Avatar() {
   );
 }
 
-function GroupView({ row, conn, onResend }: { row: Extract<ChatRow, { type: "group" }>; conn: Connection; onResend?: (t: string) => void }) {
+const GroupView = memo(GroupViewInner, sameRow);
+function GroupViewInner({ row, conn, onResend }: { row: Extract<ChatRow, { type: "group" }>; conn: Connection; onResend?: (t: string) => void }) {
   if (row.side === "user") {
     return (
       <div className="bc-grp" data-side="user">
@@ -91,8 +127,10 @@ function GroupView({ row, conn, onResend }: { row: Extract<ChatRow, { type: "gro
             <div key={it.id} className="bc-brow">
               <div className="bc-b" data-side="user" data-join={pos} title={it.ts ? new Date(it.ts).toLocaleString("pt-BR") : undefined}>
                 <div className="bc-utext">{it.text}</div>
+                <UserImages text={it.text ?? ""} />
                 {!!it.images && <div className="bc-imgs">{it.images === 1 ? "1 imagem" : `${it.images} imagens`}</div>}
               </div>
+              {!!it.text && <CopyBtn text={it.text} />}
               {onResend && resendable(it) && (
                 <button
                   type="button"
@@ -127,6 +165,7 @@ function GroupView({ row, conn, onResend }: { row: Extract<ChatRow, { type: "gro
             <div className="bc-b" data-side="agent" data-join={join(row.segments, i)}>
               <Markdown text={s.text} conn={conn} />
             </div>
+            <CopyBtn text={s.text} />
           </div>
         ),
       )}
@@ -174,11 +213,14 @@ export function ChatView({
   const [shown, setShown] = useState(PAGE);
   const listRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
-  const progUntil = useRef(0); // rolagem feita por nós: o onScroll dela não conta como "rolou para cima"
+  const lastHeight = useRef(0);
+  const lastTop = useRef(0); // scrollTop anterior: só a subida solta o fim
   const firstScroll = useRef(true);
   const [away, setAway] = useState(false);
   const awayBase = useRef(0);
   const composer = useRef<ComposerHandle>(null);
+  const width = useChatWidth();
+  const [viewer, setViewer] = useState<{ images: ChatImage[]; start: number } | null>(null);
 
   // consulta o servidor enquanto o chat está à vista; ao sair, o leitor é fechado
   useEffect(() => {
@@ -224,7 +266,20 @@ export function ChatView({
   }, [conn, pane]);
 
   const items = model.items;
-  const visible = useMemo(() => (items.length > shown ? items.slice(items.length - shown) : items), [items, shown]);
+  // Janela de mensagens desenhadas. Seguindo o fim, são as últimas `shown`. Com a pessoa lendo mais acima,
+  // o começo fica ancorado no mesmo item: a janela não desliza (tirar itens de cima fazia a rolagem pular).
+  const anchorId = useRef<string | null>(null);
+  const visible = useMemo(() => {
+    const base = Math.max(0, items.length - shown);
+    let start = base;
+    if (!stickRef.current && anchorId.current) {
+      const idx = items.findIndex((i) => i.id === anchorId.current);
+      if (idx >= 0) start = Math.min(idx, base);
+    }
+    anchorId.current = items[start]?.id ?? null;
+    return start > 0 ? items.slice(start) : items;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, shown, away]);
   const rows = useMemo(() => buildRows(visible), [visible]);
   const phaseBusy = model.phase === "busy";
   const band = needsTerminal(waiting, screenPrompt);
@@ -233,25 +288,58 @@ export function ChatView({
   const toEnd = (smooth: boolean) => {
     const el = listRef.current;
     if (!el) return;
-    progUntil.current = Date.now() + 600;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 2) return; // já está no fim: nada a fazer
+    lastTop.current = Math.max(0, el.scrollTop); // a descida nossa não conta como "subiu"
     el.scrollTo({ top: el.scrollHeight, behavior: smooth && !reducedMotion() ? "smooth" : "auto" });
   };
 
   // fica no fim, a não ser que a pessoa tenha rolado para cima
   useEffect(() => {
     if (!stickRef.current) return;
-    toEnd(!firstScroll.current);
+    toEnd(false); // sem rolagem suave: ela brigava com a mão da pessoa a cada consulta
     if (items.length > 0) firstScroll.current = false;
-  }, [model.rev, shown, typing, items.length]);
+  }, [model.rev, shown, typing, items.length, away]);
 
   const onScroll = () => {
     const el = listRef.current;
     if (!el) return;
     const near = isNearBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
-    if (!near && stickRef.current && Date.now() < progUntil.current) return; // rolagem suave em andamento
-    if (!near && stickRef.current) awayBase.current = items.length;
-    stickRef.current = near;
-    setAway(!near);
+    // se o conteúdo encolheu, o navegador reduziu o scrollTop sozinho: isso não é a pessoa subindo
+    const shrank = el.scrollHeight < lastHeight.current;
+    const delta = shrank ? 0 : el.scrollTop - lastTop.current;
+    lastTop.current = el.scrollTop;
+    lastHeight.current = el.scrollHeight;
+    const was = stickRef.current;
+    const stick = followEnd(was, near, delta);
+    if (was && !stick) awayBase.current = items.length;
+    stickRef.current = stick;
+    setAway(!stick && !near);
+  };
+
+  // imagens da conversa (miniaturas suas e imagens do agente), na ordem em que aparecem
+  const openImageAt = (target: Element) => {
+    const root = listRef.current;
+    if (!root) return;
+    const els = [...root.querySelectorAll<HTMLImageElement>(".bc-md img, .bc-uimg")];
+    const idx = els.indexOf(target as HTMLImageElement);
+    if (idx < 0) return;
+    const images = els.map((el) => {
+      const path = el.dataset.bcPath || el.getAttribute("title") || undefined;
+      return { src: el.currentSrc || el.src, path, name: path ? imageName(path) : el.alt || "imagem" };
+    });
+    setViewer({ images, start: idx });
+  };
+  const onImgClick = (e: React.MouseEvent) => {
+    const t = e.target as Element;
+    if (t instanceof HTMLImageElement && t.closest(".bc-md, .bc-uimg")) openImageAt(t);
+  };
+  const onImgError = (e: React.SyntheticEvent) => {
+    const t = e.target as Element;
+    if (!(t instanceof HTMLImageElement) || !t.closest(".bc-md, .bc-uimg")) return;
+    const span = document.createElement("span");
+    span.className = "bc-img-missing";
+    span.textContent = "imagem não encontrada";
+    t.replaceWith(span);
   };
 
   const showOlder = () => {
@@ -277,7 +365,7 @@ export function ChatView({
   const onResend = readOnly ? undefined : (t: string) => composer.current?.setText(t);
 
   return (
-    <div className={cn("bc-root", className)} style={style} data-chat-pane={pane} data-chat-mode={mode} onContextMenu={(e) => e.stopPropagation()}>
+    <div className={cn("bc-root", className)} style={style} data-chat-pane={pane} data-chat-mode={mode} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()}>
       {band && (
         <div role="status" className="bc-band">
           <TerminalSquare size={15} aria-hidden />
@@ -288,7 +376,7 @@ export function ChatView({
         </div>
       )}
       <div className="bc-scrollwrap">
-        <div ref={listRef} role="log" aria-label="Conversa com o agente" tabIndex={0} className="bc-scroll" onScroll={onScroll}>
+        <div ref={listRef} role="log" aria-label="Conversa com o agente" tabIndex={0} className="bc-scroll" onScroll={onScroll} onClick={onImgClick} onErrorCapture={onImgError}>
           <div className="bc-col">
             {model.state !== "ok" && (
               <div className="bc-empty">
@@ -367,11 +455,13 @@ export function ChatView({
         readOnly={readOnly}
         busy={phaseBusy}
         agent={AGENT}
+        onViewImages={(images, start) => setViewer({ images, start })}
         onSent={() => {
           stickRef.current = true;
           setAway(false);
         }}
       />
+      {viewer && <ChatImageViewer conn={conn} images={viewer.images} start={viewer.start} onClose={() => setViewer(null)} />}
     </div>
   );
 }
