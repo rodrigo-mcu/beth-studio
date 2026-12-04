@@ -216,6 +216,7 @@ type chatPoll struct {
 	Items    []chatItem `json:"items"`
 	Phase    string     `json:"phase,omitempty"`
 	HasOlder bool       `json:"has_older"`
+	Usage    *chatCtxUsage `json:"usage,omitempty"`
 	Stats    chatStats  `json:"stats"`
 }
 
@@ -341,7 +342,7 @@ func chatSnapshot(r *chatReader, req chatPollReq, all bool) chatPoll {
 		}
 	}
 	return chatPoll{State: chatStOK, Session: r.session, Epoch: t.epoch, Rev: t.rev, Reset: full, Items: items, Phase: t.phase,
-		HasOlder: t.hasOlder(), Stats: chatStats{Lines: t.lines, Skipped: t.skipped, ReadKB: t.readBytes >> 10}}
+		HasOlder: t.hasOlder(), Usage: t.usage, Stats: chatStats{Lines: t.lines, Skipped: t.skipped, ReadKB: t.readBytes >> 10}}
 }
 
 // recordFor: a sessão que este terminal mostra.

@@ -40,6 +40,16 @@ type claudeRec struct {
 	Images    int
 	Blocks    []claudeBlock
 	DurMS     int64
+	Model     string      // assistente: modelo da resposta
+	Usage     claudeUsage // assistente: contagem de tokens da resposta (só números)
+}
+
+// claudeUsage: os tokens que o Claude grava em message.usage. Só contagens, nunca conteúdo.
+type claudeUsage struct {
+	Input       int64
+	CacheRead   int64
+	CacheCreate int64
+	Output      int64
 }
 
 type claudeBlock struct {
@@ -91,6 +101,13 @@ type rawLine struct {
 		Role       string          `json:"role"`
 		StopReason *string         `json:"stop_reason"`
 		Content    json.RawMessage `json:"content"`
+		Model      string          `json:"model"`
+		Usage      *struct {
+			Input       int64 `json:"input_tokens"`
+			CacheRead   int64 `json:"cache_read_input_tokens"`
+			CacheCreate int64 `json:"cache_creation_input_tokens"`
+			Output      int64 `json:"output_tokens"`
+		} `json:"usage"`
 	} `json:"message"`
 }
 
@@ -208,6 +225,12 @@ func decodeClaudeLine(line []byte, seq int64) (claudeRec, decodeStatus) {
 		return rec, decOK
 	}
 	rec.MsgID = v.Message.ID
+	if rec.Type == "assistant" {
+		rec.Model = v.Message.Model
+		if u := v.Message.Usage; u != nil {
+			rec.Usage = claudeUsage{Input: u.Input, CacheRead: u.CacheRead, CacheCreate: u.CacheCreate, Output: u.Output}
+		}
+	}
 	if v.Message.StopReason != nil {
 		rec.Stop = *v.Message.StopReason
 	}
@@ -451,4 +474,30 @@ func chatLeafPath(recs []claudeRec) []claudeRec {
 		out = append(out, recs[rev[i]])
 	}
 	return out
+}
+
+// chatCtxUsage: o contexto da última resposta do agente, como a janela mostra no rodapé.
+// Tokens = entrada + cache lido + cache criado (o que o modelo recebeu naquele turno).
+type chatCtxUsage struct {
+	Tokens int64  `json:"tokens"`
+	Output int64  `json:"output,omitempty"`
+	Model  string `json:"model,omitempty"`
+}
+
+// chatLastUsage: a contagem da última resposta do agente no caminho da conversa (ignora
+// sidechain e o modelo sintético "<synthetic>"). nil se não há nenhuma. Só números e o nome do modelo.
+func chatLastUsage(recs []claudeRec) *chatCtxUsage {
+	path := chatLeafPath(recs)
+	for i := len(path) - 1; i >= 0; i-- {
+		r := path[i]
+		if r.Type != "assistant" || r.Sidechain || r.Model == "<synthetic>" {
+			continue
+		}
+		n := r.Usage.Input + r.Usage.CacheRead + r.Usage.CacheCreate
+		if n <= 0 {
+			continue
+		}
+		return &chatCtxUsage{Tokens: n, Output: r.Usage.Output, Model: r.Model}
+	}
+	return nil
 }

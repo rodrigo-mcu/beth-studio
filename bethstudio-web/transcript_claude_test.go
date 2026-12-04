@@ -386,3 +386,53 @@ func TestTailBadLinesAreCountedNotFatal(t *testing.T) {
 		t.Fatalf("err=%v skipped=%d itens=%q", err, tl.skipped, userTexts(tl.items))
 	}
 }
+
+func asstUsage(uuid, parent, msgID, model string, in, cr, cc, out int, stop string) string {
+	m := map[string]any{"id": msgID, "role": "assistant", "model": model,
+		"content": []map[string]any{txt("resposta de teste")},
+		"usage":   map[string]any{"input_tokens": in, "cache_read_input_tokens": cr, "cache_creation_input_tokens": cc, "output_tokens": out}}
+	if stop != "" {
+		m["stop_reason"] = stop
+	}
+	return jl(map[string]any{"type": "assistant", "uuid": uuid, "parentUuid": nilIfEmpty(parent), "message": m})
+}
+
+func TestChatLastUsageSumsInputAndCache(t *testing.T) {
+	recs := decodeAll(t,
+		userStr("u1", "", "oi"),
+		asstUsage("a1", "u1", "m1", "claude-sonnet-5-5", 10, 1000, 200, 50, "end_turn"),
+		userStr("u2", "a1", "mais"),
+		asstUsage("a2", "u2", "m2", "claude-sonnet-5-5", 5, 138000, 700, 80, "end_turn"),
+	)
+	u := chatLastUsage(recs)
+	if u == nil || u.Tokens != 138705 || u.Output != 80 || u.Model != "claude-sonnet-5-5" {
+		t.Fatalf("usage=%+v", u)
+	}
+}
+
+func TestChatLastUsageSkipsSyntheticSidechainAndEmpty(t *testing.T) {
+	if chatLastUsage(nil) != nil {
+		t.Fatal("sem registros deve ser nil")
+	}
+	recs := decodeAll(t,
+		userStr("u1", "", "oi"),
+		asstUsage("a1", "u1", "m1", "claude-opus-5", 3, 4000, 0, 9, "end_turn"),
+		asstUsage("a2", "a1", "m2", "<synthetic>", 0, 0, 0, 0, "stop_sequence"),
+	)
+	u := chatLastUsage(recs)
+	if u == nil || u.Tokens != 4003 || u.Model != "claude-opus-5" {
+		t.Fatalf("usage=%+v", u)
+	}
+	// só usuário: nada
+	if chatLastUsage(decodeAll(t, userStr("u1", "", "oi"))) != nil {
+		t.Fatal("sem resposta do agente deve ser nil")
+	}
+}
+
+func TestChatUsageNeverCarriesContent(t *testing.T) {
+	recs := decodeAll(t, userStr("u1", "", "segredo"), asstUsage("a1", "u1", "m1", "claude-sonnet-5-5", 1, 2, 3, 4, "end_turn"))
+	b, _ := json.Marshal(chatLastUsage(recs))
+	if strings.Contains(string(b), "resposta de teste") || strings.Contains(string(b), "segredo") {
+		t.Fatalf("usage vazou conteúdo: %s", b)
+	}
+}

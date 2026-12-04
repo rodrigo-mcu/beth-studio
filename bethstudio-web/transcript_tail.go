@@ -42,6 +42,7 @@ type claudeTail struct {
 	prev  map[string]itemMark // id -> impressão e revisão do item (para saber o que mudou)
 	items []chatItem
 	phase string
+	usage *chatCtxUsage
 	opts  chatBuildOpts
 }
 
@@ -270,6 +271,7 @@ func (t *claudeTail) rebuild(force bool) bool {
 		t.rev++
 	}
 	t.prev, t.items, t.phase = next, items, phase
+	t.usage = chatLastUsage(t.recs)
 	return changed
 }
 
