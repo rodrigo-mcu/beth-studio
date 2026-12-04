@@ -1939,6 +1939,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             mode="chat"
             waiting={chat.waiting}
             readOnly={readOnly}
+            queue={msgQueue && !readOnly ? { view: msgQueue.view, onView: msgQueue.onView, onOpen: () => queueFocusRef.current() } : undefined}
             onShowTerminal={() => {
               chat.onMode("terminal");
               window.setTimeout(() => termRef.current?.focus(), 50);
@@ -1961,6 +1962,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             mode="both"
             waiting={chat.waiting}
             readOnly={readOnly}
+            queue={msgQueue && !readOnly ? { view: msgQueue.view, onView: msgQueue.onView, onOpen: () => queueFocusRef.current() } : undefined}
             onShowTerminal={() => termRef.current?.focus()}
             className={cn("shrink-0", split.stacked ? "min-h-[180px]" : "min-w-[260px]")}
             style={split.stacked ? { height: `${split.pct}%` } : { width: `${split.pct}%` }}

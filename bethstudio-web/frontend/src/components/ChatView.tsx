@@ -1,10 +1,10 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowDown, MessageSquareDashed, Pencil, TerminalSquare } from "lucide-react";
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ArrowDown, ChevronRight, Download, Info, MessageSquareDashed, MoreHorizontal, Pencil, Search, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
 import { openExternal } from "@/lib/links";
 import { renderMarkdownSafe } from "@/lib/markdownSafe";
-import { screenLooksLikePrompt } from "@/lib/msgQueue";
+import { queueText, screenLooksLikePrompt, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
 import { cn } from "@/lib/utils";
 import {
   applyPoll,
@@ -13,19 +13,26 @@ import {
   pollDelayMs,
   resendable,
   stateMessage,
+  type ChatBubble,
   type ChatItem,
   type ChatMode,
   type ChatModel,
   type ChatPoll,
 } from "@/lib/chat";
 import { buildRows, decorateCode, followEnd, isNearBottom, type ChatRow, type Segment } from "@/lib/chatView";
+import { chatToMarkdown, exportFileName } from "@/lib/chatExport";
+import { findHits, shownFor, stepHit } from "@/lib/chatSearch";
+import { foldLabel, mayFold, overflowsFold } from "@/lib/chatFold";
+import { useChatBubble, useContextWindow } from "@/lib/chatPrefs";
+import { downloadText } from "./DbExportButtons";
+import { SearchBar, SearchCtx, useSearchMarks } from "./ChatSearch";
 import { CopyBtn } from "./ChatCopy";
 import { ChatImageViewer } from "./ChatImageViewer";
 import { extractUserImages, imageName, type ChatImage } from "@/lib/chatImages";
 import { localFileURL } from "@/lib/localFile";
 import { useChatWidth } from "@/lib/chatWidth";
 import { ActionRun, Thinking } from "./ChatActions";
-import { ChatComposer, type ComposerHandle } from "./ChatComposer";
+import { ChatComposer, type ComposerHandle, type ComposerQueue } from "./ChatComposer";
 
 // Chat do agente (chat_api.go) no estilo "Mensageiro com balões": a conversa do transcrito do
 // Claude desenhada como mensagens (você à direita, o agente à esquerda). É outra visão do MESMO
@@ -69,6 +76,61 @@ function Markdown({ text, conn }: { text: string; conn: Connection }) {
   );
 }
 
+const FOLD_LINE_PX = 22.5; // 14,5px x 1,55 (o .bc-root)
+
+/** Mensagem longa: dobra em ~12 linhas com degradê e "Ver mais / Ver menos". A busca abre a que tem o resultado. */
+function Foldable({ segKey, text, children }: { segKey: string; text: string; children: React.ReactNode }) {
+  const { active } = useContext(SearchCtx);
+  const may = mayFold(text);
+  const [exp, setExp] = useState(false);
+  const [over, setOver] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!may || !el) {
+      setOver(false);
+      return;
+    }
+    const measure = () => setOver(overflowsFold(el.scrollHeight, FOLD_LINE_PX));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [may, text]);
+  useEffect(() => {
+    if (active && active.key === segKey) setExp(true);
+  }, [active, segKey]);
+  if (!may) return <>{children}</>;
+  return (
+    <>
+      <div ref={ref} className="bc-fold" data-folded={(over && !exp) || undefined}>
+        {children}
+      </div>
+      {over && (
+        <button type="button" className="bc-fold-btn" aria-expanded={exp} onClick={() => setExp(!exp)}>
+          {foldLabel(exp)}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** Aviso injetado pelo Claude como turno de usuário: uma linha discreta; clicar mostra o texto original. */
+function NoteView({ note }: { note: { title: string; raw: string } }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="bc-noterow">
+      <button type="button" className="bc-noteline" aria-expanded={open} onClick={() => setOpen(!open)} title="Mostrar o texto original">
+        <Info size={12} aria-hidden />
+        <span>{note.title}</span>
+        <ChevronRight size={11} className={cn("bc-chev", open && "bc-chev-open")} aria-hidden />
+      </button>
+      {open && <pre className="bc-noteraw">{note.raw.length > 8000 ? note.raw.slice(0, 8000) + "\n…" : note.raw}</pre>}
+    </div>
+  );
+}
+
 /** Posição da bolha dentro do grupo: os cantos que encostam na vizinha ficam retos. */
 function join(segs: Segment[], i: number): string {
   const prev = segs[i - 1];
@@ -108,14 +170,6 @@ function UserImages({ text }: { text: string }) {
   );
 }
 
-function Avatar() {
-  return (
-    <span className="bc-avatar" aria-hidden>
-      C
-    </span>
-  );
-}
-
 const GroupView = memo(GroupViewInner, sameRow);
 function GroupViewInner({ row, conn, onResend }: { row: Extract<ChatRow, { type: "group" }>; conn: Connection; onResend?: (t: string) => void }) {
   if (row.side === "user") {
@@ -125,8 +179,10 @@ function GroupViewInner({ row, conn, onResend }: { row: Extract<ChatRow, { type:
           const pos = row.items.length === 1 ? "one" : i === 0 ? "top" : i === row.items.length - 1 ? "bot" : "mid";
           return (
             <div key={it.id} className="bc-brow">
-              <div className="bc-b" data-side="user" data-join={pos} title={it.ts ? new Date(it.ts).toLocaleString("pt-BR") : undefined}>
-                <div className="bc-utext">{it.text}</div>
+              <div className="bc-b" data-side="user" data-join={pos} data-seg={it.id} title={it.ts ? new Date(it.ts).toLocaleString("pt-BR") : undefined}>
+                <Foldable segKey={it.id} text={it.text ?? ""}>
+                  <div className="bc-utext">{it.text}</div>
+                </Foldable>
                 <UserImages text={it.text ?? ""} />
                 {!!it.images && <div className="bc-imgs">{it.images === 1 ? "1 imagem" : `${it.images} imagens`}</div>}
               </div>
@@ -151,10 +207,6 @@ function GroupViewInner({ row, conn, onResend }: { row: Extract<ChatRow, { type:
   }
   return (
     <div className="bc-grp" data-side="agent">
-      <div className="bc-who">
-        <Avatar />
-        <span>{AGENT}</span>
-      </div>
       {row.segments.map((s, i) =>
         s.kind === "actions" ? (
           <ActionRun key={s.key} blocks={s.blocks} />
@@ -162,14 +214,16 @@ function GroupViewInner({ row, conn, onResend }: { row: Extract<ChatRow, { type:
           <Thinking key={s.key} text={s.text} />
         ) : (
           <div key={s.key} className="bc-brow">
-            <div className="bc-b" data-side="agent" data-join={join(row.segments, i)}>
-              <Markdown text={s.text} conn={conn} />
+            <div className="bc-b" data-side="agent" data-join={join(row.segments, i)} data-seg={s.key}>
+              <Foldable segKey={s.key} text={s.text}>
+                <Markdown text={s.text} conn={conn} />
+              </Foldable>
             </div>
             <CopyBtn text={s.text} />
           </div>
         ),
       )}
-      {row.time && <div className="bc-meta">{row.time}</div>}
+      <div className="bc-meta">{row.time ? `${AGENT} · ${row.time}` : AGENT}</div>
     </div>
   );
 }
@@ -194,6 +248,8 @@ export function ChatView({
   waiting,
   readOnly,
   onShowTerminal,
+  queue,
+  bubbleOverride,
   className,
   style,
 }: {
@@ -204,6 +260,10 @@ export function ChatView({
   waiting: boolean;
   readOnly: boolean;
   onShowTerminal: () => void;
+  /** fila de mensagens (ligada e terminal com agente): ausente = Enter sempre envia */
+  queue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void; onOpen: () => void };
+  /** só a página de conferência visual: força a cor dos balões */
+  bubbleOverride?: ChatBubble;
   className?: string;
   style?: CSSProperties;
 }) {
@@ -221,6 +281,16 @@ export function ChatView({
   const composer = useRef<ComposerHandle>(null);
   const width = useChatWidth();
   const [viewer, setViewer] = useState<{ images: ChatImage[]; start: number } | null>(null);
+  const bubblePref = useChatBubble();
+  const bubble = bubbleOverride ?? bubblePref;
+  const ctxWindow = useContextWindow();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [flash, setFlash] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [qDeb, setQDeb] = useState("");
+  const [cur, setCur] = useState(0);
+  const searchInput = useRef<HTMLInputElement>(null);
 
   // consulta o servidor enquanto o chat está à vista; ao sair, o leitor é fechado
   useEffect(() => {
@@ -281,7 +351,58 @@ export function ChatView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, shown, away]);
   const rows = useMemo(() => buildRows(visible), [visible]);
+  const hits = useMemo(() => (searchOpen ? findHits(items, qDeb) : []), [searchOpen, items, qDeb]);
+  const active = searchOpen && hits.length > 0 ? hits[Math.min(cur, hits.length - 1)] : null;
+  const searchState = useMemo(() => ({ query: searchOpen ? qDeb : "", active }), [searchOpen, qDeb, active]);
+  useEffect(() => {
+    const t = window.setTimeout(() => setQDeb(query), 150);
+    return () => window.clearTimeout(t);
+  }, [query]);
+  useEffect(() => setCur(0), [qDeb]);
+  // o resultado ativo precisa estar na janela de mensagens desenhadas; parar de seguir o fim não quebra a rolagem
+  useEffect(() => {
+    if (!active) return;
+    stickRef.current = false;
+    setShown((n) => shownFor(items, active.itemId, n));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.itemId, active?.key, active?.ordinal]);
+  useSearchMarks(listRef, searchOpen, qDeb, active, rows);
+  const openSearch = () => {
+    setSearchOpen(true);
+    setMenuOpen(false);
+    window.setTimeout(() => {
+      searchInput.current?.focus();
+      searchInput.current?.select();
+    }, 0);
+  };
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setQuery("");
+    setQDeb("");
+    composer.current?.focus();
+  };
+  const exportMd = () => {
+    setMenuOpen(false);
+    const now = new Date();
+    downloadText(exportFileName(now), chatToMarkdown(modelRef.current.items, { agent: AGENT, now, hasOlder: modelRef.current.hasOlder }), "text/markdown;charset=utf-8");
+    setFlash("Conversa exportada: veja o download");
+    window.setTimeout(() => setFlash(""), 3500);
+  };
   const phaseBusy = model.phase === "busy";
+  const onRootKey = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      e.stopPropagation();
+      openSearch();
+    }
+  };
+  const composerQueue: ComposerQueue | undefined = queue
+    ? {
+        count: queue.view?.items.length ?? 0,
+        add: (text) => conn.api<QueueView>("/api/msgqueue/add", { pane, text: queueText(text) }).then(queue.onView),
+        open: queue.onOpen,
+      }
+    : undefined;
   const band = needsTerminal(waiting, screenPrompt);
   const typing = phaseBusy && !band;
 
@@ -360,12 +481,11 @@ export function ChatView({
 
   const lastDone = [...items].reverse().find((i) => i.kind === "assistant" && i.done);
   const announce = lastDone?.blocks?.find((b) => b.kind === "text")?.text?.slice(0, 160) ?? "";
-  const lastRow = rows[rows.length - 1];
   const newCount = away ? Math.max(0, items.length - awayBase.current) : 0;
   const onResend = readOnly ? undefined : (t: string) => composer.current?.setText(t);
 
   return (
-    <div className={cn("bc-root", className)} data-own-wheel style={style} data-chat-pane={pane} data-chat-mode={mode} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()}>
+    <div className={cn("bc-root", className)} data-own-wheel style={style} data-chat-pane={pane} data-chat-mode={mode} data-bubble={bubble} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()} onKeyDown={onRootKey}>
       {band && (
         <div role="status" className="bc-band">
           <TerminalSquare size={15} aria-hidden />
@@ -376,7 +496,36 @@ export function ChatView({
         </div>
       )}
       <div className="bc-scrollwrap">
+        {searchOpen ? (
+          <SearchBar inputRef={searchInput} query={query} onQuery={setQuery} cur={Math.min(cur, Math.max(0, hits.length - 1))} total={hits.length} partial={model.hasOlder} onStep={(d) => setCur((c) => stepHit(c, hits.length, d))} onClose={closeSearch} />
+        ) : (
+          model.state === "ok" &&
+          items.length > 0 && (
+            <div className="bc-tbar">
+              {flash && <span className="bc-flash" role="status">{flash}</span>}
+              <button type="button" aria-label="Buscar na conversa" title="Buscar na conversa (Ctrl+F)" onClick={openSearch}>
+                <Search size={14} />
+              </button>
+              <div className="bc-menuwrap">
+                <button type="button" aria-label="Menu do chat" aria-haspopup="menu" aria-expanded={menuOpen} title="Mais" onClick={() => setMenuOpen(!menuOpen)}>
+                  <MoreHorizontal size={15} />
+                </button>
+                {menuOpen && (
+                  <div className="bc-menu" role="menu" onMouseLeave={() => setMenuOpen(false)}>
+                    <button type="button" role="menuitem" onClick={openSearch}>
+                      <Search size={13} aria-hidden /> Buscar na conversa <kbd>Ctrl+F</kbd>
+                    </button>
+                    <button type="button" role="menuitem" onClick={exportMd}>
+                      <Download size={13} aria-hidden /> Exportar para Markdown
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        )}
         <div ref={listRef} role="log" aria-label="Conversa com o agente" tabIndex={0} className="bc-scroll" onScroll={onScroll} onClick={onImgClick} onErrorCapture={onImgError}>
+          <SearchCtx.Provider value={searchState}>
           <div className="bc-col">
             {model.state !== "ok" && (
               <div className="bc-empty">
@@ -405,18 +554,14 @@ export function ChatView({
                 </div>
               ) : r.type === "sep" ? (
                 <SepView key={r.key} it={r.item} />
+              ) : r.type === "note" ? (
+                <NoteView key={r.key} note={r.note} />
               ) : (
                 <GroupView key={r.key} row={r} conn={conn} onResend={onResend} />
               ),
             )}
             {typing && (
               <div className="bc-grp" data-side="agent">
-                {!(lastRow && lastRow.type === "group" && lastRow.side === "agent") && (
-                  <div className="bc-who">
-                    <Avatar />
-                    <span>{AGENT}</span>
-                  </div>
-                )}
                 <div className="bc-brow">
                   <div className="bc-b bc-typing" data-side="agent" data-join="one" aria-hidden>
                     <span className="bc-dots">
@@ -429,6 +574,7 @@ export function ChatView({
               </div>
             )}
           </div>
+          </SearchCtx.Provider>
         </div>
         {away && (
           <button
@@ -452,9 +598,13 @@ export function ChatView({
         ref={composer}
         conn={conn}
         pane={pane}
+        session={model.session}
         readOnly={readOnly}
         busy={phaseBusy}
         agent={AGENT}
+        usage={model.usage}
+        ctxWindow={ctxWindow}
+        queue={composerQueue}
         onViewImages={(images, start) => setViewer({ images, start })}
         onSent={() => {
           stickRef.current = true;

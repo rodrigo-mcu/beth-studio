@@ -52,6 +52,8 @@ export interface ChatPoll {
   items: ChatItem[];
   phase?: string;
   has_older: boolean;
+  /** contexto da última resposta do agente: só contagens e o nome do modelo */
+  usage?: { tokens: number; output?: number; model?: string };
   stats: { lines: number; skipped: number; read_kb: number };
 }
 
@@ -63,11 +65,12 @@ export interface ChatModel {
   items: ChatItem[];
   phase: string;
   hasOlder: boolean;
+  usage: { tokens: number; output?: number; model?: string } | null;
   /** a conversa trocou de sessão (/clear, /resume): a janela mostra "nova sessão" */
   switched: boolean;
 }
 
-export const EMPTY_CHAT: ChatModel = { state: "", session: "", epoch: 0, rev: 0, items: [], phase: "", hasOlder: false, switched: false };
+export const EMPTY_CHAT: ChatModel = { state: "", session: "", epoch: 0, rev: 0, items: [], phase: "", hasOlder: false, usage: null, switched: false };
 
 export function isChatMode(v: string | undefined): v is ChatMode {
   return v === "terminal" || v === "chat" || v === "both";
@@ -98,6 +101,10 @@ export function wantsReader(m: ChatMode): boolean {
   return m !== "terminal";
 }
 
+function sameUsage(a: ChatModel["usage"], b: ChatModel["usage"]): boolean {
+  return a === b || (!!a && !!b && a.tokens === b.tokens && a.model === b.model);
+}
+
 /** Junta a resposta do servidor ao que a janela já tem (mensagens por id, ordem por seq). */
 export function applyPoll(prev: ChatModel, poll: ChatPoll): ChatModel {
   if (poll.state !== "ok") {
@@ -105,7 +112,7 @@ export function applyPoll(prev: ChatModel, poll: ChatPoll): ChatModel {
   }
   const session = poll.session ?? "";
   // nada mudou: devolve o mesmo objeto, para o React não redesenhar a conversa a cada consulta
-  if (!poll.reset && poll.items.length === 0 && prev.state === "ok" && poll.rev === prev.rev && poll.epoch === prev.epoch && session === prev.session && (poll.phase ?? "") === prev.phase && poll.has_older === prev.hasOlder) return prev;
+  if (!poll.reset && poll.items.length === 0 && prev.state === "ok" && poll.rev === prev.rev && poll.epoch === prev.epoch && session === prev.session && (poll.phase ?? "") === prev.phase && poll.has_older === prev.hasOlder && sameUsage(poll.usage ?? null, prev.usage)) return prev;
   const switched = prev.session !== "" && session !== prev.session ? true : prev.switched;
   let items: ChatItem[];
   if (poll.reset) {
@@ -118,7 +125,7 @@ export function applyPoll(prev: ChatModel, poll: ChatPoll): ChatModel {
     items = [...byId.values()];
   }
   if (items !== prev.items) items.sort((a, b) => a.seq - b.seq);
-  return { state: "ok", session, epoch: poll.epoch, rev: poll.rev, items, phase: poll.phase ?? "", hasOlder: poll.has_older, switched };
+  return { state: "ok", session, epoch: poll.epoch, rev: poll.rev, items, phase: poll.phase ?? "", hasOlder: poll.has_older, usage: poll.usage ?? null, switched };
 }
 
 /** Quando consultar de novo: rápido com o agente ocupado, devagar com ele pronto. */
@@ -219,4 +226,11 @@ export type ChatWidth = "comfort" | "wide" | "full";
 export const CHAT_WIDTH_LABEL: Record<ChatWidth, string> = { comfort: "Confortável", wide: "Larga", full: "Tela cheia" };
 export function parseChatWidth(v: string | null | undefined): ChatWidth {
   return v === "comfort" || v === "full" ? v : "wide";
+}
+
+export type ChatBubble = "neutral" | "accent" | "amber";
+export const CHAT_BUBBLE_LABEL: Record<ChatBubble, string> = { neutral: "Neutro", accent: "Destaque do tema", amber: "Âmbar" };
+/** Cor dos balões: o padrão é Neutro (sem azul). */
+export function parseChatBubble(v: string | null | undefined): ChatBubble {
+  return v === "accent" || v === "amber" ? v : "neutral";
 }

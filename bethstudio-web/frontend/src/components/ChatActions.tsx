@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { ChevronRight, FileText, Globe, ListChecks, Pencil, Search, SquareTerminal, Wrench, Sparkles } from "lucide-react";
 import type { ChatBlock } from "@/lib/chat";
 import { actionsSummary, clipResult, editStat, shortArg, toolKind, toolStatus, type ToolKind, type ToolStatus } from "@/lib/chatView";
 import { CopyBtn } from "./ChatCopy";
 import { cn } from "@/lib/utils";
+import { SearchCtx } from "./ChatSearch";
 
 // Ações do agente (arquivos lidos, comandos, buscas...) como "chips" de uma linha sob a bolha.
 // Clicar abre a entrada e o resultado. Várias seguidas viram um grupo "N ações".
@@ -37,6 +38,7 @@ function Dot({ status }: { status: ToolStatus }) {
 
 function Chip({ b }: { b: ChatBlock }) {
   const [open, setOpen] = useState(false);
+  const { active } = useContext(SearchCtx);
   const kind = toolKind(b.tool);
   const Icon = ICON[kind];
   const status = toolStatus(b);
@@ -45,7 +47,7 @@ function Chip({ b }: { b: ChatBlock }) {
   const label = VERB[kind] || b.tool || "Ferramenta";
   const res = b.has_result ? clipResult(b.result || "", 6000) : null;
   return (
-    <div className="bc-chipwrap" data-status={status}>
+    <div className="bc-chipwrap" data-status={status} data-hit-block={active?.block === b || undefined}>
       <button type="button" className="bc-chip" aria-expanded={open} title={b.brief || undefined} onClick={() => setOpen(!open)}>
         <Icon size={13} className="bc-chip-ico" aria-hidden />
         <span className="bc-chip-verb">{label}</span>
@@ -82,6 +84,11 @@ function Chip({ b }: { b: ChatBlock }) {
 
 export function ActionRun({ blocks }: { blocks: ChatBlock[] }) {
   const [open, setOpen] = useState(false);
+  const { active } = useContext(SearchCtx);
+  const hasHit = !!active?.block && blocks.includes(active.block);
+  useEffect(() => {
+    if (hasHit) setOpen(true); // a busca achou uma ação dentro do grupo: abre
+  }, [hasHit]);
   if (blocks.length === 1) return <Chip b={blocks[0]} />;
   const sum = actionsSummary(blocks);
   return (

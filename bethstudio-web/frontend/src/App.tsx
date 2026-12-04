@@ -67,6 +67,7 @@ import { Loader2 } from "lucide-react";
 import { KillDialog, type KillMode } from "@/components/KillDialog";
 import { SeparateDialog } from "@/components/SeparateDialog";
 import { SpeakDialog } from "@/components/SpeakDialog";
+import { parseSpeakRequest, SPEAK_REQUEST } from "@/lib/chatCompose";
 import { ZoomBadge } from "@/components/ZoomBadge";
 import { VoiceSettingsDialog } from "@/components/VoiceSettingsDialog";
 import { useAgentAlerts, useNotifyPrefs } from "@/lib/notify";
@@ -361,6 +362,11 @@ export function App() {
   const [killTarget, setKillTarget] = useState<{ pane: number; mode: KillMode } | null>(null);
   const [separateTarget, setSeparateTarget] = useState<number | null>(null);
   const [speakPane, setSpeakPane] = useState<number | null>(null);
+  const [speakTarget, setSpeakTarget] = useState<"terminal" | "chat">("terminal");
+  const openSpeak = (p: number) => {
+    setSpeakTarget("terminal");
+    setSpeakPane(p);
+  };
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [general, setGeneral] = useState(false);
   const [generalSection, setGeneralSection] = useState<SettingsSection>("aparencia");
@@ -445,6 +451,17 @@ export function App() {
   };
 
   const readOnly = snap.status?.read_only ?? false;
+  // o microfone do campo do chat pede o "Falar" com destino no chat (o texto volta por evento, sem passar por props)
+  useEffect(() => {
+    const f = (e: Event) => {
+      const p = parseSpeakRequest((e as CustomEvent).detail);
+      if (p === null || readOnly) return;
+      setSpeakTarget("chat");
+      setSpeakPane(p);
+    };
+    window.addEventListener(SPEAK_REQUEST, f);
+    return () => window.removeEventListener(SPEAK_REQUEST, f);
+  }, [readOnly]);
   const paneById = useMemo(() => {
     const m = new Map<number, PaneInfo>();
     snap.panes?.forEach((p) => m.set(p.pane_id, p));
@@ -903,7 +920,7 @@ export function App() {
     onDatabase: openDatabase,
     onTools: () => setToolScreen("ssh"),
     onNewFile: () => newScratch(focusedFolder()),
-    onSpeak: readOnly || focusedPane === null ? undefined : () => setSpeakPane(focusedPane),
+    onSpeak: readOnly || focusedPane === null ? undefined : () => openSpeak(focusedPane),
   });
 
   const bridgeDown = snap.socket === "open" && snap.status && snap.status.state !== "up";
@@ -1770,7 +1787,7 @@ export function App() {
               onDatabase={openDatabase}
               onTools={() => setToolScreen("ssh")}
               onNewFile={() => newScratch(focusedFolder())}
-              onSpeak={readOnly || focusedPane === null ? undefined : () => setSpeakPane(focusedPane)}
+              onSpeak={readOnly || focusedPane === null ? undefined : () => openSpeak(focusedPane)}
               hideActions
               waitingTabs={waitingTabs}
               sidebarCollapsed={sidebarCollapsed}
@@ -1871,7 +1888,7 @@ export function App() {
                       onAskKill={readOnly ? undefined : () => setKillTarget({ pane, mode: "encerrar" })}
                       onDetach={readOnly || isRemote() ? undefined : () => act.detach(pane)}
                       onAskSeparate={readOnly ? undefined : () => setSeparateTarget(pane)}
-                      onSpeak={readOnly ? undefined : () => setSpeakPane(pane)}
+                      onSpeak={readOnly ? undefined : () => openSpeak(pane)}
                       onSolo={activeLeaves.length > 1 ? () => act.moveToNewTab(pane) : undefined}
                       overlay={overlay}
                       flashKey={flash?.pane === pane ? flash.n : undefined}
@@ -2018,9 +2035,14 @@ export function App() {
           conn={conn}
           pane={speakPane}
           info={paneById.get(speakPane)}
+          target={speakTarget}
           onClose={() => {
             const target = speakPane;
             setSpeakPane(null);
+            if (speakTarget === "chat") {
+              setSpeakTarget("terminal");
+              return; // o campo do chat pega o foco sozinho ao receber o texto
+            }
             // foco de volta ao terminal (aba ativada, fim da tela) para o Enter
             returnFocus(target, () => act?.open(target));
           }}

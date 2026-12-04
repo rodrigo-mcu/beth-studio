@@ -2,6 +2,7 @@
 // separar dias, resumir ações do agente, medir o campo e o divisor. Testadas em
 // tests/chatView.test.ts. Nada aqui lê ou guarda o conteúdo da conversa.
 import type { ChatBlock, ChatItem } from "./chat.ts";
+import { classifyUser, displayItem, type SystemNote } from "./chatSystem.ts";
 
 /** Pausa que encerra um grupo de mensagens do mesmo lado. */
 export const GROUP_GAP_MS = 10 * 60 * 1000;
@@ -44,6 +45,7 @@ export type Segment =
 
 export type ChatRow =
   | { type: "day"; key: string; label: string }
+  | { type: "note"; key: string; item: ChatItem; note: SystemNote }
   | { type: "sep"; key: string; item: ChatItem }
   | { type: "group"; key: string; side: "user" | "agent"; items: ChatItem[]; segments: Segment[]; time: string };
 
@@ -76,7 +78,7 @@ export function buildRows(items: ChatItem[], now: Date = new Date()): ChatRow[] 
   let lastDay = "";
   let cur: Extract<ChatRow, { type: "group" }> | null = null;
   let curTs: Date | null = null;
-  for (const it of items) {
+  for (let it of items) {
     const d = parseTs(it.ts);
     if (d && dayKey(d) !== lastDay) {
       lastDay = dayKey(d);
@@ -87,6 +89,15 @@ export function buildRows(items: ChatItem[], now: Date = new Date()): ChatRow[] 
       rows.push({ type: "sep", key: it.id, item: it });
       cur = null;
       continue;
+    }
+    if (it.kind === "user") {
+      const c = classifyUser(it);
+      if (c.kind === "note") {
+        rows.push({ type: "note", key: it.id, item: it, note: c.note });
+        cur = null;
+        continue;
+      }
+      it = displayItem(it);
     }
     const side = it.kind === "user" ? "user" : "agent";
     const segs = side === "agent" ? segmentsOf(it) : [];

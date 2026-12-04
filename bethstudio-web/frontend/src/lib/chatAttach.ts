@@ -7,8 +7,10 @@ export interface ChatChip {
   id: number;
   /** texto que o servidor devolveu (![image](caminho)); é o que está no campo */
   text: string;
-  /** miniatura (object URL) */
+  /** miniatura (object URL); vazia quando o anexo não é imagem */
   thumb: string;
+  /** anexo que não é imagem: chip com o nome e o caminho no texto */
+  file?: boolean;
   name: string;
 }
 

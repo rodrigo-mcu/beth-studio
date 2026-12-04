@@ -1,13 +1,14 @@
 // Página de conferência visual do chat: só desenvolvimento (npm run dev, /dev/chat-preview.html),
 // NÃO entra no build. Usa mensagens inventadas e uma conexão falsa; não toca o Studio nem o host.
-// Parâmetros: ?theme=dark|light|navy&mode=chat|both&busy=1&band=1&away=1
+// Parâmetros: ?theme=dark|light|navy&mode=chat|both&busy=1&band=1&away=1&bubble=neutral|accent|amber
+// &compare=1 (três cores lado a lado) &queue=3 (fila ligada, N na fila) &usage=1 (contexto no rodapé)
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import "../src/index.css";
 import { applyUI, LIGHT, NAVY_DARK, VSCODE_DARK } from "../src/lib/uiTheme.ts";
 import { ChatView } from "../src/components/ChatView.tsx";
 import { ChatModeSwitch, useChatSplit } from "../src/components/ChatModeSwitch.tsx";
-import type { ChatBlock, ChatItem, ChatMode, ChatPoll } from "../src/lib/chat.ts";
+import type { ChatBlock, ChatBubble, ChatItem, ChatMode, ChatPoll } from "../src/lib/chat.ts";
 
 const q = new URLSearchParams(location.search);
 const theme = q.get("theme") ?? "dark";
@@ -70,22 +71,39 @@ items.sort((a, b) => a.seq - b.seq);
 // ?many=300: conversa longa; ?grow=1: chega uma mensagem nova a cada segundo (conferir a rolagem)
 const many = Number(q.get("many") ?? 0);
 for (let i = 0; i < many; i++) items.push(A(`m${i}`, 100 + i, day(0, 10, i % 60), [{ kind: "text", text: md }]));
+// avisos injetados pelo Claude e mensagens longas
+const longText = Array.from({ length: 22 }, (_, i) => `Linha ${i + 1} de uma mensagem comprida para conferir a dobra com degradê e o botão Ver mais.`).join("\n");
+items.push(
+  U("sys1", 9001, day(0, 9, 40), `<task-notification>
+<task-id>bk1</task-id>
+<status>completed</status>
+<summary>Agent "Chat composer features" completed</summary>
+<result>${"texto do resultado ".repeat(30)}</result>
+<usage><total_tokens>1234</total_tokens></usage>
+</task-notification>`),
+  U("sys2", 9002, day(0, 9, 41), "[Request interrupted by user]"),
+  U("sys3", 9003, day(0, 9, 42), "<local-command-stdout>Compacted</local-command-stdout>"),
+  U("long1", 9004, day(0, 9, 45), longText),
+  A("long2", 9005, day(0, 9, 46), [{ kind: "text", text: longText }]),
+);
 items.push(U("img1", 99999, day(0, 11, 0), "veja ![image](C:/tmp/bethstudio/clipboard-images/nao-existe.png) isto"));
 const grow = q.get("grow") === "1";
 let rev = 1;
-let sent = 0;
+const sentBy = new Map<number, number>();
 const busy = q.get("busy") === "1";
 const conn = {
-  api: async (path: string): Promise<unknown> => {
+  api: async (path: string, body?: { pane?: number }): Promise<unknown> => {
     if (path === "/api/chat/poll") {
+      const pn = body?.pane ?? 1;
+      const sent = sentBy.get(pn) ?? 0;
       const first = sent === 0;
       const extra: ChatItem[] = [];
       if (grow && !first) {
         rev++;
         extra.push(A(`g${rev}`, 200000 + rev, day(0, 12, 0), [{ kind: "text", text: `Mensagem nova ${rev}: ${md.slice(0, 200)}` }]));
       }
-      sent++;
-      const p: ChatPoll = { state: "ok", session: "demo", epoch: 1, rev, reset: first, items: first ? items : extra, phase: busy ? "busy" : "idle", has_older: false, stats: { lines: 0, skipped: 0, read_kb: 0 } };
+      sentBy.set(pn, sent + 1);
+      const p: ChatPoll = { usage: q.get("usage") === "0" ? undefined : { tokens: 138_705, model: "claude-sonnet-5-5" }, state: "ok", session: "demo", epoch: 1, rev, reset: first, items: first ? items : extra, phase: busy ? "busy" : "idle", has_older: false, stats: { lines: 0, skipped: 0, read_kb: 0 } };
       return p;
     }
     return {};
@@ -95,6 +113,23 @@ const conn = {
   upload: async () => ({ text: "![image](x.png)" }),
   lastScreenText: () => (q.get("band") === "1" ? "Do you want to proceed?\n❯ 1. Yes\n  2. No" : ""),
 } as never;
+
+const queueView = Number(q.get("queue") ?? 0) > 0 ? { key: "k", phase: "running", paused: false, items: Array.from({ length: Number(q.get("queue")) }, (_, i) => ({ id: `q${i}`, text: `na fila ${i}`, at: 1 })) } : undefined;
+const queueProp = queueView ? { view: queueView, onView: () => undefined, onOpen: () => undefined } : undefined;
+
+function Compare() {
+  const kinds: ChatBubble[] = ["neutral", "accent", "amber"];
+  return (
+    <div style={{ height: "100vh", display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1, background: "rgb(var(--bt-border))" }}>
+      {kinds.map((b, i) => (
+        <div key={b} style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <div style={{ padding: "4px 10px", fontSize: 12, background: "rgb(var(--bt-bg-panel))", color: "rgb(var(--bt-text-1))" }}>{b}</div>
+          <ChatView conn={conn} pane={i + 1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => undefined} queue={queueProp} bubbleOverride={b} className="flex-1" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function Demo() {
   const [mode, setMode] = useState<ChatMode>((q.get("mode") as ChatMode) ?? "both");
@@ -112,7 +147,7 @@ function Demo() {
             ● Lendo ChatView.tsx…
           </div>
         )}
-        {mode === "chat" && <ChatView conn={conn} pane={1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} className="flex-1" />}
+        {mode === "chat" && <ChatView conn={conn} pane={1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={queueProp} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
         {mode === "both" && (
           <>
             <div {...split.dividerProps} />
@@ -133,4 +168,4 @@ function Demo() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Demo />);
+createRoot(document.getElementById("root")!).render(q.get("compare") === "1" ? <Compare /> : <Demo />);

@@ -43,6 +43,7 @@ import { LevelScope, type ScopeHandle } from "./LevelScope";
 import { VoiceError, correctStreaming, correctTimeoutMs, errorRecovery, formatSeconds, formatUSD, transcribe, type VoiceErrorKind } from "@/lib/voicePipeline";
 import type { SettingsSection } from "./SettingsDialog";
 import { cn } from "@/lib/utils";
+import { CHAT_INSERT } from "@/lib/chatCompose";
 import { copyText } from "@/lib/clipboard";
 import { reportDiag } from "@/lib/diagReport";
 import { SPEAK_HISTORY_KEY, addEntry, isEntryList, newEntryId, preview, removeEntry, updateEntry, type SpeakEntry } from "@/lib/speakHistory";
@@ -59,6 +60,8 @@ interface Props {
   /** abre Configuracoes; secao "provedores" quando o erro e' de chave */
   onOpenSettings: (section?: SettingsSection) => void;
   onSent: (msg: string) => void;
+  /** "chat": o texto entra no campo do chat deste terminal (para revisar), em vez de ser colado no terminal */
+  target?: "terminal" | "chat";
 }
 
 /**
@@ -73,7 +76,7 @@ interface Props {
  * A janela flutua, sem escurecer nem bloquear a tela, e se arrasta pelo
  * titulo: quem grava costuma estar lendo o que vai responder.
  */
-export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent }: Props) {
+export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent, target = "terminal" }: Props) {
   const [phase, setPhase] = useState<Phase>("loading");
   const [snap, setSnap] = useState<VoiceSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -220,6 +223,12 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent 
       propsRef.current.onSent(note);
       propsRef.current.onClose();
     };
+    if (target === "chat") {
+      // o campo do chat recebe o texto no cursor; nada é enviado ao agente
+      window.dispatchEvent(new CustomEvent(CHAT_INSERT, { detail: { pane, text: msg } }));
+      done("Texto inserido no chat — revise e aperte Enter para enviar");
+      return;
+    }
     if (!isLongPaste(msg)) {
       conn.paste(pane, msg); // bracketed paste, sem Enter
       done("Texto colado no terminal — revise e aperte Enter no agente");
@@ -1068,7 +1077,7 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent 
                       </button>
                       <button
                         className="rounded p-1 text-text-2 hover:bg-bg-hover hover:text-text-1"
-                        title="Colar de novo neste terminal (sem Enter e sem o aviso de voz)"
+                        title={target === "chat" ? "Inserir de novo no campo do chat (sem o aviso de voz)" : "Colar de novo neste terminal (sem Enter e sem o aviso de voz)"}
                         onClick={() => send(h.text, false, "", h.id)}
                       >
                         <Send size={13} />
@@ -1118,9 +1127,9 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent 
               className="rounded bg-accent px-4 py-1.5 font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
               disabled={!text.trim()}
               onClick={() => send(text, prefixOn, prefix)}
-              title="Cola no terminal sem Enter (Ctrl+Enter também envia)"
+              title={target === "chat" ? "Insere no campo do chat para revisar (Ctrl+Enter também)" : "Cola no terminal sem Enter (Ctrl+Enter também envia)"}
             >
-              Enviar ao terminal
+              {target === "chat" ? "Inserir no chat" : "Enviar ao terminal"}
             </button>
           </div>
         )}

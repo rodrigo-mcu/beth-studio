@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { saveChatWidth, useChatWidth } from "@/lib/chatWidth";
+import { saveChatBubble, saveContextWindow, useChatBubble, useContextWindow } from "@/lib/chatPrefs";
+import { CONTEXT_WINDOW_LABEL, type ContextWindow } from "@/lib/chatContext";
 import type { Connection } from "@/lib/connection";
-import { CHAT_WIDTH_LABEL, EMPTY_CHAT_STATE, MODE_LABEL, type ChatWidth, type ChatMode, type ChatState } from "@/lib/chat";
+import { CHAT_BUBBLE_LABEL, CHAT_WIDTH_LABEL, type ChatBubble, EMPTY_CHAT_STATE, MODE_LABEL, type ChatWidth, type ChatMode, type ChatState } from "@/lib/chat";
 import { SettingsChoice, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
 // Configurações > Retomar sessões > Chat do agente (chat_api.go). O padrão é "Só terminal":
@@ -32,6 +34,8 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
       .catch((e: Error) => onMessage(e.message));
 
   const width = useChatWidth();
+  const bubble = useChatBubble();
+  const ctxWin = useContextWindow();
   const cur = st ?? EMPTY_CHAT_STATE;
   return (
     <>
@@ -59,6 +63,28 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
             />
           ))}
         </div>
+        <div className="flex gap-2 px-3 py-2" role="group" aria-label="Cor dos balões">
+          {(["neutral", "accent", "amber"] as ChatBubble[]).map((b) => (
+            <SettingsChoice
+              key={b}
+              on={bubble === b}
+              title={`Balões: ${CHAT_BUBBLE_LABEL[b]}`}
+              sub={b === "neutral" ? "Sem azul (padrão)" : b === "accent" ? "A cor de destaque do tema" : "Tons de âmbar"}
+              onClick={() => saveChatBubble(b)}
+            />
+          ))}
+        </div>
+        <div className="flex gap-2 px-3 py-2" role="group" aria-label="Janela de contexto">
+          {(["auto", "200k", "1m"] as ContextWindow[]).map((w) => (
+            <SettingsChoice
+              key={w}
+              on={ctxWin === w}
+              title={`Janela de contexto: ${CONTEXT_WINDOW_LABEL[w]}`}
+              sub={w === "auto" ? "Pelo modelo; sem % se não conhecer" : "Para a % do rodapé"}
+              onClick={() => saveContextWindow(w)}
+            />
+          ))}
+        </div>
         <SettingsRow label="Mostrar o pensamento do agente" hint="Inclui no chat os blocos de raciocínio que o Claude grava na conversa. Desligado por padrão.">
           <SettingsSwitch
             on={cur.internal}
@@ -70,7 +96,7 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
       </SettingsGroup>
       <SettingsHint>
         Mostra a conversa do Claude Code (lida do arquivo que ele grava) como mensagens, no Windows e no WSL. O agente continua no terminal de sempre: o que você escreve no
-        chat vai ao terminal como se tivesse digitado. Escolha por terminal no botão do chat na barra dele (ou Ctrl+Shift+K). A largura vale só no modo Só chat. Só funciona em terminais cuja sessão o
+        chat vai ao terminal como se tivesse digitado. Escolha por terminal no botão do chat na barra dele (ou Ctrl+Shift+K). A largura vale só no modo Só chat. A janela de contexto só serve para a porcentagem no rodapé do chat (os tokens vêm do que o Claude gravou na última resposta). Só funciona em terminais cuja sessão o
         Retomar sessões gravou. Pedidos de permissão e telas do agente (/model, /config…) continuam no terminal: o chat avisa e abre o terminal num clique. Com
         &quot;Só terminal&quot; nada é lido. No máximo 6 conversas ao vivo ao mesmo tempo, só dos terminais à vista.
       </SettingsHint>

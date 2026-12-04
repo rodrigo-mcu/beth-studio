@@ -154,11 +154,39 @@ test("divisor: largura limitada e empilha quando estreito", () => {
   assert.equal(shouldStack(900), false);
 });
 
-test("contraste do chat nos temas: texto das bolhas >= 4,5:1", () => {
+import { readFileSync } from "node:fs";
+import { parseChatBubble } from "../src/lib/chat.ts";
+
+const CSS = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+/** O par âmbar (fundo, texto) do tema claro (bloco .bc-root) ou escuro (html.dark .bc-root), lido do CSS. */
+function amber(dark: boolean): { bg: string; fg: string } {
+  const block = dark ? /html\.dark \.bc-root \{([^}]*)\}/.exec(CSS) : /\.bc-root \{([^}]*)\}/.exec(CSS);
+  assert.ok(block, "bloco do âmbar no CSS");
+  const bg = /--bc-amber-bg:\s*(#[0-9a-f]{6})/i.exec(block[1]);
+  const fg = /--bc-amber-fg:\s*(#[0-9a-f]{6})/i.exec(block[1]);
+  assert.ok(bg && fg, "variáveis do âmbar no CSS");
+  return { bg: bg[1], fg: fg[1] };
+}
+
+test("cor dos balões: o padrão é Neutro", () => {
+  assert.equal(parseChatBubble(null), "neutral");
+  assert.equal(parseChatBubble("lixo"), "neutral");
+  assert.equal(parseChatBubble("accent"), "accent");
+  assert.equal(parseChatBubble("amber"), "amber");
+});
+
+test("contraste do chat nos temas: texto das bolhas >= 4,5:1 nos três modos de cor", () => {
   for (const [name, t] of Object.entries({ NAVY_DARK, LIGHT, VSCODE_DARK })) {
-    const userBg = mix(t["bg-body"], t.accent, 0.14); // bolha do usuário: acento 14% sobre o fundo
-    assert.ok(contrast(t["text-1"], userBg) >= 4.5, `${name}: texto na bolha do usuário`);
-    assert.ok(contrast(t["text-2"], userBg) >= 4.5, `${name}: hora na bolha do usuário`);
+    // Destaque do tema: acento 14% sobre o fundo, texto em text-1
+    const userBg = mix(t["bg-body"], t.accent, 0.14);
+    assert.ok(contrast(t["text-1"], userBg) >= 4.5, `${name}: texto na bolha do usuário (destaque)`);
+    assert.ok(contrast(t["text-2"], userBg) >= 4.5, `${name}: hora na bolha do usuário (destaque)`);
+    // Neutro: bolha de "tinta" (text-1) com o texto invertido (bg-body); o agente no cartão
+    assert.ok(contrast(t["bg-body"], t["text-1"]) >= 7, `${name}: texto invertido na bolha de tinta (neutro)`);
+    // Âmbar: cores próprias do CSS, por tema claro/escuro
+    const am = amber(t.dark);
+    assert.ok(contrast(am.fg, am.bg) >= 4.5, `${name}: texto na bolha âmbar (${am.fg} sobre ${am.bg})`);
+    // comum
     assert.ok(contrast(t["text-1"], t["bg-card"]) >= 4.5, `${name}: texto na bolha do agente`);
     assert.ok(contrast(t["text-2"], t["bg-card"]) >= 4.5, `${name}: texto secundário no cartão`);
     assert.ok(contrast(t["text-2"], t["bg-body"]) >= 4.5, `${name}: texto secundário no fundo`);
