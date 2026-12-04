@@ -133,6 +133,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveMsgQueue(w, r, remoteKey)
 		return
 	}
+	if r.URL.Path == "/api/automations" || strings.HasPrefix(r.URL.Path, "/api/automations/") {
+		s.serveAutomations(w, r, remoteKey)
+		return
+	}
 	if r.URL.Path == "/api/ponte" || strings.HasPrefix(r.URL.Path, "/api/ponte/") {
 		s.servePonte(w, r, remoteKey)
 		return

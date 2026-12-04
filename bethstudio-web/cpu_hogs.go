@@ -500,6 +500,14 @@ type procCountWatch struct {
 	mu        sync.Mutex
 	last      map[string]time.Time // por aviso (total ou agente): no máximo um por hora
 	lastCount int                  // processos no último aviso de total
+	urgentAt  time.Time            // última leitura em nível urgente (automações agendadas)
+}
+
+// Urgent: o total de processos esteve em nível urgente nos últimos 3 minutos.
+func (w *procCountWatch) Urgent(now time.Time) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.urgentAt.IsZero() && now.Sub(w.urgentAt) < 3*time.Minute
 }
 
 var tooManyProcs = &procCountWatch{}
@@ -646,6 +654,11 @@ func (w *procCountWatch) check(win []apNode, now time.Time, titles map[int]strin
 	}
 	owners := procOwners(win, titles, paneOf)
 	urgent := len(win) >= procsUrgent || consoles >= consolesUrgent
+	if urgent {
+		w.mu.Lock()
+		w.urgentAt = now
+		w.mu.Unlock()
+	}
 	if urgent || len(win) >= procsWarn || consoles >= consolesWarn {
 		if !w.allowTotal(urgent, len(win), now) {
 			return "", "", false

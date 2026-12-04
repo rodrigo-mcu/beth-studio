@@ -51,6 +51,7 @@ import { PonteSection } from "./PonteSection";
 import { LaunchersSection } from "./LaunchersSection";
 import { AgentResumeSection } from "./AgentResumeSection";
 import { MsgQueueSection } from "./MsgQueueSection";
+import { AutomationsSection } from "./AutomationsSection";
 import { DiffCommentsSection } from "./DiffCommentsSection";
 import { ChatSection } from "./ChatSection";
 import { PausaSection } from "./PausaSection";
@@ -322,6 +323,7 @@ export function SettingsDialog(p: Props) {
                 <SettingsPage title={page.title} subtitle={page.subtitle}>
                   <AgentResumeSection conn={p.conn} onMessage={p.onMessage} />
                   <MsgQueueSection conn={p.conn} onMessage={p.onMessage} />
+                  <AutomationsSection conn={p.conn} onMessage={p.onMessage} />
                   <DiffCommentsSection onMessage={p.onMessage} />
                   {!isRemote() && <ChatSection conn={p.conn} onMessage={p.onMessage} />}
                   <CpuHogsSection conn={p.conn} onMessage={p.onMessage} />

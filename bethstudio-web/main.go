@@ -155,6 +155,9 @@ func main() {
 		go hub.runPausa(ctx)
 		// Fila de mensagens ao agente (msg_queue.go): opcional, desligada por padrão.
 		hub.msgq = newHubMsgQueue(hub)
+		// Automações agendadas (automations.go): opcional, desligadas por padrão.
+		hub.autos = newHubAutomations(hub)
+		go hub.runAutomations(ctx)
 		// Bandeja do Studio (tray_windows.go): só sobe se a GUI antiga não estiver cuidando dela.
 		// Sem janela (--no-window --supervise, só nos testes): sem ícone na bandeja.
 		if !*noWindow {
