@@ -335,3 +335,33 @@ func TestPaneLooksWSLUsesEnrichedFlag(t *testing.T) {
 		t.Fatalf("caminho %q", got)
 	}
 }
+
+// O chat (nopaste=1) so' salva e devolve o texto: nada vai ao PTY.
+func TestPasteImageNoPasteOnlyReturnsText(t *testing.T) {
+	s, rec, dir := pasteServer(t, false)
+	before := len(rec.reqs)
+	var pn bytes.Buffer
+	_ = png.Encode(&pn, testImage(2, 2))
+	rr := post(s, "/api/paste-image?pane_id=1&nopaste=1", "image/png", pn.Bytes())
+	if rr.Code != 200 {
+		t.Fatalf("nopaste: %d %s", rr.Code, rr.Body)
+	}
+	if len(rec.reqs) != before {
+		t.Fatalf("nopaste escreveu no PTY: %v", rec.reqs[before:])
+	}
+	var out struct {
+		Path string `json:"path"`
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(rr.Body.Bytes(), &out)
+	want := filepath.Join(dir, "clipboard-2x2-1790000000123.png")
+	if _, err := os.Stat(want); err != nil || out.Text != "![image]("+strings.ReplaceAll(want, `\`, "/")+")" {
+		t.Fatalf("saved=%v text=%q", err, out.Text)
+	}
+	// o painel WSL continua devolvendo /mnt/...
+	rr = post(s, "/api/paste-image?pane_id=2&nopaste=1", "image/png", pn.Bytes())
+	_ = json.Unmarshal(rr.Body.Bytes(), &out)
+	if !strings.HasPrefix(out.Text, "![image](/mnt/") {
+		t.Fatalf("wsl: %q", out.Text)
+	}
+}

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent } from "react";
-import { ArrowDownToLine, ChevronRight, Loader2, Pencil, TerminalSquare } from "lucide-react";
+import { ArrowDownToLine, ChevronRight, Loader2, Pencil, TerminalSquare, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { openExternal } from "@/lib/links";
 import { renderMarkdownSafe } from "@/lib/markdownSafe";
 import { screenLooksLikePrompt } from "@/lib/msgQueue";
+import { chatImageURL, imageFilesFrom, imageProblem, insertAtSelection, pruneChips, removeChip, type ChatChip } from "@/lib/chatAttach";
+import { imageContentType } from "@/lib/pasteMedia";
 import { cn } from "@/lib/utils";
 import {
   applyPoll,
@@ -175,6 +177,13 @@ export function ChatView({
   const stickRef = useRef(true);
   const [away, setAway] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [chips, setChips] = useState<ChatChip[]>([]);
+  const chipsRef = useRef<ChatChip[]>([]);
+  chipsRef.current = chips;
+  const chipSeq = useRef(0);
+  const [dragOver, setDragOver] = useState(false);
+  const draftRef = useRef("");
+  draftRef.current = draft;
 
   // consulta o servidor enquanto o chat está à vista; ao sair, o leitor é fechado
   useEffect(() => {
@@ -252,6 +261,71 @@ export function ChatView({
       .catch(() => undefined);
   };
 
+  // libera as miniaturas ao sair do chat
+  useEffect(() => () => chipsRef.current.forEach((c) => URL.revokeObjectURL(c.thumb)), []);
+
+  // imagem colada/solta: o Go salva (sem colar no terminal) e o texto entra no cursor do campo
+  const attachImages = async (files: File[]) => {
+    const ta = inputRef.current;
+    let start = ta?.selectionStart ?? draftRef.current.length;
+    let end = ta?.selectionEnd ?? start;
+    for (const f of files) {
+      const bad = imageProblem(f);
+      if (bad) {
+        setNote(bad);
+        continue;
+      }
+      const ctype = imageContentType(f);
+      if (!ctype) continue;
+      try {
+        const r = await conn.upload<{ text: string }>(chatImageURL(pane), f, ctype);
+        const ins = insertAtSelection(draftRef.current, start, end, r.text);
+        draftRef.current = ins.value;
+        setDraft(ins.value);
+        start = end = ins.cursor;
+        const chip: ChatChip = { id: ++chipSeq.current, text: r.text, thumb: URL.createObjectURL(f), name: f.name || "imagem" };
+        setChips((c) => [...c, chip]);
+        setNote("");
+        window.setTimeout(() => {
+          inputRef.current?.focus();
+          inputRef.current?.setSelectionRange(ins.cursor, ins.cursor);
+        }, 0);
+      } catch (e) {
+        setNote(`Não foi possível anexar a imagem: ${(e as Error).message}`);
+      }
+    }
+  };
+
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const imgs = imageFilesFrom(e.clipboardData);
+    if (!imgs.length) return; // texto (inclusive várias linhas) segue o colar normal
+    e.preventDefault();
+    void attachImages(imgs);
+  };
+
+  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+  const onDragOver = (e: React.DragEvent) => {
+    if (readOnly || !hasFiles(e)) return;
+    e.preventDefault();
+    setDragOver(true);
+  };
+  const onDrop = (e: React.DragEvent) => {
+    setDragOver(false);
+    if (readOnly || !hasFiles(e)) return;
+    e.preventDefault();
+    const imgs = imageFilesFrom(e.dataTransfer);
+    if (imgs.length) void attachImages(imgs);
+    else setNote("Só imagens podem ser soltas no chat.");
+  };
+
+  const dropChip = (id: number) => {
+    const r = removeChip(chipsRef.current, draftRef.current, id);
+    const gone = chipsRef.current.find((c) => c.id === id);
+    if (gone) URL.revokeObjectURL(gone.thumb);
+    setChips(r.chips);
+    setDraft(r.draft);
+  };
+
   const send = () => {
     const text = draft.replace(/\s+$/u, "");
     if (!text.trim() || readOnly) return;
@@ -262,6 +336,8 @@ export function ChatView({
     // como o campo do celular: o Enter vai depois de uma pausa, para o agente separar a colagem
     window.setTimeout(() => conn.send(pane, "\r"), chatEnterDelayMs(text));
     setDraft("");
+    chipsRef.current.forEach((c) => URL.revokeObjectURL(c.thumb));
+    setChips([]);
     setNote(isSlashCommand(text) ? "Comandos com / podem abrir uma tela do agente que o chat não mostra: confira no terminal." : "");
     stickRef.current = true;
   };
@@ -349,7 +425,25 @@ export function ChatView({
         </div>
       </div>
       {note && <div className="shrink-0 px-3 py-1 text-[11px] text-text-2">{note}</div>}
-      <div className="shrink-0 border-t border-border p-2">
+      <div
+        className={cn("shrink-0 border-t border-border p-2", dragOver && "ring-2 ring-inset ring-accent")}
+        onDragOver={onDragOver}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={onDrop}
+      >
+        {chips.length > 0 && (
+          <div className="mb-1.5 flex flex-wrap gap-1.5">
+            {chips.map((c) => (
+              <span key={c.id} className="flex items-center gap-1 rounded-md bg-bg-card py-0.5 pl-0.5 pr-1 text-[11px] text-text-2 ring-1 ring-border">
+                <img src={c.thumb} alt="" className="h-8 w-8 rounded object-cover" />
+                <span className="max-w-[120px] truncate">{c.name}</span>
+                <button type="button" aria-label={`Tirar ${c.name}`} title="Tirar esta imagem da mensagem" className="hover:text-text-1" onClick={() => dropChip(c.id)}>
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <textarea
           ref={inputRef}
           value={draft}
@@ -358,8 +452,12 @@ export function ChatView({
           placeholder={readOnly ? "Somente leitura" : "Escreva ao agente (Enter envia, Shift+Enter quebra a linha)"}
           aria-label="Mensagem ao agente"
           className="w-full resize-none rounded-md bg-bg-card px-2 py-1.5 text-[13px] text-text-1 outline-none ring-1 ring-border focus:ring-accent"
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setChips((c) => pruneChips(c, e.target.value));
+          }}
           onKeyDown={onKey}
+          onPaste={onPaste}
         />
       </div>
     </div>

@@ -292,13 +292,16 @@ func (s *server) servePaste(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := s.hub.bridge.write(map[string]any{"op": "paste", "pane_id": pane, "data": text}); err != nil {
-		msg := err.Error()
-		if errors.Is(err, errBridgeDown) {
-			msg = msgConnecting
+	// nopaste=1 (campo do chat): so' salva e devolve o texto; quem chamou o poe no campo.
+	if q.Get("nopaste") != "1" {
+		if err := s.hub.bridge.write(map[string]any{"op": "paste", "pane_id": pane, "data": text}); err != nil {
+			msg := err.Error()
+			if errors.Is(err, errBridgeDown) {
+				msg = msgConnecting
+			}
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": msg, "path": path})
+			return
 		}
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": msg, "path": path})
-		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"path": path, "text": text, "wsl": wsl})
 }
