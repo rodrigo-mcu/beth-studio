@@ -10,6 +10,7 @@ import { isDefaultZoom, resetPageZoom, usePageZoom, zoomLabel } from "@/lib/page
 import { isMacTitlebar, isWinAcrylicHost, winCommand } from "@/lib/windowFrame";
 import { applyGlassPatch, glassSlidersVisible, vibrancyClick, vibrancyShownAfterSave } from "@/lib/appearanceTune";
 import type { NotifyPrefs } from "@/lib/notify";
+import { saveLimitMeter, useLimitMeter } from "@/lib/usageLimitsPref";
 import { FontPicker, Swatch, ThemePicker } from "./Pickers";
 import {
   SettingsBtn,
@@ -62,6 +63,7 @@ export function GeneralAppearance({
   before,
 }: Props) {
   const show = (k: "ui" | "voice" | "notify" | "terminals") => !sections || sections.includes(k);
+  const limitMeterOn = useLimitMeter();
   const ui = { mode: normalizeUIMode(settings?.ui_theme?.mode), theme_id: settings?.ui_theme?.theme_id };
   const [pickUI, setPickUI] = useState(ui.mode === "theme");
   const [pendingVibrancy, setPendingVibrancy] = useState<boolean | null>(null);
@@ -302,6 +304,12 @@ export function GeneralAppearance({
             </SettingsRow>
             <SettingsRow label="Som">
               <SettingsSwitch on={notify.sound} onChange={(on) => onNotify({ ...notify, sound: on })} label="Som" />
+            </SettingsRow>
+            <SettingsRow
+              label="Medidor de limites"
+              hint="Na barra lateral: uso das janelas de 5 horas e da semana das contas Claude e Codex, com a hora de renovar. Avisa em 80% e 95% (usa os avisos acima). Lê só dados locais, sem login."
+            >
+              <SettingsSwitch on={limitMeterOn} onChange={saveLimitMeter} label="Medidor de limites" />
             </SettingsRow>
           </SettingsGroup>
         </div>

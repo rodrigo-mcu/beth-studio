@@ -17,6 +17,8 @@ import { TabBar } from "@/components/TabBar";
 import { sessionNameSuggestions } from "@/lib/tabSessionName";
 import { buildStudioActions } from "@/components/StudioActions";
 import { SysMeter } from "@/components/SysMeter";
+import { LimitMeter } from "@/components/LimitMeter";
+import { useLimitMeter } from "@/lib/usageLimitsPref";
 import { HostBanner } from "@/components/HostBanner";
 import { ConfigNoticeBanner } from "@/components/ConfigNoticeBanner";
 import { hostBanner } from "@/lib/hostBanner";
@@ -383,6 +385,7 @@ export function App() {
     agentCmd?: string;
   } | null>(null);
   const [notifyPrefs, setNotifyPrefs] = useNotifyPrefs();
+  const limitMeter = useLimitMeter();
   useAgentAlerts(snap.agents, snap.panes, notifyPrefs);
   const [uiPreview, setUIPreview] = useState<UIColors | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1666,7 +1669,14 @@ export function App() {
                 {waitingCount}
               </button>
             )}
-            {!isRemote() && <SysMeter conn={conn} onOpen={() => setTaskManager(true)} />}
+            {!isRemote() && limitMeter ? (
+              <div className="mt-auto flex flex-col items-center">
+                <LimitMeter conn={conn} notify={notifyPrefs} />
+                <SysMeter conn={conn} onOpen={() => setTaskManager(true)} />
+              </div>
+            ) : (
+              !isRemote() && <SysMeter conn={conn} onOpen={() => setTaskManager(true)} />
+            )}
           </>
         ) : (
           <div className="h-full">

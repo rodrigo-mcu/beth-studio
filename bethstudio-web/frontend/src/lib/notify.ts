@@ -58,7 +58,7 @@ export function beep() {
   }
 }
 
-function osNotify(title: string, body: string, tag: string) {
+export function osNotify(title: string, body: string, tag: string) {
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
   try {
     new Notification(title, { body, tag });
