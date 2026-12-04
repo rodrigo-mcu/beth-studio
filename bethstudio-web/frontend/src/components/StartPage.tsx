@@ -63,6 +63,9 @@ export function StartPage({ conn, layout, commit, panes, agents, restore, restor
     setLoading(true);
     try {
       const v = await conn.api<StartView>("/api/start");
+      // Studio antigo (sem a rota): a resposta não é a página de início
+      if (!v || !Array.isArray(v.layouts) || !Array.isArray(v.lists) || !v.stats) throw new Error("Este Studio ainda não tem a página de início: reinicie o Studio pela bandeja.");
+      v.stats.restore_log ??= [];
       setView(v);
       setErr(null);
       return v;
