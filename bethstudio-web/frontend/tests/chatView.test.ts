@@ -168,6 +168,13 @@ function amber(dark: boolean): { bg: string; fg: string } {
   return { bg: bg[1], fg: fg[1] };
 }
 
+/** Força do Neutro (--bc-user-mix do bloco .bc-root), de 0 a 1. */
+function neutralMix(): number {
+  const m = /--bc-user-mix:\s*(\d+)%/.exec(CSS);
+  assert.ok(m, "--bc-user-mix no CSS");
+  return Number(m[1]) / 100;
+}
+
 test("cor dos balões: o padrão é Neutro", () => {
   assert.equal(parseChatBubble(null), "neutral");
   assert.equal(parseChatBubble("lixo"), "neutral");
@@ -181,8 +188,13 @@ test("contraste do chat nos temas: texto das bolhas >= 4,5:1 nos três modos de 
     const userBg = mix(t["bg-body"], t.accent, 0.14);
     assert.ok(contrast(t["text-1"], userBg) >= 4.5, `${name}: texto na bolha do usuário (destaque)`);
     assert.ok(contrast(t["text-2"], userBg) >= 4.5, `${name}: hora na bolha do usuário (destaque)`);
-    // Neutro: bolha de "tinta" (text-1) com o texto invertido (bg-body); o agente no cartão
-    assert.ok(contrast(t["bg-body"], t["text-1"]) >= 7, `${name}: texto invertido na bolha de tinta (neutro)`);
+    // Neutro: cartão do agente + uma pitada de text-1 (nunca preto), texto em text-1; vale também nas três forças candidatas
+    for (const pct of [0.08, 0.13, 0.2, neutralMix()]) {
+      const nb = mix(t["bg-card"], t["text-1"], pct);
+      assert.ok(contrast(t["text-1"], nb) >= 4.5, `${name}: texto na bolha neutra (${Math.round(pct * 100)}%)`);
+      assert.ok(contrast(t["text-1"], mix(t["bg-card"], t["text-1"], 0.3)) >= 4.5, `${name}: teto de 30%`);
+    }
+    assert.ok(contrast(t["bg-body"], mix(t["bg-card"], t["text-1"], neutralMix())) < 9, `${name}: a bolha neutra não é de tinta`);
     // Âmbar: cores próprias do CSS, por tema claro/escuro
     const am = amber(t.dark);
     assert.ok(contrast(am.fg, am.bg) >= 4.5, `${name}: texto na bolha âmbar (${am.fg} sobre ${am.bg})`);

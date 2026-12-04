@@ -3,7 +3,7 @@
 // Parâmetros: ?theme=dark|light|navy&mode=chat|both&busy=1&band=1&away=1&bubble=neutral|accent|amber
 // &compare=1 (três cores lado a lado) &queue=3 (fila ligada, N na fila) &usage=1 (contexto no rodapé)
 import { createRoot } from "react-dom/client";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import "../src/index.css";
 import { applyUI, LIGHT, NAVY_DARK, VSCODE_DARK } from "../src/lib/uiTheme.ts";
 import { ChatView } from "../src/components/ChatView.tsx";
@@ -49,6 +49,7 @@ const items: ChatItem[] = [
   ]),
   U("u2", 3, day(0, 9, 2), "E depois me diz o que achou."),
   U("u3", 4, day(0, 9, 2), "Pode usar o resultado dos testes também."),
+  U("u3b", 4.5, day(0, 9, 3), "sim"),
   A("a2", 5, day(0, 9, 4), [
     { kind: "thinking", text: "Preciso comparar o custo de reconstruir a lista com o de manter o cache por rev." },
     { kind: "text", text: md },
@@ -86,6 +87,7 @@ items.push(
   U("long1", 9004, day(0, 9, 45), longText),
   A("long2", 9005, day(0, 9, 46), [{ kind: "text", text: longText }]),
 );
+items.push(U("img2", 99998, day(0, 10, 59), "olha o print ![image](C:/tmp/bethstudio/clipboard-images/clipboard-1866x885-1796418901218.png) e a pergunta continua aqui"));
 items.push(U("img1", 99999, day(0, 11, 0), "veja ![image](C:/tmp/bethstudio/clipboard-images/nao-existe.png) isto"));
 const grow = q.get("grow") === "1";
 let rev = 1;
@@ -108,6 +110,11 @@ const conn = {
     }
     return {};
   },
+  getBlob: async (u: string): Promise<{ blob: Blob; headers: Headers }> => {
+    if (u.includes("nao-existe")) throw new Error("o arquivo não existe (ou já foi movido/apagado)");
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="160"><rect width="360" height="160" fill="#6b8fb5"/><text x="20" y="90" font-size="28" fill="#fff">captura de exemplo</text></svg>';
+    return { blob: new Blob([svg], { type: "image/svg+xml" }), headers: new Headers() };
+  },
   paste: () => true,
   send: () => undefined,
   upload: async () => ({ text: "![image](x.png)" }),
@@ -116,6 +123,21 @@ const conn = {
 
 const queueView = Number(q.get("queue") ?? 0) > 0 ? { key: "k", phase: "running", paused: false, items: Array.from({ length: Number(q.get("queue")) }, (_, i) => ({ id: `q${i}`, text: `na fila ${i}`, at: 1 })) } : undefined;
 const queueProp = queueView ? { view: queueView, onView: () => undefined, onOpen: () => undefined } : undefined;
+
+// ?tones=1: três tons candidatos do Neutro (A 8% muito suave, B 13% suave, C 20% médio) lado a lado, com "sim" curto
+function Tones() {
+  const tones: [string, string][] = [["A muito suave (8%)", "8%"], ["B suave (13%)", "13%"], ["C médio (20%)", "20%"]];
+  return (
+    <div style={{ height: "100vh", display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1, background: "rgb(var(--bt-border))" }}>
+      {tones.map(([label, pct], i) => (
+        <div key={label} style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <div style={{ padding: "4px 10px", fontSize: 12, background: "rgb(var(--bt-bg-panel))", color: "rgb(var(--bt-text-1))" }}>{label}</div>
+          <ChatView conn={conn} pane={i + 1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => undefined} bubbleOverride="neutral" className="flex-1" style={{ "--bc-user-mix": pct } as CSSProperties} />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function Compare() {
   const kinds: ChatBubble[] = ["neutral", "accent", "amber"];
@@ -168,4 +190,4 @@ function Demo() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(q.get("compare") === "1" ? <Compare /> : <Demo />);
+createRoot(document.getElementById("root")!).render(q.get("tones") === "1" ? <Tones /> : q.get("compare") === "1" ? <Compare /> : <Demo />);

@@ -15,6 +15,8 @@ const BARE_RE = new RegExp(String.raw`(?:[A-Za-z]:[\\/]|\\\\|/mnt/[a-zA-Z]/)[^\s
 /** Caminho local de imagem que o Studio pode abrir (Windows, UNC ou /mnt/c); sem "..". Senão null. */
 export function localImagePath(raw: string): string | null {
   let p = raw.trim().replace(/^<|>$/g, "");
+  const fileUrl = /^file:\/\/\/([A-Za-z]:[\/].*)$/i.exec(p);
+  if (fileUrl) p = fileUrl[1];
   if (!p || /^[a-z][a-z0-9+.-]*:\/\//i.test(p) || p.includes("..")) return null;
   const drive = windowsDriveInPosixForm(p);
   if (drive) p = drive;
@@ -34,6 +36,22 @@ export function extractUserImages(text: string): string[] {
   const rest = text.replace(MD_RE, " ");
   for (const m of rest.matchAll(BARE_RE)) add(m[0]);
   return out;
+}
+
+/**
+ * Texto da mensagem sem os ![alt](imagem local) que `shown(caminho)` diz estar
+ * aparecendo como miniatura (o texto original continua intacto para copiar/reenviar).
+ */
+export function hideImageMarkdown(text: string, shown: (path: string) => boolean): string {
+  let changed = false;
+  const out = text.replace(MD_RE, (all, raw: string) => {
+    const p = localImagePath(raw);
+    if (!p || !shown(p)) return all;
+    changed = true;
+    return "";
+  });
+  if (!changed) return text;
+  return out.replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").replace(/[ \t]{2,}/g, " ").trim();
 }
 
 export function imageName(path: string): string {

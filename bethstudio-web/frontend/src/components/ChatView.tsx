@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowDown, ChevronRight, Download, Info, MessageSquareDashed, MoreHorizontal, Pencil, Search, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
@@ -28,7 +28,7 @@ import { downloadText } from "./DbExportButtons";
 import { SearchBar, SearchCtx, useSearchMarks } from "./ChatSearch";
 import { CopyBtn } from "./ChatCopy";
 import { ChatImageViewer } from "./ChatImageViewer";
-import { extractUserImages, imageName, type ChatImage } from "@/lib/chatImages";
+import { extractUserImages, hideImageMarkdown, imageName, type ChatImage } from "@/lib/chatImages";
 import { localFileURL } from "@/lib/localFile";
 import { useChatWidth } from "@/lib/chatWidth";
 import { ActionRun, Thinking } from "./ChatActions";
@@ -158,15 +158,75 @@ function sameRow(
   });
 }
 
-function UserImages({ text }: { text: string }) {
+type ImgState = "loading" | "ok" | "fail";
+
+/**
+ * Miniatura de uma imagem local da mensagem. Baixa pelo mesmo caminho do painel de arquivos (fetch com o token
+ * do Studio + cookie) em vez de um <img src> solto, que dependia só do cookie; e tenta de novo algumas vezes,
+ * porque a imagem colada pode ainda estar sendo gravada quando a mensagem aparece.
+ */
+function UserImage({ conn, path, onState }: { conn: Connection; path: string; onState: (p: string, s: ImgState) => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [why, setWhy] = useState("");
+  useEffect(() => {
+    let alive = true;
+    let made: string | null = null;
+    let timer = 0;
+    const delays = [800, 2000, 4500];
+    const attempt = (n: number) => {
+      conn
+        .getBlob(localFileURL(path))
+        .then(({ blob }) => {
+          if (!alive) return;
+          made = URL.createObjectURL(blob);
+          setUrl(made);
+          onState(path, "ok");
+        })
+        .catch((e: unknown) => {
+          if (!alive) return;
+          if (n < delays.length) {
+            timer = window.setTimeout(() => attempt(n + 1), delays[n]);
+            return;
+          }
+          setWhy(e instanceof Error ? e.message : "");
+          onState(path, "fail");
+        });
+    };
+    onState(path, "loading");
+    attempt(0);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [conn, path, onState]);
+  if (url) return <img className="bc-uimg" src={url} alt={imageName(path)} title={path} data-bc-path={path} />;
+  if (why) return <span className="bc-img-missing" title={`${path}
+${why}`}>imagem não encontrada</span>;
+  return <span className="bc-uimg-ph" aria-hidden="true" />;
+}
+
+/** Texto do balão do usuário + miniaturas. O ![..](caminho) some do texto enquanto a miniatura existe; se o arquivo faltar, o texto volta. */
+function UserBody({ conn, id, text }: { conn: Connection; id: string; text: string }) {
   const paths = useMemo(() => extractUserImages(text), [text]);
-  if (paths.length === 0) return null;
+  const [st, setSt] = useState<Record<string, ImgState>>({});
+  const onState = useCallback((p: string, v: ImgState) => setSt((o) => (o[p] === v ? o : { ...o, [p]: v })), []);
+  const shown = useMemo(() => hideImageMarkdown(text, (p) => st[p] !== "fail"), [text, st]);
   return (
-    <div className="bc-uimgs">
-      {paths.map((p) => (
-        <img key={p} className="bc-uimg" src={localFileURL(p)} alt={imageName(p)} title={p} data-bc-path={p} loading="lazy" />
-      ))}
-    </div>
+    <>
+      {(shown || paths.length === 0) && (
+        <Foldable segKey={id} text={shown}>
+          <div className="bc-utext">{shown}</div>
+        </Foldable>
+      )}
+      {paths.length > 0 && (
+        <div className="bc-uimgs">
+          {paths.map((p) => (
+            <UserImage key={p} conn={conn} path={p} onState={onState} />
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -180,10 +240,7 @@ function GroupViewInner({ row, conn, onResend }: { row: Extract<ChatRow, { type:
           return (
             <div key={it.id} className="bc-brow">
               <div className="bc-b" data-side="user" data-join={pos} data-seg={it.id} title={it.ts ? new Date(it.ts).toLocaleString("pt-BR") : undefined}>
-                <Foldable segKey={it.id} text={it.text ?? ""}>
-                  <div className="bc-utext">{it.text}</div>
-                </Foldable>
-                <UserImages text={it.text ?? ""} />
+                <UserBody conn={conn} id={it.id} text={it.text ?? ""} />
                 {!!it.images && <div className="bc-imgs">{it.images === 1 ? "1 imagem" : `${it.images} imagens`}</div>}
               </div>
               {!!it.text && <CopyBtn text={it.text} />}

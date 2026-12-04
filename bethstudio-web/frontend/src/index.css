@@ -2102,9 +2102,12 @@ html.bt-style-original .bt-settings-row__trail:has(> .bt-settings-switch:only-ch
    =================================================================== */
 .bc-root {
   /* Cor dos balões (Configurações > Chat do agente > Cor dos balões). Padrão: Neutro, sem azul. */
-  --bc-user: rgb(var(--bt-text-1));
-  --bc-user-fg: rgb(var(--bt-bg-body));
-  --bc-user-bd: transparent;
+  /* Neutro: o cartão do agente com uma pitada da cor do texto (cinza-azulado suave no claro,
+     cinza levantado no escuro); nunca preto. --bc-user-mix é a força: 8% suave, 13% médio-suave, 20% médio. */
+  --bc-user-mix: 13%;
+  --bc-user: color-mix(in srgb, rgb(var(--bt-text-1)) var(--bc-user-mix), rgb(var(--bt-bg-card)));
+  --bc-user-fg: rgb(var(--bt-text-1));
+  --bc-user-bd: rgb(var(--bt-border-strong));
   --bc-agent-bd: rgb(var(--bt-border));
   --bc-agent-sh: 0 1px 1px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.06);
   /* âmbar: valores próprios (contraste >= 4,5:1, conferido em tests/chatView.test.ts) */
@@ -2221,6 +2224,7 @@ html.dark .bc-root { --bc-amber-bg: #4b3611; --bc-amber-fg: #fff4dc; --bc-amber-
 
 .bc-uimgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .bc-uimg, .bc-md img { max-width: min(100%, 360px); max-height: 240px; border-radius: 10px; object-fit: contain; cursor: zoom-in; }
+.bc-uimg-ph { display: inline-block; width: 120px; height: 72px; border-radius: 10px; background: rgb(var(--bt-bg-hover) / 0.6); }
 .bc-img-missing { display: inline-block; padding: 2px 8px; border-radius: 8px; border: 1px dashed rgb(var(--bt-border-strong)); font-size: 12px; color: rgb(var(--bt-text-2)); }
 .bc-attach-view { display: block; cursor: zoom-in; border-radius: 7px; }
 .bc-viewer { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; background: rgb(0 0 0 / 0.82); padding: 56px 64px 24px; }
