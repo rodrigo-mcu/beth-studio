@@ -47,7 +47,7 @@ import { GitDiffPanel } from "@/components/GitDiffPanel";
 import { FolderBrowser, type FolderBrowserMode } from "@/components/FolderBrowser";
 import { UNTITLED_PATH } from "@/lib/folderBrowser";
 import { StartupOverlay } from "@/components/StartupOverlay";
-import { paneFolder } from "@/lib/worktree";
+import { folderKey, paneFolder } from "@/lib/worktree";
 import { glassPlateFields, nativeGlassPlates, toggleFolderPanel } from "@/lib/sidebarFrame";
 import { shellVibrancyOn } from "@/lib/appearanceTune";
 import { installLinkGuard } from "@/lib/links";
@@ -74,7 +74,7 @@ import { aloneInHostTab } from "@/lib/hostFit";
 import { paneLabel } from "@/lib/panes";
 import { pausaActive, pausaPanes, type PausaView } from "@/lib/pausa";
 import { PausaDialog } from "@/components/PausaDialog";
-import { queueReports, type QueueView } from "@/lib/msgQueue";
+import { queuePhase, queueReports, type QueueView } from "@/lib/msgQueue";
 import { effectiveMode, EMPTY_CHAT_STATE, toggleMode, type ChatMode, type ChatState } from "@/lib/chat";
 import { displayName, paneIdentity } from "@/lib/paneIdentity";
 import { AGENT_COMMAND, agentFolder, screenLooksWorking, spawnCwd } from "@/lib/agents";
@@ -1957,6 +1957,15 @@ export function App() {
                     path={gitDiff.path}
                     folder={gitDiff.folder}
                     onClose={() => setGitDiff(null)}
+                    queueEnabled={mq.enabled}
+                    readOnly={readOnly}
+                    agents={(snap.panes ?? [])
+                      .filter((p) => (p.agent_name || p.agent) && p.cwd && gitDiff.folder && folderKey(paneFolder(p.cwd, { paneKind: p.kind, paneWsl: p.wsl, paneDistro: p.wsl_distro || p.distro, paneCwd: p.cwd }, !/Windows/.test(navigator.userAgent))) === folderKey(gitDiff.folder))
+                      .map((p) => ({
+                        pane: p.pane_id,
+                        label: paneIdentity({ title: p.title, kind_label: p.kind_label, tool: p.tool, agent: p.agent_name, screen: conn.lastScreenText(p.pane_id) }, paneLabel(p)).name,
+                        phase: queuePhase({ agentName: (p.agent_name ?? p.tool ?? "").toLowerCase(), title: p.title, screen: conn.lastScreenText(p.pane_id), waiting: !!snap.agents[p.pane_id] }),
+                      }))}
                   />
                 ) : editorDocked && filePreviewPath ? (
                   <FilePreviewPanel
