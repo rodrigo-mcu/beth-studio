@@ -68,6 +68,8 @@ import { GlassMenu, MenuItem, MenuRule } from "./GlassMenu";
 import { sftpApi } from "@/lib/sshApi";
 import { registerTerm } from "@/lib/termFocus";
 import { ZONE_ICON } from "./SplitShellMenu";
+import { MsgQueueStrip } from "./MsgQueueStrip";
+import { isQueueShortcut, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
 import { SPLIT_ZONES, ZONE_LABEL, type SplitZone } from "@/lib/splitSpawn";
 
 // addon WebGL já carregado quando o primeiro terminal abrir (e nas trocas de aba)
@@ -125,6 +127,8 @@ interface Props {
   onOpenFile?: (path: string) => void;
   /** true quando a troca foi encaminhada para abrir um agente em outra aba. */
   onAgentFolder?: (dest: string) => boolean;
+  /** fila de mensagens ao agente (msg_queue.go): ausente = desligada ou terminal sem agente */
+  msgQueue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void };
 }
 
 // Fora do TerminalView de propósito: um componente declarado lá dentro ganha
@@ -336,6 +340,7 @@ export function TerminalView({
   overlay,
   onOpenFile,
   onAgentFolder,
+  msgQueue,
 }: Props) {
   const [flashing, setFlashing] = useState(false);
   useEffect(() => {
@@ -385,6 +390,11 @@ export function TerminalView({
   const termElRef = useRef<HTMLDivElement>(null);
   const repairViewRef = useRef<() => void>(() => {});
   const termRef = useRef<Terminal | null>(null);
+  const [queueFocusN, setQueueFocusN] = useState(0);
+  const queueOnRef = useRef(false);
+  queueOnRef.current = !!msgQueue && !readOnly;
+  const queueFocusRef = useRef(() => {});
+  queueFocusRef.current = () => setQueueFocusN((n) => n + 1);
   const rendererRef = useRef<RendererHandle | null>(null);
   const lastUserInput = useRef(0);
   const readOnlyRef = useRef(readOnly);
@@ -959,6 +969,12 @@ export function TerminalView({
         void copyText(term.getSelection()).then((ok) => ok && flash("Copiado"));
         term.clearSelection();
         ev.preventDefault();
+        return false;
+      }
+      // Fila de mensagens ao agente: Alt+Enter leva o foco para a caixa da fila.
+      if (queueOnRef.current && isQueueShortcut(ev)) {
+        ev.preventDefault();
+        queueFocusRef.current();
         return false;
       }
       lastUserInput.current = Date.now();
@@ -1912,6 +1928,18 @@ Arraste para outra aba ou para a borda de outro terminal`
           </div>
         )}
       </div>
+
+      {msgQueue && !readOnly && (
+        <MsgQueueStrip
+          conn={conn}
+          pane={paneId}
+          view={msgQueue.view}
+          onView={msgQueue.onView}
+          focusSignal={queueFocusN}
+          onFocusTerm={() => termRef.current?.focus()}
+          onError={flash}
+        />
+      )}
 
       {menu && (
         <GlassMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} className="min-w-[230px]">

@@ -50,6 +50,7 @@ import { BackupsSection } from "./BackupsSection";
 import { PonteSection } from "./PonteSection";
 import { LaunchersSection } from "./LaunchersSection";
 import { AgentResumeSection } from "./AgentResumeSection";
+import { MsgQueueSection } from "./MsgQueueSection";
 import { PausaSection } from "./PausaSection";
 import { CpuHogsSection } from "./CpuHogsSection";
 import { isRemote } from "@/lib/remote";
@@ -318,6 +319,7 @@ export function SettingsDialog(p: Props) {
               ) : (
                 <SettingsPage title={page.title} subtitle={page.subtitle}>
                   <AgentResumeSection conn={p.conn} onMessage={p.onMessage} />
+                  <MsgQueueSection conn={p.conn} onMessage={p.onMessage} />
                   <CpuHogsSection conn={p.conn} onMessage={p.onMessage} />
                   {p.onPausa && <PausaSection onOpen={p.onPausa} />}
                 </SettingsPage>

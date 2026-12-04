@@ -30,6 +30,8 @@ type hub struct {
 	restore *restoreCoordinator
 	// pausa combinada (pausa.go); nil sem supervisor
 	pausa *pausaCoord
+	// fila de mensagens ao agente (msg_queue.go); nil sem supervisor
+	msgq *mqCoord
 	wslGate wslReady
 
 	mu       sync.Mutex

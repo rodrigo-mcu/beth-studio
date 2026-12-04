@@ -74,6 +74,7 @@ import { aloneInHostTab } from "@/lib/hostFit";
 import { paneLabel } from "@/lib/panes";
 import { pausaActive, pausaPanes, type PausaView } from "@/lib/pausa";
 import { PausaDialog } from "@/components/PausaDialog";
+import { queueReports, type QueueView } from "@/lib/msgQueue";
 import { displayName, paneIdentity } from "@/lib/paneIdentity";
 import { AGENT_COMMAND, agentFolder, screenLooksWorking, spawnCwd } from "@/lib/agents";
 import { cn } from "@/lib/utils";
@@ -1081,6 +1082,29 @@ export function App() {
     );
     return () => stops.forEach((s) => s());
   }, [layout, conn, paneTools]);
+  // Fila de mensagens ao agente (msg_queue.go): a janela repete a fase de cada agente a cada 1,5 s e o
+  // Studio manda a próxima mensagem quando ele fica pronto. Desligada por padrão: sem fila, só pergunta.
+  const [mq, setMq] = useState<QueueView>({ enabled: false, views: {} });
+  const mqSnapRef = useRef(snap);
+  mqSnapRef.current = snap;
+  useEffect(() => {
+    if (isRemote() || readOnly) return;
+    let stop = false;
+    const tick = () => {
+      const s = mqSnapRef.current;
+      const panes = queueReports(s.panes ?? [], (pane) => !!s.agents[pane], (pane) => conn.lastScreenText(pane));
+      conn
+        .api<QueueView>("/api/msgqueue/report", { panes })
+        .then((v) => !stop && setMq((old) => (JSON.stringify(old) === JSON.stringify(v) ? old : v)))
+        .catch(() => undefined);
+    };
+    tick();
+    const t = window.setInterval(tick, 1500);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, [conn, readOnly]);
   const sidebarCollapsed = sidebarPrefs.collapsed;
   // Estilo da interface (Configurações > Aparência): sem escolha, Original no Windows e Mac no Mac.
   const sideCard = sidebarPrefs.look === "card";
@@ -1805,6 +1829,7 @@ export function App() {
                       overlay={overlay}
                       flashKey={flash?.pane === pane ? flash.n : undefined}
                       agent={snap.agents[pane]}
+                      msgQueue={mq.enabled && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent) ? { view: mq.views[String(pane)], onView: setMq } : undefined}
                       aloneInHost={aloneInHostTab(snap.panes, pane)}
                       onDismissAgent={() => conn.dismissAgent(pane)}
                       onNewSplit={readOnly ? undefined : (zone, x, y) => {

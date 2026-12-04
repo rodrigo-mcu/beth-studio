@@ -151,6 +151,8 @@ func main() {
 		// Reiniciar com pausa combinada (pausa.go): estado persistido e respostas pela ponte.
 		hub.pausa = newHubPausa(hub)
 		go hub.runPausa(ctx)
+		// Fila de mensagens ao agente (msg_queue.go): opcional, desligada por padrão.
+		hub.msgq = newHubMsgQueue(hub)
 		// Bandeja do Studio (tray_windows.go): só sobe se a GUI antiga não estiver cuidando dela.
 		// Sem janela (--no-window --supervise, só nos testes): sem ícone na bandeja.
 		if !*noWindow {
