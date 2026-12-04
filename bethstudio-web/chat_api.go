@@ -48,6 +48,7 @@ type chatPrefs struct {
 type chatDeps struct {
 	records func() []agentRecord
 	paths   chatPathDeps
+	bg      bgDeps // sessão em segundo plano que o terminal mostra (agent_bg.go); vazio = desligado
 	now     func() time.Time
 	logf    func(format string, args ...any)
 	load    func() ([]byte, bool)
@@ -72,10 +73,19 @@ type chatCoord struct {
 	readers map[int]*chatReader
 	epochs  int64
 	deps    chatDeps
+	bgSeen  map[int]chatBGLink // por terminal; ver recordFor
 }
 
+// chatBGLink: o resultado guardado da procura da sessão em segundo plano de um terminal.
+type chatBGLink struct {
+	sid string // "" = nenhuma ligação
+	at  time.Time
+}
+
+const chatBGTTL = 10 * time.Second
+
 func newChatCoord(d chatDeps) *chatCoord {
-	c := &chatCoord{readers: map[int]*chatReader{}, deps: d, prefs: chatPrefs{Default: "terminal"}}
+	c := &chatCoord{readers: map[int]*chatReader{}, bgSeen: map[int]chatBGLink{}, deps: d, prefs: chatPrefs{Default: "terminal"}}
 	if d.load != nil {
 		if b, ok := d.load(); ok {
 			var p chatPrefs
@@ -131,7 +141,15 @@ func (c *chatCoord) State() chatState {
 		}
 		seen[r.Pane] = true
 		if rec, ok := chatRecordFor(recs, r.Pane); ok {
+			if sid := c.bgCachedLocked(r.Pane); sid != "" {
+				rec.SessionID = sid // o que o terminal mostra de fato (já confirmado por Poll)
+			}
 			st.Panes[strconv.Itoa(rec.Pane)] = chatPaneState{Session: rec.SessionID, View: c.prefs.Sessions[rec.SessionID]}
+		}
+	}
+	for pane, l := range c.bgSeen { // terminal sem registro próprio, que mostra uma sessão em segundo plano
+		if _, has := st.Panes[strconv.Itoa(pane)]; !has && l.sid != "" && c.deps.now().Sub(l.at) < 6*chatBGTTL {
+			st.Panes[strconv.Itoa(pane)] = chatPaneState{Session: l.sid, View: c.prefs.Sessions[l.sid]}
 		}
 	}
 	return st
@@ -160,7 +178,7 @@ func (c *chatCoord) SetView(pane int, mode string) error {
 	if mode != "" && !chatModeValid(mode) {
 		return errors.New("modo inválido")
 	}
-	rec, ok := chatRecordFor(c.deps.records(), pane)
+	rec, ok := c.recordFor(pane, c.deps.records(), c.deps.now())
 	if !ok {
 		return errors.New("este terminal não tem uma sessão do agente com conversa gravada")
 	}
@@ -254,10 +272,15 @@ func (c *chatCoord) drop(pane int) {
 // Poll: lê o que há de novo no transcrito deste terminal e devolve só o que mudou desde req.
 func (c *chatCoord) Poll(req chatPollReq) chatPoll {
 	now := c.deps.now()
-	rec, ok := chatRecordFor(c.deps.records(), req.Pane)
+	recs := c.deps.records()
+	rec, ok := c.recordFor(req.Pane, recs, now)
 	if !ok {
 		c.drop(req.Pane)
-		return chatPoll{State: chatStNoSession, Items: []chatItem{}, Reset: true}
+		st := chatStNoSession
+		if chatLooseLive(recs) {
+			st = chatStNoTerminal
+		}
+		return chatPoll{State: st, Items: []chatItem{}, Reset: true}
 	}
 	r, ok := c.readerFor(req.Pane, now)
 	if !ok {
@@ -280,6 +303,9 @@ func (c *chatCoord) Poll(req chatPollReq) chatPoll {
 		}
 		r.lastTry = now
 		path, state := chatResolvePath(rec, c.deps.paths)
+		if state == chatStNoFile && chatSwappedFor(rec, recs) {
+			state = chatStSwapped
+		}
 		r.state = state
 		if state != chatStOK {
 			return chatPoll{State: state, Session: rec.SessionID, Items: []chatItem{}, Reset: true}
@@ -316,6 +342,90 @@ func chatSnapshot(r *chatReader, req chatPollReq, all bool) chatPoll {
 	}
 	return chatPoll{State: chatStOK, Session: r.session, Epoch: t.epoch, Rev: t.rev, Reset: full, Items: items, Phase: t.phase,
 		HasOlder: t.hasOlder(), Stats: chatStats{Lines: t.lines, Skipped: t.skipped, ReadKB: t.readBytes >> 10}}
+}
+
+// recordFor: a sessão que este terminal mostra.
+//
+// Normalmente é o registro do terminal (chatRecordFor). Se esse registro não tem conversa
+// em disco (ou não existe) e o terminal tem um Claude anexado a uma sessão em segundo plano
+// (agent_bg.go), vale a sessão em segundo plano, que é a que está na tela. A procura é
+// guardada por chatBGTTL: nada de ler arquivos a cada consulta.
+func (c *chatCoord) recordFor(pane int, recs []agentRecord, now time.Time) (agentRecord, bool) {
+	rec, ok := chatRecordFor(recs, pane)
+	if c.deps.bg.clients == nil {
+		return rec, ok
+	}
+	c.mu.Lock()
+	l, seen := c.bgSeen[pane]
+	c.mu.Unlock()
+	if !seen || now.Sub(l.at) >= chatBGTTL {
+		prev := l.sid
+		l = chatBGLink{at: now}
+		own := false
+		if ok {
+			_, st := chatResolvePath(rec, c.deps.paths)
+			own = st == chatStOK || st == chatStWSLDown || rec.Side == "wsl"
+		}
+		if !own {
+			if sid, found := bgAttachedSession(pane, c.deps.bg); found {
+				l.sid = sid
+			}
+		}
+		c.mu.Lock()
+		if len(c.bgSeen) > 200 {
+			c.bgSeen = map[int]chatBGLink{}
+		}
+		c.bgSeen[pane] = l
+		c.mu.Unlock()
+		if l.sid != "" && l.sid != prev {
+			c.deps.logf("CHAT pane=%d mostra a sessão em segundo plano %s (terminal sem registro próprio com conversa)", pane, l.sid[:8])
+		}
+	}
+	if l.sid == "" {
+		return rec, ok
+	}
+	if ok && rec.SessionID == l.sid {
+		return rec, true
+	}
+	for _, r := range recs {
+		if r.SessionID == l.sid && r.Ended == 0 {
+			r.Pane = pane
+			return r, true
+		}
+	}
+	return agentRecord{Agent: "claude", SessionID: l.sid, Pane: pane, Side: "windows"}, true
+}
+
+// bgCachedLocked (com c.mu): a sessão em segundo plano já ligada a este terminal, sem procurar de novo.
+func (c *chatCoord) bgCachedLocked(pane int) string {
+	l := c.bgSeen[pane]
+	if l.sid != "" && c.deps.now().Sub(l.at) < 6*chatBGTTL {
+		return l.sid
+	}
+	return ""
+}
+
+// chatLooseLive: há sessão do agente aberta que o hook gravou sem terminal (pane -1).
+func chatLooseLive(recs []agentRecord) bool {
+	for _, r := range recs {
+		if r.Pane < 0 && r.Ended == 0 && agentSessionIDRe.MatchString(r.SessionID) {
+			return true
+		}
+	}
+	return false
+}
+
+// chatSwappedFor: o terminal registrou a sessão `rec`, que não tem conversa, e há uma
+// sessão mais nova, aberta e sem terminal, na mesma pasta, lado e host. Não dá para
+// afirmar que é a deste terminal (não se adivinha); só serve para explicar à pessoa.
+func chatSwappedFor(rec agentRecord, recs []agentRecord) bool {
+	for _, r := range recs {
+		if r.Pane < 0 && r.Ended == 0 && r.SessionID != rec.SessionID && r.At > rec.At && r.Side == rec.Side &&
+			r.Host == rec.Host && sameCwd(r.Cwd, rec.Cwd) {
+			return true
+		}
+	}
+	return false
 }
 
 // Older: lê mais um trecho antigo (rolar para cima) e devolve a lista inteira.
@@ -362,6 +472,7 @@ func newHubChat() *chatCoord {
 	return newChatCoord(chatDeps{
 		records: func() []agentRecord { return agentRecordsFor(agentSessionsDir(), settings.hostID()) },
 		paths:   defaultChatPathDeps(),
+		bg:      defaultBgDeps(),
 		now:     time.Now,
 		logf:    func(format string, args ...any) { eventsLog.note("studio", format, args...) },
 		load: func() ([]byte, bool) {

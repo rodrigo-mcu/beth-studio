@@ -17,12 +17,14 @@ import (
 
 // Estados de um terminal para o chat.
 const (
-	chatStOK        = "ok"
-	chatStNoSession = "sem_sessao"  // o hook ainda não gravou a sessão deste terminal
-	chatStNoFile    = "sem_arquivo" // sessão conhecida, conversa ainda não gravada (ou não achada)
-	chatStWSLDown   = "wsl_parada"  // a distro do terminal não está ligada
-	chatStLimit     = "limite"      // já há leitores demais abertos
-	chatStError     = "erro"
+	chatStOK         = "ok"
+	chatStNoSession  = "sem_sessao"     // o hook ainda não gravou a sessão deste terminal
+	chatStNoFile     = "sem_arquivo"    // sessão conhecida, conversa ainda não gravada (ou não achada)
+	chatStWSLDown    = "wsl_parada"     // a distro do terminal não está ligada
+	chatStNoTerminal = "sem_terminal"   // há sessão aberta, mas o hook a gravou sem terminal (pane -1) e nada a liga a este
+	chatStSwapped    = "sessao_trocada" // o terminal registrou uma sessão sem conversa e há outra mais nova na pasta, sem terminal
+	chatStLimit      = "limite"         // já há leitores demais abertos
+	chatStError      = "erro"
 )
 
 // chatRecordFor: a sessão aberta deste terminal (registro com pane, não encerrado, o mais novo).

@@ -137,7 +137,11 @@ export function stateMessage(state: string): string {
     case "sem_sessao":
       return "Este terminal ainda não tem uma conversa gravada para o chat. Ela aparece depois que o Claude começa uma sessão com o Retomar sessões ligado.";
     case "sem_arquivo":
-      return "A conversa deste terminal ainda não foi gravada em disco (ou não foi encontrada). Tentando de novo.";
+      return "A conversa deste terminal ainda não foi gravada em disco: o Claude só grava depois da primeira mensagem. Escreva algo no Claude deste terminal que ela aparece aqui. Tentando de novo.";
+    case "sem_terminal":
+      return "Há sessões do Claude abertas sem terminal (em segundo plano ou abertas fora do Studio), e nenhuma está ligada a este terminal. Abra o Claude neste terminal (ou use claude --resume <id>) para o chat acompanhar a conversa daqui.";
+    case "sessao_trocada":
+      return "Este terminal registrou uma sessão que ainda não tem conversa gravada, e há outra sessão mais nova na mesma pasta sem terminal registrado. Não dá para saber se é a deste terminal. Mande uma mensagem no Claude daqui, ou reabra a conversa com claude --resume, para o chat achar a certa.";
     case "wsl_parada":
       return "A distro do WSL deste terminal não está ligada; o chat espera ela ligar.";
     case "limite":

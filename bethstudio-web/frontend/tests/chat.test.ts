@@ -107,12 +107,28 @@ test("chat: estado diferente de ok mantém as mensagens e mostra o motivo", () =
   assert.match(stateMessage("limite"), /6/);
 });
 
+test("chat: mensagens distinguem arquivo ainda não gravado, sessão sem terminal e sessão trocada", () => {
+  const nofile = stateMessage("sem_arquivo");
+  assert.match(nofile, /primeira mensagem/);
+  assert.match(nofile, /Tentando de novo/);
+  const semTerm = stateMessage("sem_terminal");
+  assert.match(semTerm, /sem terminal|fora (deste|do) terminal|segundo plano/i);
+  assert.match(semTerm, /--resume|Retomar|nova sessão/i);
+  const trocada = stateMessage("sessao_trocada");
+  assert.match(trocada, /outra sessão/);
+  assert.match(trocada, /--resume|mensagem/);
+  assert.notEqual(nofile, semTerm);
+  assert.notEqual(semTerm, trocada);
+  assert.notEqual(stateMessage("sem_sessao"), semTerm);
+});
+
 test("chat: ritmo da consulta (ocupado rápido, pronto devagar, oculto quase nada)", () => {
   const ok = { ...EMPTY_CHAT, state: "ok" };
   assert.equal(pollDelayMs({ ...ok, phase: "busy" }, false), 700);
   assert.equal(pollDelayMs({ ...ok, phase: "ready" }, false), 2000);
   assert.equal(pollDelayMs(ok, true), 5000);
   assert.equal(pollDelayMs({ ...ok, state: "sem_arquivo" }, false), 3000);
+  assert.equal(pollDelayMs({ ...ok, state: "sessao_trocada" }, false), 3000);
 });
 
 test("chat: faixa 'espera uma resposta no terminal'", () => {

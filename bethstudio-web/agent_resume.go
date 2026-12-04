@@ -89,6 +89,13 @@ func agentHookMain(args []string, in io.Reader) int {
 	// fora do Studio): grava só pela pasta; o Studio casa pela pasta se der.
 	pane, err := strconv.Atoi(strings.TrimSpace(os.Getenv("WEZTERM_PANE")))
 	if err != nil || pane < 0 {
+		// O Claude (ou quem o abriu) pode ter tirado a variável do ambiente do hook, mas
+		// o shell do terminal a mantém: procura nos processos pais.
+		if n, ok := hookPaneFromProcessTree(); ok {
+			pane, err = n, nil
+		}
+	}
+	if err != nil || pane < 0 {
 		pane = -1
 		if strings.TrimSpace(input.Cwd) == "" {
 			return 0
