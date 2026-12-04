@@ -1,0 +1,66 @@
+import { useEffect, useState } from "react";
+import type { Connection } from "@/lib/connection";
+import { EMPTY_CHAT_STATE, MODE_LABEL, type ChatMode, type ChatState } from "@/lib/chat";
+import { SettingsChoice, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
+
+// Configurações > Retomar sessões > Chat do agente (chat_api.go). O padrão é "Só terminal":
+// nada é lido nem desenhado até a pessoa escolher outra visão (aqui ou no botão do terminal).
+const MODES: { mode: ChatMode; sub: string }[] = [
+  { mode: "terminal", sub: "Como sempre foi" },
+  { mode: "chat", sub: "A conversa em mensagens" },
+  { mode: "both", sub: "Lado a lado" },
+];
+
+export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
+  const [st, setSt] = useState<ChatState | null>(null);
+
+  useEffect(() => {
+    conn
+      .api<ChatState>("/api/chat")
+      .then(setSt)
+      .catch(() => setSt(null));
+  }, [conn]);
+
+  const call = (path: string, body: Record<string, unknown>, ok: string) =>
+    conn
+      .api<ChatState>(path, body)
+      .then((v) => {
+        setSt(v);
+        onMessage(ok);
+      })
+      .catch((e: Error) => onMessage(e.message));
+
+  const cur = st ?? EMPTY_CHAT_STATE;
+  return (
+    <>
+      <SettingsSectionLabel>Chat do agente</SettingsSectionLabel>
+      <SettingsGroup>
+        <div className="flex gap-2 px-3 py-2" role="group" aria-label="Visão padrão dos terminais de agente">
+          {MODES.map((m) => (
+            <SettingsChoice
+              key={m.mode}
+              on={cur.default === m.mode}
+              title={MODE_LABEL[m.mode]}
+              sub={m.sub}
+              onClick={() => void call("/api/chat/default", { mode: m.mode }, `Visão padrão: ${MODE_LABEL[m.mode]}`)}
+            />
+          ))}
+        </div>
+        <SettingsRow label="Mostrar o pensamento do agente" hint="Inclui no chat os blocos de raciocínio que o Claude grava na conversa. Desligado por padrão.">
+          <SettingsSwitch
+            on={cur.internal}
+            disabled={st === null}
+            onChange={(v) => void call("/api/chat/internal", { on: v }, v ? "Pensamento do agente visível no chat" : "Pensamento do agente oculto")}
+            label="Mostrar o pensamento do agente"
+          />
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsHint>
+        Mostra a conversa do Claude Code (lida do arquivo que ele grava) como mensagens, no Windows e no WSL. O agente continua no terminal de sempre: o que você escreve no
+        chat vai ao terminal como se tivesse digitado. Escolha por terminal no botão do chat na barra dele (ou Ctrl+Shift+K). Só funciona em terminais cuja sessão o
+        Retomar sessões gravou. Pedidos de permissão e telas do agente (/model, /config…) continuam no terminal: o chat avisa e abre o terminal num clique. Com
+        &quot;Só terminal&quot; nada é lido. No máximo 6 conversas ao vivo ao mesmo tempo, só dos terminais à vista.
+      </SettingsHint>
+    </>
+  );
+}

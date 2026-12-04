@@ -18,6 +18,7 @@ import {
   GripVertical,
   LayoutGrid,
   Maximize2,
+  MessagesSquare,
   Mic,
   Monitor,
   Palette,
@@ -69,6 +70,8 @@ import { sftpApi } from "@/lib/sshApi";
 import { registerTerm } from "@/lib/termFocus";
 import { ZONE_ICON } from "./SplitShellMenu";
 import { MsgQueueStrip } from "./MsgQueueStrip";
+import { ChatView } from "./ChatView";
+import { cycleMode, MODE_LABEL, type ChatMode } from "@/lib/chat";
 import { isQueueShortcut, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
 import { SPLIT_ZONES, ZONE_LABEL, type SplitZone } from "@/lib/splitSpawn";
 
@@ -129,6 +132,8 @@ interface Props {
   onAgentFolder?: (dest: string) => boolean;
   /** fila de mensagens ao agente (msg_queue.go): ausente = desligada ou terminal sem agente */
   msgQueue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void };
+  /** chat nativo do agente (chat_api.go): ausente = terminal sem conversa gravada (ou remoto) */
+  chat?: { mode: ChatMode; onMode: (m: ChatMode) => void; waiting: boolean };
 }
 
 // Fora do TerminalView de propósito: um componente declarado lá dentro ganha
@@ -341,6 +346,7 @@ export function TerminalView({
   onOpenFile,
   onAgentFolder,
   msgQueue,
+  chat,
 }: Props) {
   const [flashing, setFlashing] = useState(false);
   useEffect(() => {
@@ -1652,6 +1658,16 @@ Arraste para outra aba ou para a borda de outro terminal`
             <Grid2x2 size={14} />
           </button>
         )}
+        {chat && (
+          <button
+            title={`Visão do agente: ${MODE_LABEL[chat.mode]} (clique para trocar; Ctrl+Shift+K alterna terminal e chat)`}
+            aria-label={`Visão do agente: ${MODE_LABEL[chat.mode]}`}
+            className={cn(chat.mode !== "terminal" && "bt-on")}
+            onClick={() => chat.onMode(cycleMode(chat.mode))}
+          >
+            <MessagesSquare size={14} />
+          </button>
+        )}
         {onSpeak && !readOnly && (
           <button title="Falar (microfone): ditar um texto para este terminal" onClick={onSpeak}>
             <Mic size={14} />
@@ -1710,9 +1726,10 @@ Arraste para outra aba ou para a borda de outro terminal`
         </div>
       </header>
 
+      <div className="flex min-h-0 flex-1">
       <div
         ref={areaRef}
-        className="relative min-h-0 flex-1 overflow-hidden"
+        className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
         style={{ background: colors.background }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -1922,11 +1939,37 @@ Arraste para outra aba ou para a borda de outro terminal`
           </div>
         )}
         {overlay}
+        {chat && chat.mode === "chat" && (
+          <ChatView
+            conn={conn}
+            pane={paneId}
+            mode="chat"
+            waiting={chat.waiting}
+            readOnly={readOnly}
+            onShowTerminal={() => {
+              chat.onMode("terminal");
+              window.setTimeout(() => termRef.current?.focus(), 50);
+            }}
+            className="absolute inset-0 z-[35]"
+          />
+        )}
         {toast && (
           <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded bg-bg-card px-3 py-1.5 text-text-1 shadow-lg ring-1 ring-border">
             {toast}
           </div>
         )}
+      </div>
+      {chat && chat.mode === "both" && (
+        <ChatView
+          conn={conn}
+          pane={paneId}
+          mode="both"
+          waiting={chat.waiting}
+          readOnly={readOnly}
+          onShowTerminal={() => termRef.current?.focus()}
+          className="w-[45%] min-w-[260px] shrink-0 border-l border-border"
+        />
+      )}
       </div>
 
       {msgQueue && !readOnly && (
@@ -1973,6 +2016,22 @@ Arraste para outra aba ou para a borda de outro terminal`
                     const r = menuRoute;
                     setMenu(null);
                     runMenuLink(r, a.action);
+                  }}
+                />
+              ))}
+              <MenuRule />
+            </>
+          )}
+          {chat && (
+            <>
+              {(["terminal", "chat", "both"] as ChatMode[]).map((m) => (
+                <MenuItem
+                  key={m}
+                  icon={<MessagesSquare size={14} />}
+                  label={`Visão: ${MODE_LABEL[m]}${chat.mode === m ? " (atual)" : ""}`}
+                  onClick={() => {
+                    setMenu(null);
+                    chat.onMode(m);
                   }}
                 />
               ))}

@@ -1,0 +1,144 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  applyPoll,
+  chatEnterDelayMs,
+  chatShortcutDefault,
+  cycleMode,
+  effectiveMode,
+  EMPTY_CHAT,
+  EMPTY_CHAT_STATE,
+  isSlashCommand,
+  needsTerminal,
+  pollDelayMs,
+  resendable,
+  stateMessage,
+  toggleMode,
+  toolsSummary,
+  toolTitle,
+  wantsReader,
+  type ChatItem,
+  type ChatPoll,
+  type ChatState,
+} from "../src/lib/chat.ts";
+import { shortcutCatalog } from "../src/lib/shortcut.ts";
+
+const item = (id: string, seq: number, over: Partial<ChatItem> = {}): ChatItem => ({ id, seq, kind: "user", text: id, rev: 1, ...over });
+const poll = (over: Partial<ChatPoll>): ChatPoll => ({
+  state: "ok",
+  session: "s1",
+  epoch: 1,
+  rev: 1,
+  reset: false,
+  items: [],
+  has_older: false,
+  stats: { lines: 0, skipped: 0, read_kb: 0 },
+  ...over,
+});
+
+test("chat: o padrão é só terminal, sem escolha nem sessão", () => {
+  assert.equal(EMPTY_CHAT_STATE.default, "terminal");
+  assert.equal(effectiveMode(EMPTY_CHAT_STATE, 3), "terminal");
+  assert.equal(wantsReader("terminal"), false);
+  assert.equal(wantsReader("chat"), true);
+  assert.equal(wantsReader("both"), true);
+});
+
+test("chat: visão efetiva pelo padrão e pelo override, só com sessão gravada", () => {
+  const st: ChatState = { default: "chat", internal: false, max_readers: 6, panes: { "2": { session: "a", view: "" }, "4": { session: "b", view: "terminal" } } };
+  assert.equal(effectiveMode(st, 2), "chat");
+  assert.equal(effectiveMode(st, 4), "terminal");
+  assert.equal(effectiveMode(st, 9), "terminal"); // sem sessão: nunca chat
+  assert.equal(effectiveMode({ ...st, default: "lixo" }, 2), "terminal");
+});
+
+test("chat: botão cicla os três modos e o atalho alterna terminal e chat", () => {
+  assert.equal(cycleMode("terminal"), "chat");
+  assert.equal(cycleMode("chat"), "both");
+  assert.equal(cycleMode("both"), "terminal");
+  assert.equal(toggleMode("terminal"), "chat");
+  assert.equal(toggleMode("chat"), "terminal");
+  assert.equal(toggleMode("both"), "terminal");
+});
+
+test("chat: o atalho está no catálogo, diferente dos outros", () => {
+  const cat = shortcutCatalog();
+  const mine = cat.find((s) => s.id === "chat_toggle");
+  assert.ok(mine);
+  assert.equal(chatShortcutDefault(false), "ctrl+shift+k");
+  assert.equal(chatShortcutDefault(true), "meta+shift+k");
+  const defs = cat.map((s) => s.def());
+  assert.equal(new Set(defs).size, defs.length);
+});
+
+test("chat: poll inicial substitui, poll seguinte junta por id e ordena por seq", () => {
+  let m = applyPoll(EMPTY_CHAT, poll({ reset: true, rev: 2, items: [item("b", 20), item("a", 10)] }));
+  assert.deepEqual(m.items.map((i) => i.id), ["a", "b"]);
+  m = applyPoll(m, poll({ rev: 3, items: [item("b", 20, { text: "b2", rev: 3 }), item("c", 30)] }));
+  assert.deepEqual(m.items.map((i) => [i.id, i.text]), [["a", "a"], ["b", "b2"], ["c", "c"]]);
+  assert.equal(m.rev, 3);
+  // sem novidade: a mesma lista (sem redesenhar)
+  const same = applyPoll(m, poll({ rev: 3 }));
+  assert.equal(same.items, m.items);
+});
+
+test("chat: páginas antigas entram antes pela ordem do seq", () => {
+  let m = applyPoll(EMPTY_CHAT, poll({ reset: true, items: [item("z", 500)] }));
+  m = applyPoll(m, poll({ reset: true, items: [item("x", 100), item("y", 200), item("z", 500)], has_older: true }));
+  assert.deepEqual(m.items.map((i) => i.id), ["x", "y", "z"]);
+  assert.equal(m.hasOlder, true);
+});
+
+test("chat: troca de sessão zera a lista e avisa", () => {
+  let m = applyPoll(EMPTY_CHAT, poll({ reset: true, session: "s1", items: [item("a", 1)] }));
+  assert.equal(m.switched, false);
+  m = applyPoll(m, poll({ reset: true, session: "s2", items: [item("n", 1)] }));
+  assert.equal(m.switched, true);
+  assert.deepEqual(m.items.map((i) => i.id), ["n"]);
+});
+
+test("chat: estado diferente de ok mantém as mensagens e mostra o motivo", () => {
+  let m = applyPoll(EMPTY_CHAT, poll({ reset: true, items: [item("a", 1)] }));
+  m = applyPoll(m, poll({ state: "wsl_parada", items: [] }));
+  assert.equal(m.state, "wsl_parada");
+  assert.equal(m.items.length, 1);
+  assert.match(stateMessage("wsl_parada"), /WSL/);
+  assert.match(stateMessage("sem_sessao"), /Retomar/);
+  assert.match(stateMessage("limite"), /6/);
+});
+
+test("chat: ritmo da consulta (ocupado rápido, pronto devagar, oculto quase nada)", () => {
+  const ok = { ...EMPTY_CHAT, state: "ok" };
+  assert.equal(pollDelayMs({ ...ok, phase: "busy" }, false), 700);
+  assert.equal(pollDelayMs({ ...ok, phase: "ready" }, false), 2000);
+  assert.equal(pollDelayMs(ok, true), 5000);
+  assert.equal(pollDelayMs({ ...ok, state: "sem_arquivo" }, false), 3000);
+});
+
+test("chat: faixa 'espera uma resposta no terminal'", () => {
+  assert.equal(needsTerminal(true, false), true);
+  assert.equal(needsTerminal(false, true), true);
+  assert.equal(needsTerminal(false, false), false);
+});
+
+test("chat: ferramentas, reenvio e comandos de barra", () => {
+  assert.equal(toolTitle({ kind: "tool", tool: "Bash", brief: "ls -la" }), "Bash: ls -la");
+  assert.equal(toolTitle({ kind: "tool" }), "ferramenta");
+  assert.equal(
+    toolsSummary([
+      { kind: "tool", tool: "Read" },
+      { kind: "text", text: "x" },
+      { kind: "tool", tool: "Read" },
+      { kind: "tool", tool: "Bash" },
+    ]),
+    "Read ×2, Bash",
+  );
+  assert.equal(resendable(item("a", 1, { text: "faz isso" })), true);
+  assert.equal(resendable(item("a", 1, { text: "[imagem]" })), false);
+  assert.equal(resendable(item("a", 1, { kind: "assistant", text: "oi" })), false);
+  assert.equal(isSlashCommand("/model"), true);
+  assert.equal(isSlashCommand("  /clear"), true);
+  assert.equal(isSlashCommand("caminho/de/arquivo"), false);
+  assert.equal(chatEnterDelayMs("curto"), 400);
+  assert.equal(chatEnterDelayMs("x".repeat(100000)), 1500);
+});

@@ -1,0 +1,186 @@
+// Chat nativo do agente (chat_api.go): tipos e funções puras da janela, testadas em
+// tests/chat.test.ts. Opcional: o padrão é "Só terminal" e nada é lido nem montado.
+
+export type ChatMode = "terminal" | "chat" | "both";
+
+export interface ChatBlock {
+  kind: "text" | "thinking" | "tool";
+  text?: string;
+  tool?: string;
+  brief?: string;
+  input?: string;
+  result?: string;
+  has_result?: boolean;
+  err?: boolean;
+  big?: boolean;
+  pending?: boolean;
+}
+
+export interface ChatItem {
+  id: string;
+  seq: number;
+  kind: "user" | "assistant" | "separator";
+  text?: string;
+  detail?: string;
+  images?: number;
+  ts?: string;
+  done?: boolean;
+  blocks?: ChatBlock[];
+  rev: number;
+}
+
+export interface ChatPaneState {
+  session: string;
+  view: string;
+}
+
+export interface ChatState {
+  default: string;
+  internal: boolean;
+  max_readers: number;
+  panes: Record<string, ChatPaneState>;
+}
+
+export const EMPTY_CHAT_STATE: ChatState = { default: "terminal", internal: false, max_readers: 6, panes: {} };
+
+export interface ChatPoll {
+  state: string;
+  session?: string;
+  epoch: number;
+  rev: number;
+  reset: boolean;
+  items: ChatItem[];
+  phase?: string;
+  has_older: boolean;
+  stats: { lines: number; skipped: number; read_kb: number };
+}
+
+export interface ChatModel {
+  state: string;
+  session: string;
+  epoch: number;
+  rev: number;
+  items: ChatItem[];
+  phase: string;
+  hasOlder: boolean;
+  /** a conversa trocou de sessão (/clear, /resume): a janela mostra "nova sessão" */
+  switched: boolean;
+}
+
+export const EMPTY_CHAT: ChatModel = { state: "", session: "", epoch: 0, rev: 0, items: [], phase: "", hasOlder: false, switched: false };
+
+export function isChatMode(v: string | undefined): v is ChatMode {
+  return v === "terminal" || v === "chat" || v === "both";
+}
+
+/** A visão efetiva do terminal: sem sessão do agente gravada, só terminal. */
+export function effectiveMode(state: ChatState, pane: number): ChatMode {
+  const p = state.panes[String(pane)];
+  if (!p) return "terminal";
+  if (isChatMode(p.view)) return p.view;
+  return isChatMode(state.default) ? state.default : "terminal";
+}
+
+/** O botão e o atalho: Terminal -> Chat -> Os dois -> Terminal. */
+export function cycleMode(m: ChatMode): ChatMode {
+  return m === "terminal" ? "chat" : m === "chat" ? "both" : "terminal";
+}
+
+/** O atalho: alterna entre Terminal e Chat (de "Os dois" volta ao terminal). */
+export function toggleMode(m: ChatMode): ChatMode {
+  return m === "terminal" ? "chat" : "terminal";
+}
+
+export const MODE_LABEL: Record<ChatMode, string> = { terminal: "Só terminal", chat: "Chat", both: "Os dois" };
+
+/** O leitor só roda com o chat à vista. */
+export function wantsReader(m: ChatMode): boolean {
+  return m !== "terminal";
+}
+
+/** Junta a resposta do servidor ao que a janela já tem (mensagens por id, ordem por seq). */
+export function applyPoll(prev: ChatModel, poll: ChatPoll): ChatModel {
+  if (poll.state !== "ok") {
+    return { ...prev, state: poll.state, session: poll.session ?? prev.session };
+  }
+  const session = poll.session ?? "";
+  const switched = prev.session !== "" && session !== prev.session ? true : prev.switched;
+  let items: ChatItem[];
+  if (poll.reset) {
+    items = poll.items.slice();
+  } else if (poll.items.length === 0) {
+    items = prev.items;
+  } else {
+    const byId = new Map(prev.items.map((i) => [i.id, i]));
+    for (const it of poll.items) byId.set(it.id, it);
+    items = [...byId.values()];
+  }
+  if (items !== prev.items) items.sort((a, b) => a.seq - b.seq);
+  return { state: "ok", session, epoch: poll.epoch, rev: poll.rev, items, phase: poll.phase ?? "", hasOlder: poll.has_older, switched };
+}
+
+/** Quando consultar de novo: rápido com o agente ocupado, devagar com ele pronto. */
+export function pollDelayMs(model: ChatModel, hidden: boolean): number {
+  if (hidden) return 5000;
+  if (model.state !== "ok") return 3000;
+  return model.phase === "busy" ? 700 : 2000;
+}
+
+/** O agente espera uma resposta que só dá para dar no terminal (permissão, escolha). */
+export function needsTerminal(waiting: boolean, screenLooksPrompt: boolean): boolean {
+  return waiting || screenLooksPrompt;
+}
+
+/** Texto de quando o chat não pode mostrar a conversa. */
+export function stateMessage(state: string): string {
+  switch (state) {
+    case "sem_sessao":
+      return "Este terminal ainda não tem uma conversa gravada para o chat. Ela aparece depois que o Claude começa uma sessão com o Retomar sessões ligado.";
+    case "sem_arquivo":
+      return "A conversa deste terminal ainda não foi gravada em disco (ou não foi encontrada). Tentando de novo.";
+    case "wsl_parada":
+      return "A distro do WSL deste terminal não está ligada; o chat espera ela ligar.";
+    case "limite":
+      return "Há conversas ao vivo demais abertas (limite de 6). Volte outro terminal para Só terminal.";
+    case "erro":
+      return "Não consegui ler a conversa agora. Tentando de novo.";
+    case "":
+      return "Carregando a conversa…";
+  }
+  return "Conversa indisponível.";
+}
+
+/** Rótulo curto do item da ferramenta. */
+export function toolTitle(b: ChatBlock): string {
+  const name = b.tool || "ferramenta";
+  return b.brief ? `${name}: ${b.brief}` : name;
+}
+
+/** Texto digitado: começa com "/"? O resultado pode abrir uma tela do agente que o chat não mostra. */
+export function isSlashCommand(text: string): boolean {
+  return /^\/[A-Za-z]/.test(text.trimStart());
+}
+
+/** Pausa entre colar e o Enter (a mesma do celular: texto grande leva mais tempo para passar). */
+export function chatEnterDelayMs(text: string): number {
+  return Math.min(1500, 400 + Math.floor(text.length / 10));
+}
+
+/** Resumo do que o agente fez no turno, para o cabeçalho do item recolhido. */
+export function toolsSummary(blocks: ChatBlock[] | undefined): string {
+  const tools = (blocks ?? []).filter((b) => b.kind === "tool");
+  if (tools.length === 0) return "";
+  const counts = new Map<string, number>();
+  for (const t of tools) counts.set(t.tool || "ferramenta", (counts.get(t.tool || "ferramenta") ?? 0) + 1);
+  return [...counts.entries()].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(", ");
+}
+
+/** Mensagens do usuário que podem ser reenviadas (texto de verdade, não "[imagem]"). */
+export function resendable(it: ChatItem): boolean {
+  return it.kind === "user" && !!it.text && it.text.trim() !== "" && it.text.trim() !== "[imagem]";
+}
+
+/** Atalho do chat: alterna Terminal e Chat. O padrão evita as teclas do terminal e do Studio. */
+export function chatShortcutDefault(mac: boolean): string {
+  return mac ? "meta+shift+k" : "ctrl+shift+k";
+}

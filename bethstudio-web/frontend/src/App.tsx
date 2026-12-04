@@ -75,6 +75,7 @@ import { paneLabel } from "@/lib/panes";
 import { pausaActive, pausaPanes, type PausaView } from "@/lib/pausa";
 import { PausaDialog } from "@/components/PausaDialog";
 import { queueReports, type QueueView } from "@/lib/msgQueue";
+import { effectiveMode, EMPTY_CHAT_STATE, toggleMode, type ChatMode, type ChatState } from "@/lib/chat";
 import { displayName, paneIdentity } from "@/lib/paneIdentity";
 import { AGENT_COMMAND, agentFolder, screenLooksWorking, spawnCwd } from "@/lib/agents";
 import { cn } from "@/lib/utils";
@@ -909,6 +910,41 @@ export function App() {
   const shortcuts = snap.settings?.shortcuts;
   const searchShortcut = shortcutOf(shortcuts, "search");
 
+  // Chat nativo do agente (chat_api.go): quais terminais têm conversa gravada e a visão de cada um.
+  // Padrão "Só terminal": sem escolha, nada é lido. Só no Studio local (o celular fica com a tela).
+  const [chatSt, setChatSt] = useState<ChatState>(EMPTY_CHAT_STATE);
+  const chatStRef = useRef(chatSt);
+  chatStRef.current = chatSt;
+  useEffect(() => {
+    if (isRemote()) return;
+    let stop = false;
+    const load = () => {
+      if (document.visibilityState === "hidden") return;
+      conn
+        .api<ChatState>("/api/chat")
+        .then((v) => !stop && setChatSt((old) => (JSON.stringify(old) === JSON.stringify(v) ? old : v)))
+        .catch(() => undefined);
+    };
+    load();
+    const t = window.setInterval(load, 4000);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, [conn]);
+  const setChatMode = useCallback(
+    (pane: number, mode: ChatMode) => {
+      setChatSt((old) => {
+        const p = old.panes[String(pane)];
+        return p ? { ...old, panes: { ...old.panes, [String(pane)]: { ...p, view: mode } } } : old;
+      });
+      conn
+        .api<ChatState>("/api/chat/view", { pane, mode })
+        .then(setChatSt)
+        .catch((e: Error) => setError(e.message));
+    },
+    [conn],
+  );
   // Atalhos de aba/config: teclado e CustomEvent nativo (⌘T no macOS).
   // ⌘T: com terminal em foco, nova aba na mesma pasta; sem terminal, diálogo padrão.
   useEffect(() => {
@@ -951,6 +987,14 @@ export function App() {
         document.getElementById("beth-search")?.focus();
         return;
       }
+      // alternar terminal e chat do agente: antes do "typing", porque o foco costuma estar no terminal
+      const cp = focusedPane !== null && !readOnly && !isRemote() ? focusedPane : null;
+      if (cp !== null && hit("chat_toggle") && chatStRef.current.panes[String(cp)]) {
+        e.preventDefault();
+        e.stopPropagation();
+        setChatMode(cp, toggleMode(effectiveMode(chatStRef.current, cp)));
+        return;
+      }
       if (typing) return;
       if (hit("settings")) {
         e.preventDefault();
@@ -984,7 +1028,7 @@ export function App() {
       window.removeEventListener("beth-shortcut", onNative);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [searchShortcut, shortcuts, layout, focusedPane, paneById, readOnly, conn]);
+  }, [searchShortcut, shortcuts, layout, focusedPane, paneById, readOnly, conn, setChatMode]);
 
   const waitingTabs = useMemo(() => {
     const s = new Set<string>();
@@ -1832,6 +1876,11 @@ export function App() {
                       overlay={overlay}
                       flashKey={flash?.pane === pane ? flash.n : undefined}
                       agent={snap.agents[pane]}
+                      chat={
+                        !isRemote() && chatSt.panes[String(pane)]
+                          ? { mode: effectiveMode(chatSt, pane), onMode: (m: ChatMode) => setChatMode(pane, m), waiting: !!snap.agents[pane] }
+                          : undefined
+                      }
                       msgQueue={mq.enabled && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent) ? { view: mq.views[String(pane)], onView: setMq } : undefined}
                       aloneInHost={aloneInHostTab(snap.panes, pane)}
                       onDismissAgent={() => conn.dismissAgent(pane)}

@@ -1,3 +1,5 @@
+import { chatShortcutDefault } from "./chat.ts";
+
 /** Combinação gravada, no formato "mod+f" ou "ctrl+shift+k". */
 export type Shortcut = string;
 
@@ -70,6 +72,7 @@ export function shortcutCatalog(): ShortcutDef[] {
     { id: "next_tab", label: "Próxima aba", def: () => (mac ? "meta+alt+ArrowRight" : "ctrl+Tab") },
     { id: "prev_tab", label: "Aba anterior", def: () => (mac ? "meta+alt+ArrowLeft" : "ctrl+shift+Tab") },
     { id: "settings", label: "Abrir configurações", def: () => mod(",") },
+    { id: "chat_toggle", label: "Alternar terminal e chat do agente", def: () => chatShortcutDefault(mac) },
   ];
 }
 
