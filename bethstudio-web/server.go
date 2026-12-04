@@ -274,6 +274,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveAgentResume(w, r)
 	case "/api/restore/pending":
 		restorePendingHandler(s.hub, s.hub.readOnly, s.hub.pendingDeps).ServeHTTP(w, r)
+	case "/api/start", "/api/start/recreate":
+		s.serveStart(w, r)
 	case "/api/restore/answer":
 		restoreAnswerHandler(s.hub, s.hub.readOnly).ServeHTTP(w, r)
 	case "/api/wsl-init/test":

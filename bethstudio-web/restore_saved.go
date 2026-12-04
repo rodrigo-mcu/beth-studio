@@ -91,6 +91,19 @@ func (c *restoreCoordinator) restoreSaved() bool {
 	c.mu.Lock()
 	specs, host := c.saved.specs, c.saved.host
 	c.saved.specs = nil
+	c.mu.Unlock()
+	return c.startKept(host, specs, "restaurar", "recriando os %d terminais guardados do host %s")
+}
+
+// recreateChosen: a página de início (start_page.go) pediu para recriar estes terminais
+// de uma lista guardada. Mesma restauração do "Restaurar" da faixa.
+func (c *restoreCoordinator) recreateChosen(host string, specs []paneSpec) bool {
+	return c.startKept(host, specs, "pagina_inicial", "página de início: recriando %d terminais da lista do host %s")
+}
+
+// startKept recria terminais com o host já em uso (KeepLayout): o layout dos abertos fica.
+func (c *restoreCoordinator) startKept(host string, specs []paneSpec, who, life string) bool {
+	c.mu.Lock()
 	if len(specs) == 0 || c.running {
 		c.mu.Unlock()
 		return false
@@ -106,8 +119,8 @@ func (c *restoreCoordinator) restoreSaved() bool {
 	if c.d.saveMarker != nil {
 		_ = c.d.saveMarker(file)
 	}
-	eventsLog.note("studio", "RESTAURA usuario=restaurar receita_de=%s terminais=%d", host, len(specs))
-	lifeLog(fmt.Sprintf("recriando os %d terminais guardados do host %s", len(specs), host))
+	eventsLog.note("studio", "RESTAURA usuario=%s receita_de=%s terminais=%d", who, host, len(specs))
+	lifeLog(fmt.Sprintf(life, len(specs), host))
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()

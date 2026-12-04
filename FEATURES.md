@@ -511,6 +511,27 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   and **Desistir** (the WSL terminals stay saved in the pending list, "N
   aguardando o WSL", and `restore-pending-recipe.json` keeps them until they
   open or are discarded, so a Studio restart recreates them).
+- 🟢 **Página de início quando nenhuma aba tem terminal** (2026-12-04). When
+  no open tab has a terminal (for example after a reboot, when the host came
+  back with 40 terminals but the tabs came back as an empty "Aba 1"), the main
+  area shows a start page instead of the new-tab board. **Restaurar tudo**
+  lists the previous tab layouts found in the copies of `web-settings.json`
+  (folder `backups/` and the `.bak`), newest first, with how many of their
+  terminals are in the host now; each terminal is found by the same id, by
+  the old→new map the restore wrote to `events.log` ("RESTAURA terminal
+  era=X … agora=Y") or, last, by its title. The layout that finds the most
+  terminals is chosen; checkboxes pick which tabs come back. If a saved
+  terminal list (`pane-specs.json`, `pane-specs.before-restore.json`, a list
+  kept from another host, an unfinished restore or the copies in `backups/`)
+  has terminals the host does not have, they can be picked and are recreated
+  first, with the same restore as **Restaurar** in the banner (WSL wait, WSL
+  init, missing folders); the tabs are put back when it ends. **Terminais do
+  host fora das abas** opens the terminals that are in no tab, in one tab
+  (a grid, up to 12 per tab) or one tab per folder. **Resumo**: terminals in
+  the host (Windows/WSL), agents running and waiting, Windows processes and
+  consoles, host uptime and the last restore, plus the last lines of the
+  restore log. **Terminal novo** shows the usual new-tab board. API:
+  `GET /api/start`, `POST /api/start/recreate` (`bethstudio-web/start_page.go`).
 - 🟢 **Consumo alto de CPU** (Atualizado 2026-11-29). Every 15 s the Studio
   measures the CPU of each Windows process and of each process in the WSL
   distros already running. One that stays above the limit (default 1 core

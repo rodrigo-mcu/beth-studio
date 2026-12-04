@@ -39,6 +39,8 @@ import { SettingsDialog, type SettingsSection } from "@/components/SettingsDialo
 import { TaskManager } from "@/components/TaskManager";
 import { NewTerminalDialog } from "@/components/NewTerminalDialog";
 import { EmptyTabBoard } from "@/components/EmptyTabBoard";
+import { StartPage } from "@/components/StartPage";
+import { layoutIsEmpty } from "@/lib/startPage";
 import { SplitShellMenu } from "@/components/SplitShellMenu";
 import { FilePreviewPanel } from "@/components/FilePreviewPanel";
 import { GitDiffPanel } from "@/components/GitDiffPanel";
@@ -876,6 +878,12 @@ export function App() {
   // Botoes de ferramenta: na barra lateral (na barra de abas so' com a lateral recolhida).
   // Restauracao dos terminais depois de uma queda do host: faixa com o progresso e, no fim, o resumo.
   const [restoreDismissed, setRestoreDismissed] = useState(false);
+  // página de início (nenhuma aba com terminal): "Terminal novo" mostra o quadro de nova aba
+  const [startHidden, setStartHidden] = useState(false);
+  const noTerminalsInTabs = !!layout && layoutIsEmpty(layout);
+  useEffect(() => {
+    if (!noTerminalsInTabs) setStartHidden(false);
+  }, [noTerminalsInTabs]);
   const [, restoreTick] = useState(0);
   useEffect(() => {
     setRestoreDismissed(false);
@@ -1722,6 +1730,18 @@ export function App() {
             )}
             {!layout || !act ? (
               <div className="flex flex-1 items-center justify-center text-text-2">Carregando…</div>
+            ) : !activeTab?.root && noTerminalsInTabs && !startHidden ? (
+              <StartPage
+                conn={conn}
+                layout={layout}
+                commit={(l) => commit(l)}
+                panes={snap.panes}
+                agents={snap.agents}
+                restore={snap.restore}
+                restoreFinishedAt={snap.restoreFinishedAt}
+                readOnly={readOnly}
+                onNewTerminal={() => setStartHidden(true)}
+              />
             ) : !activeTab?.root ? (
               <EmptyTabBoard
                 conn={conn}
