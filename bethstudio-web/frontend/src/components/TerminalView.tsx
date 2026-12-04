@@ -1,5 +1,5 @@
 import { download, downloadName, isRemote } from "@/lib/remote";
-import { wheelGoesToApp } from "@/lib/termWheel";
+import { ownsWheel, wheelGoesToApp } from "@/lib/termWheel";
 import { pinTermBoxScroll, shouldForceScrollResend } from "@/lib/termScroll";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as RDragEvent, type ReactNode } from "react";
 import { Terminal } from "@xterm/xterm";
@@ -1067,7 +1067,7 @@ export function TerminalView({
     let zoomAt = 0;
     const onWheel = (e: WheelEvent) => {
       // Listas do painel Aparencia rolam normalmente.
-      if ((e.target as Element | null)?.closest?.("[data-own-wheel]")) return;
+      if (ownsWheel(e.target as Element | null)) return;
       // Programa em tela cheia com mouse ligado e sem historico: a roda e' dele.
       // O xterm gera o relato de mouse; so' falta contar como entrada de verdade.
       if (!e.ctrlKey && wheelGoesToApp({ tracking: trackingOn(), scrollback: cur.scrollback })) {

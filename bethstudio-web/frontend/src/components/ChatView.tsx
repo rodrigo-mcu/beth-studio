@@ -365,7 +365,7 @@ export function ChatView({
   const onResend = readOnly ? undefined : (t: string) => composer.current?.setText(t);
 
   return (
-    <div className={cn("bc-root", className)} style={style} data-chat-pane={pane} data-chat-mode={mode} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()}>
+    <div className={cn("bc-root", className)} data-own-wheel style={style} data-chat-pane={pane} data-chat-mode={mode} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()}>
       {band && (
         <div role="status" className="bc-band">
           <TerminalSquare size={15} aria-hidden />
