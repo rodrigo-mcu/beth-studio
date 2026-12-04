@@ -20,16 +20,14 @@ type fakeRestoreEnv struct {
 	cur, max int32
 
 	// fluxo do init do WSL
-	cfg                    map[string]WSLInitCfg // configuração por distro (chave exata, como nos specs)
-	askRun                 map[string]bool       // resposta da pergunta por distro
-	askBlock               bool                  // a pergunta nunca é respondida (só o ctx a encerra)
-	asked                  []string
-	askedMis               map[string][]string
-	inits                  []string
-	onInit                 func(distro string)
-	initOut                initOutcome
-	events                 []string // "spawn:<id>", "ask:<distro>", "init:<distro>", "wsl_down:<distro>", na ordem
-	sawWindowsBeforeAnswer bool
+	cfg                  map[string]WSLInitCfg // configuração por distro (chave exata, como nos specs)
+	initBlock            bool                  // o init nunca termina (só o ctx o encerra)
+	inits                []string
+	initHome             map[string]int // distro -> pane antigo passado como terminal do init (-1 = nenhum)
+	onInit               func(distro string)
+	initOut              initOutcome
+	events               []string // "spawn:<id>", "init:<distro>", "wsl_down:<distro>", na ordem
+	sawWindowsBeforeInit bool
 
 	// a distro não subiu (AskWSLDown)
 	wslDownAnswers []bool              // respostas em ordem (acabou: "Desistir")
@@ -61,7 +59,7 @@ func (e *fakeRestoreEnv) AskWSLDown(ctx context.Context, d string, waited time.D
 
 func newFakeEnv() *fakeRestoreEnv {
 	return &fakeRestoreEnv{cwds: map[int]string{}, failFor: map[int]error{}, next: 100,
-		cfg: map[string]WSLInitCfg{}, askRun: map[string]bool{}, askedMis: map[string][]string{}}
+		cfg: map[string]WSLInitCfg{}, initHome: map[string]int{}}
 }
 
 func (e *fakeRestoreEnv) Spawn(_ context.Context, s paneSpec, cwd string) (int, error) {
@@ -108,35 +106,27 @@ func (e *fakeRestoreEnv) hasEventLocked(ev string) bool {
 	return false
 }
 
-func (e *fakeRestoreEnv) AskInit(ctx context.Context, d string, missing []string) (bool, error) {
+func (e *fakeRestoreEnv) RunInit(ctx context.Context, d string, _ WSLInitCfg, home *paneSpec) initOutcome {
 	e.mu.Lock()
-	e.asked = append(e.asked, d)
-	e.askedMis[d] = append([]string(nil), missing...)
-	e.events = append(e.events, "ask:"+d)
-	block := e.askBlock
+	e.inits = append(e.inits, d)
+	e.events = append(e.events, "init:"+d)
+	e.initHome[d] = -1
+	if home != nil {
+		e.initHome[d] = home.PaneID
+	}
+	fn, out, block := e.onInit, e.initOut, e.initBlock
 	e.mu.Unlock()
-	// a restauração dos terminais que não são WSL não espera pela resposta
+	// a restauração dos terminais que não são WSL não espera pelo init
 	for i := 0; i < 100 && !e.hasEvent("spawn:1"); i++ {
 		time.Sleep(5 * time.Millisecond)
 	}
 	e.mu.Lock()
-	e.sawWindowsBeforeAnswer = e.hasEventLocked("spawn:1")
+	e.sawWindowsBeforeInit = e.hasEventLocked("spawn:1")
 	e.mu.Unlock()
 	if block {
 		<-ctx.Done()
-		return false, ctx.Err()
+		return initOutcome{Ran: true, Err: "cancelado", Pane: out.Pane}
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.askRun[d], nil
-}
-
-func (e *fakeRestoreEnv) RunInit(_ context.Context, d string, _ WSLInitCfg) initOutcome {
-	e.mu.Lock()
-	e.inits = append(e.inits, d)
-	e.events = append(e.events, "init:"+d)
-	fn, out := e.onInit, e.initOut
-	e.mu.Unlock()
 	if fn != nil {
 		fn(d)
 	}
@@ -352,84 +342,129 @@ func TestRestoreFailureReasonKeepsTitle(t *testing.T) {
 	}
 }
 
-// --- fluxo do init do WSL (pergunta, terminal de inicialização, pendentes) ---
+// --- fluxo do init do WSL (sem pergunta, terminal de inicialização, pendentes) ---
 
 func initCfg() WSLInitCfg { return WSLInitCfg{Enabled: true, Command: "init-wsl2", TimeoutSec: 300} }
 
-func TestRestoreAllDirsOKNeverAsks(t *testing.T) {
+func evIndex(env *fakeRestoreEnv, ev string) int {
+	env.mu.Lock()
+	defer env.mu.Unlock()
+	for i, x := range env.events {
+		if x == ev {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestRestoreAllDirsOKNoInit(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	env.cfg["Debian"] = initCfg()
 	gate.dirOK["Debian|/home/dev"], gate.dirOK["Debian|/mnt/data/app"], gate.dirOK["Ubuntu|/srv"] = true, true, true
 	res := runRestore(context.Background(), specsForTest(), env, gate, 1)
-	if len(env.asked) != 0 || len(env.inits) != 0 {
-		t.Fatalf("com todas as pastas presentes não pergunta nem roda init: asked=%v inits=%v", env.asked, env.inits)
+	if len(env.inits) != 0 {
+		t.Fatalf("com todas as pastas presentes não roda init: inits=%v", env.inits)
 	}
 	if len(res.Map) != 5 || len(res.Pending) != 0 {
 		t.Fatalf("resultado = %+v", res)
 	}
 }
 
-func TestRestoreMissingDirAsksAndRunsInit(t *testing.T) {
+// 2026-12-04: a pergunta do init ficou 20 min sem resposta (a faixa nem
+// apareceu) e os 34 terminais WSL não abriram. Com o init ligado, a restauração
+// roda o init sozinha e só depois abre os terminais WSL.
+func TestRestoreMissingDirRunsInitWithoutAsking(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	env.cfg["Debian"] = initCfg()
-	env.askRun["Debian"] = true
 	gate.dirOK["Debian|/home/dev"], gate.dirOK["Ubuntu|/srv"] = true, true // /mnt/data/app ainda não existe
 	env.onInit = func(string) { gate.mu.Lock(); gate.dirOK["Debian|/mnt/data/app"] = true; gate.mu.Unlock() }
 	res := runRestore(context.Background(), specsForTest(), env, gate, 1)
-	if len(env.asked) != 1 || env.asked[0] != "Debian" || len(env.inits) != 1 {
-		t.Fatalf("asked=%v inits=%v, quero 1 pergunta e 1 init para a Debian", env.asked, env.inits)
+	if len(env.inits) != 1 || env.inits[0] != "Debian" {
+		t.Fatalf("inits=%v, quero 1 init para a Debian", env.inits)
 	}
-	if got := env.askedMis["Debian"]; len(got) != 1 || got[0] != "/mnt/data/app" {
-		t.Fatalf("pastas ausentes na pergunta = %v", got)
-	}
-	idx := func(ev string) int {
-		for i, x := range env.events {
-			if x == ev {
-				return i
-			}
+	for _, p := range env.progress {
+		if p.Stage == "ask_init" {
+			t.Fatalf("com o init ligado não pode haver pergunta: %+v", p)
 		}
-		return -1
 	}
-	if idx("init:Debian") < 0 || idx("spawn:3") < idx("init:Debian") {
-		t.Fatalf("o terminal 3 só pode abrir depois do init: %v", env.events)
+	sawInit := false
+	for _, p := range env.progress {
+		if p.Stage == "init" && p.Distro == "Debian" && len(p.Missing) == 1 && p.Missing[0] == "/mnt/data/app" {
+			sawInit = true
+		}
+	}
+	if !sawInit {
+		t.Fatalf("falta o estágio init com a pasta ausente: %+v", env.progress)
+	}
+	in := evIndex(env, "init:Debian")
+	if in < 0 || evIndex(env, "spawn:2") < in || evIndex(env, "spawn:3") < in {
+		t.Fatalf("os terminais WSL da Debian só abrem depois do init: %v", env.events)
 	}
 	if len(res.Pending) != 0 || len(res.Map) != 5 || env.cwds[3] != "/mnt/data/app" {
 		t.Fatalf("resultado = %+v cwd3=%q", res, env.cwds[3])
 	}
+	if !env.sawWindowsBeforeInit {
+		t.Fatal("o terminal que não é WSL deveria abrir sem esperar o init")
+	}
 }
 
-func TestRestoreSkipInitMakesPending(t *testing.T) {
+// O terminal do init é um terminal WSL da receita na home: ele não abre de
+// novo depois, fica no mapa (mantém o lugar no layout) e não se multiplica.
+func TestRestoreInitReusesHomeTerminalOfRecipe(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	env.cfg["Debian"] = initCfg()
-	env.askRun["Debian"] = false // "Agora não"
+	env.initOut = initOutcome{Ran: true, Pane: 900}
+	gate.dirOK["Debian|/home/dev"], gate.dirOK["Ubuntu|/srv"] = true, true
+	env.onInit = func(string) { gate.mu.Lock(); gate.dirOK["Debian|/mnt/data/app"] = true; gate.mu.Unlock() }
+	specs := append(specsForTest(),
+		paneSpec{PaneID: 6, Kind: "wsl", ShellID: "wsl.default", Distro: "Debian", Cwd: "~", Resume: &resumeSpec{}, Order: 5},
+		paneSpec{PaneID: 7, Kind: "wsl", ShellID: "wsl.default", Distro: "Debian", Cwd: "~", Order: 6})
+	res := runRestore(context.Background(), specs, env, gate, 1)
+	if env.initHome["Debian"] != 7 {
+		t.Fatalf("o terminal do init deveria ser o 7 (home, sem agente): %v", env.initHome)
+	}
+	if env.hasEvent("spawn:7") {
+		t.Fatalf("o terminal do init não pode abrir de novo: %v", env.events)
+	}
+	if res.Map[7] != 900 || len(res.Map) != 7 || len(res.InitPanes) != 0 {
+		t.Fatalf("map=%v initPanes=%v", res.Map, res.InitPanes)
+	}
+}
+
+// Sem terminal na home na receita: abre um novo, que fica aberto e ganha o nome do comando.
+func TestRestoreInitNewTerminalIsKeptAndNamed(t *testing.T) {
+	env, gate := newFakeEnv(), newFakeGate()
+	env.cfg["Debian"] = WSLInitCfg{Enabled: true, Command: "init-wsl2 --normal", TimeoutSec: 300}
+	env.initOut = initOutcome{Ran: true, Pane: 900}
 	gate.dirOK["Debian|/home/dev"], gate.dirOK["Ubuntu|/srv"] = true, true
 	res := runRestore(context.Background(), specsForTest(), env, gate, 1)
-	if len(env.inits) != 0 {
-		t.Fatalf("init rodou apesar do agora não: %v", env.inits)
+	if env.initHome["Debian"] != -1 {
+		t.Fatalf("sem terminal na home, o init abre um novo: %v", env.initHome)
 	}
-	if env.hasEvent("spawn:3") {
-		t.Fatal("o terminal com pasta ausente não pode abrir")
+	if len(res.InitPanes) != 1 || res.InitPanes[0].Pane != 900 || res.InitPanes[0].Name != "init-wsl2" {
+		t.Fatalf("InitPanes = %+v", res.InitPanes)
 	}
-	if len(res.Pending) != 1 || res.Pending[0].PaneID != 3 || res.Pending[0].Distro != "Debian" || res.Pending[0].Cwd != "/mnt/data/app" {
-		t.Fatalf("pendentes = %+v", res.Pending)
-	}
-	if res.Pending[0].Spec.PaneID != 3 || len(res.Failed) != 0 || len(res.Map) != 4 {
-		t.Fatalf("resultado = %+v", res)
-	}
-	if !env.sawWindowsBeforeAnswer {
-		t.Fatal("o terminal que não é WSL deveria abrir sem esperar a resposta")
+}
+
+func TestInitPaneName(t *testing.T) {
+	for in, want := range map[string]string{"init-wsl2 --normal": "init-wsl2", "/usr/local/bin/init-wsl2": "init-wsl2", "  ": "init"} {
+		if got := initPaneName(in); got != want {
+			t.Fatalf("initPaneName(%q) = %q, quero %q", in, got, want)
+		}
 	}
 }
 
 func TestRestoreInitDoesNotFixDirStaysPending(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	env.cfg["Debian"] = initCfg()
-	env.askRun["Debian"] = true
 	env.initOut = initOutcome{Ran: true, ExitCode: 2, Err: "o comando saiu com código 2"}
 	gate.dirOK["Debian|/home/dev"], gate.dirOK["Ubuntu|/srv"] = true, true
 	res := runRestore(context.Background(), specsForTest(), env, gate, 1)
 	if len(res.Pending) != 1 || res.Pending[0].PaneID != 3 {
 		t.Fatalf("pendentes = %+v", res.Pending)
+	}
+	if res.Pending[0].Spec.PaneID != 3 || len(res.Failed) != 0 || len(res.Map) != 4 {
+		t.Fatalf("resultado = %+v", res)
 	}
 	if len(res.Warnings) == 0 {
 		t.Fatal("o init com erro deveria virar aviso")
@@ -440,28 +475,27 @@ func TestRestoreNoInitConfiguredGoesPending(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	gate.dirOK["Debian|/home/dev"], gate.dirOK["Ubuntu|/srv"] = true, true
 	res := runRestore(context.Background(), specsForTest(), env, gate, 1)
-	if len(env.asked) != 0 {
-		t.Fatalf("sem init configurado não há pergunta: %v", env.asked)
+	if len(env.inits) != 0 {
+		t.Fatalf("sem init configurado não roda init: %v", env.inits)
 	}
 	if len(res.Pending) != 1 || res.Pending[0].PaneID != 3 || env.hasEvent("spawn:3") {
 		t.Fatalf("pendentes = %+v events=%v", res.Pending, env.events)
 	}
 }
 
-func TestRestoreDisabledInitDoesNotAsk(t *testing.T) {
+func TestRestoreDisabledInitDoesNotRun(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	env.cfg["Debian"] = WSLInitCfg{Enabled: false, Command: "init-wsl2"}
 	gate.dirOK["Debian|/home/dev"], gate.dirOK["Ubuntu|/srv"] = true, true
 	res := runRestore(context.Background(), specsForTest(), env, gate, 1)
-	if len(env.asked) != 0 || len(res.Pending) != 1 {
-		t.Fatalf("asked=%v pendentes=%+v", env.asked, res.Pending)
+	if len(env.inits) != 0 || len(res.Pending) != 1 {
+		t.Fatalf("inits=%v pendentes=%+v", env.inits, res.Pending)
 	}
 }
 
-func TestRestoreTwoDistrosAskedIndependently(t *testing.T) {
+func TestRestoreTwoDistrosInitIndependently(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	env.cfg["Debian"], env.cfg["Ubuntu"] = initCfg(), initCfg()
-	env.askRun["Debian"], env.askRun["Ubuntu"] = true, false
 	gate.dirOK["Debian|/home/dev"] = true // /mnt/data/app (Debian) e /srv (Ubuntu) ausentes
 	env.onInit = func(d string) {
 		if d == "Debian" {
@@ -471,21 +505,21 @@ func TestRestoreTwoDistrosAskedIndependently(t *testing.T) {
 		}
 	}
 	res := runRestore(context.Background(), specsForTest(), env, gate, 1)
-	if len(env.asked) != 2 || len(env.inits) != 1 || env.inits[0] != "Debian" {
-		t.Fatalf("asked=%v inits=%v", env.asked, env.inits)
+	if len(env.inits) != 2 {
+		t.Fatalf("inits=%v", env.inits)
 	}
 	if len(res.Pending) != 1 || res.Pending[0].PaneID != 4 || res.Pending[0].Distro != "Ubuntu" {
-		t.Fatalf("só o da Ubuntu fica pendente: %+v", res.Pending)
+		t.Fatalf("só o da Ubuntu (o init não montou a pasta) fica pendente: %+v", res.Pending)
 	}
 	if _, ok := res.Map[3]; !ok {
 		t.Fatalf("o terminal 3 (Debian) deveria ter aberto: %v", res.Map)
 	}
 }
 
-func TestRestoreAskNeverAnsweredStopsOnCancel(t *testing.T) {
+func TestRestoreInitNeverEndsStopsOnCancel(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	env.cfg["Debian"] = initCfg()
-	env.askBlock = true
+	env.initBlock = true
 	gate.dirOK["Debian|/home/dev"], gate.dirOK["Ubuntu|/srv"] = true, true
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
@@ -496,48 +530,28 @@ func TestRestoreAskNeverAnsweredStopsOnCancel(t *testing.T) {
 		if !env.hasEvent("spawn:1") {
 			t.Fatal("o terminal que não é WSL já deveria ter aberto")
 		}
-		if env.hasEvent("spawn:3") {
-			t.Fatal("o terminal com pasta ausente não pode abrir sem resposta")
+		if env.hasEvent("spawn:3") || env.hasEvent("spawn:2") {
+			t.Fatal("os terminais WSL não podem abrir antes do init terminar")
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("runRestore não terminou depois do cancelamento")
 	}
 }
 
-func TestRestoreInitAskedOncePerDistro(t *testing.T) {
+func TestRestoreInitRunsOncePerDistro(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	env.cfg["Debian"] = initCfg()
-	env.askRun["Debian"] = false
 	gate.dirOK["Ubuntu|/srv"] = true // as pastas 2 e 3 da Debian faltam
 	runRestore(context.Background(), specsForTest(), env, gate, 1)
-	if len(env.asked) != 1 {
-		t.Fatalf("uma pergunta por distro: %v", env.asked)
-	}
-	if got := env.askedMis["Debian"]; len(got) != 2 {
-		t.Fatalf("a pergunta lista as duas pastas: %v", got)
-	}
-}
-
-func TestRestoreAskStageCarriesMissingFolders(t *testing.T) {
-	env, gate := newFakeEnv(), newFakeGate()
-	env.cfg["Debian"] = initCfg()
-	gate.dirOK["Debian|/home/dev"], gate.dirOK["Ubuntu|/srv"] = true, true
-	runRestore(context.Background(), specsForTest(), env, gate, 1)
-	found := false
-	for _, p := range env.progress {
-		if p.Stage == "ask_init" && p.Distro == "Debian" && len(p.Missing) == 1 && p.Missing[0] == "/mnt/data/app" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("falta o estágio ask_init com a pasta ausente: %+v", env.progress)
+	if len(env.inits) != 1 {
+		t.Fatalf("um init por distro: %v", env.inits)
 	}
 }
 
 func TestRestoreCancelKeepsUnspawnedTerminalsAsPending(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	env.cfg["Debian"] = initCfg()
-	env.askBlock = true
+	env.initBlock = true
 	gate.dirOK["Debian|/home/dev"], gate.dirOK["Ubuntu|/srv"] = true, true // /mnt/data/app ausente
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
@@ -547,7 +561,7 @@ func TestRestoreCancelKeepsUnspawnedTerminalsAsPending(t *testing.T) {
 		ids[p.PaneID] = true
 	}
 	if !ids[2] || !ids[3] {
-		t.Fatalf("os terminais da Debian (bloqueados pela pergunta) não podem se perder: pendentes = %+v", res.Pending)
+		t.Fatalf("os terminais da Debian (esperando o init) não podem se perder: pendentes = %+v", res.Pending)
 	}
 	for id := range res.Map {
 		if ids[id] {
@@ -561,7 +575,6 @@ func TestRestoreCancelKeepsUnspawnedTerminalsAsPending(t *testing.T) {
 func TestRestoreInitTimedOutOpenedAnywayGoesToSummary(t *testing.T) {
 	env, gate := newFakeEnv(), newFakeGate()
 	env.cfg["Debian"] = initCfg()
-	env.askRun["Debian"] = true
 	env.initOut = initOutcome{Ran: true, TimedOut: true, Limit: 300 * time.Second}
 	gate.dirOK["Debian|/home/dev"], gate.dirOK["Ubuntu|/srv"] = true, true
 	env.onInit = func(string) { gate.mu.Lock(); gate.dirOK["Debian|/mnt/data/app"] = true; gate.mu.Unlock() }

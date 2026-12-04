@@ -84,14 +84,13 @@ func incidentSpecs() []paneSpec {
 }
 
 // A Debian demora 90 s para responder logo depois do boot: a restauração espera
-// (uma vez para a distro, não por terminal), depois pergunta o init porque o disco
-// não está montado, roda o init e só então abre os terminais WSL.
+// (uma vez para a distro, não por terminal), depois roda o init (sem perguntar) porque o
+// disco não está montado e só então abre os terminais WSL.
 func TestRestoreColdWSLAfterBootWaitsThenRunsInitBeforeWSLTerminals(t *testing.T) {
 	f := newColdWSL(90 * time.Second)
 	f.dirs["/home/dev"] = true // /mnt/kingston só existe depois do init
 	env := newFakeEnv()
 	env.cfg["Debian"] = initCfg()
-	env.askRun["Debian"] = true
 	env.onInit = func(string) { f.mu.Lock(); f.dirs["/mnt/kingston/mcu"] = true; f.mu.Unlock() }
 
 	res := runRestore(context.Background(), incidentSpecs(), env, coldGate(f), 3)
@@ -105,19 +104,17 @@ func TestRestoreColdWSLAfterBootWaitsThenRunsInitBeforeWSLTerminals(t *testing.T
 	if f.execs > 20 {
 		t.Fatalf("`wsl --exec true` rodou %d vezes: o Ensure é um só para a distro", f.execs)
 	}
-	ask, initAt, firstWSL := -1, -1, -1
+	initAt, firstWSL := -1, -1
 	for i, ev := range env.events {
 		switch {
-		case ev == "ask:Debian" && ask < 0:
-			ask = i
 		case ev == "init:Debian" && initAt < 0:
 			initAt = i
 		case (ev == "spawn:1" || ev == "spawn:2" || ev == "spawn:3") && firstWSL < 0:
 			firstWSL = i
 		}
 	}
-	if ask < 0 || initAt < 0 || firstWSL < initAt {
-		t.Fatalf("a pergunta e o init vêm antes dos terminais WSL: %v", env.events)
+	if initAt < 0 || firstWSL < initAt {
+		t.Fatalf("o init (sem pergunta) vem antes dos terminais WSL: %v", env.events)
 	}
 	msg := ""
 	for _, p := range env.progress {
@@ -162,7 +159,7 @@ func TestRestoreWSLNeverUpKeepsTerminalsPendingAndAsks(t *testing.T) {
 	if len(env.wslDownWaited) != 2 || env.wslDownWaited[0] != 5*time.Minute {
 		t.Fatalf("perguntou %v; quero duas perguntas (uma por tentativa) dizendo 5 min", env.wslDownWaited)
 	}
-	if env.hasEvent("ask:Debian") || env.hasEvent("init:Debian") {
+	if env.hasEvent("init:Debian") {
 		t.Fatal("o init não roda numa distro que não subiu")
 	}
 	sawDown := false
@@ -179,12 +176,11 @@ func TestRestoreWSLNeverUpKeepsTerminalsPendingAndAsks(t *testing.T) {
 	}
 }
 
-// "Tentar de novo" depois que a distro subiu: segue para a pergunta do init e abre.
-func TestRestoreWSLDownRetrySucceedsThenAsksInit(t *testing.T) {
+// "Tentar de novo" depois que a distro subiu: roda o init e abre.
+func TestRestoreWSLDownRetrySucceedsThenRunsInit(t *testing.T) {
 	f := newColdWSL(0)
 	env := newFakeEnv()
 	env.cfg["Debian"] = initCfg()
-	env.askRun["Debian"] = true
 	env.wslDownAnswers = []bool{true}
 	env.onWSLDown = func(string) { f.mu.Lock(); f.upAfter = time.Nanosecond; f.dirs["/home/dev"] = true; f.mu.Unlock() }
 	env.onInit = func(string) { f.mu.Lock(); f.dirs["/mnt/kingston/mcu"] = true; f.mu.Unlock() }
@@ -194,8 +190,8 @@ func TestRestoreWSLDownRetrySucceedsThenAsksInit(t *testing.T) {
 	if len(res.Failed) != 0 || len(res.Pending) != 0 || len(res.Map) != 5 {
 		t.Fatalf("depois de subir, todos abrem: %+v", res)
 	}
-	if !env.hasEvent("ask:Debian") || !env.hasEvent("init:Debian") {
-		t.Fatalf("a pergunta do init roda depois que a distro sobe: %v", env.events)
+	if !env.hasEvent("init:Debian") {
+		t.Fatalf("o init roda (sem perguntar) depois que a distro sobe: %v", env.events)
 	}
 }
 

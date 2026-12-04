@@ -148,7 +148,6 @@ type fakeInitTerm struct {
 	openErr     error
 	sendErr     error
 	sent        []string
-	killed      []int
 	runCalls    []string
 	alive       func(polls int) bool
 	markerAfter int // quantas leituras falham antes do marcador existir (-1 = nunca)
@@ -181,7 +180,6 @@ func (f *fakeInitTerm) Alive(int) bool {
 	f.aliveChecks++
 	return f.alive(f.aliveChecks)
 }
-func (f *fakeInitTerm) Kill(p int) { f.killed = append(f.killed, p) }
 func (f *fakeInitTerm) Run(_ context.Context, _ time.Duration, name string, args ...string) ([]byte, error) {
 	key := name + " " + strings.Join(args, " ")
 	f.runCalls = append(f.runCalls, key)
@@ -211,15 +209,15 @@ func TestRunInitOutcomes(t *testing.T) {
 	cfg := WSLInitCfg{Enabled: true, Command: "init-wsl2", TimeoutSec: 20}
 	ctx := context.Background()
 
-	t.Run("código 0: fecha o terminal, tudo registrado, marcador removido antes", func(t *testing.T) {
+	t.Run("código 0: o terminal fica aberto, tudo registrado, marcador removido antes", func(t *testing.T) {
 		f := newFakeInitTerm()
 		f.markerAfter, f.markerBody = 2, "0\n"
 		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, initHooks{})
 		if !out.Ran || out.ExitCode != 0 || out.Err != "" || out.TimedOut || out.ClosedByUser {
 			t.Fatalf("outcome = %+v", out)
 		}
-		if len(f.killed) != 1 || f.killed[0] != 77 {
-			t.Fatalf("o terminal de init deveria fechar: %v", f.killed)
+		if out.Pane != 77 {
+			t.Fatalf("o terminal do init (77) fica aberto e volta no resultado: %+v", out)
 		}
 		if len(f.sent) != 1 || f.sent[0] != "init-wsl2; echo $? > /tmp/.bethstudio-init-b1\r" {
 			t.Fatalf("linha digitada = %q", f.sent)
@@ -236,8 +234,8 @@ func TestRunInitOutcomes(t *testing.T) {
 		if !out.Ran || out.ExitCode != 2 || !strings.Contains(out.Err, "código 2") {
 			t.Fatalf("outcome = %+v", out)
 		}
-		if len(f.killed) != 0 {
-			t.Fatalf("com erro o terminal fica aberto: %v", f.killed)
+		if out.Pane != 77 {
+			t.Fatalf("com erro o terminal fica aberto: %+v", out)
 		}
 	})
 
@@ -245,8 +243,8 @@ func TestRunInitOutcomes(t *testing.T) {
 		f := newFakeInitTerm()
 		f.alive = func(n int) bool { return n <= 2 } // existia, depois sumiu
 		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, initHooks{})
-		if !out.ClosedByUser || out.TimedOut || len(f.killed) != 0 {
-			t.Fatalf("outcome = %+v killed=%v", out, f.killed)
+		if !out.ClosedByUser || out.TimedOut || out.Pane != 77 {
+			t.Fatalf("outcome = %+v", out)
 		}
 	})
 
@@ -254,8 +252,8 @@ func TestRunInitOutcomes(t *testing.T) {
 		f := newFakeInitTerm()
 		ticks := 0
 		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, initHooks{Tick: func(time.Duration, int) { ticks++ }})
-		if !out.TimedOut || len(f.killed) != 0 {
-			t.Fatalf("outcome = %+v killed=%v", out, f.killed)
+		if !out.TimedOut || out.Pane != 77 {
+			t.Fatalf("outcome = %+v", out)
 		}
 		if waited := f.clk.Sub(time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)); waited < 20*time.Second || waited > 30*time.Second {
 			t.Fatalf("esperou %v, quero cerca de 20 s", waited)
@@ -290,8 +288,8 @@ func TestRunInitOutcomes(t *testing.T) {
 		if waited := f.clk.Sub(time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)); waited < 10*time.Minute {
 			t.Fatalf("seguiu sozinho depois de %v, sem a resposta", waited)
 		}
-		if !out.Ran || !out.TimedOut || out.Limit != 20*time.Second || len(f.killed) != 0 {
-			t.Fatalf("abrir assim mesmo = %+v killed=%v", out, f.killed)
+		if !out.Ran || !out.TimedOut || out.Limit != 20*time.Second || out.Pane != 77 {
+			t.Fatalf("abrir assim mesmo = %+v", out)
 		}
 	})
 
@@ -303,8 +301,8 @@ func TestRunInitOutcomes(t *testing.T) {
 		if asked != 1 {
 			t.Fatalf("a pergunta deveria ter aberto: %d", asked)
 		}
-		if !out.Ran || out.TimedOut || out.Err != "" || len(f.killed) != 1 {
-			t.Fatalf("init terminou durante a pergunta = %+v killed=%v", out, f.killed)
+		if !out.Ran || out.TimedOut || out.Err != "" || out.Pane != 77 {
+			t.Fatalf("init terminou durante a pergunta = %+v", out)
 		}
 	})
 
@@ -345,7 +343,7 @@ func TestRunInitOutcomes(t *testing.T) {
 		f := newFakeInitTerm()
 		close(f.skip)
 		out := runInitTerminal(ctx, f, "Debian", "b1", cfg, initHooks{})
-		if !out.Ran || out.Err != "" || out.TimedOut || len(f.killed) != 0 {
+		if !out.Ran || out.Err != "" || out.TimedOut || out.Pane != 77 {
 			t.Fatalf("outcome = %+v", out)
 		}
 	})

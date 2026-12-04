@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-12-03.
+Atualizado: 2026-12-04.
 
 ---
 
@@ -403,7 +403,7 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   came back up less than 3 min ago, the Studio keeps their recipe (instead
   of saving the host without them) and the restore banner asks "O WSL caiu e
   N terminais WSL fecharam. Reabrir…?" **Reabrir** runs the usual restore
-  for just those terminals: starts WSL, asks for the WSL init (`init-wsl2`)
+  for just those terminals: starts WSL, runs the WSL init (`init-wsl2`)
   when folders are missing, recreates them in the same folders and resumes
   the agents' sessions. Closing tabs on purpose does not count (WSL stays
   up). Configurações → Sessões e processos → **Se o WSL cair, reabrir
@@ -480,10 +480,21 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   new recipe.
   Terminals of the default WSL distro (`wsl.default`, no distro in the
   recipe) now use the default distro's name, so the restore also waits for
-  WSL, checks their folders and asks to run the WSL init (`init-wsl2`)
+  WSL, checks their folders and runs the WSL init (`init-wsl2`)
   before opening them; before, they opened in `/` without the disk mounted.
   The banner shows the restore steps (WSL, folders, init, terminals,
-  sessions) and asks about the init as soon as the first folder is missing.
+  sessions). WSL init without a question (2026-12-04): when a folder is
+  missing and the distro's init is turned on in Configurações, the restore no
+  longer asks "Executar o init?" (the question stayed unanswered for 20 min and
+  34 WSL terminals did not open). It opens one WSL terminal of that distro in
+  the home folder (a home WSL terminal of the recipe, when there is one; if
+  not, a new one named after the command, e.g. "init-wsl2"), types the init
+  command there (so the UAC of the `.bat` shows as when you type it), waits
+  for it to finish and only then opens the other WSL terminals. That terminal
+  stays open, whether the init worked or not, and is kept in the recipe like
+  any other. The same happens when an interrupted restore resumes, after
+  **Reabrir** when WSL crashed, and after **Tentar de novo**. With no init
+  configured, the missing-folder terminals stay pending as before.
   When the WSL init passes its time limit, the WSL terminals no longer open
   on their own: the banner asks "O init do WSL (Debian) não terminou em
   5 min." with **Esperar mais** (same limit again), **Abrir os terminais
@@ -496,7 +507,7 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   not answer, its terminals are no longer marked as failed nor dropped from
   `pane-specs.json`: the Windows terminals open, and the banner asks "O WSL
   (Debian) não subiu em 5 min." with **Tentar de novo** (waits again, then the
-  usual folder check and `init-wsl2` question before the WSL terminals open)
+  usual folder check and the `init-wsl2` run before the WSL terminals open)
   and **Desistir** (the WSL terminals stay saved in the pending list, "N
   aguardando o WSL", and `restore-pending-recipe.json` keeps them until they
   open or are discarded, so a Studio restart recreates them).

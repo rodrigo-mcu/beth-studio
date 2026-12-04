@@ -60,7 +60,6 @@ type initTerm interface {
 	Open(ctx context.Context, distro string) (pane int, err error) // terminal WSL visível, na home
 	Send(pane int, data string) error                              // digita no terminal
 	Alive(pane int) bool                                           // o terminal ainda está na lista viva do host
-	Kill(pane int)
 	Run(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error)
 	Now() time.Time
 	Sleep(d time.Duration)
@@ -82,8 +81,8 @@ type initHooks struct {
 
 // runInitTerminal abre o terminal de inicialização, digita o comando e espera:
 // marcador com o código de saída, o usuário fechar o terminal, "continuar
-// assim mesmo" ou o tempo máximo. Código 0 fecha o terminal; erro ou tempo
-// esgotado o deixam aberto para o usuário ver o que houve.
+// assim mesmo" ou o tempo máximo. O terminal NUNCA é fechado: é um terminal
+// WSL normal na home, que o usuário mantém aberto (antes o código 0 o fechava).
 func runInitTerminal(ctx context.Context, t initTerm, distro, bootID string, cfg WSLInitCfg, hooks initHooks) initOutcome {
 	marker := initMarkerPath(bootID)
 	_, _ = t.Run(ctx, wslCmdTimeout, "wsl.exe", "-d", distro, "--exec", "rm", "-f", marker)
@@ -92,7 +91,7 @@ func runInitTerminal(ctx context.Context, t initTerm, distro, bootID string, cfg
 		return initOutcome{Err: fmt.Sprintf("não foi possível abrir o terminal de inicialização: %v", err)}
 	}
 	if err := t.Send(pane, initTypedLine(cfg.Command, marker)); err != nil {
-		return initOutcome{Err: fmt.Sprintf("não foi possível digitar o comando no terminal: %v", err)}
+		return initOutcome{Pane: pane, Err: fmt.Sprintf("não foi possível digitar o comando no terminal: %v", err)}
 	}
 	timeout := time.Duration(cfg.TimeoutSec) * time.Second
 	if timeout <= 0 {
@@ -104,20 +103,19 @@ func runInitTerminal(ctx context.Context, t initTerm, distro, bootID string, cfg
 	asking := false // a pergunta "o init não terminou" está aberta
 	for {
 		if ctx.Err() != nil {
-			return initOutcome{Ran: true, Err: "cancelado", Limit: timeout}
+			return initOutcome{Ran: true, Err: "cancelado", Limit: timeout, Pane: pane}
 		}
 		if code, ok := pollInitMarker(ctx, t.Run, distro, marker); ok {
 			// terminou, mesmo com a pergunta aberta: segue normalmente
 			if code == 0 {
-				t.Kill(pane)
-				return initOutcome{Ran: true, Limit: timeout}
+				return initOutcome{Ran: true, Limit: timeout, Pane: pane}
 			}
-			return initOutcome{Ran: true, ExitCode: code, Err: fmt.Sprintf("o comando saiu com código %d", code), Limit: timeout}
+			return initOutcome{Ran: true, ExitCode: code, Err: fmt.Sprintf("o comando saiu com código %d", code), Limit: timeout, Pane: pane}
 		}
 		select {
 		case <-t.Skip():
 			// com a pergunta aberta é o "Abrir os terminais assim mesmo"
-			return initOutcome{Ran: true, TimedOut: asking, Limit: timeout}
+			return initOutcome{Ran: true, TimedOut: asking, Limit: timeout, Pane: pane}
 		default:
 		}
 		select {
@@ -131,11 +129,11 @@ func runInitTerminal(ctx context.Context, t initTerm, distro, bootID string, cfg
 		if t.Alive(pane) {
 			seenAlive = true
 		} else if seenAlive || t.Now().Sub(start) > initNeverSeenAfter {
-			return initOutcome{Ran: true, ClosedByUser: true, Limit: timeout}
+			return initOutcome{Ran: true, ClosedByUser: true, Limit: timeout, Pane: pane}
 		}
 		if !asking && !t.Now().Before(deadline) {
 			if hooks.OnTimeout == nil {
-				return initOutcome{Ran: true, TimedOut: true, Limit: timeout}
+				return initOutcome{Ran: true, TimedOut: true, Limit: timeout, Pane: pane}
 			}
 			asking = true
 			hooks.OnTimeout(t.Now().Sub(start), pane)
@@ -325,18 +323,6 @@ func restoreAnswerHandler(h *hub, readOnly bool) http.Handler {
 
 // --- o restoreEnv de verdade: pergunta e terminal pela bridge ---
 
-// AskInit: o banner pergunta; a resposta chega por POST /api/restore/answer.
-func (e *hubRestoreEnv) AskInit(ctx context.Context, distro string, missing []string) (bool, error) {
-	ch := e.h.awaitInitAnswer(distro)
-	defer e.h.dropInitAnswer(distro)
-	select {
-	case run := <-ch:
-		return run, nil
-	case <-ctx.Done():
-		return false, ctx.Err()
-	}
-}
-
 // AskWSLDown: a distro não subiu no prazo; a faixa pergunta "Tentar de novo" ou
 // "Desistir" e a resposta chega por POST /api/restore/answer (retry_wsl / giveup_wsl).
 func (e *hubRestoreEnv) AskWSLDown(ctx context.Context, distro string, waited time.Duration) (bool, error) {
@@ -366,8 +352,9 @@ func (e *hubRestoreEnv) TestInit(ctx context.Context, distro string, cfg WSLInit
 	return runInitTerminal(ctx, &hubInitTerm{e: e, skip: make(chan struct{})}, distro, initTestBoot(boot), cfg, initHooks{})
 }
 
-// RunInit roda o init num terminal visível e espera terminar.
-func (e *hubRestoreEnv) RunInit(ctx context.Context, distro string, cfg WSLInitCfg) initOutcome {
+// RunInit roda o init num terminal WSL visível, sem perguntar, e espera terminar.
+// home: o terminal da receita que vira o terminal do init (nil = um novo, na home).
+func (e *hubRestoreEnv) RunInit(ctx context.Context, distro string, cfg WSLInitCfg, home *paneSpec) initOutcome {
 	boot := ""
 	if g := e.h.wslGate; g != nil {
 		boot = g.BootID(ctx, distro)
@@ -377,8 +364,8 @@ func (e *hubRestoreEnv) RunInit(ctx context.Context, distro string, cfg WSLInitC
 	more := e.h.awaitInitMore(distro)
 	defer e.h.dropInitMore(distro)
 	start := time.Now()
-	lifeLog(fmt.Sprintf("init do WSL (%s): iniciado", distro))
-	out := runInitTerminal(ctx, &hubInitTerm{e: e, skip: skip}, distro, boot, cfg, initHooks{
+	lifeLog(fmt.Sprintf("init do WSL (%s): iniciado sem perguntar (%q num terminal WSL que fica aberto)", distro, cfg.Command))
+	out := runInitTerminal(ctx, &hubInitTerm{e: e, skip: skip, home: home}, distro, boot, cfg, initHooks{
 		Tick: func(el time.Duration, pane int) {
 			p := e.lastProgress()
 			p.Stage, p.Distro, p.Pane, p.TimeoutSec = "init", distro, pane, 0
@@ -397,8 +384,8 @@ func (e *hubRestoreEnv) RunInit(ctx context.Context, distro string, cfg WSLInitC
 		},
 		More: more,
 	})
-	lifeLog(fmt.Sprintf("init do WSL (%s): terminou em %d s (código %d, erro %q, aberto sem esperar o init %v, fechado pelo usuário %v)",
-		distro, int(time.Since(start).Seconds()), out.ExitCode, out.Err, out.TimedOut, out.ClosedByUser))
+	lifeLog(fmt.Sprintf("init do WSL (%s): terminou em %d s (código %d, erro %q, aberto sem esperar o init %v, fechado pelo usuário %v, terminal #%d fica aberto)",
+		distro, int(time.Since(start).Seconds()), out.ExitCode, out.Err, out.TimedOut, out.ClosedByUser, out.Pane))
 	return out
 }
 
@@ -406,9 +393,13 @@ func (e *hubRestoreEnv) RunInit(ctx context.Context, distro string, cfg WSLInitC
 type hubInitTerm struct {
 	e    *hubRestoreEnv
 	skip <-chan struct{}
+	home *paneSpec // o terminal da receita que vira o do init (nil = um novo)
 }
 
 func (t *hubInitTerm) Open(ctx context.Context, distro string) (int, error) {
+	if t.home != nil {
+		return t.e.Spawn(ctx, *t.home, t.home.Cwd)
+	}
 	return t.e.Spawn(ctx, paneSpec{Kind: "wsl", ShellID: "wsl.default", Distro: distro}, "")
 }
 
@@ -420,12 +411,6 @@ func (t *hubInitTerm) Send(pane int, data string) error {
 }
 
 func (t *hubInitTerm) Alive(pane int) bool { return settings.liveHas([]int{pane}) }
-
-func (t *hubInitTerm) Kill(pane int) {
-	if t.e.h.bridge != nil {
-		_ = t.e.h.bridge.write(map[string]any{"op": "kill", "pane_id": pane})
-	}
-}
 
 func (t *hubInitTerm) Run(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
 	return execRunner(ctx, timeout, name, args...)

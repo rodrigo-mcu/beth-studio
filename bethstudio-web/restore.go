@@ -5,10 +5,14 @@ package main
 // e o gate do WSL entram por interfaces e são trocados nos testes.
 //
 // Terminal WSL cuja pasta não existe (o WSL ainda não montou o disco): se a
-// distro tem comando de inicialização configurado, pergunta ao usuário se
-// quer rodá-lo, espera terminar e só então abre os terminais dessa distro. O
-// que ainda não tiver pasta NÃO abre: vira pendente (restorePending) e a
-// receita o guarda, em vez de abrir na home e perder a pasta de trabalho.
+// distro tem comando de inicialização configurado e ligado, a restauração NÃO
+// pergunta: abre um terminal WSL da distro (na home), digita o comando nele,
+// espera terminar e só então abre os outros terminais dessa distro. O terminal
+// do init fica aberto, como um terminal qualquer (o processo do Rodrigo:
+// "inicia um wsl2, dentro desse terminal roda o init-wsl2 e mantém o terminal
+// aberto"). O que ainda não tiver pasta NÃO abre: vira pendente
+// (restorePending) e a receita o guarda, em vez de abrir na home e perder a
+// pasta de trabalho.
 
 import (
 	"context"
@@ -26,11 +30,10 @@ type restoreEnv interface {
 	Progress(p restoreProgress)
 	// InitConfig: o init configurado para a distro (nome como no spec).
 	InitConfig(distro string) (WSLInitCfg, bool)
-	// AskInit pergunta ao usuário se roda o init e bloqueia até a resposta (ou
-	// até ctx acabar). run=false é "agora não".
-	AskInit(ctx context.Context, distro string, missing []string) (run bool, err error)
-	// RunInit roda o init num terminal visível e espera terminar.
-	RunInit(ctx context.Context, distro string, cfg WSLInitCfg) initOutcome
+	// RunInit roda o init num terminal WSL visível e espera terminar, sem
+	// perguntar. home: o terminal da receita (WSL na home) que vira o terminal
+	// do init; nil abre um terminal novo. O terminal nunca é fechado.
+	RunInit(ctx context.Context, distro string, cfg WSLInitCfg, home *paneSpec) initOutcome
 	// AskWSLDown: a distro não subiu no prazo; pergunta se tenta de novo e
 	// bloqueia até a resposta (ou até ctx acabar). retry=false é "Desistir".
 	AskWSLDown(ctx context.Context, distro string, waited time.Duration) (retry bool, err error)
@@ -55,6 +58,8 @@ type initOutcome struct {
 	TimedOut bool
 	// Limit: o tempo máximo que valeu (para o resumo dizer "não terminou em 5 min").
 	Limit time.Duration
+	// Pane: o terminal do init (0 = não abriu). Fica aberto em qualquer desfecho.
+	Pane int
 }
 
 // warning: o aviso para o resumo da restauração ("" = nada a avisar). O tempo
@@ -72,10 +77,10 @@ func (o initOutcome) warning(distro string) string {
 type restoreProgress struct {
 	Total   int    `json:"total"`
 	Done    int    `json:"done"`
-	Stage   string `json:"stage"` // start | wsl | wsl_down | dirs | ask_init | init | init_timeout | spawn | done
+	Stage   string `json:"stage"` // start | wsl | wsl_down | dirs | init | init_timeout | spawn | done
 	Distro  string `json:"distro,omitempty"`
 	Message string `json:"message,omitempty"`
-	// Missing: as pastas que faltam (estágio ask_init).
+	// Missing: as pastas que faltam (estágio init).
 	Missing []string `json:"missing,omitempty"`
 	// Pane: o terminal do init (estágios init e init_timeout), para "Ver o terminal do init".
 	Pane int `json:"pane,omitempty"`
@@ -121,6 +126,33 @@ type restoreResult struct {
 	Pending  []restorePending
 	Warnings []string
 	NoInit   []restoreNoInit
+	// InitPanes: terminais abertos para o init que não vieram da receita (ganham o nome de aba do comando).
+	InitPanes []restoreInitPane
+}
+
+type restoreInitPane struct {
+	Pane int
+	Name string
+}
+
+// initPaneName: o nome de aba do terminal do init ("init-wsl2 --normal" -> "init-wsl2").
+func initPaneName(cmd string) string {
+	f := strings.Fields(cmd)
+	if len(f) == 0 {
+		return "init"
+	}
+	n := f[0]
+	if i := strings.LastIndexAny(n, `/\`); i >= 0 && i < len(n)-1 {
+		n = n[i+1:]
+	}
+	return n
+}
+
+// initHomeSpec: o terminal da receita que serve de terminal do init: WSL da
+// distro, na home, sem ferramenta nem sessão de agente para retomar.
+func initHomeSpec(s paneSpec, distro string) bool {
+	return s.Kind == "wsl" && strings.EqualFold(s.Distro, distro) && s.Tool == nil && s.Resume == nil &&
+		(s.Cwd == "" || s.Cwd == "~")
 }
 
 // wslDirSpec: terminal WSL com pasta de trabalho de verdade (a home não depende de montagem).
@@ -196,6 +228,7 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 	}
 
 	report(restoreProgress{Stage: "start"}, false)
+	initUsed := map[int]bool{} // terminais da receita que viraram o terminal do init; sob mu
 
 	// 1. cada distro sobe uma vez (as distros conhecidas, na ordem de aparição).
 	// A que não sobe no prazo NÃO derruba os terminais dela como falhos: a faixa
@@ -279,7 +312,7 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 		return still
 	}
 	missingOf := map[string][]string{}
-	var askNeeded []string
+	var initNeeded []string
 	for _, d := range distros {
 		if ctx.Err() != nil {
 			break
@@ -288,14 +321,14 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 			continue // as pastas dela são conferidas quando (e se) ela subir
 		}
 		cfg, configured := env.InitConfig(d)
-		asks := configured && cfg.Enabled && strings.TrimSpace(cfg.Command) != ""
-		m := checkDirs(d, !asks) // com init configurado a pasta ausente já é o sinal: sem folga
+		runs := configured && cfg.Enabled && strings.TrimSpace(cfg.Command) != ""
+		m := checkDirs(d, !runs) // com init configurado a pasta ausente já é o sinal: sem folga
 		if len(m) == 0 {
 			continue
 		}
 		missingOf[strings.ToLower(d)] = m
-		if asks {
-			askNeeded = append(askNeeded, d)
+		if runs {
+			initNeeded = append(initNeeded, d)
 		}
 	}
 
@@ -306,6 +339,12 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 		for _, s := range list {
 			if ctx.Err() != nil {
 				break
+			}
+			mu.Lock()
+			used := initUsed[s.PaneID]
+			mu.Unlock()
+			if used { // já abriu como o terminal do init
+				continue
 			}
 			if s.Kind == "wsl" && s.Distro != "" {
 				mu.Lock()
@@ -385,16 +424,36 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 			}
 		}
 	}
-	// askAndInit: a pergunta do init e o init de uma distro com pasta faltando.
-	askAndInit := func(d string) {
-		report(restoreProgress{Stage: "ask_init", Distro: d, Missing: missingOf[strings.ToLower(d)]}, false)
-		run, err := env.AskInit(ctx, d, missingOf[strings.ToLower(d)])
-		if err != nil || !run {
-			return
-		}
+	// runInit: o init de uma distro com pasta faltando, SEM perguntar (2026-12-04:
+	// a pergunta ficou mais de 20 min sem resposta e os 34 terminais WSL não
+	// abriram). O terminal do init é um terminal WSL da receita na home, se houver
+	// (assim ele não se multiplica a cada reinício); senão, um terminal novo. Ele
+	// fica aberto em qualquer desfecho.
+	runInit := func(d string) {
 		cfg, _ := env.InitConfig(d)
-		report(restoreProgress{Stage: "init", Distro: d, Message: fmt.Sprintf("Executando o init do WSL (%s)…", d)}, false)
-		out := env.RunInit(ctx, d, cfg)
+		var home *paneSpec
+		for i := range ordered {
+			if initHomeSpec(ordered[i], d) {
+				h := ordered[i]
+				home = &h
+				break
+			}
+		}
+		report(restoreProgress{Stage: "init", Distro: d, Missing: missingOf[strings.ToLower(d)], Message: fmt.Sprintf("Executando o init do WSL (%s)…", d)}, false)
+		out := env.RunInit(ctx, d, cfg, home)
+		if out.Pane > 0 {
+			mu.Lock()
+			if home != nil {
+				initUsed[home.PaneID] = true
+				res.Map[home.PaneID] = out.Pane
+			} else {
+				res.InitPanes = append(res.InitPanes, restoreInitPane{Pane: out.Pane, Name: initPaneName(cfg.Command)})
+			}
+			mu.Unlock()
+			if home != nil {
+				report(restoreProgress{Stage: "spawn"}, true)
+			}
+		}
 		mu.Lock()
 		if w := out.warning(d); w != "" {
 			res.Warnings = append(res.Warnings, w)
@@ -406,19 +465,19 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 		checkDirs(d, true) // o init costuma montar o disco: reconfere com folga
 	}
 
-	if len(askNeeded) == 0 && len(down) == 0 {
+	if len(initNeeded) == 0 && len(down) == 0 {
 		spawnAll(ordered) // caminho comum: tudo em ordem, como sempre
 	} else {
 		blocked := map[string]bool{}
-		for _, d := range askNeeded {
+		for _, d := range initNeeded {
 			blocked[strings.ToLower(d)] = true
 		}
 		for l := range down {
 			blocked[l] = true
 		}
-		asked := map[string]bool{}
-		for _, d := range askNeeded {
-			asked[strings.ToLower(d)] = true
+		runsInit := map[string]bool{}
+		for _, d := range initNeeded {
+			runsInit[strings.ToLower(d)] = true
 		}
 		var early, late []paneSpec
 		for _, s := range ordered {
@@ -428,7 +487,7 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 				early = append(early, s)
 			}
 		}
-		// o que não depende da pergunta abre já, sem esperar a resposta
+		// o que não depende do init nem do WSL abre já, sem esperar
 		var wg sync.WaitGroup
 		wg.Add(1)
 		go func() { defer wg.Done(); spawnAll(early) }()
@@ -447,25 +506,25 @@ func runRestore(ctx context.Context, specs []paneSpec, env restoreEnv, gate wslR
 				if !waitWSL(d) {
 					continue
 				}
-				// subiu: as pastas e, se faltar alguma, a pergunta do init, como sempre
+				// subiu: as pastas e, se faltar alguma, o init, como sempre
 				cfg, configured := env.InitConfig(d)
-				asks := configured && cfg.Enabled && strings.TrimSpace(cfg.Command) != ""
-				m := checkDirs(d, !asks)
-				if len(m) == 0 || !asks {
+				runs := configured && cfg.Enabled && strings.TrimSpace(cfg.Command) != ""
+				m := checkDirs(d, !runs)
+				if len(m) == 0 || !runs {
 					continue
 				}
 				missingOf[l] = m
-				asked[l] = true
+				runsInit[l] = true
 			}
-			if asked[l] {
-				askAndInit(d)
+			if runsInit[l] {
+				runInit(d)
 			}
 		}
 		spawnAll(late)
 		wg.Wait()
 	}
 	if ctx.Err() != nil {
-		// o tempo do job acabou (ninguém respondeu a pergunta, o init demorou demais) ou o
+		// o tempo do job acabou (ninguém respondeu, o init demorou demais) ou o
 		// Studio vai sair: o que não abriu não pode sumir da receita; fica pendente
 		mu.Lock()
 		handled := map[int]bool{}

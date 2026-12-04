@@ -336,6 +336,10 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 		settings.remapPanesFrom(base, res.Map, settings.hostID())
 	}
 	settings.parkPending(res.Pending) // a folha do pendente vai para um grupo fechado, onde o reconcile não a apaga
+	// o terminal novo do init ganha o nome de aba do comando (depois do remapeamento, que refaz os nomes)
+	for _, p := range res.InitPanes {
+		_, _ = settings.setPaneNames([]int{p.Pane}, p.Name)
+	}
 
 	noteRestoreResult(file, res)
 	lifeLog(fmt.Sprintf("restauração terminou: %d recriados, %d falharam, %d aguardando a pasta", len(res.Map), len(res.Failed), len(res.Pending)))
