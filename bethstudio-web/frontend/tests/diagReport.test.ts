@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EventBudget, errorPlace, fetchRoute, loopStall } from "../src/lib/diagReport.ts";
+import { EventBudget, errorPlace, fetchRoute, loopStall, frameStall } from "../src/lib/diagReport.ts";
 
 const at = (ms: number, visible = true, wallSkew = 0) => ({ steady: ms, wall: 1_000_000 + ms + wallSkew, visible });
 
@@ -32,4 +32,13 @@ test("rota do pedido sem query; o próprio log fica de fora", () => {
   assert.equal(fetchRoute("/api/log/event"), "");
   assert.equal(fetchRoute("https://outro.example/x"), "");
   assert.equal(fetchRoute(null), "");
+});
+
+test("quadro de desenho atrasado só conta visível, sem suspensão", () => {
+  assert.equal(frameStall(at(0), at(40)), 0);
+  assert.equal(frameStall(at(0), at(999)), 0);
+  assert.equal(frameStall(at(0), at(8500)), 8500);
+  assert.equal(frameStall(at(0, false), at(8500)), 0);
+  assert.equal(frameStall(at(0), at(8500, false)), 0);
+  assert.equal(frameStall(at(0), at(8500, true, 60_000)), 0);
 });

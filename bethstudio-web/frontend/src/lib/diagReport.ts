@@ -38,6 +38,21 @@ export function loopStall(
   return late >= LOOP_STALL_MS ? Math.round(late) : 0;
 }
 
+/**
+ * Quanto um quadro de desenho (requestAnimationFrame) demorou além do normal (0 = normal). Com o laço de
+ * eventos vivo e o quadro atrasado, o travamento é de desenho (GPU/compositor), não de JavaScript.
+ */
+export function frameStall(
+  req: { steady: number; wall: number; visible: boolean },
+  fired: { steady: number; wall: number; visible: boolean },
+): number {
+  if (!req.visible || !fired.visible) return 0;
+  const steady = fired.steady - req.steady;
+  const wall = fired.wall - req.wall;
+  if (Math.abs(steady - wall) > 2000 || steady > SUSPEND_MS) return 0;
+  return steady >= LOOP_STALL_MS ? Math.round(steady) : 0;
+}
+
 /** Teto por minuto: uma enxurrada de erros não vira uma enxurrada de pedidos. */
 export class EventBudget {
   private recent: number[] = [];
@@ -102,6 +117,7 @@ export function installDiagWatch(pageMode: string): void {
   const sample = () => ({ steady: performance.now(), wall: Date.now(), visible: visible() });
   let prev = sample();
   // escondida no meio do intervalo: aquela volta não conta
+  let frame = 0; // quadro pedido e ainda não desenhado (0 = nenhum)
   document.addEventListener("visibilitychange", () => {
     prev = { ...sample(), visible: false };
   });
@@ -110,6 +126,15 @@ export function installDiagWatch(pageMode: string): void {
     const ms = loopStall(prev, now);
     if (ms) reportDiag({ kind: "laco", start: now.wall - ms, ms });
     prev = now;
+    // um quadro por vez: sem custo de 60 toques por segundo. Atrasado com o laço vivo = parada de desenho
+    if (!frame && now.visible && typeof requestAnimationFrame === "function") {
+      const asked = now;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const late = frameStall(asked, sample());
+        if (late) reportDiag({ kind: "tarefa", start: asked.wall, ms: late, name: "quadro" });
+      });
+    }
   }, TICK_MS);
   try {
     new PerformanceObserver((list) => {
