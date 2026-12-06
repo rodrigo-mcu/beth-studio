@@ -339,3 +339,23 @@ func TestAgentHookSessionEndDoHostAntigoNaoSujaOHostNovo(t *testing.T) {
 		t.Fatalf("a sessão aberta do terminal foi trocada: %+v", r)
 	}
 }
+
+// 2026-12-06: o WSL caiu com o host vivo; os Claudes não gravaram o fim e os
+// registros ficaram abertos. Registro aberto de terminal que já não existe não
+// é sessão viva: a retomada não pode pular por "ja_viva".
+func TestResumeQueueCheckRegistroDeTerminalInexistenteNaoEhViva(t *testing.T) {
+	f := newFakeRQ()
+	q := newResumeQueue(f.deps())
+	o := resumeOffer{PaneID: 3, OldPane: 8, SessionID: rqSID(1), Agent: "claude"}
+	live := map[int]bool{3: true}
+
+	f.recs = []agentRecord{{SessionID: rqSID(1), Pane: 8}} // pane 8 não existe mais
+	if got := q.check(f.host, o, live, 0); got != "" {
+		t.Fatalf("registro de terminal inexistente: %q (esperado vazio)", got)
+	}
+	f.recs = []agentRecord{{SessionID: rqSID(1), Pane: 5}} // a sessão roda de verdade no terminal 5
+	live[5] = true
+	if got := q.check(f.host, o, live, 0); got != rqAlive {
+		t.Fatalf("sessão aberta em terminal vivo: %q (esperado %s)", got, rqAlive)
+	}
+}

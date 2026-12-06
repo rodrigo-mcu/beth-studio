@@ -204,6 +204,11 @@ func (q *resumeQueue) check(host string, o resumeOffer, live map[int]bool, creat
 		if r.Ended != 0 {
 			continue
 		}
+		// registro aberto de um terminal que já não existe (o WSL caiu com o host
+		// vivo e o Claude não chegou a gravar o fim): não é uma sessão viva
+		if r.Pane >= 0 && live != nil && !live[r.Pane] {
+			continue
+		}
 		if r.SessionID == o.SessionID {
 			return rqAlive
 		}
