@@ -1,7 +1,7 @@
 package main
 
 // ponte_tools.go — registrar a ponte em outras ferramentas de agente (Codex,
-// Grok, Cursor) por clique, em Configurações > Ponte de agentes. Desenho:
+// Grok, Cursor, Muse Code, OpenCode) por clique, em Configurações > Ponte de agentes. Desenho:
 // docs/superpowers/specs/2026-12-02-ponte-caixa-de-entrada-design.md, seção
 // "Ferramentas" (o que foi verificado na documentação de cada uma).
 //
@@ -32,6 +32,8 @@ var ponteOtherTools = []ponteToolInfo{
 	{ID: "codex", Label: "Codex CLI", Files: []string{".codex/config.toml", ".codex/hooks.json"}},
 	{ID: "grok", Label: "Grok (Grok Build, comando grok)", Files: []string{".grok/config.toml", ".grok/hooks/beth-ponte.json"}},
 	{ID: "cursor", Label: "Cursor (cursor-agent / agent)", Files: []string{".cursor/mcp.json", ".cursor/hooks.json"}},
+	{ID: "muse", Label: "Muse Code (comando muse)", Files: []string{".config/muse/settings.json"}},
+	{ID: "opencode", Label: "OpenCode (comando opencode)", Files: []string{".config/opencode/opencode.json(c)", ".config/opencode/plugins/beth-ponte.js"}},
 }
 
 func ponteToolKnown(id string) bool {
@@ -396,6 +398,18 @@ func ponteSetupTool(ctx context.Context, tool, target, distro, action string) (b
 		mcpEdit = func(raw []byte) ([]byte, bool, error) { return ponteJSONEdit(raw, action, entry) }
 		hookPath = filepath.Join(home, ".cursor", "hooks.json")
 		hookEdit = func(raw []byte) ([]byte, bool, error) { return ponteCursorHooksEdit(raw, action, hook) }
+	case "muse":
+		mcpPath = ponteMuseConfigPath(target, home)
+		mcpEdit = func(raw []byte) ([]byte, bool, error) { return ponteMuseMCPEdit(raw, action, cmd, args) }
+		hookPath = mcpPath
+		prompt := hook + " --so-se-houver"
+		hookEdit = func(raw []byte) ([]byte, bool, error) { return ponteMuseHooksEdit(raw, action, hook, prompt) }
+	case "opencode":
+		mcpPath = ponteOpenCodeConfigPath(target, home)
+		mcpEdit = func(raw []byte) ([]byte, bool, error) { return ponteOpenCodeMCPEdit(raw, action, cmd, args) }
+		hookPath = ponteOpenCodePluginPath(target, home)
+		body := ponteOpenCodePluginSource(ponteForwardSlash(cmd), target)
+		hookEdit = func(raw []byte) ([]byte, bool, error) { return ponteOpenCodePluginEdit(raw, action, body) }
 	}
 	onMCP, err := ponteEditFile(mcpPath, action, mcpEdit)
 	if err != nil {
@@ -476,6 +490,14 @@ func ponteToolManual(tool, target, exe string) string {
 		m, _, _ := ponteJSONEdit(nil, "add", map[string]any{"command": cmd, "args": args})
 		h, _, _ := ponteCursorHooksEdit(nil, "add", hook)
 		return pre + "~/.cursor/mcp.json:\n" + string(m) + "\n~/.cursor/hooks.json:\n" + string(h)
+	case "muse":
+		m, _, _ := ponteMuseMCPEdit(nil, "add", cmd, args)
+		h, _, _ := ponteMuseHooksEdit(m, "add", hook, hook+" --so-se-houver")
+		return pre + "~/.config/muse/settings.json:\n" + string(h)
+	case "opencode":
+		m, _, _ := ponteOpenCodeMCPEdit(nil, "add", cmd, args)
+		return pre + "~/.config/opencode/opencode.jsonc:\n" + string(m) +
+			"\nO Registrar também grava ~/.config/opencode/plugins/beth-ponte.js (aviso ao abrir a sessão e na próxima mensagem, se houver recado guardado).\n"
 	}
 	return ""
 }

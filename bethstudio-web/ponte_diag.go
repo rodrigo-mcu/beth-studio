@@ -22,7 +22,7 @@ import (
 )
 
 // ponteDiagTools: as ferramentas que a ponte atende (o resto não conta).
-var ponteDiagTools = map[string]bool{"claude": true, "codex": true, "grok": true, "cursor": true}
+var ponteDiagTools = map[string]bool{"claude": true, "codex": true, "grok": true, "cursor": true, "muse": true, "opencode": true}
 
 // ponteTermAgent: um agente rodando num terminal do Studio.
 type ponteTermAgent struct {
@@ -159,6 +159,45 @@ func ponteRegCheckSide(side, home string, native bool, exists func(string) bool)
 			out[t.id] = ponteRegState{"broken", err.Error()}
 		case !on:
 			out[t.id] = ponteRegState{"missing", "a ponte não está registrada no " + t.id + " deste lado (~/" + t.rel + ")"}
+		case side == "wsl" && native && !strings.Contains(string(raw), "/.local/bin/"+ponteLinuxBinName):
+			out[t.id] = ponteRegState{"old", "registro antigo: usa o bethstudio-tool.exe do Windows pelo interop"}
+		default:
+			out[t.id] = ponteRegState{State: "ok"}
+		}
+	}
+	// Muse e OpenCode: o arquivo do MCP (o aviso de sessão não entra no "ok")
+	for _, t := range []struct {
+		id   string
+		path string
+		edit func([]byte) ([]byte, bool, error)
+	}{
+		{"muse", ponteMuseConfigPath(side, home), func(raw []byte) ([]byte, bool, error) {
+			return ponteMuseMCPEdit(raw, "check", "", nil)
+		}},
+		{"opencode", ponteOpenCodeConfigPath(side, home), func(raw []byte) ([]byte, bool, error) {
+			return ponteOpenCodeMCPEdit(raw, "check", "", nil)
+		}},
+	} {
+		rel, rerr := filepath.Rel(home, t.path)
+		if rerr != nil {
+			rel = t.path
+		}
+		rel = filepath.ToSlash(rel)
+		raw, err := os.ReadFile(t.path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				out[t.id] = ponteRegState{"missing", "a ponte não está registrada no " + t.id + " deste lado (~/" + rel + ")"}
+			} else {
+				out[t.id] = ponteRegState{"unknown", err.Error()}
+			}
+			continue
+		}
+		_, on, err := t.edit(raw)
+		switch {
+		case err != nil:
+			out[t.id] = ponteRegState{"broken", err.Error()}
+		case !on:
+			out[t.id] = ponteRegState{"missing", "a ponte não está registrada no " + t.id + " deste lado (~/" + rel + ")"}
 		case side == "wsl" && native && !strings.Contains(string(raw), "/.local/bin/"+ponteLinuxBinName):
 			out[t.id] = ponteRegState{"old", "registro antigo: usa o bethstudio-tool.exe do Windows pelo interop"}
 		default:

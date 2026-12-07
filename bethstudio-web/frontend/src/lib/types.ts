@@ -32,11 +32,11 @@ export interface PaneInfo {
   ssh_host_id?: string;
   /** titulo de agente (Claude Code etc.) */
   agent?: boolean;
-  /** agente que roda no terminal, pelo processo (agent_ident.go): claude | codex | opencode | cursor | grok | gemini */
+  /** agente que roda no terminal, pelo processo (agent_ident.go): claude | codex | opencode | cursor | grok | gemini | muse */
   agent_name?: string;
   /** shell de administrador (admin_shell_windows.go), pelo processo */
   admin?: boolean;
-  /** grok | cursor | claude | codex, quando o pane é uma dessas ferramentas */
+  /** grok | cursor | claude | codex | opencode | muse, quando o pane é uma dessas ferramentas */
   tool?: string;
   kind_source?: "gui" | "web" | "heuristic";
   /** roda dentro do WSL (kind wsl, ou agente/outro com cwd Linux) — panekind.go */

@@ -675,7 +675,7 @@ func (s *server) serveAgentProcs(w http.ResponseWriter, r *http.Request) {
 // --- Linux: saída do ps ----------------------------------------------------
 
 // apLinuxScript: uma linha por processo e a pasta de cada claude.
-const apLinuxScript = `now=$(date +%s); echo NOW $now; ps -eo pid=,ppid=,etimes=,times=,rss=,comm=,args= 2>/dev/null; ps -eo pid=,args= 2>/dev/null | grep -iE 'claude|codex|opencode|cursor-agent|grok|gemini|^ *[0-9]+ -[a-z]*sh( |$)' | while read p rest; do e=$(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^WEZTERM_PANE=//p'); t=$(readlink /proc/$p/fd/0 2>/dev/null); echo "AG $p ${e:--} ${t:--} $(readlink /proc/$p/cwd 2>/dev/null)"; done`
+const apLinuxScript = `now=$(date +%s); echo NOW $now; ps -eo pid=,ppid=,etimes=,times=,rss=,comm=,args= 2>/dev/null; ps -eo pid=,args= 2>/dev/null | grep -iE 'claude|codex|opencode|cursor-agent|grok|gemini|muse|^ *[0-9]+ -[a-z]*sh( |$)' | while read p rest; do e=$(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^WEZTERM_PANE=//p'); t=$(readlink /proc/$p/fd/0 2>/dev/null); echo "AG $p ${e:--} ${t:--} $(readlink /proc/$p/cwd 2>/dev/null)"; done`
 
 // parseLinuxProcs lê a saída de apLinuxScript.
 func parseLinuxProcs(out string) []apNode {

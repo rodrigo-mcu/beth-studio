@@ -26,6 +26,8 @@ func TestPonteRegistrationsHaveNoDollar(t *testing.T) {
 	tool := `C:\Users\Public\BethStudio\bethstudio-tool.exe`
 	check := func(what, s string) {
 		t.Helper()
+		// "$schema" é chave de JSON do OpenCode, não expansão de shell.
+		s = strings.ReplaceAll(s, `"$schema"`, `"schema"`)
 		if strings.ContainsAny(s, "$`") {
 			t.Fatalf("%s tem $ ou crase: %q", what, s)
 		}

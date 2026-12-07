@@ -310,6 +310,9 @@ func ponteLocalDiag(c *ponteClient) []ponteDiagLine {
 	}
 	for _, f := range []struct{ what, rel string }{
 		{"Codex", ".codex/config.toml"}, {"Grok", ".grok/config.toml"}, {"Cursor", ".cursor/mcp.json"},
+		{"Muse", ".config/muse/settings.json"},
+		{"OpenCode", ".config/opencode/opencode.jsonc"}, {"OpenCode", ".config/opencode/opencode.json"},
+		{"plugin do OpenCode", ".config/opencode/plugins/beth-ponte.js"},
 		{"hook do Claude", ".claude/settings.json"},
 	} {
 		if b, err := os.ReadFile(filepath.Join(home, f.rel)); err == nil && strings.Contains(string(b), "ponte") {

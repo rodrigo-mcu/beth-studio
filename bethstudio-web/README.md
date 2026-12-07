@@ -145,15 +145,21 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   `/api/pausa/*` só no PC. Desenho:
   `docs/superpowers/specs/2026-12-02-pausa-combinada-design.md`.
 - **Ponte de agentes: caixa de entrada e outras ferramentas**
-  (`ponte_caixa.go`, `ponte_cli.go`, `ponte_tools.go`). Toda mensagem passa
+  (`ponte_caixa.go`, `ponte_cli.go`, `ponte_tools.go`, `ponte_agents_cfg.go`).
+  Toda mensagem passa
   pela caixa do destino; quem está fora da ponte recebe quando voltar (até 7
   dias; 100 por caixa; 8 MB no total). Tudo fica em
   `%APPDATA%\bethstudio\ponte-caixa.json` (0600, gravação durável com `.bak`);
   o texto sai do arquivo na entrega. O remetente de uma mensagem guardada
   recebe avisos de entregue, lida ou venceu (remetente "Beth Studio", lado
-  `aviso`, não acordam a sessão). Codex, Grok e Cursor usam o mesmo servidor
-  MCP (`ponte-mcp --ferramenta codex|grok|cursor`) e um hook de início
-  (`ponte inicio`, só o nome e a contagem); qualquer agente usa o CLI
+  `aviso`, não acordam a sessão). Codex, Grok, Cursor, Muse Code e OpenCode
+  usam o mesmo servidor MCP
+  (`ponte-mcp --ferramenta codex|grok|cursor|muse|opencode`). Codex, Grok e
+  Cursor avisam no início da sessão (`ponte inicio`, só o nome e a contagem).
+  O Muse faz o mesmo e, no prompt seguinte, só se houver mensagem guardada
+  (`--so-se-houver`, em `~/.config/muse/settings.json`). O OpenCode entrega
+  esse aviso pelo plugin `~/.config/opencode/plugins/beth-ponte.js`. Qualquer
+  agente usa o CLI
   `bethstudio-tool.exe ponte entrar|quem|enviar|ler|esperar` (no WSL também
   `bethstudio-ponte-linux-amd64 ponte ...`). Registro por clique em
   Configurações > Ponte de agentes > Outros agentes, com cópia

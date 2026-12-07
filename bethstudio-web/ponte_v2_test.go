@@ -335,6 +335,7 @@ func TestPonteTermAgentsOnePerPane(t *testing.T) {
 }
 
 func TestPonteRegCheckSide(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "") // Muse e OpenCode não podem ler o ~/.config de verdade
 	home := t.TempDir()
 	write := func(rel, s string) {
 		p := filepath.Join(home, filepath.FromSlash(rel))

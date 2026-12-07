@@ -33,7 +33,14 @@ export function isPonteDiagView(v: unknown): v is PonteDiagView {
   return typeof o.summary === "string" && typeof o.total === "number" && Array.isArray(o.items);
 }
 
-const toolNames: Record<string, string> = { claude: "Claude", codex: "Codex", grok: "Grok", cursor: "Cursor" };
+const toolNames: Record<string, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  grok: "Grok",
+  cursor: "Cursor",
+  muse: "Muse Code",
+  opencode: "OpenCode",
+};
 
 /** "Claude no WSL (Debian)", "Codex no Windows". */
 export function ponteDiagWho(it: Pick<PonteDiagItem, "tool" | "side" | "distro">): string {

@@ -34,7 +34,7 @@ interface PonteAgent {
   name: string;
   side: "windows" | "wsl";
   cwd: string;
-  /** ferramenta: claude, codex, cursor, grok, terminal... */
+  /** ferramenta: claude, codex, cursor, grok, muse, opencode, terminal... */
   tool?: string;
   /** na ponte agora; false = ausente conhecido (recebe na caixa) */
   online?: boolean;
@@ -61,7 +61,7 @@ interface PonteView {
   wsl_linux_path?: string;
   wsl_url?: string;
   wsl_error?: string;
-  /** outras ferramentas (Codex, Grok, Cursor): ponte_tools.go */
+  /** outras ferramentas (Codex, Grok, Cursor, Muse Code, OpenCode): ponte_tools.go */
   tools?: PonteTool[];
   manual?: Record<string, { windows: string; wsl: string }>;
   snippets?: { windows: string; wsl: string };
@@ -434,7 +434,7 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
 
           {view.tools && view.tools.length > 0 && (
             <div className="space-y-2">
-              <SettingsSectionLabel>Outros agentes (Codex, Grok, Cursor)</SettingsSectionLabel>
+              <SettingsSectionLabel>Outros agentes (Codex, Grok, Cursor, Muse Code, OpenCode)</SettingsSectionLabel>
               <SettingsHint className="mb-2">
                 A mesma ponte serve a outras ferramentas: elas ganham as ferramentas <code>ponte_…</code> e, ao abrir uma sessão, um aviso com o nome delas na
                 ponte e quantas mensagens estão guardadas. Quem está fora da ponte recebe quando voltar (até 7 dias). “Registrar” mexe só nos arquivos listados,

@@ -23,6 +23,12 @@ func TestAgentOfNode(t *testing.T) {
 		{apNode{Name: "codex", Cmd: "codex mcp-server"}, ""},
 		{apNode{Name: "codex", Cmd: "codex --full-auto"}, "codex"},
 		{apNode{Name: "opencode", Cmd: "opencode serve --port 4096"}, ""},
+		{apNode{Name: "muse"}, "muse"},
+		{apNode{Name: "muse.exe"}, "muse"},
+		{apNode{Name: "muse-bin-1.4.25-r9361.1"}, "muse"},
+		{apNode{Name: "museum"}, ""},
+		{apNode{Name: "bash", Cmd: "bash -c muse"}, ""},
+		{apNode{Name: "muse", Cmd: "muse serve"}, ""},
 	}
 	for _, c := range cases {
 		if got := agentOfNode(c.n); got != c.want {

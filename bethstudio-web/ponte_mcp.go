@@ -752,8 +752,9 @@ type rpcReq struct {
 var ponteTools = []map[string]any{
 	{
 		"name":        "ponte_agentes",
-		"description": "Lista os agentes da ponte do Beth Studio (Claude Code, Codex, Cursor, Grok...), no Windows e no WSL: os que estão na ponte agora e os que estão fora (recebem quando voltarem), com o nome para usar em ponte_enviar.",
+		"description": "Lista os agentes da ponte do Beth Studio (Claude Code, Codex, Cursor, Grok, Muse, OpenCode...), no Windows e no WSL: os que estão na ponte agora e os que estão fora (recebem quando voltarem), com o nome para usar em ponte_enviar.",
 		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+		"annotations": map[string]any{"readOnlyHint": true},
 	},
 	{
 		"name":        "ponte_enviar",
@@ -774,11 +775,13 @@ var ponteTools = []map[string]any{
 			"type":       "object",
 			"properties": map[string]any{"segundos": map[string]any{"type": "integer", "minimum": 0, "maximum": 600}},
 		},
+		"annotations": map[string]any{"readOnlyHint": true},
 	},
 	{
 		"name":        "ponte_estado",
 		"description": "Mostra o estado das suas últimas mensagens pela ponte (enviada, guardada, entregue, lida, venceu). Use quando precisar saber se o outro agente já recebeu ou leu.",
 		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+		"annotations": map[string]any{"readOnlyHint": true},
 	},
 }
 

@@ -573,3 +573,30 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
   compactações e a palavra dentro de mensagens): 14 de 14 verificações, 0
   processos sobrando. Achado: o PATH do shell do terminal não herda o do
   teste; o roteiro digita o caminho completo do agente falso.
+
+## 2026-12-06 — Ponte: Muse Code e OpenCode
+
+- Pedido do Rodrigo: a ponte funcionar com o Muse Code (Meta) e, no mesmo
+  trabalho, com o OpenCode. A seção "Muse Code e OpenCode" de
+  `docs/superpowers/specs/2026-12-02-ponte-caixa-de-entrada-design.md` registra
+  o que a documentação e o Muse 1.4.25 desta máquina aceitam. Código em
+  `ponte_agents_cfg.go`, `ponte_tools.go`, `ponte_cli.go`, `ponte_mcp.go`,
+  `ponte_diag.go`, `panekind.go` e `agent_ident.go`.
+- Muse: um arquivo, `%USERPROFILE%\.config\muse\settings.json`
+  (`schema_version` 1; no Windows, `XDG_CONFIG_HOME` se estiver definida).
+  MCP opcional, JSON por linha. `SessionStart` roda `ponte inicio`;
+  `UserPromptSubmit` roda o mesmo com `--so-se-houver`. Entrada feita à mão
+  cujo comando é o nosso programa é atualizada; outra entrada `beth-ponte`
+  não é tocada.
+- OpenCode: `~/.config/opencode/opencode.jsonc` (ou `.json` se só ele
+  existir), formato `mcp.servers` (`type: local`, comando em lista, timeout
+  20 s para subir e 600 s para executar, sem `disabled`). Entrada antiga em
+  `mcp.beth-ponte` é atualizada no lugar. O aviso de sessão é o plugin
+  `plugins/beth-ponte.js`, descoberto sozinho: `session.created` guarda o
+  texto e `chat.message` entrega na mensagem seguinte.
+- No Windows uma sessão parada do Muse ou do OpenCode não acorda no meio do
+  turno; a mensagem espera até 7 dias e o próximo prompt avisa. Duas sessões
+  do Muse na mesma pasta compartilham a identidade (não se usa
+  `MUSE_SESSION_ID` como nome). As ferramentas que só leem declaram
+  `readOnlyHint`. O chip do terminal reconhece `muse`, `muse.exe` e
+  `muse-bin-…`; `claude-muse` continua Claude.

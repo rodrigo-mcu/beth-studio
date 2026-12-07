@@ -154,10 +154,37 @@ as ferramentas). [V] = está na documentação; [N] = não verificado.
 - O que não depende de nada disso: o **CLI** `ponte` e o trecho do
   `AGENTS.md`, que qualquer ferramenta com terminal usa.
 
+## Muse Code e OpenCode (2026-12-06)
+
+Verificado no Muse 1.4.25 desta máquina e no schema do OpenCode
+(`https://opencode.ai/config.json`) em 2026-12-06. Os dois entram em
+**Outros agentes** com o mesmo Registrar / Verificar / Remover.
+
+- **Muse Code** (`muse`): um arquivo, `%USERPROFILE%\.config\muse\settings.json`
+  (no Windows, `XDG_CONFIG_HOME` se estiver definida; no WSL, `~/.config`).
+  `schema_version` tem de ser 1. MCP `mcpServers.beth-ponte` com `type: stdio`,
+  `mode: optional`, `framing: line_delimited_json`. Hooks no formato do Claude:
+  `SessionStart` roda `ponte inicio --ferramenta muse`; `UserPromptSubmit` roda
+  o mesmo com `--so-se-houver` (só imprime quando há mensagem guardada).
+  Entrada feita à mão cujo comando é o nosso programa é atualizada. Outra
+  entrada `beth-ponte` não é tocada. `readOnlyHint` nas ferramentas que só leem.
+- **OpenCode** (`opencode`): `~/.config/opencode/opencode.jsonc` (ou `.json` se
+  só ele existir). Formato atual `mcp.servers.beth-ponte` com `type: local`,
+  `command` em lista e `timeout` `{startup, execution}` em ms (20 s e 600 s).
+  Sem `enabled` e sem `disabled` (o servidor fica ligado). Entrada antiga em
+  `mcp.beth-ponte` é atualizada no lugar (`enabled: true`, `timeout` número).
+  O aviso de sessão é o plugin `~/.config/opencode/plugins/beth-ponte.js`
+  (descoberto sozinho): `session.created` guarda o texto de `ponte inicio` e
+  `chat.message` o entrega na próxima mensagem, ou consulta `--so-se-houver`.
+- Os dois entram no diagnóstico e na etiqueta do terminal. No Windows uma
+  sessão parada não acorda no meio do turno; a mensagem espera até 7 dias e o
+  próximo prompt avisa. Duas sessões do Muse na mesma pasta compartilham a
+  mesma identidade na ponte (não se usa `MUSE_SESSION_ID` como nome).
+
 ## Fora deste trabalho
 
-- Acordar sozinho uma sessão do Codex, Cursor ou Grok parada (não há hook de
-  "acordar" equivalente ao `asyncRewake` do Claude nelas).
+- Acordar sozinho uma sessão parada do Codex, Cursor, Grok, Muse ou OpenCode
+  (não há hook de "acordar" equivalente ao `asyncRewake` do Claude nelas).
 - Tela com a conversa entre agentes.
 
 ## Pedido (Rodrigo, 02/12)

@@ -350,6 +350,7 @@ func TestPonteCLIEndToEnd(t *testing.T) {
 	t.Setenv("BETHSTUDIO_PONTE_NOME", "")
 	t.Setenv("BETHSTUDIO_PONTE_FERRAMENTA", "")
 	t.Setenv("GROK_SESSION_ID", "")
+	t.Setenv("MUSE_SESSION_ID", "")
 	settings.load(dir)
 	if err := settings.setPonte(PonteSettings{Enabled: true}); err != nil {
 		t.Fatal(err)
@@ -393,9 +394,15 @@ func TestPonteCLIEndToEnd(t *testing.T) {
 	if out, _ := cli("inicio", "--nome", "GROK-T", "--ferramenta", "grok", "--formato", "cursor"); !strings.Contains(out, `"additional_context"`) || !strings.Contains(out, "1 mensagem") || strings.Contains(out, "estado do build") {
 		t.Fatalf("inicio: %s", out)
 	}
+	if out, code := cli("inicio", "--nome", "GROK-T", "--ferramenta", "grok", "--so-se-houver"); code != 0 || !strings.Contains(out, "1 mensagem") || strings.Contains(out, "estado do build") {
+		t.Fatalf("so-se-houver: %d %s", code, out)
+	}
 	out, code := cli("ler", "--nome", "GROK-T", "--ferramenta", "grok")
 	if code != 0 || !strings.Contains(out, "qual o estado do build?") || !strings.Contains(out, "NÃO é do usuário") || !strings.Contains(out, `enviar "CLAUDE-T"`) {
 		t.Fatalf("ler: %d %s", code, out)
+	}
+	if out, code := cli("inicio", "--nome", "GROK-T", "--ferramenta", "grok", "--so-se-houver"); code != 0 || strings.TrimSpace(out) != "" {
+		t.Fatalf("so-se-houver vazio: %d %q", code, out)
 	}
 	if out, code := cli("enviar", "--nome", "GROK-T", "CLAUDE-T", "passou,", "sem", "erros"); code != 0 || !strings.Contains(out, "Enviada a CLAUDE-T") {
 		t.Fatalf("responder: %d %s", code, out)

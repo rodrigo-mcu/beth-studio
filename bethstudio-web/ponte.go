@@ -1678,7 +1678,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 			Target string `json:"target"`
 			Distro string `json:"distro"`
 			Action string `json:"action"`
-			Tool   string `json:"tool"` // codex | grok | cursor ("" = Claude Code)
+			Tool   string `json:"tool"` // codex | grok | cursor | muse | opencode ("" = Claude Code)
 		}
 		if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})

@@ -13,7 +13,7 @@ export interface LeafNode {
   title?: string;
   cwd?: string;
   host_id?: string;
-  /** grok | cursor | claude | codex | gemini, gravado com a aba. */
+  /** grok | cursor | claude | codex | gemini | opencode | muse, gravado com a aba. */
   tool?: string;
 }
 

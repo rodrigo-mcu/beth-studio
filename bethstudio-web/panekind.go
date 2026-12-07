@@ -33,7 +33,7 @@ type PaneKind struct {
 	Host   string `json:"ssh_host,omitempty"`    // so' ssh: rotulo user@host:port (ou host solto)
 	HostID string `json:"ssh_host_id,omitempty"` // so' ssh salvo: id hex do ssh-hosts.json
 	Agent  bool   `json:"agent"`
-	// grok | cursor | claude | codex, quando o pane é uma dessas ferramentas.
+	// grok | cursor | claude | codex | opencode | muse, quando o pane é uma dessas ferramentas.
 	Tool   string `json:"tool,omitempty"`
 	Source string `json:"kind_source"` // gui | web | heuristic
 	// Shell: o shell do terminal quando Kind virou "ssh" por um ssh digitado nele. É o
@@ -304,9 +304,10 @@ func classifyPane(id int, title, cwd string, gui map[int][]string, spawned map[i
 	return k
 }
 
-// detectTool: Grok, Cursor, Claude ou Codex, pelo comando gravado ou pelo
-// título que a ferramenta põe na janela. Vazio quando não é nenhuma. O nome
-// tem que ser a palavra inteira: "grok" vale, "agrok" não.
+// detectTool: Grok, Cursor, Claude, Codex, OpenCode ou Muse, pelo comando
+// gravado ou pelo título que a ferramenta põe na janela. Vazio quando não é
+// nenhuma. O nome tem que ser a palavra inteira: "grok" vale, "agrok" não.
+// "claude" vem antes de "muse": "claude-muse" continua Claude.
 func detectTool(title string, argv []string) string {
 	blob := strings.ToLower(title)
 	for _, a := range argv {
@@ -324,6 +325,10 @@ func detectTool(title string, argv []string) string {
 		return "codex"
 	case has("claude"):
 		return "claude"
+	case has("opencode"):
+		return "opencode"
+	case has("muse"):
+		return "muse"
 	case has("cursor"):
 		return "cursor"
 	}

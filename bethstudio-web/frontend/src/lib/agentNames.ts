@@ -15,6 +15,7 @@ export const AGENT_LABELS: Record<string, AgentLabel> = {
   cursor: { label: "Cursor", color: "#2563eb" },
   grok: { label: "Grok", color: "#111827" },
   gemini: { label: "Gemini", color: "#7c3aed" },
+  muse: { label: "Muse", color: "#6d28d9" },
 };
 
 export function agentLabel(name: string | undefined): AgentLabel | null {

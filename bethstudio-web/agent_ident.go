@@ -1,7 +1,7 @@
 package main
 
 // agent_ident.go — qual agente roda em cada terminal (Claude, Codex,
-// OpenCode, Cursor, Grok, Gemini), para a grade e a lista mostrarem uma
+// OpenCode, Cursor, Grok, Gemini, Muse), para a grade e a lista mostrarem uma
 // etiqueta e dar para achar um terminal livre.
 //
 // Pelo processo, não pela tela: a tela de um terminal onde o agente já saiu
@@ -55,8 +55,14 @@ func agentOfNode(n apNode) string {
 		return "grok"
 	case "gemini":
 		return "gemini"
+	case "muse", "muse.exe":
+		return "muse"
 	case "node", "bun", "deno", "nodejs":
 	default:
+		// o binário do Muse no Windows é muse-bin-<versão>.exe
+		if strings.HasPrefix(n.Name, "muse-bin") {
+			return "muse"
+		}
 		return ""
 	}
 	// CLI em JavaScript: olha o script na linha de comando
