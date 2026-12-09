@@ -245,7 +245,7 @@ function Card({ c, lines, first, onOpen, onBeside }: { c: GridCard; lines: strin
                   </span>
                 )}
                 {gridBadge(c) === "Em aba" && (
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-bg-hover px-1.5 text-[10px] leading-4 text-text-2" title="Este terminal está numa aba aberta da barra de abas">
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-status-ok/15 px-1.5 text-[10px] leading-4 text-status-ok" title="Este terminal está numa aba aberta da barra de abas">
                     <AppWindow size={10} aria-hidden="true" />
                     Em aba
                   </span>
