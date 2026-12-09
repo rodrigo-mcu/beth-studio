@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PaneInfo } from "../src/lib/types.ts";
 import type { Layout } from "../src/lib/layout.ts";
-import { buildCards, countByFilter, facetKindChips, facetStateCounts, filterCards, previewLines, toggleChip } from "../src/lib/termGrid.ts";
+import { buildCards, countByFilter, facetKindChips, facetStateCounts, filterCards, onScreenPanes, previewLines, toggleChip } from "../src/lib/termGrid.ts";
 
 function pane(id: number, title: string, cwd = ""): PaneInfo {
   return {
@@ -56,7 +56,7 @@ test("um cartao por terminal: em aba, em aba fechada, solto e encerrado", () => 
 
 test("filtros e contagens", () => {
   const cards = buildCards(panes, layout);
-  assert.deepEqual(countByFilter(cards), { all: 5, tab: 2, hidden: 2, gone: 1 });
+  assert.deepEqual(countByFilter(cards), { all: 5, tab: 2, hidden: 2, gone: 1, offscreen: 3 });
   assert.deepEqual(filterCards(cards, "hidden", "").map((c) => c.pane), [3, 4]);
   assert.deepEqual(filterCards(cards, "gone", "").map((c) => c.pane), [9]);
 });
@@ -125,9 +125,9 @@ test("contagens de cada fileira ignoram o próprio filtro e respeitam os outros"
   };
   const cards = buildCards(panes, lay);
   // estado "gone" não reduz o chip Encerrados; tipo "wsl" reduz.
-  assert.deepEqual(facetStateCounts(cards, "all", ""), { all: 4, tab: 1, hidden: 2, gone: 1 });
-  assert.deepEqual(facetStateCounts(cards, "wsl", ""), { all: 1, tab: 1, hidden: 0, gone: 0 });
-  assert.deepEqual(facetStateCounts(cards, "all", "vite"), { all: 1, tab: 0, hidden: 1, gone: 0 });
+  assert.deepEqual(facetStateCounts(cards, "all", ""), { all: 4, tab: 1, hidden: 2, gone: 1, offscreen: 2 });
+  assert.deepEqual(facetStateCounts(cards, "wsl", ""), { all: 1, tab: 1, hidden: 0, gone: 0, offscreen: 0 });
+  assert.deepEqual(facetStateCounts(cards, "all", "vite"), { all: 1, tab: 0, hidden: 1, gone: 0, offscreen: 1 });
   // tipo selecionado não zera os outros tipos; estado "hidden" e a busca entram.
   assert.deepEqual(
     facetKindChips(cards, "hidden", "", undefined, false, ["serial", "wsl"], "wsl").map((c) => [c.id, c.count]),
@@ -183,4 +183,41 @@ test("terminal sozinho na aba leva o nome da aba; em aba dividida vale o título
   assert.deepEqual(cards.map((c) => c.title), ["CLIENTE", "vite", "npm"]);
   // a busca ainda acha pelo título do terminal
   assert.deepEqual(filterCards(cards, "all", "claude").map((c) => c.pane), [1]);
+});
+
+test("na tela: so' os terminais vivos da aba ativa, inclusive todos os da divisao", () => {
+  // aba ativa "b" dividida: #2 e #5 vivos, #9 encerrado; #1 numa aba nao selecionada
+  const lay: Layout = {
+    tabs: [
+      { id: "a", name: "api", root: leaf(1) },
+      { id: "b", name: "web", root: { type: "split", dir: "col", sizes: [1, 1], children: [{ type: "split", dir: "row", sizes: [1, 1], children: [leaf(2), leaf(5)] }, leaf(9, { gone: true })] } },
+    ],
+    active: "b",
+    closed: [{ id: "c", name: "velha", root: leaf(3) }],
+  };
+  assert.deepEqual([...onScreenPanes(lay)].sort(), [2, 5]);
+  // a pagina inicial cobrindo o palco: nada na tela
+  assert.deepEqual([...onScreenPanes(lay, true)], []);
+  // aba ativa que nao existe mais: nada na tela
+  assert.deepEqual([...onScreenPanes({ ...lay, active: "zz" })], []);
+});
+
+test("filtro Fora da tela: vivos que nao estao na aba ativa (abas nao selecionadas, fechadas e soltos)", () => {
+  const ps = [...panes, pane(5, "npm")];
+  const lay: Layout = { ...layout, tabs: [layout.tabs[0], { id: "b", name: "web", root: { type: "split", dir: "row", sizes: [1, 1, 1], children: [leaf(2), leaf(5), leaf(9, { gone: true })] } }], active: "b" };
+  const cards = buildCards(ps, lay);
+  const by = Object.fromEntries(cards.map((c) => [c.pane, c]));
+  assert.equal(by[2].onScreen, true);
+  assert.equal(by[5].onScreen, true);
+  assert.equal(by[1].onScreen, false);
+  assert.equal(by[3].onScreen, false);
+  assert.equal(by[9].onScreen, false);
+  assert.deepEqual(filterCards(cards, "offscreen", "").map((c) => c.pane), [1, 3, 4]);
+  assert.equal(countByFilter(cards).offscreen, 3);
+  // a aba ativa mudou: os selos acompanham
+  const other = buildCards(ps, { ...lay, active: "a" });
+  assert.deepEqual(filterCards(other, "offscreen", "").map((c) => c.pane), [2, 5, 3, 4]);
+  // conjunto explicito (ex.: pagina inicial aberta) prevalece sobre a aba ativa
+  const none = buildCards(ps, lay, new Set());
+  assert.equal(countByFilter(none).offscreen, 5);
 });

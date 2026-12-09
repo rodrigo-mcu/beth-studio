@@ -2238,6 +2238,7 @@ export function App() {
           panes={snap.panes ?? []}
           layout={layout}
           kindOrder={sidebarPrefs.kind_order}
+          stageHidden={startOpen || (!activeTab?.root && noTerminalsInTabs && !startHidden)}
           onClose={() => setTermGrid(false)}
           onOpen={(c) => {
             setTermGrid(false);

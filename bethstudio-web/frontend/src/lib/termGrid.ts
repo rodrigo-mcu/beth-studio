@@ -1,7 +1,7 @@
 // Cartoes do popup "Todos os terminais" (grade com busca): um por terminal,
 // vivo (em aba, em aba fechada ou solto) ou encerrado. Funcoes puras.
 import type { PaneInfo } from "./types.ts";
-import { closedGroupOf, findPane, leaves, tabDisplayName, type Layout } from "./layout.ts";
+import { closedGroupOf, findPane, leaves, tabById, tabDisplayName, type Layout } from "./layout.ts";
 import { AGENT_FILTER, KIND_LABEL, kindGroup, visibleKindOrder, type KindGroup } from "./kinds.ts";
 import { paneLabel, shortCwd } from "./panes.ts";
 import { lastFolder, stripAnsi } from "./search.ts";
@@ -21,15 +21,30 @@ export interface GridCard {
   /** aba que contem o terminal (so' state "tab" e "gone") */
   tabId?: string;
   info?: PaneInfo;
+  /** sendo exibido agora no palco desta janela (aba ativa, todos os paineis da divisao) */
+  onScreen?: boolean;
 }
 
-export type GridFilter = "all" | "tab" | "hidden" | "gone";
+/** "offscreen" = vivo e fora da tela (aba nao selecionada, aba fechada ou solto) */
+export type GridFilter = "all" | "tab" | "hidden" | "gone" | "offscreen";
+
+/**
+ * Terminais na tela agora: os vivos (nao `gone`) da aba ativa, todos os paineis
+ * da divisao. `stageHidden` = algo cobre o palco (ex.: pagina inicial): nenhum.
+ */
+export function onScreenPanes(layout: Layout, stageHidden = false): Set<number> {
+  const s = new Set<number>();
+  if (stageHidden) return s;
+  const t = tabById(layout, layout.active);
+  for (const { leaf } of leaves(t?.root ?? null)) if (!leaf.gone) s.add(leaf.pane);
+  return s;
+}
 
 /** "all" = todos os tipos. "agent" é o chip de agentes (o mesmo da barra lateral). */
 export type GridKind = "all" | KindGroup | typeof AGENT_FILTER;
 
 /** Todos os terminais conhecidos: os vivos do host primeiro (ordem de aba), depois os encerrados. */
-export function buildCards(panes: PaneInfo[], layout: Layout): GridCard[] {
+export function buildCards(panes: PaneInfo[], layout: Layout, onScreen: Set<number> = onScreenPanes(layout)): GridCard[] {
   const titleOf = (p: number) => {
     const i = panes.find((x) => x.pane_id === p);
     return i ? paneLabel(i) : undefined;
@@ -49,6 +64,7 @@ export function buildCards(panes: PaneInfo[], layout: Layout): GridCard[] {
       where,
       tabId,
       info: p,
+      onScreen: onScreen.has(p.pane_id),
     });
   };
   const byId = new Map(panes.map((p) => [p.pane_id, p]));
@@ -83,6 +99,7 @@ export function buildCards(panes: PaneInfo[], layout: Layout): GridCard[] {
         kindLabel: "",
         where: `Encerrado · aba “${name}”`,
         tabId: t.id,
+        onScreen: false,
       });
     }
   });
@@ -95,6 +112,7 @@ export function countByFilter(cards: GridCard[]): Record<GridFilter, number> {
     tab: cards.filter((c) => c.state === "tab").length,
     hidden: cards.filter((c) => c.state === "closed" || c.state === "loose").length,
     gone: cards.filter((c) => c.state === "gone").length,
+    offscreen: cards.filter((c) => inFilter(c, "offscreen")).length,
   };
 }
 
@@ -102,6 +120,7 @@ function inFilter(c: GridCard, f: GridFilter): boolean {
   if (f === "all") return true;
   if (f === "tab") return c.state === "tab";
   if (f === "hidden") return c.state === "closed" || c.state === "loose";
+  if (f === "offscreen") return c.state !== "gone" && !c.onScreen;
   return c.state === "gone";
 }
 

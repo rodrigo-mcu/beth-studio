@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Columns2, FolderOpen, LayoutGrid, Loader2, Search, X } from "lucide-react";
+import { Bot, Columns2, Eye, FolderOpen, LayoutGrid, Loader2, Search, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo } from "@/lib/types";
 import type { Layout } from "@/lib/layout";
-import { buildCards, facetKindChips, facetStateCounts, filterCards, previewLines, toggleChip, type GridCard, type GridFilter, type GridKind } from "@/lib/termGrid";
+import { buildCards, onScreenPanes, facetKindChips, facetStateCounts, filterCards, previewLines, toggleChip, type GridCard, type GridFilter, type GridKind } from "@/lib/termGrid";
 import { AgentBadge, KindIcon } from "./KindIcon";
 import { cn } from "@/lib/utils";
 import { SettingsBtn, SettingsSwitch } from "./settings/SettingsUI";
@@ -14,6 +14,8 @@ interface Props {
   layout: Layout;
   /** ordem dos grupos da barra lateral (Configurações). A grade não grava o filtro dela. */
   kindOrder?: string[] | null;
+  /** algo cobre o palco (página inicial): nenhum terminal está na tela */
+  stageHidden?: boolean;
   onOpen: (c: GridCard) => void;
   onOpenBeside: (c: GridCard) => void;
   onClose: () => void;
@@ -26,12 +28,13 @@ const FILTERS: { id: GridFilter; label: string; hint: string }[] = [
   { id: "tab", label: "Em abas", hint: "Terminais que estão numa aba aberta" },
   { id: "hidden", label: "Sem aba", hint: "Em abas fechadas ou fora de qualquer aba (continuam rodando)" },
   { id: "gone", label: "Encerrados", hint: "Terminais que terminaram e ainda aparecem numa aba" },
+  { id: "offscreen", label: "Fora da tela", hint: "Terminais rodando que não estão na tela agora (outras abas, abas fechadas ou sem aba)" },
 ];
 
 /** Popup com todos os terminais em grade: print da tela, nome, tipo, pasta e aba, com busca. */
 const chipFocus = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
-export function TerminalGrid({ conn, panes, layout, kindOrder, onOpen, onOpenBeside, onClose }: Props) {
+export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOpen, onOpenBeside, onClose }: Props) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<GridFilter>("all");
   const [kind, setKind] = useState<GridKind>("all");
@@ -64,7 +67,7 @@ export function TerminalGrid({ conn, panes, layout, kindOrder, onOpen, onOpenBes
     };
   }, [conn]);
 
-  const cards = useMemo(() => buildCards(panes, layout), [panes, layout]);
+  const cards = useMemo(() => buildCards(panes, layout, onScreenPanes(layout, stageHidden)), [panes, layout, stageHidden]);
   const screens = useMemo(() => {
     const m = new Map(shots);
     for (const c of cards) {
@@ -235,7 +238,15 @@ function Card({ c, lines, first, onOpen, onBeside }: { c: GridCard; lines: strin
             <div className={cn("flex items-center gap-1 text-[13px] text-text-1", gone && "line-through decoration-text-3")}>
               <span className="truncate font-medium">{c.title}</span>
               {(c.info?.agent_name || c.info?.agent) && <AgentBadge name={c.info?.agent_name} />}
-              <span className="ml-auto shrink-0 text-[10px] tabular-nums text-text-3">#{c.pane}</span>
+              <span className="ml-auto flex shrink-0 items-center gap-1">
+                {c.onScreen && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-accent-soft px-1.5 text-[10px] leading-4 text-accent-text" title="Este terminal está na tela agora (aba ativa)">
+                    <Eye size={10} aria-hidden="true" />
+                    Na tela
+                  </span>
+                )}
+                <span className="text-[10px] tabular-nums text-text-3">#{c.pane}</span>
+              </span>
             </div>
             {c.path && (
               <div className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-text-2" title={c.path}>
