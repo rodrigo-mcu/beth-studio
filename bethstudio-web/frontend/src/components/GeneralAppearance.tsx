@@ -308,6 +308,12 @@ export function GeneralAppearance({
             >
               <SettingsSwitch on={notify.limit} onChange={(on) => onNotify({ ...notify, limit: on })} label="Avisar quando parar por limite de uso" />
             </SettingsRow>
+            <SettingsRow
+              label="Caixa de não lidos"
+              hint="Na barra de abas: lista dos agentes que terminaram o turno ou esperam você enquanto o terminal deles não estava na tela, com a prévia da última resposta. Fica não lido até você abrir o terminal."
+            >
+              <SettingsSwitch on={notify.inbox} onChange={(on) => onNotify({ ...notify, inbox: on })} label="Caixa de não lidos" />
+            </SettingsRow>
             <SettingsRow label="Som">
               <SettingsSwitch on={notify.sound} onChange={(on) => onNotify({ ...notify, sound: on })} label="Som" />
             </SettingsRow>

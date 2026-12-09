@@ -305,3 +305,35 @@ func jsonString(v any) (string, error) {
 	b, err := json.Marshal(v)
 	return string(b), err
 }
+
+func TestChatLastReplyForInbox(t *testing.T) {
+	h := newChatHarness(t)
+	if r := h.c.Last(3); r.State != chatStNoSession || r.Text != "" {
+		t.Fatalf("sem sessão: %+v", r)
+	}
+	const sentinel = "SENTINELA-INBOX-FALSA-777"
+	h.session(t, 3, "aaaaaaaa-1111",
+		userStr("u1", "", "faz"),
+		asstBlock("a1", "u1", "m1", "end_turn", txt("primeira resposta")),
+		userStr("u2", "a1", "e agora?"),
+		asstBlock("a2", "u2", "m2", "tool_use", txt("Vou olhar."), toolUse("t1", "Bash", map[string]any{"command": "ls"})),
+		toolResultLine("u3", "a2", "t1", "ok", false),
+		asstBlock("a3", "u3", "m3", "end_turn", txt(sentinel+" pronto")),
+	)
+	r := h.c.Last(3)
+	if r.State != chatStOK || r.Session != "aaaaaaaa-1111" || r.Text != sentinel+" pronto" {
+		t.Fatalf("última resposta: %+v", r)
+	}
+	if h.c.Readers() != 0 {
+		t.Fatalf("a prévia não pode criar leitor: %d", h.c.Readers())
+	}
+	for _, l := range h.logs {
+		if strings.Contains(l, sentinel) {
+			t.Fatalf("conteúdo no log: %q", l)
+		}
+	}
+	long := strings.Repeat("x", chatLastMax+50) + "FIM"
+	if got := chatLastText([]chatItem{{Kind: "assistant", Blocks: []chatBlock{{Kind: "text", Text: long}}}}); len([]rune(got)) != chatLastMax || !strings.HasSuffix(got, "FIM") {
+		t.Fatalf("corte: %d", len(got))
+	}
+}

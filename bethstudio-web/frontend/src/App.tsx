@@ -28,6 +28,7 @@ import { ResumeBanner } from "@/components/ResumeBanner";
 import { AgentProcsBell } from "@/components/AgentProcsBanner";
 import { PonteRegBanner } from "@/components/PonteRegBanner";
 import { CpuHogsBell } from "@/components/CpuHogsBell";
+import { InboxBell } from "@/components/InboxBell";
 import { CpuLimitButton } from "@/components/CpuLimitButton";
 import { RamLimitButton } from "@/components/RamLimitButton";
 import { restoreBanner } from "@/lib/restoreBanner";
@@ -73,6 +74,9 @@ import { parseSpeakRequest, SPEAK_REQUEST } from "@/lib/chatCompose";
 import { ZoomBadge } from "@/components/ZoomBadge";
 import { VoiceSettingsDialog } from "@/components/VoiceSettingsDialog";
 import { useAgentAlerts, useNotifyPrefs, useQuotaStopAlerts } from "@/lib/notify";
+import { useAgentInbox } from "@/lib/useInbox";
+import { inboxList, unreadCount } from "@/lib/inbox";
+import { onScreenPanes } from "@/lib/termGrid";
 import { aloneInHostTab } from "@/lib/hostFit";
 import { paneLabel } from "@/lib/panes";
 import { pausaActive, pausaPanes, type PausaView } from "@/lib/pausa";
@@ -910,6 +914,15 @@ export function App() {
   useEffect(() => {
     if (!noTerminalsInTabs) setStartHidden(false);
   }, [noTerminalsInTabs]);
+  // Caixa de não lidos (opcional; Configurações › Avisos de agente). "Na tela" = aba ativa com
+  // o palco visível, mais os terminais em janela própria.
+  const stageHidden = startOpen || (!activeTab?.root && noTerminalsInTabs && !startHidden);
+  const inboxOnScreen = useMemo(() => {
+    const set = layout ? onScreenPanes(layout, stageHidden) : new Set<number>();
+    for (const p of snap.termWindows) set.add(p);
+    return set;
+  }, [layout, stageHidden, snap.termWindows]);
+  const inbox = useAgentInbox(conn, snap.panes, snap.agents, inboxOnScreen, notifyPrefs.inbox, agentScreenRev);
   const [, restoreTick] = useState(0);
   useEffect(() => {
     setRestoreDismissed(false);
@@ -1810,6 +1823,19 @@ export function App() {
                   <RamLimitButton conn={conn} limit={snap.ramLimit} />
                   <AgentProcsBell conn={conn} items={snap.agentProcs} />
                   <CpuHogsBell conn={conn} items={snap.cpuHogs} />
+                  {notifyPrefs.inbox && act && (
+                    <InboxBell
+                      items={inboxList(inbox.state)}
+                      unread={unreadCount(inbox.state)}
+                      panes={snap.panes ?? []}
+                      onMarkAll={inbox.markAllRead}
+                      onOpen={(pane) => {
+                        inbox.markRead(pane);
+                        act.open(pane);
+                        setFlash((f) => ({ pane, n: (f?.n ?? 0) + 1 }));
+                      }}
+                    />
+                  )}
                 </>
               }
               status={sidebarCollapsed ? connLed : undefined}
@@ -2240,7 +2266,7 @@ export function App() {
           panes={snap.panes ?? []}
           layout={layout}
           kindOrder={sidebarPrefs.kind_order}
-          stageHidden={startOpen || (!activeTab?.root && noTerminalsInTabs && !startHidden)}
+          stageHidden={stageHidden}
           onClose={() => setTermGrid(false)}
           onOpen={(c) => {
             setTermGrid(false);

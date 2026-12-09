@@ -16,6 +16,8 @@ export interface NotifyPrefs {
   ready: boolean;
   /** Avisar quando um agente para porque a cota/limite de uso acabou. */
   limit: boolean;
+  /** Caixa de não lidos dos agentes na barra de abas (lib/inbox.ts). */
+  inbox: boolean;
 }
 
 const KEY = "bethstudio-web.notify";
@@ -24,9 +26,9 @@ export function useNotifyPrefs(): [NotifyPrefs, (p: NotifyPrefs) => void] {
   const [p, setP] = useState<NotifyPrefs>(() => {
     try {
       const v = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-      return { os: !!v.os, sound: !!v.sound, ready: !!v.ready, limit: !!v.limit };
+      return { os: !!v.os, sound: !!v.sound, ready: !!v.ready, limit: !!v.limit, inbox: !!v.inbox };
     } catch {
-      return { os: false, sound: false, ready: false, limit: false };
+      return { os: false, sound: false, ready: false, limit: false, inbox: false };
     }
   });
   const set = (n: NotifyPrefs) => {

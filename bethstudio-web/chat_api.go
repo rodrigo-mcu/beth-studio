@@ -14,6 +14,7 @@ package main
 //	POST /api/chat/poll {pane, session, epoch, since} -> chatPoll (só o que mudou)
 //	POST /api/chat/older {pane}    -> chatPoll (mais um trecho antigo, lista inteira)
 //	POST /api/chat/close {pane}
+//	POST /api/chat/last {pane}     -> chatLast (última resposta, para a caixa de não lidos)
 //
 // A janela pede por número de terminal; nunca manda caminho. Conteúdo nunca vai para log.
 
@@ -430,6 +431,64 @@ func chatSwappedFor(rec agentRecord, recs []agentRecord) bool {
 }
 
 // Older: lê mais um trecho antigo (rolar para cima) e devolve a lista inteira.
+// chatLastMax: quanto da última resposta vai para a janela (o fim dela; a prévia usa 2 linhas).
+const chatLastMax = 2000
+
+type chatLast struct {
+	State   string `json:"state"`
+	Session string `json:"session,omitempty"`
+	Text    string `json:"text,omitempty"`
+}
+
+// Last: o texto da última resposta do assistente na conversa deste terminal, para a prévia
+// da caixa de não lidos (docs/superpowers/specs/2026-12-09-caixa-nao-lidos-design.md).
+// Leitura única da cauda: não cria leitor nem conta para o teto. Conteúdo nunca vai para log.
+func (c *chatCoord) Last(pane int) chatLast {
+	recs := c.deps.records()
+	rec, ok := c.recordFor(pane, recs, c.deps.now())
+	if !ok {
+		return chatLast{State: chatStNoSession}
+	}
+	path, st := chatResolvePath(rec, c.deps.paths)
+	if st != chatStOK {
+		return chatLast{State: st, Session: rec.SessionID}
+	}
+	t := newClaudeTail(path, chatBuildOpts{})
+	if _, _, err := t.refresh(); err != nil {
+		if os.IsNotExist(err) {
+			return chatLast{State: chatStNoFile, Session: rec.SessionID}
+		}
+		c.deps.logf("CHAT ultima pane=%d tipo=leitura", pane)
+		return chatLast{State: chatStError, Session: rec.SessionID}
+	}
+	return chatLast{State: chatStOK, Session: rec.SessionID, Text: chatLastText(t.items)}
+}
+
+// chatLastText: os blocos de texto da última resposta do assistente que tem texto (o fim, até chatLastMax runas).
+func chatLastText(items []chatItem) string {
+	for i := len(items) - 1; i >= 0; i-- {
+		it := items[i]
+		if it.Kind != "assistant" {
+			continue
+		}
+		var parts []string
+		for _, b := range it.Blocks {
+			if b.Kind == "text" && strings.TrimSpace(b.Text) != "" {
+				parts = append(parts, strings.TrimSpace(b.Text))
+			}
+		}
+		if len(parts) == 0 {
+			continue
+		}
+		r := []rune(strings.Join(parts, "\n\n"))
+		if len(r) > chatLastMax {
+			r = r[len(r)-chatLastMax:]
+		}
+		return string(r)
+	}
+	return ""
+}
+
 func (c *chatCoord) Older(pane int) chatPoll {
 	c.mu.Lock()
 	r := c.readers[pane]
@@ -537,6 +596,9 @@ func (s *server) serveChat(w http.ResponseWriter, r *http.Request, remoteKey str
 		return
 	case "/close":
 		c.Close(body.Pane)
+	case "/last":
+		writeJSON(w, http.StatusOK, c.Last(body.Pane))
+		return
 	case "/default":
 		err = c.SetDefault(body.Mode)
 	case "/internal":
