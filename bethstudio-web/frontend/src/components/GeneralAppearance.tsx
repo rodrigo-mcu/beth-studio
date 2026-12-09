@@ -11,6 +11,8 @@ import { isMacTitlebar, isWinAcrylicHost, winCommand } from "@/lib/windowFrame";
 import { applyGlassPatch, glassSlidersVisible, vibrancyClick, vibrancyShownAfterSave } from "@/lib/appearanceTune";
 import type { NotifyPrefs } from "@/lib/notify";
 import { saveLimitMeter, useLimitMeter } from "@/lib/usageLimitsPref";
+import { setResumePrefs, useResumePrefs } from "@/lib/quotaResumeHook";
+import { loadResumePrefs } from "@/lib/quotaResume";
 import { FontPicker, Swatch, ThemePicker } from "./Pickers";
 import {
   SettingsBtn,
@@ -314,6 +316,7 @@ export function GeneralAppearance({
             >
               <SettingsSwitch on={notify.inbox} onChange={(on) => onNotify({ ...notify, inbox: on })} label="Caixa de não lidos" />
             </SettingsRow>
+            <QuotaResumeRows />
             <SettingsRow label="Som">
               <SettingsSwitch on={notify.sound} onChange={(on) => onNotify({ ...notify, sound: on })} label="Som" />
             </SettingsRow>
@@ -568,5 +571,59 @@ function ModeCard(p: {
       <span className="bt-settings-choice__title">{p.title}</span>
       {p.sub && <span className="bt-settings-choice__sub">{p.sub}</span>}
     </button>
+  );
+}
+
+const RESUME_MARGINS = [0, 1, 2, 5, 10, 15, 30];
+
+/** "Continuar quando o limite renova" (desligado por padrão). */
+function QuotaResumeRows() {
+  const p = useResumePrefs();
+  const [draft, setDraft] = useState<string | null>(null);
+  const commitText = () => {
+    if (draft === null) return;
+    setResumePrefs(loadResumePrefs(JSON.stringify({ ...p, text: draft })));
+    setDraft(null);
+  };
+  return (
+    <>
+      <SettingsRow
+        label="Continuar quando o limite renova"
+        hint="Quando um Claude ou Codex parou por limite de uso e a hora de volta é conhecida, o Studio espera a cota renovar e digita a mensagem abaixo naquele terminal. Antes confere a tela: se o agente voltou, pede resposta ou você digitou algo, não envia. Uma vez por parada; mostra “Continua às …” no terminal, com X para cancelar. Não troca de conta."
+      >
+        <SettingsSwitch on={p.on} onChange={(on) => setResumePrefs({ ...p, on })} label="Continuar quando o limite renova" />
+      </SettingsRow>
+      {p.on && (
+        <>
+          <SettingsRow label="Texto enviado" hint="Colado no terminal, seguido de Enter.">
+            <input
+              className="h-7 w-40 rounded border border-border bg-bg-panel px-2 text-[12px] text-text-1"
+              value={draft ?? p.text}
+              maxLength={200}
+              aria-label="Texto enviado ao continuar"
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commitText}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") commitText();
+              }}
+            />
+          </SettingsRow>
+          <SettingsRow label="Margem depois da renovação" hint="Espera um pouco além da hora informada.">
+            <select
+              className="h-7 rounded border border-border bg-bg-panel px-1 text-[12px] text-text-1"
+              value={p.marginMin}
+              aria-label="Margem depois da renovação"
+              onChange={(e) => setResumePrefs({ ...p, marginMin: Number(e.target.value) })}
+            >
+              {RESUME_MARGINS.map((m) => (
+                <option key={m} value={m}>
+                  {m === 0 ? "nenhuma" : `${m} min`}
+                </option>
+              ))}
+            </select>
+          </SettingsRow>
+        </>
+      )}
+    </>
   );
 }

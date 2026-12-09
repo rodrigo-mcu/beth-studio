@@ -3,6 +3,7 @@ import type { AgentState } from "./agents";
 import { agentLooksWorking, reasonLabel } from "./agents";
 import type { PaneInfo } from "./types";
 import { paneLabel } from "./panes";
+import { agentRunning } from "./quotaResume";
 import { detectQuotaStop, quotaStopBody, quotaStopStep, QUOTA_STOP_TITLE, type QuotaObs } from "./quotaStop";
 
 // Avisos opcionais quando um agente passa a aguardar ou fica pronto
@@ -165,7 +166,8 @@ export function useQuotaStopAlerts(
         const key = title + "\u0000" + tail;
         if (lastKey[id] === key) return;
         lastKey[id] = key;
-        obs.current.set(id, { pane: id, stop: detectQuotaStop(tail), working: agentLooksWorking(title, tail) });
+        // ✳ parado no título do Claude não é trabalho (o mesmo critério da fila de mensagens)
+        obs.current.set(id, { pane: id, stop: detectQuotaStop(tail), working: agentRunning(title, tail) });
         const r = quotaStopStep(alerted.current, [...obs.current.values()]);
         alerted.current = r.alerted;
         if (r.alerts.length === 0) return;

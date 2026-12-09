@@ -13,6 +13,7 @@ import type { CpuLimit } from "./cpuLimit";
 import type { RamLimit } from "./ramLimit";
 import { withAgentNames } from "./agentNames";
 import { reportDiag } from "./diagReport";
+import { isUserTyping } from "./quotaResume";
 
 // Conexao WebSocket com o backend Go. Um unico socket por pagina; as telas
 // (screen) vao direto para os assinantes de cada pane, sem passar pelo
@@ -656,9 +657,20 @@ export class Connection {
     return this.raw({ op: "scroll", pane_id: paneId, offset: o });
   }
 
+  /** Última tecla de verdade mandada a cada pane por esta janela (ms). */
+  private typed = new Map<number, number>();
+  lastTypedAt(paneId: number): number {
+    return this.typed.get(paneId) ?? 0;
+  }
+
+  isWatchPaused(): boolean {
+    return this.watchPaused;
+  }
+
   /** Bytes crus para o pane (teclado). A ponte volta a rolagem para o fim. */
   send(paneId: number, data: string) {
     if (!data) return false;
+    if (isUserTyping(data)) this.typed.set(paneId, Date.now());
     this.offsets.set(paneId, 0);
     return this.raw({ op: "send", pane_id: paneId, data });
   }
@@ -666,6 +678,7 @@ export class Connection {
   /** Texto colado (o host aplica bracketed paste se o programa pediu). */
   paste(paneId: number, data: string) {
     if (!data) return false;
+    this.typed.set(paneId, Date.now());
     this.offsets.set(paneId, 0);
     return this.raw({ op: "paste", pane_id: paneId, data });
   }

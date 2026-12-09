@@ -34,6 +34,7 @@ import { isMacTitlebar } from "@/lib/windowFrame";
 import { AGENT_FILTER, KIND_LABEL, countKinds, groupByKind, passesKindFilter, visibleKindOrder } from "@/lib/kinds";
 import type { SearchResult } from "@/lib/search";
 import { AgentDot } from "./AgentDot";
+import { QuotaResumeChip } from "./QuotaResumeChip";
 import { agentChatPhase, reasonLabel, waitingList, type AgentInfo, type AgentState } from "@/lib/agents";
 import type { NotifyPrefs } from "@/lib/notify";
 import { SearchInput, SearchResults, type ResultActions } from "./SearchResults";
@@ -524,6 +525,7 @@ function PaneItem(p: {
               na aba “{p.badge}”
             </div>
           )}
+          <QuotaResumeChip pane={x.pane_id} className="mt-0.5" />
           {phaseLabel && (
             <div
               className={cn(

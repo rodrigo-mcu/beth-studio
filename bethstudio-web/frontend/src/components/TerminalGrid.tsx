@@ -7,6 +7,7 @@ import { buildCards, gridBadge, onScreenPanes, facetKindChips, facetStateCounts,
 import { AgentBadge, KindIcon } from "./KindIcon";
 import { cn } from "@/lib/utils";
 import { SettingsBtn, SettingsSwitch } from "./settings/SettingsUI";
+import { QuotaResumeChip } from "./QuotaResumeChip";
 
 interface Props {
   conn: Connection;
@@ -250,6 +251,7 @@ function Card({ c, lines, first, onOpen, onBeside }: { c: GridCard; lines: strin
                     Em aba
                   </span>
                 )}
+                <QuotaResumeChip pane={c.pane} />
                 <span className="text-[10px] tabular-nums text-text-3">#{c.pane}</span>
               </span>
             </div>

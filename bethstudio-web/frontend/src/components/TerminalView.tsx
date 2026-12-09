@@ -70,6 +70,7 @@ import { sftpApi } from "@/lib/sshApi";
 import { registerTerm } from "@/lib/termFocus";
 import { ZONE_ICON } from "./SplitShellMenu";
 import { MsgQueueStrip } from "./MsgQueueStrip";
+import { QuotaResumeChip } from "./QuotaResumeChip";
 import { ChatView } from "./ChatView";
 import { ChatModeSwitch, useChatSplit } from "./ChatModeSwitch";
 import { MODE_LABEL, type ChatMode } from "@/lib/chat";
@@ -1574,6 +1575,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             )}
           </span>
         )}
+        <QuotaResumeChip pane={paneId} />
         {usage && (
           <PaneUsageBadge
             usage={usage}

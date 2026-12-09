@@ -77,6 +77,7 @@ import { useAgentAlerts, useNotifyPrefs, useQuotaStopAlerts } from "@/lib/notify
 import { useAgentInbox } from "@/lib/useInbox";
 import { inboxList, unreadCount } from "@/lib/inbox";
 import { onScreenPanes } from "@/lib/termGrid";
+import { useQuotaResume } from "@/lib/quotaResumeHook";
 import { aloneInHostTab } from "@/lib/hostFit";
 import { paneLabel } from "@/lib/panes";
 import { pausaActive, pausaPanes, type PausaView } from "@/lib/pausa";
@@ -496,6 +497,8 @@ export function App() {
   );
   // Agente parou por limite de cota (opt-in em Configurações → Avisos de agente).
   useQuotaStopAlerts(conn, agentPaneIds, snap.panes, notifyPrefs, onNotice);
+  // Continuar quando o limite renova (opt-in, mesmo lugar em Configurações).
+  useQuotaResume(conn, agentPaneIds, snap.panes, snap.agents, onNotice);
   const [agentScreenRev, setAgentScreenRev] = useState(0);
   const agentWorkingRef = useRef<Record<number, boolean>>({});
   /** Última cauda de tela por pane — evita regex a cada poll se o texto não mudou. */
