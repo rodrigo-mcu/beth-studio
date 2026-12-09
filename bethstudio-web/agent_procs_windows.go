@@ -205,6 +205,13 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 	h.adminPanes = adminShellPanes(win, winByPID)
 	h.mu.Unlock()
 	h.publishPaneAgents(agents)
+	// hibernar agentes parados (hibernate.go): só com a leitura completa dos dois lados
+	h.feedHibernate(win, werr == nil, func(pid int) string {
+		if p := winByPID[pid]; p != nil {
+			return apCmdline(p)
+		}
+		return ""
+	}, linux, len(running), now)
 	ponteNoteTerminals(win, linux) // diagnóstico da ponte (ponte_diag.go)
 	winPane := func(n apNode) (int, bool) {
 		if p := winByPID[n.PID]; p != nil && apUnix(p.Created) == n.Start {

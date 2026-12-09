@@ -133,6 +133,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveMsgQueue(w, r, remoteKey)
 		return
 	}
+	if r.URL.Path == "/api/hibernate" || strings.HasPrefix(r.URL.Path, "/api/hibernate/") {
+		s.serveHibernate(w, r, remoteKey)
+		return
+	}
 	if r.URL.Path == "/api/automations" || strings.HasPrefix(r.URL.Path, "/api/automations/") {
 		s.serveAutomations(w, r, remoteKey)
 		return
@@ -751,6 +755,11 @@ func (s *server) handle(c *client, req clientRequest, sendErr func(string)) {
 		}
 		if len(*req.Data) > maxDataBytes {
 			sendErr("texto grande demais")
+			return
+		}
+		// hibernate.go: enquanto o agente sai ou volta, o texto cairia no shell
+		if s.hub.hib != nil && *req.Data != "\x03" && s.hub.hib.InputBlocked(*req.PaneID) {
+			sendErr(msgHibBlocked)
 			return
 		}
 		if req.Op == "paste" {

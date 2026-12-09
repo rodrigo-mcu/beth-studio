@@ -155,6 +155,9 @@ func main() {
 		go hub.runPausa(ctx)
 		// Fila de mensagens ao agente (msg_queue.go): opcional, desligada por padrão.
 		hub.msgq = newHubMsgQueue(hub)
+		// Hibernar agentes parados (hibernate.go): opcional, desligado por padrão.
+		hub.hib = newHubHibernate(hub)
+		go hub.runHibernate(ctx)
 		// Automações agendadas (automations.go): opcional, desligadas por padrão.
 		hub.autos = newHubAutomations(hub)
 		go hub.runAutomations(ctx)

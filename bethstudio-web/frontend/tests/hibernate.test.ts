@@ -1,0 +1,72 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { claudeInputText, hibIsFailure, hibReports, hibScreenIdle, hibStripText } from "../src/lib/hibernate.ts";
+import type { PaneInfo } from "../src/lib/types.ts";
+
+const RULE = "─".repeat(60);
+const screen = (input: string, footer = "  ? for shortcuts", above = "● Pronto, terminei.") =>
+  [above, "", RULE, input, RULE, footer].join("\n");
+
+test("hibernar: caixa vazia e rodapé calmo = parado", () => {
+  assert.equal(hibScreenIdle(screen("> ")), true);
+  assert.equal(hibScreenIdle(screen("❯ ")), true);
+  assert.equal(hibScreenIdle(screen("> ", "  ⏵⏵ bypass permissions on (shift+tab to cycle)")), true);
+  // sugestão da caixa vazia
+  assert.equal(hibScreenIdle(screen('> Try "refactor foo.ts"')), true);
+  // caixa antiga com bordas laterais
+  assert.equal(hibScreenIdle(["ok", "╭" + "─".repeat(40) + "╮", "│ >                                      │", "╰" + "─".repeat(40) + "╯", "  ? for shortcuts"].join("\n")), true);
+});
+
+test("hibernar: texto digitado na caixa não hiberna", () => {
+  assert.equal(hibScreenIdle(screen("> me explica isso")), false);
+  assert.equal(claudeInputText(screen("> me explica isso"))?.text, "me explica isso");
+  // continuação na linha de baixo
+  const multi = ["ok", RULE, "> ", "  segunda linha", RULE, "  ? for shortcuts"].join("\n");
+  assert.equal(hibScreenIdle(multi), false);
+});
+
+test("hibernar: tarefa em segundo plano, turno rodando ou pedido = não", () => {
+  assert.equal(hibScreenIdle(screen("> ", "  1 background task · ? for help")), false);
+  assert.equal(hibScreenIdle(screen("> ", "  2 shells running")), false);
+  assert.equal(hibScreenIdle(screen("> ", "  ? for shortcuts", "✻ Thinking… (esc to interrupt)")), false);
+  assert.equal(hibScreenIdle("Do you want to proceed?\n ❯ 1. Yes\n 2. No"), false);
+});
+
+test("hibernar: sem tela, sem caixa ou citação na conversa = dúvida", () => {
+  assert.equal(hibScreenIdle(undefined), false);
+  assert.equal(hibScreenIdle("PS C:\\proj> "), false);
+  // "> citação" sem a borda em cima não é a caixa
+  assert.equal(claudeInputText("texto\n> citação\nmais"), null);
+  // borda de cima sem a de baixo
+  assert.equal(claudeInputText(["ok", RULE, "> "].join("\n")), null);
+});
+
+test("hibernar: relatório só de terminais com Claude", () => {
+  const panes = [
+    { pane_id: 3, title: "✳ Claude", agent_name: "claude" },
+    { pane_id: 4, title: "codex", agent_name: "codex" },
+    { pane_id: 5, title: "pwsh" },
+    { pane_id: 1, title: "⠋ Claude", agent_name: "claude" },
+  ] as PaneInfo[];
+  const screens: Record<number, string> = { 3: screen("> "), 1: screen("> ") };
+  const r = hibReports(panes, (p) => screens[p]);
+  assert.deepEqual(r, [
+    { pane: 1, phase: "running", idle: false },
+    { pane: 3, phase: "ready", idle: true },
+  ]);
+  // pedido de permissão na tela: a caixa some
+  assert.equal(hibReports(panes, (p) => (p === 3 ? "Do you want to proceed?\n ❯ 1. Yes" : screens[p]))[1].idle, false);
+  // sem a tela à vista: "ready" do Claude, mas sem confirmação
+  assert.equal(hibReports(panes, () => undefined)[1].idle, false);
+});
+
+test("hibernar: textos da faixa", () => {
+  const now = 1_000_000_000;
+  assert.equal(hibStripText(undefined), null);
+  assert.equal(hibStripText({ state: "hibernado", since: now - 10_000 }, now), "Hibernado — volta ao abrir");
+  assert.equal(hibStripText({ state: "hibernado", since: now - 42 * 60000 }, now), "Hibernado há 42 min — volta ao abrir");
+  assert.match(hibStripText({ state: "voltando", since: now }, now) ?? "", /Voltando/);
+  assert.match(hibStripText({ state: "nao_voltou", since: now, note: "x" }, now) ?? "", /não voltou: x/);
+  assert.equal(hibIsFailure({ state: "nao_hibernou", since: now }), true);
+  assert.equal(hibIsFailure({ state: "hibernado", since: now }), false);
+});

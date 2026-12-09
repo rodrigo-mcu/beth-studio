@@ -32,6 +32,8 @@ type hub struct {
 	pausa *pausaCoord
 	// fila de mensagens ao agente (msg_queue.go); nil sem supervisor
 	msgq *mqCoord
+	// hibernar agentes parados (hibernate.go); nil sem supervisor
+	hib *hibCoord
 	// automações agendadas (automations.go); nil sem supervisor
 	autos *autoCoord
 	// chat nativo do agente (chat_api.go): leitores sob demanda, nenhum com tudo em "Só terminal"

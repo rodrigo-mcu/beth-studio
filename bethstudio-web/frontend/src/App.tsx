@@ -83,6 +83,7 @@ import { paneLabel } from "@/lib/panes";
 import { pausaActive, pausaPanes, type PausaView } from "@/lib/pausa";
 import { PausaDialog } from "@/components/PausaDialog";
 import { queuePhase, queueReports, type QueueView } from "@/lib/msgQueue";
+import { HIB_EMPTY, hibReports, type HibView } from "@/lib/hibernate";
 import { effectiveMode, EMPTY_CHAT_STATE, toggleMode, type ChatMode, type ChatState } from "@/lib/chat";
 import { displayName, paneIdentity } from "@/lib/paneIdentity";
 import { AGENT_COMMAND, agentFolder, screenLooksWorking, spawnCwd } from "@/lib/agents";
@@ -1189,6 +1190,35 @@ export function App() {
       window.clearInterval(t);
     };
   }, [conn, readOnly]);
+  // Hibernar agentes parados (hibernate.go): a mesma fase, com a tela confirmando o prompt
+  // vazio, a cada 1,5 s. Desligado por padrão: o Studio só decide com a opção ligada.
+  const [hib, setHib] = useState<HibView>(HIB_EMPTY);
+  const hibOnRef = useRef(false);
+  hibOnRef.current = !!hib.settings.on || Object.keys(hib.panes).length > 0;
+  useEffect(() => {
+    if (isRemote() || readOnly) return;
+    let stop = false;
+    const tick = () => {
+      const s = mqSnapRef.current;
+      // desligada: só pergunta o estado (lista vazia), sem ler as telas
+      const panes = hibOnRef.current ? hibReports(s.panes ?? [], (pane) => conn.lastScreenText(pane)) : [];
+      conn
+        .api<HibView>("/api/hibernate/report", { panes })
+        .then((v) => !stop && setHib((old) => (JSON.stringify(old) === JSON.stringify(v) ? old : v)))
+        .catch(() => undefined);
+    };
+    tick();
+    const t = window.setInterval(tick, 1500);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, [conn, readOnly]);
+  const hibAct = (path: string, body: Record<string, unknown>) =>
+    conn
+      .api<HibView>(`/api/hibernate/${path}`, body)
+      .then((v) => setHib(v))
+      .catch((e: Error) => setNotice(e.message));
   const sidebarCollapsed = sidebarPrefs.collapsed;
   // Estilo da interface (Configurações > Aparência): sem escolha, Original no Windows e Mac no Mac.
   const sideCard = sidebarPrefs.look === "card";
@@ -1940,6 +1970,17 @@ export function App() {
                           : undefined
                       }
                       msgQueue={mq.enabled && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent) ? { view: mq.views[String(pane)], onView: setMq } : undefined}
+                      hibernate={
+                        hib.settings.on || hib.panes[String(pane)]
+                          ? {
+                              view: hib.panes[String(pane)],
+                              never: hib.never.includes(pane),
+                              onNever: (v: boolean) => void hibAct("never", { pane, never: v }),
+                              onDismiss: () => void hibAct("dismiss", { pane }),
+                              onWake: () => void hibAct("wake", { pane }),
+                            }
+                          : undefined
+                      }
                       aloneInHost={aloneInHostTab(snap.panes, pane)}
                       onDismissAgent={() => conn.dismissAgent(pane)}
                       onNewSplit={readOnly ? undefined : (zone, x, y) => {

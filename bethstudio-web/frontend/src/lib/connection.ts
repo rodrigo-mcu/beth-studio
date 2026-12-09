@@ -539,7 +539,10 @@ export class Connection {
       onText(s.text);
       stop();
     });
-    this.setWatched([...this.watched, paneId], this.watchedBg.filter((id) => id !== paneId));
+    // em segundo plano: espiar a tela não é mostrar o terminal (a hibernação de agentes
+    // acorda o agente de um terminal mostrado; hibernate.go)
+    const shown = this.watched.includes(paneId) && !this.watchedBg.includes(paneId);
+    this.setWatched([...this.watched, paneId], shown ? this.watchedBg : [...this.watchedBg, paneId]);
     return () => {
       stop();
     };

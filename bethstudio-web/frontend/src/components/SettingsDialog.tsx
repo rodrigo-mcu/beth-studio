@@ -56,6 +56,7 @@ import { DiffCommentsSection } from "./DiffCommentsSection";
 import { ChatSection } from "./ChatSection";
 import { PausaSection } from "./PausaSection";
 import { CpuHogsSection } from "./CpuHogsSection";
+import { HibernateSection } from "./HibernateSection";
 import { isRemote } from "@/lib/remote";
 import { isMacOS } from "@/lib/windowFrame";
 import {
@@ -327,6 +328,7 @@ export function SettingsDialog(p: Props) {
                   <DiffCommentsSection onMessage={p.onMessage} />
                   {!isRemote() && <ChatSection conn={p.conn} onMessage={p.onMessage} />}
                   <CpuHogsSection conn={p.conn} onMessage={p.onMessage} />
+                  <HibernateSection conn={p.conn} onMessage={p.onMessage} />
                   {p.onPausa && <PausaSection onOpen={p.onPausa} />}
                 </SettingsPage>
               ))}

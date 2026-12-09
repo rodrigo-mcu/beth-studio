@@ -20,6 +20,7 @@ import {
   Maximize2,
   MessagesSquare,
   Mic,
+  Moon,
   Monitor,
   Palette,
   PanelTopOpen,
@@ -71,6 +72,7 @@ import { registerTerm } from "@/lib/termFocus";
 import { ZONE_ICON } from "./SplitShellMenu";
 import { MsgQueueStrip } from "./MsgQueueStrip";
 import { QuotaResumeChip } from "./QuotaResumeChip";
+import { HibernateStrip, type HibernateProps } from "./HibernateStrip";
 import { ChatView } from "./ChatView";
 import { ChatModeSwitch, useChatSplit } from "./ChatModeSwitch";
 import { MODE_LABEL, type ChatMode } from "@/lib/chat";
@@ -136,6 +138,8 @@ interface Props {
   msgQueue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void };
   /** chat nativo do agente (chat_api.go): ausente = terminal sem conversa gravada (ou remoto) */
   chat?: { mode: ChatMode; onMode: (m: ChatMode) => void; waiting: boolean };
+  /** hibernar agentes parados (hibernate.go): ausente = opção desligada */
+  hibernate?: HibernateProps;
 }
 
 // Fora do TerminalView de propósito: um componente declarado lá dentro ganha
@@ -349,6 +353,7 @@ export function TerminalView({
   onAgentFolder,
   msgQueue,
   chat,
+  hibernate,
 }: Props) {
   const [flashing, setFlashing] = useState(false);
   useEffect(() => {
@@ -1973,6 +1978,8 @@ Arraste para outra aba ou para a borda de outro terminal`
       )}
       </div>
 
+      {hibernate && !readOnly && <HibernateStrip hib={hibernate} />}
+
       {msgQueue && !readOnly && (
         <MsgQueueStrip
           conn={conn}
@@ -2126,6 +2133,18 @@ Arraste para outra aba ou para a borda de outro terminal`
                   onClick={() => {
                     setMenu(null);
                     setRestartOpen(true);
+                  }}
+                />
+              )}
+              {hibernate && (
+                <MenuItem
+                  icon={<Moon size={14} />}
+                  symbol="moon"
+                  label={hibernate.never ? "Permitir hibernar este terminal" : "Nunca hibernar este terminal"}
+                  title="Hibernar agentes parados (Configurações > Sessões e processos): este terminal fica de fora"
+                  onClick={() => {
+                    setMenu(null);
+                    hibernate.onNever(!hibernate.never);
                   }}
                 />
               )}

@@ -1,0 +1,125 @@
+// "Hibernar agentes parados" (hibernate.go): tipos e funções puras da janela,
+// testadas em tests/hibernate.test.ts. Opcional, desligado por padrão.
+
+import { screenLooksWorking } from "./agents.ts";
+import { queuePhase, screenLooksLikePrompt } from "./msgQueue.ts";
+import type { PaneInfo } from "./types.ts";
+
+export interface HibernateSettings {
+  on?: boolean;
+  minutes?: number;
+  no_claude?: boolean;
+}
+
+export type HibState = "saindo" | "hibernado" | "voltando" | "nao_hibernou" | "nao_voltou";
+
+export interface HibPaneView {
+  state: HibState;
+  /** unix ms da última mudança */
+  since: number;
+  note?: string;
+}
+
+export interface HibView {
+  settings: HibernateSettings;
+  panes: Record<string, HibPaneView>;
+  never: number[];
+  count: number;
+}
+
+export interface HibReport {
+  pane: number;
+  phase: string;
+  /** a tela confirma: prompt vazio, sem pedido e sem tarefa em segundo plano */
+  idle: boolean;
+}
+
+export const HIB_EMPTY: HibView = { settings: {}, panes: {}, never: [], count: 0 };
+
+// Linha da caixa de entrada do Claude Code: "> texto" (ou "❯"), às vezes dentro de "│ … │".
+const PROMPT_LINE = /^\s*[│|]?\s*[>❯]\s?(.*?)\s*[│|]?\s*$/u;
+// Borda da caixa (───, ╭───╮, ╰───╯).
+const BORDER_LINE = /^\s*[╭╰┌└]?[─━═]{6,}[╮╯┐┘]?\s*$/u;
+// A sugestão que o Claude mostra na caixa vazia.
+const PLACEHOLDER = /^Try "[^"]*"\s*$/u;
+// Rodapé falando de algo em andamento: tarefa/shell/agente em segundo plano, turno rodando.
+const BUSY_FOOTER =
+  /(?:background|\b\d+\s+(?:bash\s+)?(?:shells?|tasks?|agents?|subagents?)\b|esc to interrupt|\brunning\b|in progress|\bqueued\b)/i;
+
+/**
+ * O texto digitado na caixa de entrada do Claude (null = não achou a caixa: dúvida).
+ * Só vale a linha "> …" logo abaixo de uma borda, perto do fim da tela; texto citado na
+ * conversa ("> algo") não tem a borda em cima.
+ */
+export function claudeInputText(screen: string | undefined): { text: string; footer: string } | null {
+  if (!screen) return null;
+  const lines = screen.replace(/\s+$/u, "").split(/\r?\n/u);
+  const from = Math.max(0, lines.length - 24);
+  for (let i = lines.length - 1; i > from; i--) {
+    const m = PROMPT_LINE.exec(lines[i]);
+    if (!m || !BORDER_LINE.test(lines[i - 1])) continue;
+    // linhas seguintes até a borda de baixo: continuação do texto digitado
+    let text = m[1].trim();
+    let j = i + 1;
+    for (; j < lines.length && !BORDER_LINE.test(lines[j]); j++) {
+      const cont = lines[j].replace(/^\s*[│|]?/u, "").replace(/[│|]?\s*$/u, "").trim();
+      if (cont) text += "\n" + cont;
+    }
+    if (j >= lines.length) return null; // sem a borda de baixo: não é a caixa
+    return { text, footer: lines.slice(j + 1).join("\n") };
+  }
+  return null;
+}
+
+/** A tela confirma que o Claude está parado, sem nada digitado nem nada em andamento. */
+export function hibScreenIdle(screen: string | undefined): boolean {
+  if (!screen) return false;
+  if (screenLooksLikePrompt(screen) || screenLooksWorking(screen)) return false;
+  const box = claudeInputText(screen);
+  if (!box) return false;
+  if (box.text !== "" && !PLACEHOLDER.test(box.text)) return false;
+  return !BUSY_FOOTER.test(box.footer);
+}
+
+/**
+ * Os terminais com Claude e a fase de cada um, para /api/hibernate/report. O aviso
+ * "aguardando você" não entra aqui: o sino de fim de turno também o liga. O pedido de
+ * permissão aparece na tela (a caixa de entrada some) e o Studio confere o texto do aviso.
+ */
+export function hibReports(panes: PaneInfo[], screen: (pane: number) => string | undefined): HibReport[] {
+  const out: HibReport[] = [];
+  for (const p of panes) {
+    const name = (p.agent_name ?? "").toLowerCase();
+    if (name !== "claude") continue;
+    const s = screen(p.pane_id);
+    const phase = queuePhase({ agentName: name, title: p.title, screen: s });
+    out.push({ pane: p.pane_id, phase, idle: phase === "ready" && hibScreenIdle(s) });
+  }
+  return out.sort((a, b) => a.pane - b.pane);
+}
+
+const minutesAgo = (since: number, now: number) => Math.max(0, Math.round((now - since) / 60000));
+
+/** O texto da faixa do terminal (null = nada a mostrar). */
+export function hibStripText(v: HibPaneView | undefined, now = Date.now()): string | null {
+  if (!v) return null;
+  switch (v.state) {
+    case "saindo":
+      return "Hibernando: o Claude está saindo…";
+    case "hibernado": {
+      const m = minutesAgo(v.since, now);
+      return m < 1 ? "Hibernado — volta ao abrir" : `Hibernado há ${m} min — volta ao abrir`;
+    }
+    case "voltando":
+      return "Voltando o Claude… espere ele ficar pronto para digitar.";
+    case "nao_hibernou":
+      return `Não hibernou: ${v.note || "o Claude não saiu"}.`;
+    case "nao_voltou":
+      return `O Claude não voltou: ${v.note || "a retomada falhou"}`;
+  }
+  return null;
+}
+
+export function hibIsFailure(v: HibPaneView | undefined): boolean {
+  return v?.state === "nao_hibernou" || v?.state === "nao_voltou";
+}
