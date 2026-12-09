@@ -25,8 +25,17 @@ export interface GridCard {
   onScreen?: boolean;
 }
 
-/** "offscreen" = vivo e fora da tela (aba nao selecionada, aba fechada ou solto) */
-export type GridFilter = "all" | "tab" | "hidden" | "gone" | "offscreen";
+export type GridFilter = "all" | "tab" | "hidden" | "gone";
+
+/**
+ * Selo do cartao: todo terminal vivo numa aba aberta da barra (qualquer aba,
+ * todos os paineis da divisao) leva "Em aba"; o da aba ativa, com o palco
+ * visivel, leva "Na tela". Aba fechada, solto e encerrado: sem selo.
+ */
+export function gridBadge(c: GridCard): "Na tela" | "Em aba" | undefined {
+  if (c.state !== "tab") return undefined;
+  return c.onScreen ? "Na tela" : "Em aba";
+}
 
 /**
  * Terminais na tela agora: os vivos (nao `gone`) da aba ativa, todos os paineis
@@ -112,7 +121,6 @@ export function countByFilter(cards: GridCard[]): Record<GridFilter, number> {
     tab: cards.filter((c) => c.state === "tab").length,
     hidden: cards.filter((c) => c.state === "closed" || c.state === "loose").length,
     gone: cards.filter((c) => c.state === "gone").length,
-    offscreen: cards.filter((c) => inFilter(c, "offscreen")).length,
   };
 }
 
@@ -120,7 +128,6 @@ function inFilter(c: GridCard, f: GridFilter): boolean {
   if (f === "all") return true;
   if (f === "tab") return c.state === "tab";
   if (f === "hidden") return c.state === "closed" || c.state === "loose";
-  if (f === "offscreen") return c.state !== "gone" && !c.onScreen;
   return c.state === "gone";
 }
 

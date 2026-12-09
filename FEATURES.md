@@ -1238,12 +1238,13 @@ ends the shell together with everything it started (patch 0203).
   Clicking the selected filter returns to Todos. **Limpar filtros** clears
   state, type and search. The grid's type choice does not change the sidebar
   filter. Click opens the terminal; Enter opens the first match.
-  **Atualizado 2026-12-09:** cards of terminals on screen right now (the live
-  panes of the active tab, every pane of its split) carry a small **Na tela**
-  badge with an eye, and a new **Fora da tela** state filter (with its count)
-  shows the running terminals that are not on screen: other tabs, closed tabs
-  and loose ones. Badges and counts follow the active tab live; while the
-  start page covers the stage nothing counts as on screen.
+  **Atualizado 2026-12-09:** every live terminal in any tab open in the tab
+  bar (every pane of each split) carries a small badge: **Em aba** (window
+  icon), or **Na tela** (eye, accent color) for the panes of the active tab
+  while the stage is visible. Closed tabs, loose and ended terminals have no
+  badge. Badges follow the active tab live. The running terminals outside
+  every open tab are the **Sem aba** filter (there is no separate "Fora da
+  tela" filter).
 - 🟢 **Phone web app: grid view** (button in the list header, remembered on the
   phone). Same cards as the Studio popup: screen print, name, folder, type and
   tab (or "Aba fechada"), with the same search as the desktop popup (name,

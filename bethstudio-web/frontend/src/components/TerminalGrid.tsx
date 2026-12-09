@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Columns2, Eye, FolderOpen, LayoutGrid, Loader2, Search, X } from "lucide-react";
+import { AppWindow, Bot, Columns2, Eye, FolderOpen, LayoutGrid, Loader2, Search, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo } from "@/lib/types";
 import type { Layout } from "@/lib/layout";
-import { buildCards, onScreenPanes, facetKindChips, facetStateCounts, filterCards, previewLines, toggleChip, type GridCard, type GridFilter, type GridKind } from "@/lib/termGrid";
+import { buildCards, gridBadge, onScreenPanes, facetKindChips, facetStateCounts, filterCards, previewLines, toggleChip, type GridCard, type GridFilter, type GridKind } from "@/lib/termGrid";
 import { AgentBadge, KindIcon } from "./KindIcon";
 import { cn } from "@/lib/utils";
 import { SettingsBtn, SettingsSwitch } from "./settings/SettingsUI";
@@ -28,7 +28,6 @@ const FILTERS: { id: GridFilter; label: string; hint: string }[] = [
   { id: "tab", label: "Em abas", hint: "Terminais que estão numa aba aberta" },
   { id: "hidden", label: "Sem aba", hint: "Em abas fechadas ou fora de qualquer aba (continuam rodando)" },
   { id: "gone", label: "Encerrados", hint: "Terminais que terminaram e ainda aparecem numa aba" },
-  { id: "offscreen", label: "Fora da tela", hint: "Terminais rodando que não estão na tela agora (outras abas, abas fechadas ou sem aba)" },
 ];
 
 /** Popup com todos os terminais em grade: print da tela, nome, tipo, pasta e aba, com busca. */
@@ -239,10 +238,16 @@ function Card({ c, lines, first, onOpen, onBeside }: { c: GridCard; lines: strin
               <span className="truncate font-medium">{c.title}</span>
               {(c.info?.agent_name || c.info?.agent) && <AgentBadge name={c.info?.agent_name} />}
               <span className="ml-auto flex shrink-0 items-center gap-1">
-                {c.onScreen && (
+                {gridBadge(c) === "Na tela" && (
                   <span className="inline-flex items-center gap-0.5 rounded-full bg-accent-soft px-1.5 text-[10px] leading-4 text-accent-text" title="Este terminal está na tela agora (aba ativa)">
                     <Eye size={10} aria-hidden="true" />
                     Na tela
+                  </span>
+                )}
+                {gridBadge(c) === "Em aba" && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-bg-hover px-1.5 text-[10px] leading-4 text-text-2" title="Este terminal está numa aba aberta da barra de abas">
+                    <AppWindow size={10} aria-hidden="true" />
+                    Em aba
                   </span>
                 )}
                 <span className="text-[10px] tabular-nums text-text-3">#{c.pane}</span>
