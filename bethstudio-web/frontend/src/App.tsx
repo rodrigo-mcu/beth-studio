@@ -72,7 +72,7 @@ import { SpeakDialog } from "@/components/SpeakDialog";
 import { parseSpeakRequest, SPEAK_REQUEST } from "@/lib/chatCompose";
 import { ZoomBadge } from "@/components/ZoomBadge";
 import { VoiceSettingsDialog } from "@/components/VoiceSettingsDialog";
-import { useAgentAlerts, useNotifyPrefs } from "@/lib/notify";
+import { useAgentAlerts, useNotifyPrefs, useQuotaStopAlerts } from "@/lib/notify";
 import { aloneInHostTab } from "@/lib/hostFit";
 import { paneLabel } from "@/lib/panes";
 import { pausaActive, pausaPanes, type PausaView } from "@/lib/pausa";
@@ -490,6 +490,8 @@ export function App() {
         .sort((a, b) => a - b),
     [snap.panes],
   );
+  // Agente parou por limite de cota (opt-in em Configurações → Avisos de agente).
+  useQuotaStopAlerts(conn, agentPaneIds, snap.panes, notifyPrefs, onNotice);
   const [agentScreenRev, setAgentScreenRev] = useState(0);
   const agentWorkingRef = useRef<Record<number, boolean>>({});
   /** Última cauda de tela por pane — evita regex a cada poll se o texto não mudou. */

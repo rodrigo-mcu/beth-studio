@@ -302,6 +302,12 @@ export function GeneralAppearance({
             <SettingsRow label="Notificar quando ficar pronto" hint="Quando o chat sai de rodando e o agente termina o turno.">
               <SettingsSwitch on={notify.ready} onChange={(on) => onNotify({ ...notify, ready: on })} label="Notificar quando ficar pronto" />
             </SettingsRow>
+            <SettingsRow
+              label="Avisar quando parar por limite de uso"
+              hint="Aviso do sistema e no Studio quando um agente (Claude, Codex) para porque a cota de uso acabou, com a hora em que volta quando ele informa. Um aviso por vez, até o agente voltar a trabalhar."
+            >
+              <SettingsSwitch on={notify.limit} onChange={(on) => onNotify({ ...notify, limit: on })} label="Avisar quando parar por limite de uso" />
+            </SettingsRow>
             <SettingsRow label="Som">
               <SettingsSwitch on={notify.sound} onChange={(on) => onNotify({ ...notify, sound: on })} label="Som" />
             </SettingsRow>

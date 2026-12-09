@@ -3,6 +3,7 @@ import type { AgentState } from "./agents";
 import { agentLooksWorking, reasonLabel } from "./agents";
 import type { PaneInfo } from "./types";
 import { paneLabel } from "./panes";
+import { detectQuotaStop, quotaStopBody, quotaStopStep, QUOTA_STOP_TITLE, type QuotaObs } from "./quotaStop";
 
 // Avisos opcionais quando um agente passa a aguardar ou fica pronto
 // (desligados por padrao; ligados em Aparencia geral / barra lateral).
@@ -13,6 +14,8 @@ export interface NotifyPrefs {
   sound: boolean;
   /** Também avisar quando o chat sai de “rodando” e fica pronto (sem esperar você). */
   ready: boolean;
+  /** Avisar quando um agente para porque a cota/limite de uso acabou. */
+  limit: boolean;
 }
 
 const KEY = "bethstudio-web.notify";
@@ -21,9 +24,9 @@ export function useNotifyPrefs(): [NotifyPrefs, (p: NotifyPrefs) => void] {
   const [p, setP] = useState<NotifyPrefs>(() => {
     try {
       const v = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-      return { os: !!v.os, sound: !!v.sound, ready: !!v.ready };
+      return { os: !!v.os, sound: !!v.sound, ready: !!v.ready, limit: !!v.limit };
     } catch {
-      return { os: false, sound: false, ready: false };
+      return { os: false, sound: false, ready: false, limit: false };
     }
   });
   const set = (n: NotifyPrefs) => {
@@ -33,7 +36,7 @@ export function useNotifyPrefs(): [NotifyPrefs, (p: NotifyPrefs) => void] {
     } catch {
       /* ignora */
     }
-    if ((n.os || n.ready) && typeof Notification !== "undefined" && Notification.permission === "default") {
+    if ((n.os || n.ready || n.limit) && typeof Notification !== "undefined" && Notification.permission === "default") {
       void Notification.requestPermission().catch(() => undefined);
     }
   };
@@ -114,4 +117,65 @@ export function useAgentAlerts(agents: AgentState, panes: PaneInfo[] | null, pre
       osNotify("Chat pronto", `${info ? paneLabel(info) : `Terminal ${id}`} — o agente terminou o turno`, `bethstudio-ready-${id}`);
     }
   }, [agents, panes, prefs]);
+}
+
+/** O que o aviso de cota precisa da conexão (só ouvir a tela dos panes). */
+export interface ScreenSource {
+  onScreen(paneId: number, fn: (s: { text?: string }) => void): () => void;
+}
+
+/**
+ * Agente parou porque a cota/limite de uso acabou (opt-in, `prefs.limit`):
+ * lê o final da tela dos panes com agente e avisa uma vez por episódio
+ * (notificação do sistema + aviso curto no Studio + som, se ligado). Rearma
+ * quando o agente volta a trabalhar. Só avisa; não faz mais nada.
+ */
+export function useQuotaStopAlerts(
+  conn: ScreenSource,
+  agentPaneIds: number[],
+  panes: PaneInfo[] | null,
+  prefs: NotifyPrefs,
+  onNotice?: (msg: string) => void,
+) {
+  const panesRef = useRef(panes);
+  panesRef.current = panes;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const noticeRef = useRef(onNotice);
+  noticeRef.current = onNotice;
+  const alerted = useRef<Set<number>>(new Set());
+  const obs = useRef<Map<number, QuotaObs>>(new Map());
+  const on = prefs.limit;
+  useEffect(() => {
+    if (!on) {
+      alerted.current = new Set();
+      obs.current = new Map();
+      return;
+    }
+    const ids = new Set(agentPaneIds);
+    for (const id of [...obs.current.keys()]) if (!ids.has(id)) obs.current.delete(id);
+    const lastKey: Record<number, string> = {};
+    const stops = agentPaneIds.map((id) =>
+      conn.onScreen(id, (s) => {
+        const text = s.text ?? "";
+        const tail = text.length > 6000 ? text.slice(-6000) : text;
+        const title = panesRef.current?.find((p) => p.pane_id === id)?.title ?? "";
+        const key = title + "\u0000" + tail;
+        if (lastKey[id] === key) return;
+        lastKey[id] = key;
+        obs.current.set(id, { pane: id, stop: detectQuotaStop(tail), working: agentLooksWorking(title, tail) });
+        const r = quotaStopStep(alerted.current, [...obs.current.values()]);
+        alerted.current = r.alerted;
+        if (r.alerts.length === 0) return;
+        if (prefsRef.current.sound) beep();
+        for (const a of r.alerts.slice(0, 3)) {
+          const p = panesRef.current?.find((x) => x.pane_id === a.pane);
+          const body = quotaStopBody(p ? paneLabel(p) : `Terminal ${a.pane}`, a.stop);
+          osNotify(QUOTA_STOP_TITLE, body, `bethstudio-quota-${a.pane}`);
+          noticeRef.current?.(body);
+        }
+      }),
+    );
+    return () => stops.forEach((stop) => stop());
+  }, [conn, agentPaneIds, on]);
 }
