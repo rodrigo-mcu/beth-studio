@@ -88,13 +88,18 @@ func (s *server) serveLocal(w http.ResponseWriter, r *http.Request) {
 	if fromQuery {
 		// Module scripts and CSS loaded by index.html carry no token; a
 		// strict, HttpOnly, per-port cookie covers them.
-		http.SetCookie(w, &http.Cookie{
-			Name: s.cookieName, Value: s.token, Path: "/",
-			HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		})
+		s.setPageCookie(w)
 	}
 
 	s.route(w, r, "")
+}
+
+// setPageCookie: cookie da porta (HttpOnly, SameSite=Strict) com o token.
+func (s *server) setPageCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: s.cookieName, Value: s.token, Path: "/",
+		HttpOnly: true, SameSite: http.SameSiteStrictMode,
+	})
 }
 
 // route: as rotas do Studio. remoteKey != "" quando o pedido veio do Studio
@@ -352,6 +357,14 @@ func (s *server) serveAsset(w http.ResponseWriter, r *http.Request) {
 			"font-src 'self' data:; connect-src 'self' ws://127.0.0.1:%d ws://localhost:%d; frame-ancestors 'none'",
 		s.port, s.port))
 	if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+		// A página abre com ?t=<token>: é aqui que nasce o cookie da porta.
+		// O <img src="/api/local-file?..."> e o link de baixar não mandam
+		// o header do token; sem o cookie, a pré-visualização de imagem dava
+		// 401 ("Não foi possível mostrar a imagem").
+		if fromQuery, ok := s.tokenOK(r); ok && fromQuery {
+			s.setPageCookie(w)
+		}
+		h.Set("Referrer-Policy", "no-referrer") // o token veio na URL
 		s.serveIndex(w)
 		return
 	}
