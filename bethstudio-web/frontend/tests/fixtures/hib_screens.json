@@ -98,5 +98,60 @@
   "name": "sem a borda de baixo",
   "screen": "ok\n────────────────────────────────────────────────────────────\n> ",
   "idle": false
+ },
+ {
+  "name": "borda de cima com rótulo, caixa vazia",
+  "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+  "idle": true
+ },
+ {
+  "name": "sugestão esmaecida na caixa",
+  "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \u001b(B\u001b[0;2mExplique o módulo de testes\u001b[0m\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+  "idle": true
+ },
+ {
+  "name": "texto normal na caixa",
+  "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \u001b(B\u001b[0mtexto digitado pela metade\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+  "idle": false
+ },
+ {
+  "name": "cor com 2 nos parâmetros não é esmaecido",
+  "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \u001b[38;2;2;2;2mtexto em cor escura\u001b[0m\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+  "idle": false
+ },
+ {
+  "name": "linha do modelo com 5.5 agents-",
+  "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+  "idle": true
+ },
+ {
+  "name": "atalho ← 4 agents (agentes da máquina)",
+  "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \u001b(B\u001b[0;2mExplique o módulo de testes\u001b[0m\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 4 agents",
+  "idle": true
+ },
+ {
+  "name": "atalho ← 1 agent com aviso de atualização",
+  "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 1 agent\r\n   ✔ Update installed · Restart to update",
+  "idle": true
+ },
+ {
+  "name": "painel de subagentes aberto",
+  "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \u001b(B\u001b[0;2mExplique o módulo de testes\u001b[0m\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 4 agents · ↓ to manage\r\n\r\n  ● main\r\n  ◯ general-purpose  Rodando os testes   2m 3s · ↓ 12.5k tokens",
+  "idle": false
+ },
+ {
+  "name": "shell em segundo plano",
+  "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ auto mode on · 1 shell · ← 1 agent · ↓ to manage",
+  "idle": false
+ },
+ {
+  "name": "tarefas em segundo plano",
+  "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · 2 background tasks · ← 4 agents",
+  "idle": false
+ },
+ {
+  "name": "turno rodando com rótulo",
+  "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\r\n✻ Pondering… (esc to interrupt)",
+  "idle": false
  }
 ]

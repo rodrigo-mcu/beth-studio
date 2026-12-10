@@ -27,7 +27,7 @@ func TestHibScreenIdleParidade(t *testing.T) {
 		t.Fatalf("poucos casos: %d", len(cases))
 	}
 	for _, c := range cases {
-		if got := hibScreenIdle(plainText(c.Screen)); got != c.Idle {
+		if got := hibScreenIdle(hibScreenPlain(c.Screen)); got != c.Idle {
 			t.Errorf("%s: idle=%v, esperava %v", c.Name, got, c.Idle)
 		}
 	}

@@ -45,7 +45,12 @@ N minutos (padrão 30, de 5 a 1440):
      relógio conta com leituras espaçadas; uma leitura "ocupado" ou outra
      trava o zeram, e antes do `/exit` uma leitura na hora (até 6 s) confirma.
      O texto da ponte tem cores (SGR) e passa sem os escapes pelo critério
-     (antes, a borda colorida da caixa impedia confirmar até os observados);
+     (antes, a borda colorida da caixa impedia confirmar até os observados).
+     Telas do Claude Code atual: a borda de cima pode ter o nome da sessão no
+     fim; o texto esmaecido (SGR 2) na linha da caixa é a sugestão de prompt e
+     sai antes do critério; o atalho `← N agents` (os agentes em segundo plano
+     da máquina, `~/.claude/jobs`, o mesmo número em todas as sessões) não
+     conta, mas as linhas de subagente do painel aberto (`◯ …`) contam;
    - o transcrito: o último registro da conversa principal (fora os de
      subagente) é a resposta do assistente com `end_turn`/`stop_sequence` ou
      o `turn_duration` do sistema. Pergunta ou resultado de ferramenta no fim

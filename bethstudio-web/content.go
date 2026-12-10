@@ -39,11 +39,13 @@ const (
 type contentCollector struct {
 	want map[int]bool
 	got  map[int]string
+	sgr  map[int]string // o texto com escapes, como veio da ponte
 	done chan struct{}
 }
 
 type cachedText struct {
 	text string
+	sgr  string
 	at   time.Time
 }
 
@@ -73,6 +75,15 @@ func plainText(sgr string) string {
 }
 
 func screenText(raw []byte) (int, string, bool) {
+	id, sgr, ok := screenSGR(raw)
+	if !ok {
+		return 0, "", false
+	}
+	return id, plainText(sgr), true
+}
+
+// screenSGR: o texto da tela como a ponte mandou (escapes SGR).
+func screenSGR(raw []byte) (int, string, bool) {
 	var ev struct {
 		PaneID *int   `json:"pane_id"`
 		Text   string `json:"text"`
@@ -80,7 +91,7 @@ func screenText(raw []byte) (int, string, bool) {
 	if json.Unmarshal(raw, &ev) != nil || ev.PaneID == nil {
 		return 0, "", false
 	}
-	return *ev.PaneID, plainText(ev.Text), true
+	return *ev.PaneID, ev.Text, true
 }
 
 // onScreenForContent is called by hub.fromBridge (with h.mu held) for every
@@ -93,9 +104,11 @@ func (h *hub) onScreenForContentLocked(id int, raw []byte) {
 	if _, done := c.got[id]; done {
 		return
 	}
-	if _, text, ok := screenText(raw); ok {
+	if _, sgr, ok := screenSGR(raw); ok {
+		text := plainText(sgr)
 		c.got[id] = text
-		h.content.cache[id] = cachedText{text, time.Now()}
+		c.sgr[id] = sgr
+		h.content.cache[id] = cachedText{text, sgr, time.Now()}
 		if len(c.got) == len(c.want) {
 			close(c.done)
 		}
@@ -123,6 +136,18 @@ func (h *hub) livePaneIDs() []int {
 
 // paneContents returns the plain visible text of each requested pane.
 func (h *hub) paneContents(ids []int) (map[int]string, []int) {
+	out, _, missing := h.paneScreens(ids)
+	return out, missing
+}
+
+// paneScreensSGR: o texto de cada tela com os escapes SGR (cores, esmaecido), para quem
+// precisa dos atributos (hibernate_screen.go). Mesma leitura de paneContents.
+func (h *hub) paneScreensSGR(ids []int) map[int]string {
+	_, sgr, _ := h.paneScreens(ids)
+	return sgr
+}
+
+func (h *hub) paneScreens(ids []int) (map[int]string, map[int]string, []int) {
 	if len(ids) == 0 {
 		ids = h.livePaneIDs()
 	}
@@ -130,29 +155,32 @@ func (h *hub) paneContents(ids []int) (map[int]string, []int) {
 		ids = ids[:maxContentPanes]
 	}
 	out := map[int]string{}
+	sgrOut := map[int]string{}
 	var missing []int
 	h.mu.Lock()
 	for _, id := range ids {
 		if raw, ok := h.screens[id]; ok { // watched by some browser: fresh
-			if _, t, ok := screenText(raw); ok {
-				out[id] = t
+			if _, sgr, ok := screenSGR(raw); ok {
+				out[id] = plainText(sgr)
+				sgrOut[id] = sgr
 				continue
 			}
 		}
 		if c, ok := h.content.cache[id]; ok && time.Since(c.at) < contentTTL {
 			out[id] = c.text
+			sgrOut[id] = c.sgr
 			continue
 		}
 		missing = append(missing, id)
 	}
 	h.mu.Unlock()
 	if len(missing) == 0 || h.bridge == nil {
-		return out, missing
+		return out, sgrOut, missing
 	}
 
 	h.content.snapMu.Lock()
 	defer h.content.snapMu.Unlock()
-	coll := &contentCollector{want: map[int]bool{}, got: map[int]string{}, done: make(chan struct{})}
+	coll := &contentCollector{want: map[int]bool{}, got: map[int]string{}, sgr: map[int]string{}, done: make(chan struct{})}
 	for _, id := range missing {
 		coll.want[id] = true
 	}
@@ -172,6 +200,7 @@ func (h *hub) paneContents(ids []int) (map[int]string, []int) {
 	restore := h.watchRequestLocked()
 	for id, t := range coll.got {
 		out[id] = t
+		sgrOut[id] = coll.sgr[id]
 	}
 	h.mu.Unlock()
 	// Back to exactly what the browsers watch.
@@ -182,7 +211,7 @@ func (h *hub) paneContents(ids []int) (map[int]string, []int) {
 			still = append(still, id)
 		}
 	}
-	return out, still
+	return out, sgrOut, still
 }
 
 func (s *server) serveContent(w http.ResponseWriter, r *http.Request) {

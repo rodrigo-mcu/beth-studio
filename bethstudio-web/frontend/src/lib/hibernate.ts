@@ -89,13 +89,26 @@ export const HIB_EMPTY: HibView = { settings: {}, panes: {}, never: [], count: 0
 
 // Linha da caixa de entrada do Claude Code: "> texto" (ou "❯"), às vezes dentro de "│ … │".
 const PROMPT_LINE = /^\s*[│|]?\s*[>❯]\s?(.*?)\s*[│|]?\s*$/u;
-// Borda da caixa (───, ╭───╮, ╰───╯).
-const BORDER_LINE = /^\s*[╭╰┌└]?[─━═]{6,}[╮╯┐┘]?\s*$/u;
+// Borda da caixa (───, ╭───╮, ╰───╯). A de cima pode trazer um rótulo no fim
+// ("──────── nome ─", o nome da sessão): começa e termina na linha de borda.
+const BORDER_LINE = /^\s*[╭╰┌└]?[─━═]{6,}(?:.*[─━═])?[╮╯┐┘]?\s*$/u;
 // A sugestão que o Claude mostra na caixa vazia.
 const PLACEHOLDER = /^Try "[^"]*"\s*$/u;
 // Rodapé falando de algo em andamento: tarefa/shell/agente em segundo plano, turno rodando.
+// "N agents" conta só como contagem: não o fim de um número decimal nem o começo de
+// um nome ("Opus 5.5 agents-repo" na linha do modelo).
 const BUSY_FOOTER =
-  /(?:background|\b\d+\s+(?:bash\s+)?(?:shells?|tasks?|agents?|subagents?)\b|esc to interrupt|\brunning\b|in progress|\bqueued\b)/i;
+  /(?:background|(?:^|[^\d.])\d+\s+(?:bash\s+)?(?:shells?|tasks?|agents?|subagents?)(?:$|[^\w-])|esc to interrupt|\brunning\b|in progress|\bqueued\b)/i;
+// "← 4 agents": o atalho para a lista dos agentes em segundo plano da máquina inteira
+// (~/.claude/jobs), o mesmo número em todas as sessões; não é trabalho desta sessão.
+const AGENTS_SHORTCUT = /←\s*\d+\s+agents?(?:$|[^\w-])/giu;
+// Linha de subagente no painel de agentes aberto ("◯ general-purpose  tarefa  2m · …").
+const SUBAGENT_ROW = /^\s*[◯○◌]\s+\S/mu;
+
+/** O rodapé abaixo da caixa fala de algo em andamento nesta sessão. */
+export function hibFooterBusy(footer: string): boolean {
+  return BUSY_FOOTER.test(footer.replace(AGENTS_SHORTCUT, " ")) || SUBAGENT_ROW.test(footer);
+}
 
 /**
  * O texto digitado na caixa de entrada do Claude (null = não achou a caixa: dúvida).
@@ -122,12 +135,62 @@ export function claudeInputText(screen: string | undefined): { text: string; foo
   return null;
 }
 
+// Um escape inteiro (CSI, OSC, charset, dois bytes), como em stripAnsi.
+const ESCAPE = /^\x1b(?:\[([0-9;:?<=>!]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()*+][0-9A-Za-z]|[@-Z\\-_=>78])/u;
+const PROMPT_START = /^\s*[│|]?\s*[>❯]/u;
+
+/** O SGR liga ou desliga o esmaecido (2 liga; 0, 22 e vazio desligam; cores puladas). */
+function sgrDim(params: string, dim: boolean): boolean {
+  const ps = params === "" ? ["0"] : params.split(";");
+  for (let k = 0; k < ps.length; k++) {
+    const n = Number(ps[k].split(":")[0] || "0");
+    if (n === 0 || n === 22) dim = false;
+    else if (n === 2) dim = true;
+    else if ((n === 38 || n === 48 || n === 58) && !ps[k].includes(":")) {
+      const t = Number(ps[k + 1]);
+      k += t === 5 ? 2 : t === 2 ? 4 : 0;
+    }
+  }
+  return dim;
+}
+
+/**
+ * Tira o texto esmaecido (SGR 2) da linha da caixa de entrada: é a sugestão de prompt
+ * que o Claude Code mostra na caixa vazia, não texto digitado. Só nessa linha; o estado
+ * no começo da linha conta como normal (na dúvida, o texto fica e não hiberna).
+ */
+export function hibDropDimInput(raw: string): string {
+  return raw
+    .split("\n")
+    .map((line) => {
+      if (!PROMPT_START.test(stripAnsi(line))) return line;
+      let out = "";
+      let dim = false;
+      for (let i = 0; i < line.length; ) {
+        if (line[i] === "\x1b") {
+          const m = ESCAPE.exec(line.slice(i));
+          if (m) {
+            if (m[2] === "m") dim = sgrDim(m[1] ?? "", dim);
+            out += m[0];
+            i += m[0].length;
+            continue;
+          }
+        }
+        if (!dim || line[i] === "\r") out += line[i];
+        i++;
+      }
+      return out;
+    })
+    .join("\n");
+}
+
 /**
  * O texto puro da tela: a ponte manda escapes SGR (cores no começo das linhas), que
- * impediriam achar a borda da caixa. O Go usa o mesmo corte (content.go, plainText).
+ * impediriam achar a borda da caixa, e a sugestão esmaecida na caixa vazia, que pareceria
+ * texto digitado. O Go faz o mesmo (hibernate_screen.go, hibScreenPlain).
  */
 export function hibScreenPlain(raw: string | undefined): string | undefined {
-  return raw ? stripAnsi(raw).replace(/\n+$/u, "") : raw;
+  return raw ? stripAnsi(hibDropDimInput(raw)).replace(/\n+$/u, "") : raw;
 }
 
 /** A tela confirma que o Claude está parado, sem nada digitado nem nada em andamento. */
@@ -137,7 +200,7 @@ export function hibScreenIdle(screen: string | undefined): boolean {
   const box = claudeInputText(screen);
   if (!box) return false;
   if (box.text !== "" && !PLACEHOLDER.test(box.text)) return false;
-  return !BUSY_FOOTER.test(box.footer);
+  return !hibFooterBusy(box.footer);
 }
 
 /**

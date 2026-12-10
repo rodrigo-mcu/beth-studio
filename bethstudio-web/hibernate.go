@@ -554,7 +554,8 @@ type hibDeps struct {
 	pontePending func(sid string) bool
 	deep         func(pane int, sid string) hibDeep
 	resumeTmpl   func() string
-	// readScreens: texto puro da tela de cada terminal (pela ponte); nil = sem leitor
+	// readScreens: texto da tela de cada terminal pela ponte, com os escapes SGR (o
+	// esmaecido marca a sugestão na caixa); nil = sem leitor
 	readScreens func(panes []int) map[int]string
 	// sendLine digita o texto e, um instante depois, Enter.
 	sendLine func(pane int, text string) error

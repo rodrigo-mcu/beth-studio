@@ -215,11 +215,10 @@ func newHubHibernate(h *hub) *hibCoord {
 		// tela dos terminais que a janela não observa (hibernate_screen.go): a leitura
 		// pontual de "procurar também no conteúdo da tela", em ritmo limitado
 		readScreens: func(ids []int) map[int]string {
-			if len(ids) == 0 { // paneContents sem lista lê todos
+			if len(ids) == 0 { // sem lista lê todos
 				return nil
 			}
-			got, _ := h.paneContents(ids)
-			return got
+			return h.paneScreensSGR(ids) // com escapes: o esmaecido diz o que é sugestão
 		},
 		sendLine: func(pane int, text string) error {
 			if h.bridge == nil {

@@ -19,9 +19,11 @@ package main
 // Privacidade: a tela nunca vai para log; só o resultado (parado ou não).
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -51,12 +53,22 @@ const hibWS = `[\s\p{Z}\x{FEFF}]`
 var (
 	// Linha da caixa de entrada do Claude Code: "> texto" (ou "❯"), às vezes dentro de "│ … │".
 	hibPromptLine = regexp.MustCompile(`^` + hibWS + `*[│|]?` + hibWS + `*[>❯]` + hibWS + `?(.*?)` + hibWS + `*[│|]?` + hibWS + `*$`)
-	// Borda da caixa (───, ╭───╮, ╰───╯).
-	hibBorderLine = regexp.MustCompile(`^` + hibWS + `*[╭╰┌└]?[─━═]{6,}[╮╯┐┘]?` + hibWS + `*$`)
+	// Borda da caixa (───, ╭───╮, ╰───╯); a de cima pode trazer um rótulo no fim
+	// ("──────── nome ─"): começa e termina na linha de borda.
+	hibBorderLine = regexp.MustCompile(`^` + hibWS + `*[╭╰┌└]?[─━═]{6,}(?:.*[─━═])?[╮╯┐┘]?` + hibWS + `*$`)
 	// A sugestão que o Claude mostra na caixa vazia.
 	hibPlaceholder = regexp.MustCompile(`^Try "[^"]*"` + hibWS + `*$`)
-	// Rodapé falando de algo em andamento.
-	hibBusyFooter = regexp.MustCompile(`(?i)(?:background|\b\d+\s+(?:bash\s+)?(?:shells?|tasks?|agents?|subagents?)\b|esc to interrupt|\brunning\b|in progress|\bqueued\b)`)
+	// Rodapé falando de algo em andamento ("N agents" só como contagem: não o fim de um
+	// decimal nem o começo de um nome, como "Opus 5.5 agents-repo" na linha do modelo).
+	hibBusyFooter = regexp.MustCompile(`(?i)(?:background|(?:^|[^\d.])\d+\s+(?:bash\s+)?(?:shells?|tasks?|agents?|subagents?)(?:$|[^\w-])|esc to interrupt|\brunning\b|in progress|\bqueued\b)`)
+	// "← 4 agents": atalho para os agentes em segundo plano da máquina inteira
+	// (~/.claude/jobs), o mesmo número em todas as sessões; não é trabalho desta.
+	hibAgentsShortcut = regexp.MustCompile(`(?i)←\s*\d+\s+agents?(?:$|[^\w-])`)
+	// Linha de subagente no painel de agentes aberto.
+	hibSubagentRow = regexp.MustCompile(`(?m)^` + hibWS + `*[◯○◌]` + hibWS + `+\S`)
+	// Escape inteiro (como plainText) e o começo da linha da caixa.
+	hibEscape      = regexp.MustCompile("^\x1b(?:\\[([0-9;:?<=>!]*)[ -/]*([@-~])|\\][^\x07\x1b]*(?:\x07|\x1b\\\\)|[()*+][0-9A-Za-z]|[@-Z\\\\-_=>78])")
+	hibPromptStart = regexp.MustCompile(`^` + hibWS + `*[│|]?` + hibWS + `*[>❯]`)
 	// msgQueue.ts PROMPT_TAIL: pedido de permissão ou escolha no fim da tela.
 	hibPromptTail = regexp.MustCompile(`(?i)(?:do you want to (?:proceed|make|create|run|allow|edit|apply)|would you like to (?:run|proceed|apply|make)|\(y/n\)|\[y/n\]|\ballow (?:this|once|always)\b|\bapprove\b|\bpermission (?:to|required|request)\b|\b1\.\s*yes\b|press enter to (?:confirm|continue|select)|esc to cancel|yes, and don't ask again)`)
 	// agents.ts WORKING_SCREEN: turno em andamento no rodapé.
@@ -129,7 +141,77 @@ func hibScreenIdle(screen string) bool {
 	if text != "" && !hibPlaceholder.MatchString(text) {
 		return false
 	}
-	return !hibBusyFooter.MatchString(footer)
+	return !hibFooterBusy(footer)
+}
+
+// hibFooterBusy: o rodapé abaixo da caixa fala de algo em andamento nesta sessão.
+func hibFooterBusy(footer string) bool {
+	return hibBusyFooter.MatchString(hibAgentsShortcut.ReplaceAllString(footer, " ")) || hibSubagentRow.MatchString(footer)
+}
+
+// hibSGRDim: o SGR liga ou desliga o esmaecido (2 liga; 0, 22 e vazio desligam).
+func hibSGRDim(params string, dim bool) bool {
+	ps := strings.Split(params, ";")
+	if params == "" {
+		ps = []string{"0"}
+	}
+	for k := 0; k < len(ps); k++ {
+		n := 0
+		fmt.Sscan(strings.Split(ps[k], ":")[0], &n)
+		switch {
+		case n == 0 || n == 22:
+			dim = false
+		case n == 2:
+			dim = true
+		case (n == 38 || n == 48 || n == 58) && !strings.Contains(ps[k], ":") && k+1 < len(ps):
+			switch ps[k+1] {
+			case "5":
+				k += 2
+			case "2":
+				k += 4
+			}
+		}
+	}
+	return dim
+}
+
+// hibDropDimInput: tira o texto esmaecido (SGR 2) da linha da caixa de entrada: é a
+// sugestão de prompt que o Claude Code mostra na caixa vazia, não texto digitado.
+// Igual a hibDropDimInput do frontend.
+func hibDropDimInput(raw string) string {
+	lines := strings.Split(raw, "\n")
+	for li, line := range lines {
+		if !hibPromptStart.MatchString(ansiRe.ReplaceAllString(line, "")) {
+			continue
+		}
+		var b strings.Builder
+		dim := false
+		for i := 0; i < len(line); {
+			if line[i] == 0x1b {
+				if m := hibEscape.FindStringSubmatch(line[i:]); m != nil {
+					if m[2] == "m" {
+						dim = hibSGRDim(m[1], dim)
+					}
+					b.WriteString(m[0])
+					i += len(m[0])
+					continue
+				}
+			}
+			_, size := utf8.DecodeRuneInString(line[i:])
+			if !dim || line[i] == '\r' {
+				b.WriteString(line[i : i+size])
+			}
+			i += size
+		}
+		lines[li] = b.String()
+	}
+	return strings.Join(lines, "\n")
+}
+
+// hibScreenPlain: o texto puro (sem escapes e sem a sugestão esmaecida da caixa) que
+// vai ao critério, a partir do texto SGR da ponte.
+func hibScreenPlain(sgr string) string {
+	return plainText(hibDropDimInput(sgr))
 }
 
 // --- leituras ---------------------------------------------------------------
@@ -186,7 +268,7 @@ func (c *hibCoord) readScreens(ids []int) {
 			continue // falhou, ou a janela já tem uma tela mais nova
 		}
 		c.readsN++
-		idle := hibScreenIdle(text)
+		idle := hibScreenIdle(hibScreenPlain(text))
 		c.scr[p] = hibScr{At: now, Idle: idle}
 		if !idle {
 			delete(c.since, p)
