@@ -128,6 +128,10 @@ func (s *server) servePhonePublic(w http.ResponseWriter, r *http.Request) {
 		s.servePhonePair(w, r)
 		return
 	}
+	if r.URL.Path == "/api/phone/resume" && r.Method == http.MethodPost {
+		s.servePhoneResume(w, r)
+		return
+	}
 	if phonePublicFile(r.URL.Path) {
 		servePhoneStatic(w, r)
 		return
@@ -178,6 +182,27 @@ func (s *server) servePhonePair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setPhoneCookie(w, token, phoneCookieMaxAge)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// servePhoneResume: o app nativo guarda no cofre do aparelho a sessão que
+// ganhou no pareamento por QR code e, dentro do WebView, a troca pelo cookie
+// HttpOnly (que só nasce numa resposta do servidor). Não cria sessão nova:
+// só confirma uma que já vale; errar conta nas travas do login.
+func (s *server) servePhoneResume(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON inválido"})
+		return
+	}
+	tok := strings.TrimSpace(req.Token)
+	if err := phone.resume(phoneClientIP(r), tok); err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		return
+	}
+	setPhoneCookie(w, tok, phoneCookieMaxAge)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

@@ -34,6 +34,8 @@ const (
 
 var errPairInvalid = errors.New("link inválido ou expirado")
 
+var errResumeInvalid = errors.New("este aparelho foi desconectado no PC; conecte de novo pelo QR code")
+
 type phoneDevice struct {
 	ID       string    `json:"id"`
 	Hash     string    `json:"hash"`
@@ -96,6 +98,8 @@ func deviceNameFromUA(ua string) string {
 	}
 	browser := ""
 	switch {
+	case strings.Contains(l, "bethstudioapp/"): // app nativo (bethstudio-mobile)
+		browser = "app Beth Studio"
 	case strings.Contains(l, "edg/"), strings.Contains(l, "edga/"), strings.Contains(l, "edgios/"):
 		browser = "Edge"
 	case strings.Contains(l, "samsungbrowser"):
@@ -377,6 +381,26 @@ func (a *phoneAuth) drop() {
 	if a.onDrop != nil {
 		a.onDrop(a.deviceAlive)
 	}
+}
+
+// resume confere uma sessão que o app nativo guardou (ver servePhoneResume).
+// Sessão desconhecida conta como tentativa errada, como no login.
+func (a *phoneAuth) resume(ip, tok string) error {
+	lim := a.limiter()
+	if err := lim.check(ip); err != nil {
+		remoteLog("celular: retomada recusada (espera) ip=%s", ip)
+		return err
+	}
+	if _, ok := a.session(tok, ip); !ok {
+		if lim.fail(ip) {
+			remoteLog("celular: retomada com sessão inválida, ip travado ip=%s", ip)
+		} else {
+			remoteLog("celular: retomada com sessão inválida ip=%s", ip)
+		}
+		return errResumeInvalid
+	}
+	lim.ok(ip)
+	return nil
 }
 
 // ---- pareamento ----

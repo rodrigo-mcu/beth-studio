@@ -4,6 +4,7 @@ import {
   agoLabel,
   countdownLabel,
   deviceTitle,
+  isAppPairing,
   pairingState,
   type DevicesView,
   type Pairing,
@@ -30,6 +31,7 @@ export function PhoneDevicesSection({ conn, onMessage }: { conn: Connection; onM
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
+  const [appHelp, setAppHelp] = useState(false); // pediu o QR do app sem o celular configurado
 
   const load = useCallback(() => {
     void conn
@@ -71,10 +73,11 @@ export function PhoneDevicesSection({ conn, onMessage }: { conn: Connection; onM
     }
   }
 
-  async function generate() {
+  async function generate(app = false) {
     setBusy(true);
+    setAppHelp(false);
     try {
-      const p = await conn.api<Pairing>("/api/phone/devices/pairing", {});
+      const p = await conn.api<Pairing>("/api/phone/devices/pairing", app ? { app: true } : {});
       setPairing(p);
       setNow(Date.now());
       load();
@@ -101,6 +104,7 @@ export function PhoneDevicesSection({ conn, onMessage }: { conn: Connection; onM
   const left = pairing ? countdownLabel(pairing.expires_at, now) : null;
   const devices: PhoneDevice[] = view?.devices ?? [];
   const configured = view?.configured ?? false;
+  const forApp = isAppPairing(pairing);
 
   return (
     <div className="space-y-5" aria-label="Aparelhos conectados">
@@ -112,16 +116,37 @@ export function PhoneDevicesSection({ conn, onMessage }: { conn: Connection; onM
         </SettingsHint>
         <div className="flex flex-wrap items-center gap-2">
           <SettingsBtn tone="accent" disabled={busy || !configured} onClick={() => void generate()}>
-            {state === "idle" ? "Conectar um celular" : "Gerar outro QR code"}
+            {state === "idle" || forApp ? "Conectar um celular" : "Gerar outro QR code"}
+          </SettingsBtn>
+          <SettingsBtn disabled={busy} onClick={() => (configured ? void generate(true) : setAppHelp(true))}>
+            Conectar app iOS/Android por QR code
           </SettingsBtn>
           {!configured && <span className="text-[12px] text-text-3">Salve a linha do servidor e a senha primeiro.</span>}
         </div>
+        {appHelp && !configured && (
+          <SettingsHint className="mt-2">
+            O app do celular precisa de um endereço para falar com este PC. Configure antes o acesso do celular nesta página (pela Cloudflare ou por um
+            servidor seu) e crie a senha do celular. Depois volte aqui e gere o QR code do app.
+          </SettingsHint>
+        )}
       </div>
 
       {pairing && state === "waiting" && (
         <SettingsPanel className="flex max-w-xl flex-wrap items-start gap-4">
-          <img src={pairing.qr} alt="QR code para conectar o celular" width={200} height={200} className="rounded bg-white p-2" />
+          <img
+            src={pairing.qr}
+            alt={forApp ? "QR code para conectar o app Beth Studio" : "QR code para conectar o celular"}
+            width={200}
+            height={200}
+            className="rounded bg-white p-2"
+          />
           <div className="min-w-0 flex-1 text-[13px] text-text-2">
+            {forApp && (
+              <p className="mb-1 text-text-1">
+                No app Beth Studio do celular, toque em “Escanear QR code do Beth Studio”. No iPhone também dá para apontar a câmera e tocar em
+                “Abrir no Beth Studio”. Não precisa digitar o endereço nem a senha.
+              </p>
+            )}
             <p>Vence em {left}. Só vale uma vez.</p>
             <input
               readOnly
@@ -130,8 +155,12 @@ export function PhoneDevicesSection({ conn, onMessage }: { conn: Connection; onM
               className="mt-2 w-full bt-field bg-bg-term px-2 py-1.5 font-mono text-[12px] text-text-1"
               onFocus={(e) => e.currentTarget.select()}
             />
-            <div className="mt-2 flex gap-2">
-              <SettingsBtn onClick={() => void copyLink()}>Copiar link</SettingsBtn>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {forApp ? (
+                <SettingsBtn onClick={() => void generate(true)}>Gerar outro</SettingsBtn>
+              ) : (
+                <SettingsBtn onClick={() => void copyLink()}>Copiar link</SettingsBtn>
+              )}
               <SettingsBtn onClick={() => void post("/api/phone/devices/pairing/cancel").then((ok) => ok && setPairing(null))}>Cancelar</SettingsBtn>
             </div>
           </div>

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agoLabel, countdownLabel, deviceTitle, pairingState, type Pairing } from "../src/lib/phoneDevices.ts";
+import { agoLabel, countdownLabel, deviceTitle, isAppPairing, pairingState, type Pairing } from "../src/lib/phoneDevices.ts";
 
 const T0 = Date.parse("2026-10-18T12:00:00Z");
 
@@ -35,4 +35,11 @@ test("pairingState: idle, waiting, used, expired", () => {
 test("deviceTitle: nunca vazio", () => {
   assert.equal(deviceTitle({ name: "  iPhone — Safari " }), "iPhone — Safari");
   assert.equal(deviceTitle({ name: "   " }), "Celular");
+});
+
+test("isAppPairing: só o link do app com a marca do Studio", () => {
+  assert.equal(isAppPairing(null), false);
+  assert.equal(isAppPairing({ link: "https://x/#pair=a" }), false);
+  assert.equal(isAppPairing({ link: "https://x/#pair=a", app: true }), false); // Studio antigo
+  assert.equal(isAppPairing({ link: "bethstudio://pair?domain=x&token=a", app: true }), true);
 });

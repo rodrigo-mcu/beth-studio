@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-12-09.
+Atualizado: 2026-12-10.
 
 ---
 
@@ -903,6 +903,27 @@ ends the shell together with everything it started (patch 0203).
   a real device (see `bethstudio-mobile/docs/PUBLICACAO.md`). Notifications
   with the phone locked need a push sender on the PC and are left for a
   later phase.
+- 🟢 **Conectar o app iOS/Android por QR code** (2026-12-10, Atualizado
+  2026-12-10). Configurações → Celular → **Conectar app iOS/Android por QR
+  code** shows a QR code made on this PC (no outside service) with
+  `bethstudio://pair?domain=<domínio>&token=<token>`: the same single-use
+  pairing token as **Conectar um celular**, valid 5 minutes, with the
+  countdown and **Gerar outro**; never the phone password. Without the phone
+  access set up (Cloudflare or your own server, plus the phone password) it
+  explains what to set up instead of showing a code. In the app, the first
+  screen has **Escanear QR code do Beth Studio** (camera asked only then;
+  the manual domain + password path stays): it checks that the code is a
+  Beth Studio link (`bethstudio://pair` or the browser link
+  `https://<domínio>/#pair=`, HTTPS domain, no IP), trades the token for a
+  device session (`/api/phone/pair`) and keeps the domain and that session
+  in the device vault instead of a password. On iPhone, pointing the system
+  camera at the code and tapping "Abrir no Beth Studio" also works; the app
+  shows the domain and asks before connecting. The device shows in the list
+  as "iPhone — app Beth Studio"; a used or expired token is refused, and a
+  revoked device is told to scan a new code. Inside the app the WebView gets
+  its cookie from the stored session through `/api/phone/resume` (only
+  confirms an existing session, counts toward the per-address login limit).
+  Needs the new `bethstudio-web.exe` and app 0.2.6.
 - 🟢 **Acesso pelo celular** uses `bethstudio-proxy`, a Linux program you
   install on a server you already have. It listens on a TCP port or a Unix
   socket and accepts one domain. Your existing HTTPS proxy forwards that

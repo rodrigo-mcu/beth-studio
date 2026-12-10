@@ -19,7 +19,15 @@ export type Pairing = {
   link: string;
   qr: string;
   expires_at: string;
+  /** QR para o app nativo (bethstudio://pair?domain=&token=); Studio antigo não manda. */
+  app?: boolean;
 };
+
+/** O QR é para o app iOS/Android (e não para abrir no navegador)? */
+export function isAppPairing(p: Pick<Pairing, "link" | "app"> | null): boolean {
+  if (!p) return false;
+  return p.app === true && p.link.startsWith("bethstudio://pair?");
+}
 
 /** "agora", "há 5 min", "há 3 h", "há 2 dias". */
 export function agoLabel(iso: string, now: number): string {

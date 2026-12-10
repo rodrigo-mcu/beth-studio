@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -17,6 +18,21 @@ func phoneDevicesPath(p string) bool {
 		return true
 	}
 	return false
+}
+
+// phonePairLink: o navegador abre https://<domínio>/#pair=<token> (o token no
+// fragmento, que não vai ao servidor). O app nativo (bethstudio-mobile) lê
+// bethstudio://pair?domain=<domínio>&token=<token>: a câmera do iPhone abre o
+// app direto, e o app troca o token por uma sessão em /api/phone/pair. Nos
+// dois casos vai só o domínio e o token de uso único, nunca a senha.
+func phonePairLink(domain, tok string, app bool) string {
+	if app {
+		q := url.Values{}
+		q.Set("domain", domain)
+		q.Set("token", tok)
+		return "bethstudio://pair?" + q.Encode()
+	}
+	return "https://" + domain + "/#pair=" + tok
 }
 
 func phoneDevicesView() map[string]any {
@@ -49,6 +65,7 @@ func (s *server) servePhoneDevices(w http.ResponseWriter, r *http.Request, remot
 	var req struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
+		App  bool   `json:"app"` // pairing: QR para o app nativo (bethstudio://pair)
 	}
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
@@ -69,7 +86,7 @@ func (s *server) servePhoneDevices(w http.ResponseWriter, r *http.Request, remot
 			fail(http.StatusInternalServerError, err.Error())
 			return
 		}
-		link := "https://" + domain + "/#pair=" + tok
+		link := phonePairLink(domain, tok, req.App)
 		qrImg, err := totpQR(link)
 		if err != nil {
 			fail(http.StatusInternalServerError, err.Error())
@@ -77,7 +94,7 @@ func (s *server) servePhoneDevices(w http.ResponseWriter, r *http.Request, remot
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"link": link, "qr": qrImg, "expires_at": exp.UTC().Format(time.RFC3339),
-			"ttl_seconds": int(pairTTL / time.Second),
+			"ttl_seconds": int(pairTTL / time.Second), "app": req.App,
 		})
 		return
 	case "/api/phone/devices/pairing/cancel":

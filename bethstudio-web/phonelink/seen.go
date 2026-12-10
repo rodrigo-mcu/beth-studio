@@ -127,7 +127,7 @@ func (p *Proxy) serveOffline(w http.ResponseWriter, r *http.Request) {
 }
 
 func loginCapPath(r *http.Request) bool {
-	return r.Method == http.MethodPost && (r.URL.Path == "/api/phone/login" || r.URL.Path == "/api/phone/pair")
+	return r.Method == http.MethodPost && (r.URL.Path == "/api/phone/login" || r.URL.Path == "/api/phone/pair" || r.URL.Path == "/api/phone/resume")
 }
 
 // allowLogin: no máximo loginCapPerMin tentativas por minuto e por IP. A
