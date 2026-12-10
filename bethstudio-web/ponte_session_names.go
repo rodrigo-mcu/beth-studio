@@ -198,8 +198,17 @@ var (
 	ponteWSLDirsFn = ponteWSLSessionDirs
 )
 
-// ponteSessionLookup: o nome atual da sessão do Claude do agente.
+// ponteSessionLookup: o nome atual da sessão do agente.
+// No Muse, o nome vem do próprio Muse (ponte_muse_names.go): ele troca o
+// nome da sessão depois de aberto, e o processo da ponte que já está rodando
+// não manda o nome novo. Nos outros, vale o registro do Claude.
 func ponteSessionLookup(r ponteNameReq) ponteNameInfo {
+	if r.Tool == "muse" {
+		if n := strings.TrimSpace(ponteMuseName(r)); n != "" {
+			return ponteNameInfo{Name: n, User: true}
+		}
+		return ponteNameInfo{}
+	}
 	ponteLookupMu.Lock()
 	defer ponteLookupMu.Unlock()
 	key := r.ID + "|" + strconv.Itoa(r.PID)

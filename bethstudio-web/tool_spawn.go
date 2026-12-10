@@ -54,6 +54,10 @@ func toolHelperMain(args []string) (code int, handled bool) {
 	if len(args) >= 1 && args[0] == agentHookFlag {
 		return agentHookMain(args[1:], os.Stdin), true
 	}
+	// Fase do agente (agent_phase.go): rodando, esperando ou pronto.
+	if len(args) >= 1 && args[0] == agentFaseFlag {
+		return agentFaseMain(args[1:], os.Stdin), true
+	}
 	// "PowerShell (administrador)" (admin_shell_windows.go).
 	if len(args) >= 1 && args[0] == adminShellFlag {
 		return adminShellClientMain(args[1:]), true

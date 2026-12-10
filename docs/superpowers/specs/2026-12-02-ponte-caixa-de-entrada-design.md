@@ -83,11 +83,24 @@ outra (a da pasta do app como BETH-STUDIO).
   ferramenta, CLI): `id = ag-<hash(lado | pasta | nome pedido)>`; sem nome
   pedido, vale o conhecido mais recente da mesma pasta, lado e ferramenta;
   senão `<ferramenta>-<pasta>`.
-- **Reserva**: um nome fica com o agente conhecido (ligado ou ausente, até
-  sair do cadastro). Outro agente (outra pasta ou ferramenta) que pede o mesmo
-  nome recebe "N 2". Uma sessão nova do Claude **na mesma pasta**, com o mesmo
-  nome, assume o agente ausente: herda a caixa e os apelidos ("antes:"
-  continua).
+- **Reserva** (até 2026-12-06): um nome ficava com o agente conhecido,
+  ligado ou ausente. Desde 2026-12-07 só quem está **na ponte agora** reserva
+  o nome. Dois ligados com o mesmo nome ficam "N" e "N 2". Sessão encerrada
+  não empurra " 2" na próxima. Uma sessão nova do Claude **na mesma pasta**,
+  com o mesmo nome, continua assumindo o agente ausente: herda a caixa e os
+  apelidos ("antes:" continua).
+- **Nome da sessão, qualquer ferramenta** (2026-12-07): quando o harness
+  informa o nome (`--nome`, `BETHSTUDIO_PONTE_NOME` ou a primeira linha de
+  `BETHSTUDIO_PONTE_NOME_ARQUIVO`), a ponte usa esse nome. O arquivo é relido
+  enquanto o servidor MCP está aberto: reescrever a linha renomeia. O agente
+  também pode chamar `ponte_renomear` ou `ponte renomear <nome>`. O nome
+  anterior vira apelido. A caixa não muda de dono. Vale para Claude, Codex,
+  Grok, Cursor, Muse, OpenCode e o CLI. No Muse, o Studio também lê o nome
+  atual da sessão (`logged_session_name` em `session-index.db`, achado pelo
+  `MUSE_SESSION_ID` do processo) quando a pessoa renomeou (origem `user`).
+  Acompanha esse rename cerca de cada 20 segundos, mesmo com o processo da
+  ponte antigo ainda aberto. O nome automático do início não substitui o da
+  pasta. `MUSE_SESSION_ID` não é o nome mostrado.
 - **Conflito de sessão** (o caso BETH-STUDIO): um terminal aberto por
   `bethstudio.exe cli spawn` de dentro de uma sessão do Claude herdava
   `CLAUDE_CODE_SESSION_ID` (a 0218 corrige na origem) e o servidor MCP dele
@@ -99,8 +112,9 @@ outra (a da pasta do app como BETH-STUDIO).
   nunca o do primeiro) e o conflito vai para o `events.log`
   (`PONTE CONFLITO`, só com os 8 primeiros do id e o lado). Mesma pasta e
   outro processo continua sendo "o novo vale" (reconectar `/mcp`, `--resume`).
-  Para `ag-`: um segundo processo vivo com o mesmo id vira "N 2" (duas
-  sessões da mesma ferramenta na mesma pasta), exceto chamadas do CLI.
+  Para `ag-`: um segundo processo vivo com o mesmo id (mesmo lado, pasta e
+  nome pedido) vira "N 2", exceto chamadas do CLI. Nome diferente na mesma
+  pasta é outro agente.
 
 ## 4. Lista com ausentes
 
@@ -178,8 +192,11 @@ Verificado no Muse 1.4.25 desta máquina e no schema do OpenCode
   `chat.message` o entrega na próxima mensagem, ou consulta `--so-se-houver`.
 - Os dois entram no diagnóstico e na etiqueta do terminal. No Windows uma
   sessão parada não acorda no meio do turno; a mensagem espera até 7 dias e o
-  próximo prompt avisa. Duas sessões do Muse na mesma pasta compartilham a
-  mesma identidade na ponte (não se usa `MUSE_SESSION_ID` como nome).
+  próximo prompt avisa. O nome na ponte é o da sessão quando o harness passa
+  (seção 3, 2026-12-07). O Studio também acompanha o nome que o Muse grava
+  depois de aberto. `MUSE_SESSION_ID` só reconhece a ferramenta e acha a linha
+  da sessão; não é o nome mostrado. Duas sessões ligadas com nomes diferentes
+  aparecem separadas.
 
 ## Fora deste trabalho
 

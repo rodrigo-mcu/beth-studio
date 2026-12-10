@@ -35,6 +35,7 @@ import { AGENT_FILTER, KIND_LABEL, countKinds, groupByKind, passesKindFilter, vi
 import type { SearchResult } from "@/lib/search";
 import { AgentDot } from "./AgentDot";
 import { agentChatPhase, reasonLabel, waitingList, type AgentInfo, type AgentState } from "@/lib/agents";
+import { agentHookFor } from "@/lib/agentPhase";
 import type { NotifyPrefs } from "@/lib/notify";
 import { SearchInput, SearchResults, type ResultActions } from "./SearchResults";
 import type { SearchState } from "@/lib/useSearch";
@@ -458,6 +459,7 @@ function PaneItem(p: {
     agentName: x.agent_name,
     agentFlag: x.agent,
     waiting: !!p.agent,
+    hook: agentHookFor(x.pane_id),
   });
   const phaseLabel =
     phase === "waiting" ? "aguardando você" : phase === "running" ? "rodando…" : phase === "ready" ? "pronto" : null;

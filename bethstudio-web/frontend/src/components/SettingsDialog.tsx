@@ -48,6 +48,7 @@ import { AntivirusSection } from "./AntivirusSection";
 import { TempCleanSection } from "./TempCleanSection";
 import { BackupsSection } from "./BackupsSection";
 import { PonteSection } from "./PonteSection";
+import { McpCatalogSection } from "./McpCatalogSection";
 import { LaunchersSection } from "./LaunchersSection";
 import { AgentResumeSection } from "./AgentResumeSection";
 import { MsgQueueSection } from "./MsgQueueSection";
@@ -322,6 +323,7 @@ export function SettingsDialog(p: Props) {
               ) : (
                 <SettingsPage title={page.title} subtitle={page.subtitle}>
                   <AgentResumeSection conn={p.conn} onMessage={p.onMessage} />
+                  <McpCatalogSection conn={p.conn} onMessage={p.onMessage} />
                   <MsgQueueSection conn={p.conn} onMessage={p.onMessage} />
                   <AutomationsSection conn={p.conn} onMessage={p.onMessage} />
                   <DiffCommentsSection onMessage={p.onMessage} />

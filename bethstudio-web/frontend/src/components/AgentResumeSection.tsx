@@ -60,6 +60,98 @@ function HookCard(p: { title: string; state: SideState; busy: boolean; result: S
   );
 }
 
+function FaseSection({ conn, distro, distros }: { conn: Connection; distro: string; distros: string[] }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [results, setResults] = useState<Record<string, SetupResult>>({});
+  const [st, setSt] = useState<Record<string, SideState>>({});
+
+  const run = (tool: "claude" | "codex", target: "windows" | "wsl", action: "add" | "remove" | "check") => {
+    const key = `${tool}:${target}${target === "wsl" ? ":" + distro : ""}`;
+    if (action !== "check") setBusy(key);
+    if (action === "check") setSt((m) => ({ ...m, [key]: "checking" }));
+    conn
+      .api<SetupResult>("/api/agent-phase/setup", { tool, target, distro, action })
+      .then((r) => {
+        if (action !== "check") setResults((m) => ({ ...m, [key]: r }));
+        setSt((m) => ({ ...m, [key]: stateAfter(action, r.ok, r.error) }));
+      })
+      .catch((e: unknown) => {
+        const error = e instanceof Error ? e.message : String(e);
+        setResults((m) => ({ ...m, [key]: { ok: false, output: "", error } }));
+        setSt((m) => ({ ...m, [key]: "error" }));
+      })
+      .finally(() => setBusy(null));
+  };
+
+  useEffect(() => {
+    let gone = false;
+    const check = (tool: "claude" | "codex", target: "windows" | "wsl") => {
+      const key = `${tool}:${target}${target === "wsl" ? ":" + distro : ""}`;
+      setSt((m) => ({ ...m, [key]: "checking" }));
+      conn
+        .api<SetupResult>("/api/agent-phase/setup", { tool, target, distro, action: "check" })
+        .then((r) => {
+          if (!gone) setSt((m) => ({ ...m, [key]: stateAfter("check", r.ok, r.error) }));
+        })
+        .catch(() => {
+          if (!gone) setSt((m) => ({ ...m, [key]: "error" }));
+        });
+    };
+    (["claude", "codex"] as const).forEach((tool) => check(tool, "windows"));
+    if (!isMacOS() && distro) {
+      conn
+        .api<{ running: string[] }>("/api/wsl/running")
+        .then((r) => {
+          if (gone) return;
+          if (!r.running.includes(distro)) {
+            (["claude", "codex"] as const).forEach((tool) => setSt((m) => ({ ...m, [`${tool}:wsl:${distro}`]: "stopped" })));
+            return;
+          }
+          (["claude", "codex"] as const).forEach((tool) => check(tool, "wsl"));
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      gone = true;
+    };
+  }, [conn, distro]);
+
+  const card = (tool: "claude" | "codex", title: string, target: "windows" | "wsl") => {
+    const key = `${tool}:${target}${target === "wsl" ? ":" + distro : ""}`;
+    return <HookCard title={title} state={st[key] ?? null} busy={busy === key} result={results[key] ?? null} onRun={(a) => run(tool, target, a)} />;
+  };
+
+  return (
+    <div className="space-y-2">
+      <SettingsSectionLabel>Estado do agente pelo gancho</SettingsSectionLabel>
+      <SettingsHint>
+        Ligado, o Claude e o Codex avisam se estão trabalhando, esperando você ou prontos. A fila, a pausa e a lista lateral usam esse aviso quando ele é recente. Sem
+        aviso, continua valendo o que aparece na tela. Nada é gravado até você ligar, e vale para as sessões abertas depois. O Codex pede para confiar no gancho na
+        primeira vez (/hooks).
+      </SettingsHint>
+      {isMacOS() ? (
+        <>
+          {card("claude", "Claude no macOS", "windows")}
+          {card("codex", "Codex no macOS", "windows")}
+        </>
+      ) : (
+        <>
+          {card("claude", "Claude no Windows", "windows")}
+          {card("codex", "Codex no Windows", "windows")}
+          {distros.length > 0 ? (
+            <>
+              {card("claude", "Claude no WSL", "wsl")}
+              {card("codex", "Codex no WSL", "wsl")}
+            </>
+          ) : (
+            <SettingsHint>Nenhuma distro do WSL encontrada.</SettingsHint>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
   const [view, setView] = useState<AgentResumeView | null>(null);
   const [command, setCommand] = useState("");
@@ -222,6 +314,8 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
           Grava um hook (SessionStart e SessionEnd) no settings.json do Claude, com cópia de segurança. O hook só anota o id da sessão e o terminal; não lê a conversa.
         </SettingsHint>
       </div>
+
+      <FaseSection conn={conn} distro={distro} distros={view?.distros ?? []} />
 
       <div>
         <SettingsSectionLabel>2. Depois da restauração</SettingsSectionLabel>

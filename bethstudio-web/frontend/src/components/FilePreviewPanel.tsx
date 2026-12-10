@@ -289,6 +289,11 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
   // carrega (e recarrega ao navegar para outro arquivo pelo link local)
   useEffect(() => {
     let alive = true;
+    let objectUrl: string | null = null;
+    const stop = () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
     setDoc({ phase: "loading" });
     setDraft(null);
     setConflict(false);
@@ -299,15 +304,31 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
     if (path === UNTITLED_PATH) {
       if (!wantNote.current) setNoteState(null, "");
       setDoc({ phase: "text", raw: "", truncated: false, size: 0, markdown: true, mtime: "" });
-      return;
+      return stop;
     }
+    // Imagem: fetch com o token (o <img src="/api/local-file"> não manda o
+    // header; sem o cookie a figura falha e o painel dizia que não abriu).
     if (kind === "image") {
-      setDoc({ phase: "image", url: localFileURL(path) });
-      return;
+      void (async () => {
+        try {
+          const { blob } = await conn.getBlob(localFileURL(path));
+          if (!alive) return;
+          const url = URL.createObjectURL(blob);
+          if (!alive) {
+            URL.revokeObjectURL(url);
+            return;
+          }
+          objectUrl = url;
+          setDoc({ phase: "image", url });
+        } catch (e) {
+          if (alive) setDoc({ phase: "error", message: e instanceof Error ? e.message : String(e) });
+        }
+      })();
+      return stop;
     }
     if (kind !== "text") {
       setDoc({ phase: "error", message: "Tipo de arquivo não suportado no preview." });
-      return;
+      return stop;
     }
     void (async () => {
       try {
@@ -332,9 +353,7 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
         if (alive) setDoc({ phase: "error", message: e instanceof Error ? e.message : String(e) });
       }
     })();
-    return () => {
-      alive = false;
-    };
+    return stop;
   }, [conn, path, kind, markdown, reloadKey]);
 
   // foco no painel ao abrir: Esc / Ctrl+A / Ctrl+S valem aqui, não no terminal
@@ -975,13 +994,7 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
                 className={zoom === "fit" ? "max-h-full max-w-full object-contain" : "max-w-none"}
                 style={zoom !== "fit" && natural ? { width: natural.w * zoom, height: natural.h * zoom } : undefined}
                 onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-                onError={() => {
-                  // a resposta de erro do Go traz a mensagem amigável
-                  conn
-                    .getBlob(doc.url)
-                    .then(() => setDoc({ phase: "error", message: "Não foi possível mostrar a imagem." }))
-                    .catch((e: Error) => setDoc({ phase: "error", message: e.message }));
-                }}
+                onError={() => setDoc({ phase: "error", message: "Não foi possível mostrar a imagem." })}
               />
             </div>
           )}

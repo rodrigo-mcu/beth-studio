@@ -32,6 +32,11 @@ test("fila: fase do Claude e dos outros agentes", () => {
   assert.equal(queuePhase({ agentName: "codex", title: "codex" }), "unknown");
   assert.equal(queuePhase({ agentName: "grok", title: "grok", screen: "> pergunte" }), "ready");
   assert.equal(queuePhase({ agentName: "codex", title: "x", screen: "Working (3s • esc to interrupt)" }), "running");
+  const now = Date.now();
+  assert.equal(queuePhase({ agentName: "codex", title: "codex", screen: "> pronto", hook: { phase: "running", at: now } }), "running");
+  assert.equal(queuePhase({ agentName: "codex", title: "codex", screen: "> pronto", hook: { phase: "waiting", at: now } }), "waiting");
+  assert.equal(queuePhase({ agentName: "codex", title: "codex", hook: { phase: "ready", at: now } }), "unknown");
+  assert.equal(queuePhase({ agentName: "codex", title: "codex", screen: "Do you want to proceed?\n❯ 1. Yes", hook: { phase: "running", at: now } }), "waiting");
 });
 
 test("fila: só terminais com agente vão no relatório", () => {

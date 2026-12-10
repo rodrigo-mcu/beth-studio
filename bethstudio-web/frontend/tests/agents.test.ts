@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   agentChatPhase,
   applyAgent,
+  freshHook,
   cwdFromPickedFolder,
   explorerStart,
   Pending,
@@ -44,6 +45,12 @@ test("fase do chat: rodando / aguardando / pronto", () => {
     "running",
   );
   assert.equal(agentChatPhase({ title: "◐ x" }), "none");
+  const now = Date.now();
+  assert.equal(freshHook({ phase: "running", at: now - 1000 }, now), "running");
+  assert.equal(freshHook({ phase: "running", at: now - 46 * 60 * 1000 }, now), null);
+  assert.equal(agentChatPhase({ title: "quieto", agentName: "Claude", hook: { phase: "running", at: now }, screen: "> " }), "running");
+  assert.equal(agentChatPhase({ title: "quieto", agentName: "Claude", waiting: true, hook: { phase: "ready", at: now } }), "waiting");
+  assert.equal(agentChatPhase({ title: "◐ x", agentName: "Claude", hook: { phase: "ready", at: now } }), "running");
 });
 
 test("agente aguardando: marcar, contar, manter o 'desde', limpar", () => {

@@ -82,6 +82,12 @@ func wsUpgrade(w http.ResponseWriter, r *http.Request) (net.Conn, *bufio.ReadWri
 		return nil, nil, errors.New("missing Sec-WebSocket-Key")
 	}
 
+	// O Hijack joga fora os headers já postos (o cookie da sessão). Copia
+	// o Set-Cookie para o 101, senão o <img> do preview nunca autentica.
+	cookie := w.Header().Get("Set-Cookie")
+	if strings.ContainsAny(cookie, "\r\n") {
+		cookie = ""
+	}
 	conn, rw, err := upgradeHijack(w, r)
 	if err != nil {
 		// Nao conseguimos responder 400 porque o handshake ja' foi
@@ -98,8 +104,11 @@ func wsUpgrade(w http.ResponseWriter, r *http.Request) (net.Conn, *bufio.ReadWri
 	resp := "HTTP/1.1 101 Switching Protocols\r\n" +
 		"Upgrade: websocket\r\n" +
 		"Connection: Upgrade\r\n" +
-		"Sec-WebSocket-Accept: " + accept + "\r\n" +
-		"\r\n"
+		"Sec-WebSocket-Accept: " + accept + "\r\n"
+	if cookie != "" {
+		resp += "Set-Cookie: " + cookie + "\r\n"
+	}
+	resp += "\r\n"
 	if _, err := rw.WriteString(resp); err != nil {
 		_ = conn.Close()
 		return nil, nil, fmt.Errorf("write 101: %w", err)

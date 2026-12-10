@@ -600,3 +600,24 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
   `MUSE_SESSION_ID` como nome). As ferramentas que só leem declaram
   `readOnlyHint`. O chip do terminal reconhece `muse`, `muse.exe` e
   `muse-bin-…`; `claude-muse` continua Claude.
+
+## 2026-12-07 — Ponte: nome da sessão em qualquer agente
+
+- Pedido do Rodrigo, vindo da sessão Muse no WSL: o nome na ponte era
+  `muse-<pasta>` e cada sessão encerrada ainda reservava o nome, então a
+  seguinte virava `muse-mobi-server 2 2 2`. Agora só quem está na ponte
+  reserva o nome. Dois ligados com o mesmo nome ficam "N" e "N 2". Quem já
+  saiu não empurra sufixo.
+- O nome da sessão vale para qualquer ferramenta: `--nome`,
+  `BETHSTUDIO_PONTE_NOME` ou a primeira linha de
+  `BETHSTUDIO_PONTE_NOME_ARQUIVO` (o servidor MCP relê o arquivo). Renomear
+  a sessão atualiza a ponte com `ponte_renomear`, `ponte renomear <nome>`
+  ou reescrevendo o arquivo. O nome anterior fica como apelido e a caixa
+  continua do mesmo agente.
+- O Muse troca o nome da sessão depois de aberto (começa automático, por
+  exemplo `aqua-carina`, e a pessoa muda). O Studio lê o nome atual em
+  `session-index.db` (`logged_session_name`) quando o último rename gravado
+  tem origem `user`, pelo `MUSE_SESSION_ID` do processo, e atualiza a ponte
+  em cerca de 20 segundos. O nome automático do início não substitui o da
+  pasta. O processo da ponte que já estava aberto não precisa reiniciar.
+  `MUSE_SESSION_ID` continua só identificando a ferramenta, não o nome mostrado.

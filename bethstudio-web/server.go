@@ -62,14 +62,21 @@ func (s *server) serveLocal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "origem inválida", http.StatusForbidden)
 		return
 	}
-	// A página e os arquivos dela (JS, CSS, ícone) não levam o token. O
+	// A página e os arquivos dela (JS, CSS, ícone) não exigem o token. O
 	// WebKit do macOS não manda o cookie de volta nesses pedidos, e a tela
 	// ficava vazia. O token continua obrigatório na API e no WebSocket.
+	// O primeiro abrir traz ?t=. O cookie tem que nascer NESSA resposta:
+	// um <img> (preview e markdown) não manda o header, e o upgrade do
+	// WebSocket descarta o Set-Cookie. Sem o cookie a imagem responde 401
+	// e o painel diz que não conseguiu mostrá-la.
+	fromQuery, ok := s.tokenOK(r)
 	if isPageAsset(r.URL.Path) {
+		if fromQuery {
+			s.setSessionCookie(w)
+		}
 		s.serveAsset(w, r)
 		return
 	}
-	fromQuery, ok := s.tokenOK(r)
 	if !ok {
 		http.Error(w, "token ausente ou inválido", http.StatusUnauthorized)
 		return
@@ -87,11 +94,8 @@ func (s *server) serveLocal(w http.ResponseWriter, r *http.Request) {
 
 	if fromQuery {
 		// Module scripts and CSS loaded by index.html carry no token; a
-		// strict, HttpOnly, per-port cookie covers them.
-		http.SetCookie(w, &http.Cookie{
-			Name: s.cookieName, Value: s.token, Path: "/",
-			HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		})
+		// strict, HttpOnly, per-port cookie covers them — and <img src>.
+		s.setSessionCookie(w)
 	}
 
 	s.route(w, r, "")
@@ -286,6 +290,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveCPUHogs(w, r)
 	case "/api/agent-resume", "/api/agent-resume/settings", "/api/agent-resume/run", "/api/agent-resume/dismiss", "/api/agent-resume/setup":
 		s.serveAgentResume(w, r)
+	case "/api/agent-phase", "/api/agent-phase/setup":
+		s.serveAgentPhase(w, r)
+	case "/api/mcp-catalog", "/api/mcp-catalog/save", "/api/mcp-catalog/apply":
+		s.serveMCPCatalog(w, r)
 	case "/api/restore/pending":
 		restorePendingHandler(s.hub, s.hub.readOnly, s.hub.pendingDeps).ServeHTTP(w, r)
 	case "/api/start", "/api/start/recreate":
@@ -358,6 +366,15 @@ func (s *server) originOK(o string) bool {
 	return s.devOrigin != "" && o == s.devOrigin
 }
 
+// setSessionCookie grava o token da sessão. HttpOnly e SameSite=Strict:
+// o JavaScript não lê, e um <img> da mesma origem manda o cookie de volta.
+func (s *server) setSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: s.cookieName, Value: s.token, Path: "/",
+		HttpOnly: true, SameSite: http.SameSiteStrictMode,
+	})
+}
+
 // tokenOK accepts the token from ?t=, the X-BethStudio-Token header, or the
 // per-port cookie set on the first authenticated page load.
 func (s *server) tokenOK(r *http.Request) (fromQuery bool, ok bool) {
@@ -379,22 +396,22 @@ func (s *server) tokenOK(r *http.Request) (fromQuery bool, ok bool) {
 // clientRequest is what the browser may send. Only these ops are relayed,
 // and they are re-encoded (never passed through raw).
 type clientRequest struct {
-	Op      string  `json:"op"`
-	PaneID  *int    `json:"pane_id"`
-	PaneIDs []int   `json:"pane_ids"`
+	Op      string `json:"op"`
+	PaneID  *int   `json:"pane_id"`
+	PaneIDs []int  `json:"pane_ids"`
 	// watch: panes de pane_ids que a página observa sem mostrar
-	BackgroundIDs []int `json:"background_ids"`
-	Data    *string `json:"data"`
-	Offset  *int    `json:"offset"`
-	ShellID string  `json:"shell_id"`
-	Window  *int    `json:"window_id"`
-	Cwd     *string `json:"cwd"`
-	ReqID   string  `json:"request_id"`
-	Cols    *int    `json:"cols"`
-	Rows    *int    `json:"rows"`
-	Kind    string  `json:"kind"`   // spawn_tool: ssh | serial
-	ID      string  `json:"id"`     // spawn_tool: id do host/perfil salvo
-	Distro  string  `json:"distro"` // spawn: distro WSL (so' para shells wsl.*)
+	BackgroundIDs []int   `json:"background_ids"`
+	Data          *string `json:"data"`
+	Offset        *int    `json:"offset"`
+	ShellID       string  `json:"shell_id"`
+	Window        *int    `json:"window_id"`
+	Cwd           *string `json:"cwd"`
+	ReqID         string  `json:"request_id"`
+	Cols          *int    `json:"cols"`
+	Rows          *int    `json:"rows"`
+	Kind          string  `json:"kind"`   // spawn_tool: ssh | serial
+	ID            string  `json:"id"`     // spawn_tool: id do host/perfil salvo
+	Distro        string  `json:"distro"` // spawn: distro WSL (so' para shells wsl.*)
 	// mouse (patch 0204): kind = press|release|move
 	Button string `json:"button"`
 	X      *int   `json:"x"`

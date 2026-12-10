@@ -78,6 +78,7 @@ import { paneLabel } from "@/lib/panes";
 import { pausaActive, pausaPanes, type PausaView } from "@/lib/pausa";
 import { PausaDialog } from "@/components/PausaDialog";
 import { queuePhase, queueReports, type QueueView } from "@/lib/msgQueue";
+import { agentHookFor, noteAgentHooks } from "@/lib/agentPhase";
 import { effectiveMode, EMPTY_CHAT_STATE, toggleMode, type ChatMode, type ChatState } from "@/lib/chat";
 import { displayName, paneIdentity } from "@/lib/paneIdentity";
 import { AGENT_COMMAND, agentFolder, screenLooksWorking, spawnCwd } from "@/lib/agents";
@@ -1151,6 +1152,7 @@ export function App() {
   // Fila de mensagens ao agente (msg_queue.go): a janela repete a fase de cada agente a cada 1,5 s e o
   // Studio manda a próxima mensagem quando ele fica pronto. Desligada por padrão: sem fila, só pergunta.
   const [mq, setMq] = useState<QueueView>({ enabled: false, views: {} });
+  const [, bumpHooks] = useState(0);
   const mqSnapRef = useRef(snap);
   mqSnapRef.current = snap;
   useEffect(() => {
@@ -1158,11 +1160,21 @@ export function App() {
     let stop = false;
     const tick = () => {
       const s = mqSnapRef.current;
-      const panes = queueReports(s.panes ?? [], (pane) => !!s.agents[pane], (pane) => conn.lastScreenText(pane));
+      const report = () => {
+        const panes = queueReports(s.panes ?? [], (pane) => !!s.agents[pane], (pane) => conn.lastScreenText(pane));
+        conn
+          .api<QueueView>("/api/msgqueue/report", { panes })
+          .then((v) => !stop && setMq((old) => (JSON.stringify(old) === JSON.stringify(v) ? old : v)))
+          .catch(() => undefined);
+      };
       conn
-        .api<QueueView>("/api/msgqueue/report", { panes })
-        .then((v) => !stop && setMq((old) => (JSON.stringify(old) === JSON.stringify(v) ? old : v)))
-        .catch(() => undefined);
+        .api<{ phases: Record<string, { phase: "running" | "waiting" | "ready"; at: number }> }>("/api/agent-phase")
+        .then((v) => {
+          if (stop) return;
+          if (noteAgentHooks(v.phases)) bumpHooks((n) => n + 1);
+        })
+        .catch(() => undefined)
+        .finally(report);
     };
     tick();
     const t = window.setInterval(tick, 1500);
@@ -1991,7 +2003,7 @@ export function App() {
                       .map((p) => ({
                         pane: p.pane_id,
                         label: paneIdentity({ title: p.title, kind_label: p.kind_label, tool: p.tool, agent: p.agent_name, screen: conn.lastScreenText(p.pane_id) }, paneLabel(p)).name,
-                        phase: queuePhase({ agentName: (p.agent_name ?? p.tool ?? "").toLowerCase(), title: p.title, screen: conn.lastScreenText(p.pane_id), waiting: !!snap.agents[p.pane_id] }),
+                        phase: queuePhase({ agentName: (p.agent_name ?? p.tool ?? "").toLowerCase(), title: p.title, screen: conn.lastScreenText(p.pane_id), waiting: !!snap.agents[p.pane_id], hook: agentHookFor(p.pane_id) }),
                       }))}
                   />
                 ) : editorDocked && filePreviewPath ? (

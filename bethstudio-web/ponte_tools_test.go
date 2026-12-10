@@ -105,7 +105,7 @@ func TestPonteSetupToolsAddCheckRemove(t *testing.T) {
 }
 
 func TestPonteReadOnlyHints(t *testing.T) {
-	want := map[string]bool{"ponte_agentes": true, "ponte_enviar": false, "ponte_aguardar": true, "ponte_estado": true}
+	want := map[string]bool{"ponte_agentes": true, "ponte_enviar": false, "ponte_aguardar": true, "ponte_estado": true, "ponte_renomear": false}
 	seen := map[string]bool{}
 	for _, tool := range ponteTools {
 		name, _ := tool["name"].(string)

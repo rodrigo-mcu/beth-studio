@@ -39,7 +39,8 @@ const ponteInstructions = `Ponte de agentes do Beth Studio: liga este agente a o
 - Se esta sessão foi aberta com o canal da ponte, as mensagens também chegam sozinhas como <channel source="beth-ponte" ...>; responda com ponte_enviar para o remetente indicado.
 - Não mande segredos (senhas, tokens, chaves) pela ponte. Não mande "ok/recebido": cada mensagem faz o outro agente trabalhar.
 - Quem está fora da ponte também recebe: a mensagem fica guardada (até 7 dias) e é entregue quando ele voltar; você recebe um aviso quando ela for entregue e quando for lida.
-- Para saber se uma mensagem sua já foi entregue ou lida, use ponte_estado (não mande outra perguntando).`
+- Para saber se uma mensagem sua já foi entregue ou lida, use ponte_estado (não mande outra perguntando).
+- Se a sua sessão for renomeada, chame ponte_renomear com o nome novo. O nome anterior continua achando você.`
 
 // ponteInstructionsOther: o que muda para quem não é o Claude Code (sem o hook
 // que acorda a sessão).
@@ -52,6 +53,9 @@ type ponteClient struct {
 	regMu sync.Mutex
 	// autoName: o nome veio da pasta (o Studio pode trocar pelo da sessão).
 	autoName bool
+	// chosen: o harness passou o nome (--nome, arquivo, ponte_renomear).
+	// O registro do Claude não conta: o Studio continua acompanhando o /rename.
+	chosen bool
 	// sessFn: id atual da sessão do Claude e o nome dela, no registro do
 	// Claude (full = pode varrer a pasta; senão só o arquivo do pid).
 	sessFn func(full bool) (sid, name string)
@@ -179,6 +183,35 @@ func (o *ponteOut) send(v any) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	_, _ = o.w.Write(append(b, '\n'))
+}
+
+// ponteReadNomeFile: primeira linha de BETHSTUDIO_PONTE_NOME_ARQUIVO, o nome
+// atual da sessão. O harness reescreve o arquivo quando a sessão é renomeada.
+func ponteReadNomeFile(path string) (string, bool) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	line := strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0])
+	line = strings.TrimRight(line, "\r")
+	if line == "" {
+		return "", false
+	}
+	return line, true
+}
+
+// ponteHarnessNome: o nome que o harness informou (--nome já foi lido pelo
+// chamador). Variável, ou a primeira linha do arquivo.
+func ponteHarnessNome() string {
+	if n := strings.TrimSpace(os.Getenv("BETHSTUDIO_PONTE_NOME")); n != "" {
+		return n
+	}
+	n, _ := ponteReadNomeFile(os.Getenv("BETHSTUDIO_PONTE_NOME_ARQUIVO"))
+	return n
 }
 
 // ponteSessionAgentID: identidade do agente na ponte = a sessão do Claude
@@ -437,7 +470,7 @@ func (c *ponteClient) register(ctx context.Context) error {
 	c.regMu.Lock()
 	defer c.regMu.Unlock()
 	c.mu.Lock()
-	body := map[string]any{"id": c.id, "name": c.name, "side": c.side, "cwd": c.cwd, "pid": os.Getpid(), "auto_name": c.autoName, "session": c.session,
+	body := map[string]any{"id": c.id, "name": c.name, "side": c.side, "cwd": c.cwd, "pid": os.Getpid(), "auto_name": c.autoName, "user_name": c.chosen, "session": c.session,
 		"tool": c.toolName, "claude_pid": c.claudePID, "transient": c.transient,
 		"v": ponteProtoVersion, "bin": runtime.GOOS, "ppid": os.Getppid()}
 	c.mu.Unlock()
@@ -492,6 +525,16 @@ func (c *ponteClient) loop(ctx context.Context) {
 			}
 			if n != "" && n != c.rawName {
 				c.rawName, c.name, c.autoName = n, n, false
+				registered = false
+			}
+			c.mu.Unlock()
+		}
+		// Arquivo do harness: vale para qualquer ferramenta. Reescrever a
+		// primeira linha renomeia esta sessão na ponte.
+		if n, ok := ponteReadNomeFile(os.Getenv("BETHSTUDIO_PONTE_NOME_ARQUIVO")); ok {
+			c.mu.Lock()
+			if n != c.rawName {
+				c.rawName, c.name, c.autoName, c.chosen = n, n, false, true
 				registered = false
 			}
 			c.mu.Unlock()
@@ -783,6 +826,17 @@ var ponteTools = []map[string]any{
 		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 		"annotations": map[string]any{"readOnlyHint": true},
 	},
+	{
+		"name":        "ponte_renomear",
+		"description": "Troca o seu nome na ponte pelo nome atual da sessão. O nome anterior continua valendo em ponte_enviar. Use quando a sessão for renomeada, em qualquer ferramenta.",
+		"inputSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"nome": map[string]any{"type": "string", "description": "nome atual da sessão"},
+			},
+			"required": []string{"nome"},
+		},
+	},
 }
 
 func ponteResult(text string, isErr bool) map[string]any {
@@ -871,8 +925,36 @@ func (c *ponteClient) tool(ctx context.Context, name string, args map[string]any
 			parts = append(parts, ponteFormat(m.ponteMsg))
 		}
 		return ponteResult(strings.Join(parts, "\n\n=====\n\n"), false)
+	case "ponte_renomear":
+		return c.toolRenomear(ctx, str("nome"))
 	}
 	return ponteResult("ferramenta desconhecida: "+name, true)
+}
+
+func (c *ponteClient) toolRenomear(ctx context.Context, nome string) map[string]any {
+	nome = strings.TrimSpace(nome)
+	if nome == "" {
+		return ponteResult("informe nome", true)
+	}
+	c.mu.Lock()
+	id := c.id
+	c.mu.Unlock()
+	if id == "" {
+		if err := c.register(ctx); err != nil {
+			return ponteResult(err.Error(), true)
+		}
+		c.mu.Lock()
+		id = c.id
+		c.mu.Unlock()
+	}
+	var a ponteAgent
+	if err := c.call(ctx, "/nome", map[string]any{"id": id, "name": nome, "pid": os.Getpid()}, &a); err != nil {
+		return ponteResult(err.Error(), true)
+	}
+	c.mu.Lock()
+	c.id, c.name, c.rawName, c.autoName, c.chosen = a.ID, a.Name, nome, false, true
+	c.mu.Unlock()
+	return ponteResult(fmt.Sprintf("Você é %q na ponte. O nome anterior continua achando você.", a.Name), false)
 }
 
 // sendReliable: manda com um uid sorteado uma vez; se não chegou ao Studio
@@ -962,7 +1044,7 @@ func ponteMCPMain(args []string, in io.Reader, out io.Writer) int {
 		}
 	}
 	if nome == "" {
-		nome = os.Getenv("BETHSTUDIO_PONTE_NOME")
+		nome = ponteHarnessNome()
 	}
 	if ferramenta == "" {
 		ferramenta = os.Getenv("BETHSTUDIO_PONTE_FERRAMENTA")
@@ -1032,7 +1114,7 @@ func ponteMCPMain(args []string, in io.Reader, out io.Writer) int {
 		file: file, http: &http.Client{Timeout: 60 * time.Second}, discover: ponteClientDiscover(file),
 		id:   ponteAgentID(sessao), // sessão retomada ou reconectada reaproveita nome e fila
 		toolName: ferramenta, claudePID: cpid,
-		name: nome, side: side, cwd: cwd, autoName: autoName, sessFn: sessFn,
+		name: nome, side: side, cwd: cwd, autoName: autoName, chosen: explicitName, sessFn: sessFn,
 		session: session, rawName: rawName,
 		alive:    ponteClaudeAlive(side, cwd, cpid),
 		onOrphan: func() { os.Exit(0) },
