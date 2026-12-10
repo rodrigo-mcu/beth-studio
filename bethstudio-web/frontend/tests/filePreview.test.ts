@@ -107,6 +107,10 @@ test("editor: textarea usa \n; ao salvar volta ao fim de linha do arquivo", () =
 test("editor: painel tem modo editar, salvar no próprio arquivo e conflito", () => {
   const src = fs.readFileSync("src/components/FilePreviewPanel.tsx", "utf8");
   assert.match(src, /\/api\/local-file\/write/);
+  // imagem entra por fetch com o token (blob), não por <img src> da API:
+  // esse pedido não manda o header e o painel dizia que não conseguiu abrir
+  assert.match(src, /URL\.createObjectURL\(blob\)/);
+  assert.ok(!src.includes('.then(() => setDoc({ phase: "error", message: "Não foi possível mostrar a imagem." })'));
   assert.match(src, /X-File-Mtime/);
   assert.match(src, /<textarea/);
   // "Abrir arquivo…" deixou de usar o diálogo nativo no App (Brian, 2026-11-25); o endpoint segue no Go.
