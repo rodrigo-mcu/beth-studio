@@ -25,13 +25,26 @@ export function isAllowedNavigation(url: string, host: string): boolean {
  * dentro do script que roda no domínio do servidor da pessoa.
  */
 export function loginScript(password: string): string {
+  return enterScript("/api/phone/login", `{ password: ${js(password)} }`);
+}
+
+/**
+ * Mesmo papel do loginScript para quem entrou pelo QR code: não há senha, há
+ * a sessão do aparelho guardada no cofre. /api/phone/resume confere a sessão
+ * e devolve o cookie HttpOnly para o WebView (não cria aparelho novo).
+ */
+export function resumeScript(session: string): string {
+  return enterScript("/api/phone/resume", `{ token: ${js(session)} }`);
+}
+
+function enterScript(path: string, body: string): string {
   return `(function(){
   fetch("/api/phone/me", { credentials: "same-origin", cache: "no-store" }).then(function(r){
     if (r.status !== 401) return;
-    return fetch("/api/phone/login", {
+    return fetch(${js(path)}, {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: ${js(password)} })
+      body: JSON.stringify(${body})
     }).then(function(l){ if (l.ok) location.reload(); });
   }).catch(function(){});
 })();

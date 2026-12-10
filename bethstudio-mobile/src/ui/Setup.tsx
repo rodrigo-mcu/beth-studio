@@ -2,14 +2,18 @@ import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { normalizeDomain } from "@/config/domain";
+import { parsePairLink } from "@/config/pairLink";
 import { saveCredentials } from "@/storage/secrets";
 import { PhoneApi } from "@/voice/api";
 import { nativeHttp } from "@/voice/http";
 import { Banner, Button } from "./components";
+import { pairAndSave } from "./pairing";
+import { Scanner } from "./Scanner";
 import { C, TOUCH } from "./theme";
 
-// Primeira abertura (e "trocar servidor"): domínio + senha do celular. Testa o
-// login antes de guardar; domínio e senha só vão para o cofre do aparelho.
+// Primeira abertura (e "trocar servidor"): QR code do Beth Studio ou, à mão,
+// domínio + senha do celular. Testa a entrada antes de guardar; domínio e
+// senha (ou a sessão do QR code) só vão para o cofre do aparelho.
 
 export function Setup({ onDone }: { onDone: () => void }) {
   const insets = useSafeAreaInsets();
@@ -17,6 +21,23 @@ export function Setup({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+
+  const scanned = async (data: string) => {
+    setScanning(false);
+    setError(null);
+    const link = parsePairLink(data);
+    if (!link.ok) return setError(link.error);
+    setBusy(true);
+    try {
+      await pairAndSave(link);
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não deu para conectar.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async () => {
     setError(null);
@@ -39,7 +60,19 @@ export function Setup({ onDone }: { onDone: () => void }) {
     <KeyboardAvoidingView style={s.root} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={[s.body, { paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
         <Text style={s.title}>Beth Studio</Text>
-        <Text style={s.sub}>Digite o endereço do servidor e a senha do celular que foram combinados na configuração do PC. Isso é pedido uma vez só.</Text>
+        <Text style={s.sub}>Conecte este celular ao seu PC uma vez só: escaneie o QR code que o Beth Studio mostra, ou digite o endereço e a senha do celular.</Text>
+        <Button
+          label={busy && !password ? "Conectando…" : "Escanear QR code do Beth Studio"}
+          icon="qr-code-outline"
+          kind="secondary"
+          onPress={() => {
+            setError(null);
+            setScanning(true);
+          }}
+          disabled={busy}
+        />
+        <Text style={s.fine}>No PC: Configurações → Celular → Conectar app iOS/Android por QR code.</Text>
+        <Text style={s.or}>ou digite</Text>
         <Text style={s.label}>Endereço do servidor</Text>
         <TextInput
           style={s.input}
@@ -71,9 +104,10 @@ export function Setup({ onDone }: { onDone: () => void }) {
             <Banner kind="error">{error}</Banner>
           </View>
         )}
-        <Button label={busy ? "Entrando…" : "Entrar"} icon="log-in-outline" onPress={() => void submit()} disabled={busy} style={{ marginTop: 20 }} />
-        <Text style={s.fine}>O app só fala HTTPS. A senha fica guardada no cofre do aparelho (Keychain/Keystore) e nunca vai para log.</Text>
+        <Button label={busy && password ? "Entrando…" : "Entrar"} icon="log-in-outline" onPress={() => void submit()} disabled={busy} style={{ marginTop: 20 }} />
+        <Text style={s.fine}>O app só fala HTTPS. A senha (ou a sessão do QR code) fica guardada no cofre do aparelho (Keychain/Keystore) e nunca vai para log.</Text>
       </ScrollView>
+      <Scanner visible={scanning} onScanned={(d) => void scanned(d)} onClose={() => setScanning(false)} />
     </KeyboardAvoidingView>
   );
 }
@@ -95,4 +129,5 @@ const s = StyleSheet.create({
     fontSize: 16,
   },
   fine: { color: C.text3, fontSize: 12, marginTop: 16, lineHeight: 17 },
+  or: { color: C.text2, fontSize: 13, marginTop: 20, textAlign: "center" },
 });

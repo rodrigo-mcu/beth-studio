@@ -44,8 +44,20 @@ send() {
   mkdir -p "$HOME/.appstoreconnect/private_keys"
   ln -sf "$APPLE_API_KEY_PATH" "$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_API_KEY_ID}.p8"
   echo "==> upload $(basename "$ipa")"
-  xcrun altool --upload-app -t ios -f "$ipa" --apiKey "$APPLE_API_KEY_ID" --apiIssuer "$APPLE_API_ISSUER_ID" 2>&1 | mask
-  [[ "${PIPESTATUS[0]}" -eq 0 ]] || { echo "upload failed" >&2; exit 1; }
+  # altool can exit 0 after a failed upload (it only prints the error), so
+  # success is its exit code AND the "UPLOAD SUCCEEDED" line in its output.
+  local log st
+  log="$(mktemp)"
+  set +e
+  xcrun altool --upload-app -t ios -f "$ipa" --apiKey "$APPLE_API_KEY_ID" --apiIssuer "$APPLE_API_ISSUER_ID" 2>&1 | mask | tee "$log"
+  st=${PIPESTATUS[0]}
+  set -e
+  if [[ "$st" -ne 0 ]] || ! grep -q "UPLOAD SUCCEEDED" "$log"; then
+    rm -f "$log"
+    echo "upload failed (altool exit $st, no UPLOAD SUCCEEDED in its output)" >&2
+    exit 1
+  fi
+  rm -f "$log"
   echo "OK: sent. App Store Connect processes it for a few minutes before TestFlight shows it."
 }
 

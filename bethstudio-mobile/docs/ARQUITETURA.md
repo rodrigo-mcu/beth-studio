@@ -41,11 +41,14 @@ antiga.
 ## Peças
 
 ```
-app/index.tsx           decide: Setup (sem domínio/senha) ou Shell
-src/ui/Setup.tsx        domínio + senha; testa o login antes de guardar
+app/index.tsx           decide: Setup (sem domínio e senha/sessão) ou Shell
+app/pair.tsx            link bethstudio://pair aberto de fora (câmera do iPhone): confirma e pareia
+src/ui/Setup.tsx        QR code do Beth Studio ou domínio + senha; testa antes de guardar
+src/ui/Scanner.tsx      câmera (expo-camera) lendo só QR code
+src/config/pairLink.ts  valida o QR code (bethstudio://pair ou https://<domínio>/#pair=)
 src/ui/Shell.tsx        WebView + barra nativa (microfone, lista, aviso)
 src/ui/TakesPanel.tsx   lista de áudios/textos: Tentar de novo / Baixar / Descartar
-src/storage/secrets.ts  domínio e senha no cofre (expo-secure-store)
+src/storage/secrets.ts  domínio e senha (ou sessão do QR code) no cofre (expo-secure-store)
 src/config/domain.ts    valida o domínio (só HTTPS)
 src/voice/              gravação, fila e envio (veja abaixo)
 src/web/inject.ts       scripts injetados no web app + navegação permitida
@@ -94,6 +97,15 @@ uma pequena falha de áudio (centenas de ms) na troca. Se atrapalhar, aumente
 - No WebView, o login é refeito **dentro da página** (script injetado depois do
   carregamento, só se a URL for do domínio configurado e `/api/phone/me` der
   401), porque o cookie HttpOnly precisa nascer no WebView.
+- Pareamento por QR code (2026-12-10): o Studio mostra
+  `bethstudio://pair?domain=<domínio>&token=<token>` (token de uso único,
+  5 minutos; nunca a senha). O app valida o link (`parsePairLink`), faz
+  `POST /api/phone/pair` com `Origin` e guarda no cofre o domínio e o valor do
+  cookie `bethstudio_phone` que volta (a sessão do aparelho), no lugar da
+  senha. Sem senha, o 401 não tem como entrar de novo: o erro pede um novo QR
+  code (aparelho revogado no PC). No WebView, em vez do login por senha, o
+  script injetado chama `POST /api/phone/resume` com a sessão, que só confere
+  uma sessão que já existe e devolve o cookie HttpOnly.
 - Transcrição: `POST /api/voice/transcribe`, corpo = arquivo, `Content-Type:
   audio/mp4`, `X-Audio-Ms`. 401 -> entra de novo uma vez.
 - O servidor limita 25 MB por envio (~10 min no formato antigo); a 32 kbps o

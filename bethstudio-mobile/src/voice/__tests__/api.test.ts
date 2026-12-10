@@ -1,5 +1,5 @@
 import { ApiError } from "../retry";
-import { parseSessionCookie, PhoneApi, type HttpResult } from "../api";
+import { appUserAgent, pairWithToken, parseSessionCookie, PhoneApi, UNPAIRED_MESSAGE, type HttpResult } from "../api";
 
 const HOST = "beth.exemplo.com";
 
@@ -125,5 +125,93 @@ describe("PhoneApi.privacy", () => {
     const post = calls.find((c) => c.url.endsWith("/api/voice/settings"));
     expect(post?.method).toBe("POST");
     expect(JSON.parse(post?.body ?? "{}")).toEqual({ privacy_ack: true });
+  });
+});
+
+describe("pairWithToken (QR code)", () => {
+  const TOK = "Abc_def-0123456789xyzABCDEFGHIJKLMNOPQRSTU";
+  function http(res: HttpResult | Error) {
+    const calls: { url: string; method: string; headers: Record<string, string>; body?: string }[] = [];
+    return {
+      calls,
+      client: {
+        request: jest.fn(async (req: { url: string; method: string; headers: Record<string, string>; body?: string }) => {
+          calls.push(req);
+          if (res instanceof Error) throw res;
+          return res;
+        }),
+        uploadFile: jest.fn(),
+      },
+    };
+  }
+
+  it("manda o token (nunca senha) com Origin e devolve a sessão", async () => {
+    const h = http(ok({ ok: true }, { "set-cookie": "bethstudio_phone=SESS-1; Path=/; HttpOnly" }));
+    const sess = await pairWithToken({ host: HOST, token: TOK, http: h.client, userAgent: appUserAgent("ios", "0.2.6") });
+    expect(sess).toBe("SESS-1");
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]?.url).toBe("https://beth.exemplo.com/api/phone/pair");
+    expect(h.calls[0]?.method).toBe("POST");
+    expect(h.calls[0]?.headers["Origin"]).toBe("https://beth.exemplo.com");
+    expect(h.calls[0]?.headers["User-Agent"]).toBe("BethStudioApp/0.2.6 (iPhone)");
+    expect(JSON.parse(h.calls[0]?.body ?? "{}")).toEqual({ token: TOK });
+  });
+
+  it("token vencido ou usado: mensagem para gerar outro", async () => {
+    const h = http({ status: 401, body: JSON.stringify({ error: "link inválido ou expirado" }), headers: {} });
+    const e = (await pairWithToken({ host: HOST, token: TOK, http: h.client }).catch((x: unknown) => x)) as ApiError;
+    expect(e.kind).toBe("auth");
+    expect(e.message).toMatch(/Gere outro/);
+  });
+
+  it("PC desligado, espera e rede", async () => {
+    expect(((await pairWithToken({ host: HOST, token: TOK, http: http({ status: 503, body: "", headers: {} }).client }).catch((x: unknown) => x)) as ApiError).status).toBe(503);
+    expect(((await pairWithToken({ host: HOST, token: TOK, http: http({ status: 429, body: "", headers: {} }).client }).catch((x: unknown) => x)) as ApiError).kind).toBe("rate_limit");
+    expect(((await pairWithToken({ host: HOST, token: TOK, http: http(new TypeError("Network request failed")).client }).catch((x: unknown) => x)) as ApiError).kind).toBe("network");
+  });
+
+  it("200 sem cookie é erro claro", async () => {
+    const e = (await pairWithToken({ host: HOST, token: TOK, http: http(ok({ ok: true })).client }).catch((x: unknown) => x)) as ApiError;
+    expect(e.message).toMatch(/sess/i);
+  });
+});
+
+describe("PhoneApi com a sessão do QR code (sem senha)", () => {
+  function sessionApi(handler: (req: { url: string; headers: Record<string, string> }) => HttpResult) {
+    const calls: { url: string; headers: Record<string, string> }[] = [];
+    const http = {
+      request: jest.fn(async (req: { url: string; method: string; headers: Record<string, string>; body?: string }) => {
+        calls.push(req);
+        return handler(req);
+      }),
+      uploadFile: jest.fn(async (req: { url: string; headers: Record<string, string>; fileUri: string }) => {
+        calls.push(req);
+        return handler(req);
+      }),
+    };
+    return { a: new PhoneApi({ host: HOST, getPassword: async () => null, getSession: async () => "SESS", http }), calls };
+  }
+
+  it("usa a sessão guardada como cookie, sem login", async () => {
+    const { a, calls } = sessionApi(() => ok({ text: "oi" }));
+    expect(await a.transcribe("file:///a.m4a", 1)).toBe("oi");
+    expect(calls.some((c) => c.url.endsWith("/login"))).toBe(false);
+    expect(calls[0]?.headers["Cookie"]).toBe("bethstudio_phone=SESS");
+  });
+
+  it("aparelho revogado (401): erro de autenticação que pede novo QR code", async () => {
+    const { a, calls } = sessionApi(() => ({ status: 401, body: "login", headers: {} }));
+    const e = (await a.transcribe("file:///a.m4a", 1).catch((x: unknown) => x)) as ApiError;
+    expect(e.kind).toBe("auth");
+    expect(e.message).toBe(UNPAIRED_MESSAGE);
+    expect(calls.some((c) => c.url.endsWith("/login"))).toBe(false);
+  });
+});
+
+describe("appUserAgent", () => {
+  it("diz o sistema para o PC nomear o aparelho", () => {
+    expect(appUserAgent("ios", "1.0")).toBe("BethStudioApp/1.0 (iPhone)");
+    expect(appUserAgent("android", "1.0")).toBe("BethStudioApp/1.0 (Android)");
+    expect(appUserAgent("web", "1.0")).toBe("BethStudioApp/1.0 (Celular)");
   });
 });

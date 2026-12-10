@@ -5,12 +5,12 @@ import { Alert, AppState, Linking, Pressable, StyleSheet, Text, View } from "rea
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { originOf } from "@/config/domain";
-import { loadPassword } from "@/storage/secrets";
+import { loadPassword, loadSession } from "@/storage/secrets";
 import { clock } from "@/voice/describe";
 import { retryDelayMs } from "@/voice/retry";
 import type { Take } from "@/voice/queue";
 import { voice } from "@/voice/service";
-import { deliverTextScript, isAllowedNavigation, loginScript, parseAck, shouldWake, wakeScript, type Presence } from "@/web/inject";
+import { deliverTextScript, isAllowedNavigation, loginScript, parseAck, resumeScript, shouldWake, wakeScript, type Presence } from "@/web/inject";
 import { Banner, Button } from "./components";
 import { TakesPanel } from "./TakesPanel";
 import { C } from "./theme";
@@ -40,17 +40,20 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
   const origin = originOf(host);
   const mainUrl = `${origin}/`;
 
-  // A senha só é lida do cofre aqui e usada para entrar dentro da página do próprio servidor.
+  // A senha (ou a sessão do QR code) só é lida do cofre aqui e usada para
+  // entrar dentro da página do próprio servidor.
   const passwordRef = useRef("");
+  const sessionRef = useRef("");
   useEffect(() => {
-    void loadPassword().then((p) => {
+    void Promise.all([loadPassword(), loadSession()]).then(([p, sess]) => {
       passwordRef.current = p ?? "";
+      sessionRef.current = sess ?? "";
     });
   }, [host]);
 
   // --- fila de voz
   useEffect(() => {
-    void voice.init(host, loadPassword);
+    void voice.init(host, loadPassword, loadSession);
     return () => voice.shutdown();
   }, [host]);
 
@@ -202,9 +205,9 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
           }}
           onLoadEnd={(e) => {
             const url = e.nativeEvent.url;
-            if (passwordRef.current && url.startsWith("https://") && isAllowedNavigation(url, host)) {
-              web.current?.injectJavaScript(loginScript(passwordRef.current));
-            }
+            if (!url.startsWith("https://") || !isAllowedNavigation(url, host)) return;
+            if (passwordRef.current) web.current?.injectJavaScript(loginScript(passwordRef.current));
+            else if (sessionRef.current) web.current?.injectJavaScript(resumeScript(sessionRef.current));
           }}
           onLoad={() => {
             setFailed(false);

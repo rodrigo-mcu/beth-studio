@@ -1,6 +1,6 @@
 // Chamadas do app nativo ao PC (as mesmas que o web app do celular faz; veja
-// bethstudio-web/phone_gate.go): login por senha, /api/voice e
-// /api/voice/transcribe. A rede entra por `http` (injetado), então a lógica
+// bethstudio-web/phone_gate.go): login por senha ou pareamento por QR code
+// (/api/phone/pair), /api/voice e /api/voice/transcribe. A rede entra por `http` (injetado), então a lógica
 // (sessão, nova entrada no 401, tradução de erros) é testável sem aparelho.
 
 import { originOf, urlFor } from "@/config/domain";
@@ -29,6 +29,41 @@ export function parseSessionCookie(setCookie: string | null | undefined): string
   return v ? v : null;
 }
 
+/** User-Agent do app: o PC dá ao aparelho o nome "iPhone — app Beth Studio". */
+export function appUserAgent(os: string, version: string): string {
+  const name = os === "ios" ? "iPhone" : os === "android" ? "Android" : "Celular";
+  return `BethStudioApp/${version} (${name})`;
+}
+
+/** Aparelho revogado no PC (ou sessão vencida) quando o app entrou pelo QR code. */
+export const UNPAIRED_MESSAGE = "Este celular foi desconectado no PC. Toque em Trocar servidor e escaneie um novo QR code do Beth Studio.";
+
+/**
+ * Troca o token de uso único do QR code por uma sessão de aparelho
+ * (POST /api/phone/pair, o mesmo do link do navegador). Devolve o valor do
+ * cookie bethstudio_phone, que o app guarda no cofre no lugar da senha.
+ */
+export async function pairWithToken(o: { host: string; token: string; http: HttpClient; userAgent?: string }): Promise<string> {
+  let r: HttpResult;
+  try {
+    r = await o.http.request({
+      url: urlFor(o.host, "/api/phone/pair"),
+      method: "POST",
+      headers: { Origin: originOf(o.host), "Content-Type": "application/json", ...(o.userAgent ? { "User-Agent": o.userAgent } : {}) },
+      body: JSON.stringify({ token: o.token }),
+    });
+  } catch (e) {
+    throw new ApiError(e instanceof Error && e.message ? e.message : "Sem internet ou o servidor não respondeu.", { kind: "network" });
+  }
+  if (r.status === 503) throw new ApiError("O computador está desconectado do servidor.", { status: 503 });
+  if (r.status === 429) throw new ApiError("Muitas tentativas. Espere um minuto.", { kind: "rate_limit", status: 429 });
+  if (r.status === 401) throw new ApiError("QR code vencido ou já usado. Gere outro no Beth Studio do PC.", { kind: "auth", status: 401 });
+  if (r.status !== 200) throw errorFrom(r, "Não deu para conectar");
+  const cookie = parseSessionCookie(r.headers["set-cookie"]);
+  if (!cookie) throw new ApiError("O servidor não devolveu a sessão.", { status: r.status });
+  return cookie;
+}
+
 const KINDS: readonly string[] = ["network", "timeout", "rate_limit", "auth", "canceled", "empty"];
 
 function errorFrom(r: HttpResult, fallback: string): ApiError {
@@ -48,6 +83,8 @@ function errorFrom(r: HttpResult, fallback: string): ApiError {
 export interface PhoneApiOptions {
   host: string;
   getPassword: () => Promise<string | null>;
+  /** Sessão guardada do pareamento por QR code (sem senha). */
+  getSession?: () => Promise<string | null>;
   http: HttpClient;
 }
 
@@ -101,12 +138,24 @@ export class PhoneApi {
     await this.login();
   }
 
-  /** Pedido com sessão: entra se preciso e, no 401, entra de novo uma vez. */
+  /** Cookie para começar: o da memória, a sessão do QR code ou um login com a senha. */
+  private async startCookie(): Promise<string> {
+    if (this.cookie) return this.cookie;
+    const session = this.o.getSession ? await this.o.getSession() : null;
+    if (session) {
+      this.cookie = session;
+      return session;
+    }
+    return this.login();
+  }
+
+  /** Pedido com sessão: entra se preciso e, no 401, entra de novo uma vez (só com senha). */
   private async authed(run: (cookie: string) => Promise<HttpResult>): Promise<HttpResult> {
-    const cookie = this.cookie ?? (await this.login());
-    let r = await run(cookie);
+    let r = await run(await this.startCookie());
     if (r.status === 401) {
       this.cookie = null;
+      // Pareado por QR code, sem senha: não há como entrar de novo sozinho.
+      if (!(await this.o.getPassword())) throw new ApiError(UNPAIRED_MESSAGE, { kind: "auth", status: 401 });
       r = await run(await this.login());
     }
     return r;

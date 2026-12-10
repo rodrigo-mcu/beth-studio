@@ -3,7 +3,7 @@
     "name": "Beth Studio",
     "slug": "bethstudio-mobile",
     "scheme": "bethstudio",
-    "version": "0.2.5",
+    "version": "0.2.6",
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0F1729",
@@ -14,6 +14,7 @@
       "supportsTablet": true,
       "infoPlist": {
         "NSMicrophoneUsageDescription": "O Beth Studio usa o microfone só quando você toca em gravar, para ditar texto aos seus terminais. O áudio é enviado ao seu PC e transcrito lá.",
+        "NSCameraUsageDescription": "O Beth Studio usa a câmera só para ler o QR code que o Beth Studio do seu PC mostra, para conectar este celular sem digitar o endereço e a senha. Nenhuma imagem é guardada ou enviada.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -38,6 +39,14 @@
           "recordAudioAndroid": true,
           "enableBackgroundRecording": true,
           "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "O Beth Studio usa a câmera só para ler o QR code que o Beth Studio do seu PC mostra, para conectar este celular sem digitar o endereço e a senha. Nenhuma imagem é guardada ou enviada.",
+          "microphonePermission": "O Beth Studio usa o microfone só quando você toca em gravar, para ditar texto aos seus terminais. O áudio é enviado ao seu PC e transcrito lá.",
+          "recordAudioAndroid": true
         }
       ],
       "expo-sharing",

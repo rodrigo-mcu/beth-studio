@@ -121,9 +121,9 @@ export class VoiceService {
 
   // ---------------------------------------------------------------- ciclo de vida
 
-  /** Chame ao ter domínio e senha. Recarrega a fila do disco e retoma o envio. */
-  async init(host: string, getPassword: () => Promise<string | null>): Promise<void> {
-    this.api = new PhoneApi({ host, getPassword, http: nativeHttp });
+  /** Chame ao ter domínio e senha (ou a sessão do QR code). Recarrega a fila do disco e retoma o envio. */
+  async init(host: string, getPassword: () => Promise<string | null>, getSession?: () => Promise<string | null>): Promise<void> {
+    this.api = new PhoneApi({ host, getPassword, getSession, http: nativeHttp });
     const takes = recoverInterrupted(parseQueue(await AsyncStorage.getItem(QUEUE_KEY).catch(() => null)), Date.now());
     this.snap = { ...this.snap, takes };
     this.ready = true;

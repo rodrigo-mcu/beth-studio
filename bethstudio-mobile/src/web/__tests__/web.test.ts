@@ -1,4 +1,4 @@
-import { deliverTextScript, isAllowedNavigation, loginScript, parseAck, shouldWake, wakeScript } from "../inject";
+import { deliverTextScript, isAllowedNavigation, loginScript, parseAck, resumeScript, shouldWake, wakeScript } from "../inject";
 
 describe("isAllowedNavigation", () => {
   const host = "beth.exemplo.com";
@@ -53,6 +53,40 @@ describe("loginScript", () => {
   it("não entra de novo se a sessão já vale", async () => {
     const calls: string[] = [];
     run(loginScript("x"), {
+      fetch: (url: string) => {
+        calls.push(url);
+        return Promise.resolve({ status: 200, ok: true });
+      },
+      location: { reload: () => undefined },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toEqual(["/api/phone/me"]);
+  });
+});
+
+describe("resumeScript (entrou pelo QR code)", () => {
+  it("troca a sessão guardada pelo cookie e recarrega; nunca chama o login por senha", async () => {
+    const sess = 'S"e\\s</script>';
+    const script = resumeScript(sess);
+    expect(() => new Function(script)).not.toThrow();
+    const calls: { url: string; init: { method?: string; body?: string } }[] = [];
+    let reloaded = false;
+    run(script, {
+      fetch: (url: string, init: { method?: string; body?: string }) => {
+        calls.push({ url, init });
+        return Promise.resolve({ status: url.includes("/me") ? 401 : 200, ok: !url.includes("/me") });
+      },
+      location: { reload: () => (reloaded = true) },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls.map((c) => c.url)).toEqual(["/api/phone/me", "/api/phone/resume"]);
+    expect(JSON.parse(calls[1]?.init.body ?? "{}")).toEqual({ token: sess });
+    expect(reloaded).toBe(true);
+  });
+
+  it("sessão já vale: não faz nada", async () => {
+    const calls: string[] = [];
+    run(resumeScript("x"), {
       fetch: (url: string) => {
         calls.push(url);
         return Promise.resolve({ status: 200, ok: true });

@@ -1,0 +1,18 @@
+import Constants from "expo-constants";
+import { Platform } from "react-native";
+import { saveCredentials } from "@/storage/secrets";
+import { appUserAgent, pairWithToken } from "@/voice/api";
+import { nativeHttp } from "@/voice/http";
+
+// Conclui o pareamento por QR code: troca o token de uso único por uma sessão
+// de aparelho no PC e guarda domínio + sessão no cofre (no lugar da senha).
+
+export async function pairAndSave(link: { host: string; token: string }): Promise<void> {
+  const session = await pairWithToken({
+    host: link.host,
+    token: link.token,
+    http: nativeHttp,
+    userAgent: appUserAgent(Platform.OS, Constants.expoConfig?.version ?? "0"),
+  });
+  await saveCredentials({ host: link.host, session });
+}
