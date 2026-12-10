@@ -2,6 +2,7 @@
 // testadas em tests/pausa.test.ts.
 
 import { agentChatPhase, type AgentChatPhase } from "./agents.ts";
+import { agentHookFor } from "./agentPhase.ts";
 import type { PaneInfo } from "./types.ts";
 
 export type PausaStage = "" | "aguardando" | "confirmar" | "reiniciando" | "retomando" | "concluida" | "cancelada";
@@ -70,7 +71,7 @@ export function pausaPanes(
 ): PausaPane[] {
   const out: PausaPane[] = [];
   for (const p of panes) {
-    const phase = agentChatPhase({ title: p.title, screen: screen(p.pane_id), agentName: p.agent_name, agentFlag: p.agent, waiting: waiting(p.pane_id) });
+    const phase = agentChatPhase({ title: p.title, screen: screen(p.pane_id), agentName: p.agent_name, agentFlag: p.agent, waiting: waiting(p.pane_id), hook: agentHookFor(p.pane_id) });
     if (phase === "none") continue;
     out.push({ pane: p.pane_id, phase, label: label(p), cwd: p.cwd });
   }

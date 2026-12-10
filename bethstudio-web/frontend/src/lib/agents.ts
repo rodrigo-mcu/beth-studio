@@ -92,17 +92,42 @@ export function agentLooksWorking(title: string | undefined, screen?: string): b
   return screenLooksWorking(screen);
 }
 
-/** Fase do chat a partir do título, da tela, do nome do agente e do mapa de espera. */
+/** Aviso recente de um gancho do Claude ou do Codex. */
+export interface HookPhase {
+  phase: "running" | "waiting" | "ready";
+  at: number;
+}
+
+const HOOK_FRESH_MS = 45 * 60 * 1000;
+const HOOK_WAITING_MS = 2 * 60 * 60 * 1000;
+
+/** O gancho ainda vale? "rodando" envelhece em 45 min; uma permissão pode ficar 2 h. */
+export function freshHook(h: HookPhase | undefined, now = Date.now()): HookPhase["phase"] | null {
+  if (!h) return null;
+  if (h.phase !== "running" && h.phase !== "waiting" && h.phase !== "ready") return null;
+  if (h.at - now > 60_000) return null;
+  const age = Math.max(0, now - h.at);
+  const win = h.phase === "waiting" ? HOOK_WAITING_MS : HOOK_FRESH_MS;
+  return age <= win ? h.phase : null;
+}
+
+/** Fase do chat a partir do título, da tela, do nome do agente e do mapa de espera.
+ *  Um gancho recente ganha da tela quieta. A tela que mostra espera ou trabalho
+ *  ganha de um gancho que disse "pronto". */
 export function agentChatPhase(opts: {
   title?: string;
   screen?: string;
   agentName?: string;
   agentFlag?: boolean | string;
   waiting?: boolean;
+  hook?: HookPhase;
 }): AgentChatPhase {
-  if (opts.waiting || titleLooksWaiting(opts.title ?? "")) return "waiting";
   const isAgent = !!(opts.agentName || opts.agentFlag);
   if (!isAgent) return "none";
+  if (opts.waiting || titleLooksWaiting(opts.title ?? "")) return "waiting";
+  const hook = freshHook(opts.hook);
+  if (hook === "waiting") return "waiting";
+  if (hook === "running") return "running";
   if (agentLooksWorking(opts.title, opts.screen)) return "running";
   return "ready";
 }

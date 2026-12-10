@@ -1,7 +1,8 @@
 // "Fila de mensagens ao agente" (msg_queue.go): tipos e funções puras da janela,
 // testadas em tests/msgQueue.test.ts. Opcional, desligada por padrão.
 
-import { screenLooksWorking, titleLooksWaiting } from "./agents.ts";
+import { freshHook, screenLooksWorking, titleLooksWaiting, type HookPhase } from "./agents.ts";
+import { agentHookFor } from "./agentPhase.ts";
 import type { PaneInfo } from "./types.ts";
 
 export type QueuePhase = "running" | "ready" | "waiting" | "unknown";
@@ -54,10 +55,15 @@ const CURSOR_TITLE = /(?:⏳\s*Working|⌨️\s*Running|🧭\s*Planning|📋\s*Q
  * para classificar ("unknown") bloqueiam. Claude avisa a espera por hook; os outros agentes só
  * são "ready" com a tela à vista e sem pedido nela.
  */
-export function queuePhase(opts: { agentName?: string; title?: string; screen?: string; waiting?: boolean }): QueuePhase {
+export function queuePhase(opts: { agentName?: string; title?: string; screen?: string; waiting?: boolean; hook?: HookPhase }): QueuePhase {
   const title = opts.title ?? "";
   if (opts.waiting || titleLooksWaiting(title)) return "waiting";
   if (screenLooksLikePrompt(opts.screen)) return "waiting";
+  // Gancho recente: espera e trabalho bloqueiam o envio mesmo com a tela quieta.
+  // "Pronto" do gancho não libera sozinho: sem a tela à vista, Codex e Grok
+  // continuam desconhecidos, para a fila não digitar num pedido que não vemos.
+  const hook = freshHook(opts.hook);
+  if (hook === "waiting" || hook === "running") return hook;
   const spinner = SPINNER_TITLE.test(title.trimStart()) || CURSOR_TITLE.test(title);
   if (opts.screen) {
     if (screenLooksWorking(opts.screen) || spinner) return "running";
@@ -79,7 +85,7 @@ export function queueReports(
     if (!name && !p.agent) continue;
     out.push({
       pane: p.pane_id,
-      phase: queuePhase({ agentName: name, title: p.title, screen: screen(p.pane_id), waiting: waiting(p.pane_id) }),
+      phase: queuePhase({ agentName: name, title: p.title, screen: screen(p.pane_id), waiting: waiting(p.pane_id), hook: agentHookFor(p.pane_id) }),
       tool: name,
       kind: p.kind ?? "",
       distro: p.wsl_distro ?? p.distro ?? "",

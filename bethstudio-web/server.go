@@ -299,6 +299,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveCPUHogs(w, r)
 	case "/api/agent-resume", "/api/agent-resume/settings", "/api/agent-resume/run", "/api/agent-resume/dismiss", "/api/agent-resume/setup":
 		s.serveAgentResume(w, r)
+	case "/api/agent-phase", "/api/agent-phase/setup":
+		s.serveAgentPhase(w, r)
 	case "/api/restore/pending":
 		restorePendingHandler(s.hub, s.hub.readOnly, s.hub.pendingDeps).ServeHTTP(w, r)
 	case "/api/start", "/api/start/recreate":
@@ -400,22 +402,22 @@ func (s *server) tokenOK(r *http.Request) (fromQuery bool, ok bool) {
 // clientRequest is what the browser may send. Only these ops are relayed,
 // and they are re-encoded (never passed through raw).
 type clientRequest struct {
-	Op      string  `json:"op"`
-	PaneID  *int    `json:"pane_id"`
-	PaneIDs []int   `json:"pane_ids"`
+	Op      string `json:"op"`
+	PaneID  *int   `json:"pane_id"`
+	PaneIDs []int  `json:"pane_ids"`
 	// watch: panes de pane_ids que a página observa sem mostrar
-	BackgroundIDs []int `json:"background_ids"`
-	Data    *string `json:"data"`
-	Offset  *int    `json:"offset"`
-	ShellID string  `json:"shell_id"`
-	Window  *int    `json:"window_id"`
-	Cwd     *string `json:"cwd"`
-	ReqID   string  `json:"request_id"`
-	Cols    *int    `json:"cols"`
-	Rows    *int    `json:"rows"`
-	Kind    string  `json:"kind"`   // spawn_tool: ssh | serial
-	ID      string  `json:"id"`     // spawn_tool: id do host/perfil salvo
-	Distro  string  `json:"distro"` // spawn: distro WSL (so' para shells wsl.*)
+	BackgroundIDs []int   `json:"background_ids"`
+	Data          *string `json:"data"`
+	Offset        *int    `json:"offset"`
+	ShellID       string  `json:"shell_id"`
+	Window        *int    `json:"window_id"`
+	Cwd           *string `json:"cwd"`
+	ReqID         string  `json:"request_id"`
+	Cols          *int    `json:"cols"`
+	Rows          *int    `json:"rows"`
+	Kind          string  `json:"kind"`   // spawn_tool: ssh | serial
+	ID            string  `json:"id"`     // spawn_tool: id do host/perfil salvo
+	Distro        string  `json:"distro"` // spawn: distro WSL (so' para shells wsl.*)
 	// mouse (patch 0204): kind = press|release|move
 	Button string `json:"button"`
 	X      *int   `json:"x"`
