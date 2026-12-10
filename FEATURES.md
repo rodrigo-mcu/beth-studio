@@ -897,7 +897,9 @@ ends the shell together with everything it started (patch 0203).
   stop, discard), on the app's error screen (which also has **Trocar servidor
   ou senha**), on page screens without ⋮ (sign-in, PC disconnected) and with
   an older phone page; an older app keeps its bar and the page does not add
-  the app items. The first run asks for the
+  the app items. On the phone page's list, **Atualizar a lista** moved from
+  the header into the ⋮ menu (the list updates by itself), leaving three
+  buttons. The first run asks for the
   domain and the phone password once (kept in the device vault, HTTPS
   only). The system asks for the microphone once. **Gravar** (one mic only, 2026-12-10: the phone page's own mic button, at the bottom next to the message field, records through the app; the top bar shows the recording, its timer, stop and discard; with an older phone page that does not know the app the mic stays in the top bar, and with an older app the page hides its own mic so there are never two)
   records straight to files on the device, cut into closed 2-minute

@@ -190,9 +190,6 @@ export function AgentList({ conn, panes, agents, recent, nameOf, online, gone, b
         <button type="button" className="p-icon-btn" aria-label="Abrir agente" disabled={!online} onClick={() => setLaunching(true)}>
           <Plus size={22} />
         </button>
-        <button type="button" className="p-icon-btn" aria-label="Atualizar a lista" onClick={() => conn.refreshList()}>
-          <RefreshCw size={20} />
-        </button>
         <button type="button" className="p-icon-btn" aria-label={queueLabel("Mais opções", app.queue)} aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
           <MoreVertical size={20} />
           <QueueBadge queue={app.queue} />
@@ -203,6 +200,17 @@ export function AgentList({ conn, panes, agents, recent, nameOf, online, gone, b
           <div className="p-scrim" onClick={() => setMenu(false)} />
           <div className="p-menu" role="dialog" aria-label="Opções">
             {app.on && <NativeMenuItems queue={app.queue} onDone={() => setMenu(false)} />}
+            {/* a lista se atualiza sozinha pelo PC; o botão fica aqui para quando a pessoa quiser */}
+            <button
+              type="button"
+              onClick={() => {
+                setMenu(false);
+                conn.refreshList();
+              }}
+            >
+              Atualizar a lista
+              <RefreshCw size={18} />
+            </button>
             <label>
               Tamanho do texto
               <span className="p-stepper">
