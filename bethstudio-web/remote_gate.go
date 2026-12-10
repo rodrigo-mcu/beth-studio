@@ -53,13 +53,17 @@ var remoteOnlyOnPC = map[string]bool{
 	// grava hooks no settings.json do Claude e o comando digitado ao retomar
 	"/api/agent-resume/setup":    true,
 	"/api/agent-resume/settings": true,
-	// gancho de fase do agente (agent_phase.go)
+	// gancho de fase e cadastro de MCP (o cadastro pode ter token)
 	"/api/agent-phase/setup": true,
 	"/api/launchers":         true, // inclui a chave "o celular pode editar"
 }
 
 func remoteBlocked(sub, method string) bool {
 	if remoteOnlyOnPC[sub] {
+		return true
+	}
+	// Cadastro de MCP: comando, argumentos e variáveis (token). Só no PC.
+	if strings.HasPrefix(sub, "/api/mcp-catalog") {
 		return true
 	}
 	// Assistente de instalação do servidor (VPS): credenciais de root e da Cloudflare, só no PC.
