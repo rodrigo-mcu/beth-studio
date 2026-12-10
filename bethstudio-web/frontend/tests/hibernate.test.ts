@@ -1,6 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { claudeInputText, HIB_EMPTY, hibBlockLines, hibIsFailure, hibReports, hibScreenIdle, hibStripText } from "../src/lib/hibernate.ts";
+import { readFileSync } from "node:fs";
+import {
+  claudeInputText,
+  HIB_EMPTY,
+  hibBlockLines,
+  hibIsFailure,
+  hibReports,
+  hibScreenIdle,
+  hibScreenPlain,
+  hibStripText,
+} from "../src/lib/hibernate.ts";
 import type { PaneInfo } from "../src/lib/types.ts";
 
 const RULE = "─".repeat(60);
@@ -51,13 +61,32 @@ test("hibernar: relatório só de terminais com Claude", () => {
   const screens: Record<number, string> = { 3: screen("> "), 1: screen("> ") };
   const r = hibReports(panes, (p) => screens[p]);
   assert.deepEqual(r, [
-    { pane: 1, phase: "running", idle: false },
-    { pane: 3, phase: "ready", idle: true },
+    { pane: 1, phase: "running", idle: false, screen: true },
+    { pane: 3, phase: "ready", idle: true, screen: true },
   ]);
   // pedido de permissão na tela: a caixa some
   assert.equal(hibReports(panes, (p) => (p === 3 ? "Do you want to proceed?\n ❯ 1. Yes" : screens[p]))[1].idle, false);
   // sem a tela à vista: "ready" do Claude, mas sem confirmação
   assert.equal(hibReports(panes, () => undefined)[1].idle, false);
+});
+
+// Os mesmos casos valem no Go (hibernate_screen_test.go): o Studio lê sozinho a tela dos
+// terminais que a janela não observa, com o mesmo critério.
+test("hibernar: paridade com o Go (texto da ponte, com cores)", () => {
+  const cases = JSON.parse(readFileSync(new URL("./fixtures/hib_screens.json", import.meta.url), "utf8")) as {
+    name: string;
+    screen: string;
+    idle: boolean;
+  }[];
+  assert.ok(cases.length > 10);
+  for (const c of cases) assert.equal(hibScreenIdle(hibScreenPlain(c.screen)), c.idle, c.name);
+});
+
+test("hibernar: relatório tira as cores e diz se tinha a tela", () => {
+  const panes = [{ pane_id: 3, title: "✳ Claude", agent_name: "claude" }] as PaneInfo[];
+  const colored = "\x1b[0m\x1b[38;2;1;2;3m" + screen("> ").split("\n").join("\x1b[0m\r\n\x1b[38;2;1;2;3m");
+  assert.deepEqual(hibReports(panes, () => colored), [{ pane: 3, phase: "ready", idle: true, screen: true }]);
+  assert.deepEqual(hibReports(panes, () => undefined), [{ pane: 3, phase: "ready", idle: false, screen: false }]);
 });
 
 test("hibernar: textos da faixa", () => {

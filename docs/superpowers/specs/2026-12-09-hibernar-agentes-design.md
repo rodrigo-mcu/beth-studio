@@ -35,7 +35,17 @@ N minutos (padrão 30, de 5 a 1440):
    - a janela (fase "pronto", a mesma da fila de mensagens, com a tela à
      vista: prompt vazio ou só a sugestão `Try "…"`, nada de pedido de
      permissão ou escolha, nada no rodapé falando de tarefa em segundo plano,
-     shell, agente rodando ou "esc to interrupt");
+     shell, agente rodando ou "esc to interrupt"). A janela só recebe a tela
+     dos 16 terminais que observa (`MAX_WATCH`); para os outros, o próprio
+     Studio lê a tela pela ponte (`hibernate_screen.go`, a mesma leitura de
+     "procurar no conteúdo da tela"), com o mesmo critério (porte em Go,
+     casos comuns em `frontend/tests/fixtures/hib_screens.json`), só quando
+     todo o resto já vale e só falta a tela: no máximo uma leitura (até 6
+     terminais) a cada 20 s, e cada terminal no máximo a cada 5 min. O
+     relógio conta com leituras espaçadas; uma leitura "ocupado" ou outra
+     trava o zeram, e antes do `/exit` uma leitura na hora (até 6 s) confirma.
+     O texto da ponte tem cores (SGR) e passa sem os escapes pelo critério
+     (antes, a borda colorida da caixa impedia confirmar até os observados);
    - o transcrito: o último registro da conversa principal (fora os de
      subagente) é a resposta do assistente com `end_turn`/`stop_sequence` ou
      o `turn_duration` do sistema. Pergunta ou resultado de ferramenta no fim
@@ -127,8 +137,8 @@ como já fazem.
 - Codex e os demais agentes (sem sessão conhecida por terminal).
 - macOS: a leitura de processos usada aqui é a do Windows (Windows e WSL);
   no Mac nada hiberna.
-- Terminal fora de qualquer aba (sem tela acompanhada): sem a tela à vista não
-  há confirmação, então não hiberna.
+- Terminal cuja tela não pôde ser lida (ponte fora, leitura falhou): sem
+  confirmação da tela, não hiberna (motivo "sem leitura de tela").
 - Variáveis de ambiente postas só na linha do comando (`X=1 claude`) não são
   repetidas; as do shell do terminal continuam, porque o shell não sai.
 - Se o host reiniciar com um terminal hibernado, o estado é descartado (o id

@@ -1,0 +1,102 @@
+[
+ {
+  "name": "caixa vazia",
+  "screen": "● pronto\n────────────────────────────────────────────────────────────\n> \n────────────────────────────────────────────────────────────\n  ? for shortcuts",
+  "idle": true
+ },
+ {
+  "name": "caixa vazia ❯",
+  "screen": "● pronto\n────────────────────────────────────────────────────────────\n❯ \n────────────────────────────────────────────────────────────\n  ? for shortcuts",
+  "idle": true
+ },
+ {
+  "name": "rodapé bypass",
+  "screen": "● pronto\n────────────────────────────────────────────────────────────\n> \n────────────────────────────────────────────────────────────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+  "idle": true
+ },
+ {
+  "name": "sugestão Try",
+  "screen": "● pronto\n────────────────────────────────────────────────────────────\n> Try \"refactor foo.ts\"\n────────────────────────────────────────────────────────────\n  ? for shortcuts",
+  "idle": true
+ },
+ {
+  "name": "bordas laterais",
+  "screen": "ok\n╭────────────────────────────────────────╮\n│ >                                      │\n╰────────────────────────────────────────╯\n  ? for shortcuts",
+  "idle": true
+ },
+ {
+  "name": "com cores (SGR), caixa vazia",
+  "screen": "\u001b[0m\u001b[38;2;136;136;136m● pronto\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m> \u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m  ? for shortcuts\u001b[0m",
+  "idle": true
+ },
+ {
+  "name": "com cores (SGR), bordas laterais",
+  "screen": "\u001b[0m\u001b[38;2;136;136;136mok\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m╭────────────────────────────────────────╮\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m│ >                                      │\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m╰────────────────────────────────────────╯\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m  ? for shortcuts\u001b[0m",
+  "idle": true
+ },
+ {
+  "name": "texto digitado",
+  "screen": "● pronto\n────────────────────────────────────────────────────────────\n> me explica isso\n────────────────────────────────────────────────────────────\n  ? for shortcuts",
+  "idle": false
+ },
+ {
+  "name": "com cores (SGR), texto digitado",
+  "screen": "\u001b[0m\u001b[38;2;136;136;136m● pronto\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m> me explica isso\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m  ? for shortcuts\u001b[0m",
+  "idle": false
+ },
+ {
+  "name": "continuação",
+  "screen": "ok\n────────────────────────────────────────────────────────────\n> \n  segunda linha\n────────────────────────────────────────────────────────────\n  ? for shortcuts",
+  "idle": false
+ },
+ {
+  "name": "tarefa em segundo plano",
+  "screen": "● pronto\n────────────────────────────────────────────────────────────\n> \n────────────────────────────────────────────────────────────\n  1 background task · ? for help",
+  "idle": false
+ },
+ {
+  "name": "shells rodando",
+  "screen": "● pronto\n────────────────────────────────────────────────────────────\n> \n────────────────────────────────────────────────────────────\n  2 shells running",
+  "idle": false
+ },
+ {
+  "name": "com cores (SGR), tarefa em segundo plano",
+  "screen": "\u001b[0m\u001b[38;2;136;136;136m● pronto\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m> \u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────\u001b[0m\r\n\u001b[0m\u001b[38;2;136;136;136m  1 background task · ? for help\u001b[0m",
+  "idle": false
+ },
+ {
+  "name": "turno rodando",
+  "screen": "● pronto\n────────────────────────────────────────────────────────────\n> \n────────────────────────────────────────────────────────────\n  ? for shortcuts\n✻ Thinking… (esc to interrupt)",
+  "idle": false
+ },
+ {
+  "name": "pedido de permissão",
+  "screen": "Do you want to proceed?\n ❯ 1. Yes\n 2. No",
+  "idle": false
+ },
+ {
+  "name": "Cursor trabalhando",
+  "screen": "● pronto\n────────────────────────────────────────────────────────────\n> \n────────────────────────────────────────────────────────────\n  ctrl+c to stop",
+  "idle": false
+ },
+ {
+  "name": "vazia",
+  "screen": "",
+  "idle": false
+ },
+ {
+  "name": "shell",
+  "screen": "PS C:\\proj> ",
+  "idle": false
+ },
+ {
+  "name": "citação sem borda",
+  "screen": "texto\n> citação\nmais",
+  "idle": false
+ },
+ {
+  "name": "sem a borda de baixo",
+  "screen": "ok\n────────────────────────────────────────────────────────────\n> ",
+  "idle": false
+ }
+]

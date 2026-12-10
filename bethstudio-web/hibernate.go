@@ -96,9 +96,9 @@ type hibProc struct {
 	PID      int
 	Start    int64
 	Cmd      string
-	Session  string // Windows: a sessão que o próprio Claude registrou para o processo
-	ParentOK bool   // o pai é um shell interativo: sair do agente volta ao shell
-	Busy     bool   // filhos ativos (comando, subagente, servidor)
+	Session  string   // Windows: a sessão que o próprio Claude registrou para o processo
+	ParentOK bool     // o pai é um shell interativo: sair do agente volta ao shell
+	Busy     bool     // filhos ativos (comando, subagente, servidor)
 	BusyKids []string // nomes de processo dos filhos ativos (só para o diagnóstico)
 	Side     string   // windows | wsl
 }
@@ -432,6 +432,9 @@ type hibReport struct {
 	// Idle: a tela está à vista e confirma o prompt vazio, sem pedido nem tarefa em
 	// segundo plano no rodapé (hibernate.ts, hibScreenIdle).
 	Idle bool `json:"idle"`
+	// Screen: a janela tinha a tela (só os terminais observados). Sem ela, Idle não diz
+	// nada e o Studio lê a tela sozinho (hibernate_screen.go).
+	Screen bool `json:"screen"`
 }
 
 // hibFacts: tudo o que a regra olha de um terminal, já coletado.
@@ -442,8 +445,9 @@ type hibFacts struct {
 	ProcAge      time.Duration
 	Report       *hibReport
 	ReportAge    time.Duration
-	Session      string // sessão aberta do gancho neste terminal ("" = nenhuma)
-	Live         bool   // o terminal está na lista do host
+	Screen       *hibScr // última leitura da tela (janela ou Studio); nil = nenhuma
+	Session      string  // sessão aberta do gancho neste terminal ("" = nenhuma)
+	Live         bool    // o terminal está na lista do host
 	Viewed       bool
 	Waiting      bool
 	Queued       bool
@@ -480,8 +484,8 @@ func hibBlock(f hibFacts) string {
 		return "filhos ativos"
 	case f.Report == nil || f.ReportAge > hibReportFresh:
 		return "a janela não relatou"
-	case f.Report.Phase != "ready" || !f.Report.Idle:
-		return "não está pronto com a tela confirmando"
+	case f.Report.Phase != "ready":
+		return hibWhyNotReady
 	case f.Waiting:
 		return "aguardando você"
 	case f.Viewed:
@@ -493,6 +497,13 @@ func hibBlock(f hibFacts) string {
 	}
 	if _, why := hibClaudeFlags(f.Proc.Cmd); why != "" {
 		return why
+	}
+	// a tela por último: "sem leitura de tela" = todo o resto já vale (o Studio lê)
+	switch {
+	case f.Screen == nil:
+		return hibWhyNoScreen
+	case !f.Screen.Idle:
+		return hibWhyScreenBusy
 	}
 	return ""
 }
@@ -543,6 +554,8 @@ type hibDeps struct {
 	pontePending func(sid string) bool
 	deep         func(pane int, sid string) hibDeep
 	resumeTmpl   func() string
+	// readScreens: texto puro da tela de cada terminal (pela ponte); nil = sem leitor
+	readScreens func(panes []int) map[int]string
 	// sendLine digita o texto e, um instante depois, Enter.
 	sendLine func(pane int, text string) error
 	save     func(b []byte) error
@@ -598,6 +611,12 @@ type hibCoord struct {
 	lastBlock map[int]string
 	deepWhy   map[int]string
 	sumNext   time.Time
+	// tela (hibernate_screen.go): última leitura de cada terminal, última tentativa de
+	// leitura do Studio, quando foi a última leitura e quantas o Studio fez
+	scr     map[int]hibScr
+	readTry map[int]time.Time
+	readAt  time.Time
+	readsN  int
 }
 
 var errHibUnknown = errors.New("terminal sem hibernação")
@@ -614,7 +633,7 @@ func newHibCoord(d hibDeps) *hibCoord {
 	}
 	c := &hibCoord{d: d, procs: map[int]hibProc{}, reports: map[int]hibReport{}, repAt: map[int]time.Time{},
 		since: map[int]time.Time{}, sinceS: map[int]string{}, deepAt: map[int]time.Time{}, viewN: map[int]int{},
-		lastBlock: map[int]string{}, deepWhy: map[int]string{}}
+		lastBlock: map[int]string{}, deepWhy: map[int]string{}, scr: map[int]hibScr{}, readTry: map[int]time.Time{}}
 	c.f = hibFile{Version: 1, Entries: map[int]*hibEntry{}}
 	if b, ok := d.load(); ok {
 		var f hibFile
@@ -696,6 +715,9 @@ func (c *hibCoord) Report(list []hibReport) {
 	for _, r := range list {
 		c.reports[r.Pane] = r
 		c.repAt[r.Pane] = now
+		if r.Screen {
+			c.scr[r.Pane] = hibScr{At: now, Idle: r.Idle && r.Phase == "ready", Window: true}
+		}
 	}
 	c.mu.Unlock()
 }
@@ -723,11 +745,16 @@ func (c *hibCoord) setStateLocked(e *hibEntry, st, note string) {
 // Tick: a cada segundo. A conferência cara (transcrito) roda fora da trava; antes de
 // digitar, as condições baratas são conferidas de novo.
 func (c *hibCoord) Tick() {
-	pane, sid := c.tickLocked()
+	pane, sid, reads := c.tickLocked()
+	c.readScreens(reads)
 	if pane < 0 {
 		return
 	}
 	deep := c.d.deep(pane, sid)
+	// a tela vista há pouco: a janela relata a cada 1,5 s; senão, uma leitura agora
+	if hibDeepBlock(deep, c.d.settings().Minutes) == "" && c.needFinalRead(pane) {
+		c.readScreens([]int{pane})
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.d.now()
@@ -739,6 +766,10 @@ func (c *hibCoord) Tick() {
 	f := c.factsLocked(pane, now, set, panes)
 	deepWhy := hibDeepBlock(deep, set.Minutes)
 	c.deepWhy[pane] = deepWhy
+	if deepWhy == "" && (f.Screen == nil || now.Sub(f.Screen.At) > hibReportFresh) {
+		c.deepWhy[pane] = "sem leitura recente da tela"
+		return
+	}
 	if hibBlock(f) != "" || f.Session != sid || deepWhy != "" {
 		return
 	}
@@ -759,16 +790,16 @@ func (c *hibCoord) exitingLocked() bool {
 
 // tickLocked: avança os estados e devolve um terminal candidato à conferência cara
 // (-1 = nenhum).
-func (c *hibCoord) tickLocked() (int, string) {
+func (c *hibCoord) tickLocked() (int, string, []int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.hostCheckLocked() {
-		return -1, ""
+		return -1, "", nil
 	}
 	now := c.d.now()
 	panes := c.d.panes()
 	if panes == nil {
-		return -1, ""
+		return -1, "", nil
 	}
 	changed := false
 	exiting := false
@@ -859,26 +890,30 @@ func (c *hibCoord) tickLocked() (int, string) {
 		}
 	}
 	cand, sid := -1, ""
+	var reads []int
 	if !exiting {
-		cand, sid = c.considerLocked(now, panes)
+		cand, sid, reads = c.considerLocked(now, panes)
 	}
 	if changed {
 		c.saveLocked()
 		go c.d.changed()
 	}
-	return cand, sid
+	return cand, sid, reads
 }
 
 // considerLocked: procura um terminal para hibernar (um por vez): o primeiro que
-// passou N minutos nas condições baratas.
-func (c *hibCoord) considerLocked(now time.Time, panes map[int]hibPaneMeta) (int, string) {
+// passou N minutos nas condições baratas. Devolve também os terminais cuja tela o
+// Studio deve ler agora (hibernate_screen.go).
+func (c *hibCoord) considerLocked(now time.Time, panes map[int]hibPaneMeta) (int, string, []int) {
 	set := c.d.settings()
 	if !set.On {
 		c.since = map[int]time.Time{}
 		c.lastBlock = map[int]string{}
 		c.deepWhy = map[int]string{}
+		c.scr = map[int]hibScr{}
+		c.readTry = map[int]time.Time{}
 		c.sumNext = time.Time{}
-		return -1, ""
+		return -1, "", nil
 	}
 	keep := c.recent[:0]
 	for _, t := range c.recent {
@@ -902,6 +937,12 @@ func (c *hibCoord) considerLocked(now time.Time, panes map[int]hibPaneMeta) (int
 			delete(c.deepWhy, p)
 		}
 	}
+	for p := range c.scr {
+		if _, ok := c.procs[p]; !ok {
+			delete(c.scr, p)
+			delete(c.readTry, p)
+		}
+	}
 	// o giro passa por todos (o resumo do diagnóstico precisa do motivo de cada um),
 	// mas só o primeiro que venceu o prazo vai à conferência funda, como antes
 	c.lastBlock = make(map[int]string, len(ids))
@@ -916,6 +957,10 @@ func (c *hibCoord) considerLocked(now time.Time, panes map[int]hibPaneMeta) (int
 		c.lastBlock[pane] = why
 		if why != "" {
 			delete(c.since, pane)
+			if why != hibWhyNoScreen && why != hibWhyScreenBusy {
+				// outra trava: a tela pode ter mudado; vale só uma leitura nova
+				delete(c.scr, pane)
+			}
 			continue
 		}
 		if s, ok := c.since[pane]; !ok || c.sinceS[pane] != f.Session {
@@ -934,8 +979,9 @@ func (c *hibCoord) considerLocked(now time.Time, panes map[int]hibPaneMeta) (int
 		c.deepAt[pane] = now
 		cand, candSID = pane, f.Session
 	}
+	reads := c.pickReadsLocked(now, ids)
 	c.summaryTickLocked(now, panes)
-	return cand, candSID
+	return cand, candSID, reads
 }
 
 func (c *hibCoord) factsLocked(pane int, now time.Time, set HibernateSettings, panes map[int]hibPaneMeta) hibFacts {
@@ -949,6 +995,10 @@ func (c *hibCoord) factsLocked(pane int, now time.Time, set HibernateSettings, p
 		rr := r
 		f.Report = &rr
 		f.ReportAge = now.Sub(c.repAt[pane])
+	}
+	if s, ok := c.scr[pane]; ok {
+		ss := s
+		f.Screen = &ss
 	}
 	f.Session, _ = c.d.session(pane)
 	f.Never = c.f.Never.Panes[pane] || (f.Session != "" && c.f.Never.Sessions[f.Session])

@@ -244,7 +244,8 @@ func goodFacts() hibFacts {
 		Settings: HibernateSettings{On: true, Minutes: 30},
 		Proc:     &hibProc{Agent: "claude", Count: 1, Cmd: "claude --model opus", ParentOK: true, Session: "sess-aaaa1111"},
 		ProcAge:  10 * time.Second,
-		Report:   &hibReport{Pane: 7, Phase: "ready", Idle: true},
+		Report:   &hibReport{Pane: 7, Phase: "ready", Idle: true, Screen: true},
+		Screen:   &hibScr{Idle: true, Window: true},
 		Session:  "sess-aaaa1111",
 		Live:     true,
 	}
@@ -273,7 +274,8 @@ func TestHibBlock(t *testing.T) {
 		},
 		"rodando":       func(f *hibFacts) { f.Report.Phase = "running" },
 		"permissão":     func(f *hibFacts) { f.Report.Phase = "waiting" },
-		"tela não conf": func(f *hibFacts) { f.Report.Idle = false },
+		"tela não conf": func(f *hibFacts) { f.Screen.Idle = false },
+		"sem leitura":   func(f *hibFacts) { f.Screen = nil },
 		"aguardando":    func(f *hibFacts) { f.Waiting = true },
 		"na tela":       func(f *hibFacts) { f.Viewed = true },
 		"fila":          func(f *hibFacts) { f.Queued = true },
@@ -328,6 +330,9 @@ type hibFake struct {
 	logs     []string
 	life     []string
 	deepRuns int
+	screens  map[int]string // nil = sem leitor de tela
+	reads    [][]int
+	readAt   []time.Time
 }
 
 func newHibFake() *hibFake {
@@ -363,7 +368,8 @@ func (f *hibFake) coord() *hibCoord {
 			f.deepRuns++
 			return f.deep
 		},
-		resumeTmpl: func() string { return "" },
+		resumeTmpl:  func() string { return "" },
+		readScreens: f.readScreens(),
 		sendLine: func(pane int, text string) error {
 			if f.sendErr != nil {
 				return f.sendErr
@@ -403,7 +409,24 @@ func (f *hibFake) run(c *hibCoord, d time.Duration, agent bool, report hibReport
 	}
 }
 
-var readyIdle = hibReport{Pane: 7, Phase: "ready", Idle: true}
+var readyIdle = hibReport{Pane: 7, Phase: "ready", Idle: true, Screen: true}
+
+func (f *hibFake) readScreens() func([]int) map[int]string {
+	return func(ids []int) map[int]string {
+		if f.screens == nil {
+			return nil
+		}
+		f.reads = append(f.reads, append([]int(nil), ids...))
+		f.readAt = append(f.readAt, f.now)
+		out := map[int]string{}
+		for _, id := range ids {
+			if s, ok := f.screens[id]; ok {
+				out[id] = s
+			}
+		}
+		return out
+	}
+}
 
 func TestHibCicloCompleto(t *testing.T) {
 	f := newHibFake()
@@ -616,7 +639,7 @@ func TestHibLimitePorMinuto(t *testing.T) {
 		var reps []hibReport
 		for p := range alive {
 			if alive[p] {
-				reps = append(reps, hibReport{Pane: p, Phase: "ready", Idle: true})
+				reps = append(reps, hibReport{Pane: p, Phase: "ready", Idle: true, Screen: true})
 			}
 		}
 		c.Report(reps)

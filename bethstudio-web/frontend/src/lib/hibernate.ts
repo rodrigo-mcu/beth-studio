@@ -3,6 +3,7 @@
 
 import { screenLooksWorking } from "./agents.ts";
 import { queuePhase, screenLooksLikePrompt } from "./msgQueue.ts";
+import { stripAnsi } from "./search.ts";
 import type { PaneInfo } from "./types.ts";
 
 export interface HibernateSettings {
@@ -33,6 +34,8 @@ export interface HibDiag {
   /** -1 = nunca */
   report_age_s: number;
   proc_age_s: number;
+  /** telas que o Studio leu sozinho (terminais fora dos observados) */
+  screen_reads?: number;
   /** filhos ativos que seguraram, por nome de processo */
   kids?: Record<string, number>;
   /** motivos da conferência da conversa gravada */
@@ -75,6 +78,11 @@ export interface HibReport {
   phase: string;
   /** a tela confirma: prompt vazio, sem pedido e sem tarefa em segundo plano */
   idle: boolean;
+  /**
+   * a janela tinha a tela do terminal (só os observados, MAX_WATCH). Sem ela, o Studio
+   * lê a tela sozinho, aos poucos (hibernate_screen.go), com o mesmo critério.
+   */
+  screen: boolean;
 }
 
 export const HIB_EMPTY: HibView = { settings: {}, panes: {}, never: [], count: 0 };
@@ -114,6 +122,14 @@ export function claudeInputText(screen: string | undefined): { text: string; foo
   return null;
 }
 
+/**
+ * O texto puro da tela: a ponte manda escapes SGR (cores no começo das linhas), que
+ * impediriam achar a borda da caixa. O Go usa o mesmo corte (content.go, plainText).
+ */
+export function hibScreenPlain(raw: string | undefined): string | undefined {
+  return raw ? stripAnsi(raw).replace(/\n+$/u, "") : raw;
+}
+
 /** A tela confirma que o Claude está parado, sem nada digitado nem nada em andamento. */
 export function hibScreenIdle(screen: string | undefined): boolean {
   if (!screen) return false;
@@ -134,9 +150,9 @@ export function hibReports(panes: PaneInfo[], screen: (pane: number) => string |
   for (const p of panes) {
     const name = (p.agent_name ?? "").toLowerCase();
     if (name !== "claude") continue;
-    const s = screen(p.pane_id);
+    const s = hibScreenPlain(screen(p.pane_id));
     const phase = queuePhase({ agentName: name, title: p.title, screen: s });
-    out.push({ pane: p.pane_id, phase, idle: phase === "ready" && hibScreenIdle(s) });
+    out.push({ pane: p.pane_id, phase, idle: phase === "ready" && hibScreenIdle(s), screen: !!s });
   }
   return out.sort((a, b) => a.pane - b.pane);
 }

@@ -31,17 +31,21 @@ type hibSumPane struct {
 
 // hibSummary: o resumo para o log e para a janela.
 type hibSummary struct {
-	Terminals  int            `json:"terminals"`
-	Agents     int            `json:"agents"`
-	OK         int            `json:"ok"`
-	Counting   int            `json:"counting"`
-	OldestMin  int            `json:"oldest_min"`
-	InHib      int            `json:"in_hibernation"`
-	ReportAgeS int            `json:"report_age_s"` // relatório mais novo da janela (-1 = nunca)
-	ProcAgeS   int            `json:"proc_age_s"`   // leitura de processos (-1 = nunca)
-	Blocks     map[string]int `json:"-"`
-	Kids       map[string]int `json:"kids,omitempty"`
-	Deep       map[string]int `json:"deep,omitempty"`
+	Terminals  int `json:"terminals"`
+	Agents     int `json:"agents"`
+	OK         int `json:"ok"`
+	Counting   int `json:"counting"`
+	OldestMin  int `json:"oldest_min"`
+	InHib      int `json:"in_hibernation"`
+	ReportAgeS int `json:"report_age_s"` // relatório mais novo da janela (-1 = nunca)
+	ProcAgeS   int `json:"proc_age_s"`   // leitura de processos (-1 = nunca)
+	// ScreenReads: telas lidas pelo próprio Studio (terminais que a janela não observa)
+	// desde que ele abriu; o motivo "sem leitura de tela" é a fila delas, e "tela mostra
+	// ocupado" é uma leitura (da janela ou do Studio) que viu o Claude trabalhando.
+	ScreenReads int            `json:"screen_reads"`
+	Blocks      map[string]int `json:"-"`
+	Kids        map[string]int `json:"kids,omitempty"`
+	Deep        map[string]int `json:"deep,omitempty"`
 }
 
 var (
@@ -126,8 +130,8 @@ func (s hibSummary) line() string {
 		return fmt.Sprint(n)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "HIBERNA resumo terminais=%d com_agente=%d candidatos_ok=%d contando=%d contando_mais_antigo_min=%d hibernados=%d janela_relatou_ha_s=%s processos_ha_s=%s",
-		s.Terminals, s.Agents, s.OK, s.Counting, s.OldestMin, s.InHib, age(s.ReportAgeS), age(s.ProcAgeS))
+	fmt.Fprintf(&b, "HIBERNA resumo terminais=%d com_agente=%d candidatos_ok=%d contando=%d contando_mais_antigo_min=%d hibernados=%d janela_relatou_ha_s=%s processos_ha_s=%s leituras_tela=%d",
+		s.Terminals, s.Agents, s.OK, s.Counting, s.OldestMin, s.InHib, age(s.ReportAgeS), age(s.ProcAgeS), s.ScreenReads)
 	if len(s.Blocks) == 0 {
 		b.WriteString(" bloqueios: nenhum")
 	} else {
@@ -177,6 +181,7 @@ func (c *hibCoord) summaryLocked(now time.Time, panes map[int]hibPaneMeta) hibSu
 	if !c.procsAt.IsZero() {
 		s.ProcAgeS = int(now.Sub(c.procsAt) / time.Second)
 	}
+	s.ScreenReads = c.readsN
 	return s
 }
 
