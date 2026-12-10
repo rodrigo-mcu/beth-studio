@@ -1,3 +1,4 @@
+import type { PcInput } from "./pcInput";
 import type { PaneInfo, ScreenEvent, ServerEvent, SettingsEvent, ShellInfo, SocketState, SpawnedEvent, StatusEvent } from "./types";
 import { resumeNeedsReconnect, socketIsStale } from "../phone/retry";
 import { applyAgent, Pending, requestIdFromError, SPAWN_TIMEOUT_MS, type AgentState } from "./agents";
@@ -86,6 +87,8 @@ export class Connection {
   private screenListeners = new Map<number, Set<ScreenListener>>();
   private clipboardListeners = new Map<number, Set<ClipboardListener>>();
   private lastScreens = new Map<number, ScreenEvent>();
+  // caixa de entrada do Claude por terminal (só o celular recebe: claude_input.go)
+  private pcInputListeners = new Map<number, Set<(v: PcInput) => void>>();
   private snapshot: ConnectionSnapshot = {
     socket: "connecting",
     status: null,
@@ -276,6 +279,11 @@ export class Connection {
           const s = ev;
           this.lastScreens.set(s.pane_id, s);
           this.screenListeners.get(s.pane_id)?.forEach((fn) => fn(s));
+          break;
+        }
+        case "claude_input": {
+          const v: PcInput = { kind: ev.kind, text: ev.text ?? "" };
+          this.pcInputListeners.get(ev.pane_id)?.forEach((fn) => fn(v));
           break;
         }
         case "clipboard": {
@@ -557,6 +565,21 @@ export class Connection {
     set.add(fn);
     const last = this.lastScreens.get(paneId);
     if (last) fn(last);
+    return () => {
+      set.delete(fn);
+    };
+  }
+
+  /** Caixa de entrada do Claude no PC (sugestão ou rascunho), para o celular. */
+  onPcInput(paneId: number, fn: (v: PcInput) => void) {
+    let set = this.pcInputListeners.get(paneId);
+    if (!set) {
+      set = new Set();
+      this.pcInputListeners.set(paneId, set);
+    }
+    set.add(fn);
+    // Sem guardar o último: o Go manda de novo cada vez que o celular volta a olhar o
+    // terminal, e um estado antigo na tela poderia mandar Enter numa caixa que mudou.
     return () => {
       set.delete(fn);
     };

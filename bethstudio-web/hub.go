@@ -126,6 +126,8 @@ type client struct {
 	phone bool
 	// device: id do aparelho do celular (quando phone)
 	device string
+	// input: último claude_input mandado a este celular, por terminal (claude_input.go; sob h.mu)
+	input map[int]string
 	// remote: chave da sessão do Studio remoto ("" = Studio no PC ou celular)
 	remote string
 	// why: por que a conexão caiu (só o primeiro motivo conta)
@@ -532,6 +534,9 @@ func (h *hub) fromBridge(line []byte) (ev bridgeEvent) {
 	for _, c := range targets {
 		c.enqueue(msg)
 	}
+	if ev.Ev == "screen" {
+		h.sendClaudeInput(msg, targets) // a caixa do Claude para o celular (claude_input.go)
+	}
 	return ev
 }
 
@@ -545,6 +550,7 @@ func (h *hub) setWatch(c *client, ids []int, bg ...int) {
 	for _, id := range ids {
 		next[id] = true
 		if !c.watch[id] {
+			delete(c.input, id) // volta a olhar: manda a caixa de novo
 			if s, ok := h.screens[id]; ok {
 				replay = append(replay, s)
 			}
@@ -561,6 +567,7 @@ func (h *hub) setWatch(c *client, ids []int, bg ...int) {
 	h.mu.Unlock()
 	for _, s := range replay {
 		c.enqueue(s)
+		h.sendClaudeInput(s, []*client{c})
 	}
 	h.syncWatch()
 }

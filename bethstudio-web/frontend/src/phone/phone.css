@@ -730,6 +730,24 @@ button:disabled {
   font-size: 14px;
 }
 
+/* sugestão / rascunho da caixa do Claude no PC (Composer.tsx); cores do .p-review */
+.p-pcin__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.p-pcin__label {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.p-pcin__more {
+  margin-left: 6px;
+  min-height: 0;
+}
+
 .p-review__row {
   display: flex;
   flex-wrap: wrap;

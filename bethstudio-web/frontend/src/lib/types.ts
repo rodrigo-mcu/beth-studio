@@ -227,6 +227,7 @@ export type ServerEvent =
   | import("./ramLimit").RamLimitEvent
   | { ev: "pane_agents"; agents: Record<string, string>; admin?: number[] }
   | { ev: "term_drag"; pane: number; x: number; y: number; end: boolean; attach?: boolean }
-  | import("./agents").AgentEvent;
+  | import("./agents").AgentEvent
+  | import("./pcInput").ClaudeInputEvent;
 
 export type SocketState = "connecting" | "open" | "closed";

@@ -3,6 +3,7 @@ import { Check, ClipboardPaste, ImagePlus, Loader2, Mic, Send, Square, X } from 
 import type { Connection } from "@/lib/connection";
 import { composeMessage, isLongPaste } from "@/lib/voice";
 import { phonePaste } from "@/lib/phoneScreen";
+import { clearPcInputKeys, pcInputLabel, pcInputOffer, pcInputPreview, type PcInput } from "@/lib/pcInput";
 import { micMode, nativeRecording, NATIVE_REC_EVENT, toggleNativeMic, type MicMode } from "@/lib/phoneNative";
 import { correctStreaming, correctTimeoutMs, transcribe, VoiceError } from "@/lib/voicePipeline";
 import { appendDictation, clock } from "./audio";
@@ -32,6 +33,8 @@ interface Draft {
   voice: boolean;
   /** transcrição antes da correção, para desfazer */
   raw: string | null;
+  /** veio da caixa do PC (Editar): ao enviar, a caixa do PC é limpa antes */
+  fromPc?: boolean;
 }
 
 // Rascunho por terminal: sair e voltar não perde o que foi ditado.
@@ -65,9 +68,24 @@ interface ComposerProps {
   fontSize?: number;
   /** agente detectado neste terminal (null = não é agente): mostra o botão Modelo */
   agentKind?: AgentKind | null;
+  /** caixa de entrada do Claude no PC (claude_input.go); undefined = não mostrar */
+  pcInput?: PcInput | null;
 }
 
-export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind }: ComposerProps) {
+/** Espera a caixa do PC sair do estado "rascunho" (depois de apagar). */
+function waitPcCleared(get: () => PcInput | null | undefined, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const tick = () => {
+      if (get()?.kind !== "draft") return resolve(true);
+      if (Date.now() - start >= ms) return resolve(false);
+      window.setTimeout(tick, 100);
+    };
+    tick();
+  });
+}
+
+export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind, pcInput }: ComposerProps) {
   const [models, setModels] = useState(false);
   const [draft, setDraftState] = useState<Draft>(() => drafts.get(paneId) ?? EMPTY);
   const [attachments, setAttachmentsState] = useState<Attachment[]>(() => attachmentsByPane.get(paneId) ?? []);
@@ -87,6 +105,17 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
   const savingRef = useRef(false);
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const pcInputRef = useRef(pcInput);
+  pcInputRef.current = pcInput;
+  // Enviado daqui: a linha some até a caixa do PC mudar.
+  const [pcDone, setPcDone] = useState<string | null>(null);
+  const [pcOpen, setPcOpen] = useState(false);
+  const pcKey = pcInput ? JSON.stringify({ kind: pcInput.kind, text: pcInput.text.trim() }) : "";
+  useEffect(() => {
+    // A caixa do PC mudou: o que foi enviado antes pode voltar a aparecer, e a linha fecha.
+    setPcDone((d) => (d === pcKey ? d : null));
+    setPcOpen(false);
+  }, [pcKey]);
 
   const setDraft = (d: Draft) => {
     drafts.set(paneId, d);
@@ -389,6 +418,18 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     // Imagens primeiro, uma por linha; depois o texto.
     const m = [...ready, ...(body ? [body] : [])].join("\n");
     if (!m) return;
+    // Texto trazido da caixa do PC (Editar): apaga a de lá antes, para não duplicar.
+    const pcNow = pcInputRef.current;
+    if (draft.fromPc && pcNow?.kind === "draft") {
+      savingRef.current = true;
+      setNote({ text: "Limpando a caixa do PC…" });
+      const cleared = conn.send(paneId, clearPcInputKeys(pcNow.text)) && (await waitPcCleared(() => pcInputRef.current, 2500));
+      savingRef.current = false;
+      if (!cleared) {
+        setNote({ text: "Não consegui limpar a caixa do PC. Nada foi enviado; o texto continua aqui.", err: true });
+        return;
+      }
+    }
     if (!conn.paste(paneId, m)) {
       setNote({ text: "Sem conexão com o PC. O texto continua aqui; envie quando voltar.", err: true });
       return;
@@ -405,6 +446,38 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     setAttachments(() => []);
     setNote({ text: "Enviado." });
     conn.scroll(paneId, 0);
+  };
+
+  // Sugestão: cola o texto e manda Enter (a caixa do PC está vazia). Rascunho: o texto
+  // já está lá, vai só o Enter.
+  const sendPcInput = (offer: PcInput) => {
+    if (readOnly || busy) return;
+    const ok =
+      offer.kind === "draft"
+        ? conn.send(paneId, "\r")
+        : (() => {
+            const paste = phonePaste(offer.text);
+            if (!paste || !conn.paste(paneId, paste)) return false;
+            window.setTimeout(() => conn.send(paneId, "\r"), enterDelayMs(paste));
+            return true;
+          })();
+    if (!ok) {
+      setNote({ text: "Sem conexão com o PC.", err: true });
+      return;
+    }
+    navigator.vibrate?.(10);
+    setPcDone(JSON.stringify(offer));
+    setPcOpen(false);
+    setNote({ text: "Enviado." });
+    conn.scroll(paneId, 0);
+  };
+
+  const editPcInput = (offer: PcInput) => {
+    if (readOnly || busy) return;
+    setDraft({ text: offer.text, voice: false, raw: null, fromPc: offer.kind === "draft" });
+    setPcOpen(false);
+    setNote(offer.kind === "draft" ? { text: "Ao enviar, a caixa do PC é limpa antes." } : null);
+    window.setTimeout(() => fieldRef.current?.focus(), 0);
   };
 
   const key = (data: string) => {
@@ -428,6 +501,9 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
   };
 
   const hasText = draft.text.trim().length > 0 || attachments.length > 0;
+  const pcOffer = phase === "idle" && !readOnly ? pcInputOffer(pcInput, draft.text) : null;
+  const pcShown = pcOffer && JSON.stringify(pcOffer) !== pcDone ? pcOffer : null;
+  const pcView = pcShown ? pcInputPreview(pcShown.text, pcOpen) : null;
   const showPrefix = draft.voice && hasText && voice?.settings.prefix_enabled !== false && voice?.settings.prefix_text.trim();
 
   return (
@@ -507,6 +583,27 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
               }}
             >
               Apagar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pcShown && pcView && (
+        <div className="p-review p-pcin" role="group" aria-label={pcInputLabel(pcShown.kind)}>
+          <div className="p-pcin__text">
+            <span className="p-pcin__label">{pcInputLabel(pcShown.kind)}:</span> {pcView.text}
+            {(pcView.cut || pcOpen) && (
+              <button type="button" className="p-link p-pcin__more" aria-expanded={pcOpen} onClick={() => setPcOpen((o) => !o)}>
+                {pcOpen ? "menos" : "mais"}
+              </button>
+            )}
+          </div>
+          <div className="p-review__row">
+            <button type="button" className="p-link p-link--touch" disabled={busy} onClick={() => sendPcInput(pcShown)}>
+              Enviar
+            </button>
+            <button type="button" className="p-link p-link--touch" disabled={busy} onClick={() => editPcInput(pcShown)}>
+              Editar
             </button>
           </div>
         </div>
@@ -642,7 +739,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
             }}
             onChange={(e) => {
               const text = e.target.value;
-              setDraft({ text, voice: draft.voice && text.trim() !== "", raw: draft.raw });
+              setDraft({ text, voice: draft.voice && text.trim() !== "", raw: draft.raw, fromPc: draft.fromPc && text.trim() !== "" });
               if (note) setNote(null);
             }}
           />

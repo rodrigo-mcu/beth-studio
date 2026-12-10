@@ -16,6 +16,7 @@ import {
   type PhoneView,
   type ViewPrefs,
 } from "@/lib/phoneChat";
+import { loadPcInputPref, savePcInputPref, type PcInput } from "@/lib/pcInput";
 import { ChatBubbles } from "./ChatBubbles";
 import { Composer } from "./Composer";
 import { ThemePicker } from "./theme";
@@ -64,6 +65,14 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
     if (k && k !== "other") seenAgent.set(info.pane_id, k);
     return k === "other" || !k ? (seen ?? k) : k;
   }, [info.pane_id, info.title, info.agent, info.agent_name, screen]);
+
+  // Sugestão / rascunho da caixa do Claude no PC (claude_input.go), acima do campo.
+  const [pcPref, setPcPref] = useState(() => loadPcInputPref());
+  const [pcInput, setPcInput] = useState<PcInput | null>(null);
+  useEffect(() => {
+    setPcInput(null);
+    return conn.onPcInput(info.pane_id, setPcInput);
+  }, [conn, info.pane_id]);
 
   const setView = (p: ViewPrefs) => {
     setPrefs(p);
@@ -214,6 +223,17 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
               <input type="checkbox" checked={prefs.wrap} onChange={(e) => setView({ ...prefs, wrap: e.target.checked })} />
             </label>
             <div className="p-menu__hint">Sem quebrar, as caixas e tabelas do agente ficam no lugar; arraste para o lado para ler.</div>
+            <label>
+              Sugestão do Claude acima do campo
+              <input
+                type="checkbox"
+                checked={pcPref}
+                onChange={(e) => {
+                  setPcPref(e.target.checked);
+                  savePcInputPref(e.target.checked);
+                }}
+              />
+            </label>
             <ThemePicker />
             {app.on && <NativeMenuItems queue={app.queue} onDone={() => setMenu(false)} />}
           </div>
@@ -252,7 +272,15 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
           </button>
         )}
       </div>
-      <Composer conn={conn} paneId={info.pane_id} readOnly={readOnly} focusRef={focusField} fontSize={fieldPx(prefs, view)} agentKind={agentKind} />
+      <Composer
+        conn={conn}
+        paneId={info.pane_id}
+        readOnly={readOnly}
+        focusRef={focusField}
+        fontSize={fieldPx(prefs, view)}
+        agentKind={agentKind}
+        pcInput={pcPref && agentKind === "claude" ? pcInput : undefined}
+      />
     </>
   );
 }
