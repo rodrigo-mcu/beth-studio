@@ -7,15 +7,18 @@ import { nativeMenu, nativeQueue, NATIVE_QUEUE_EVENT, openNativeServer, openNati
 
 /** O app leva o menu dele para a página, e a fila de envio dele. */
 export function useNativeMenu(): { on: boolean; queue: NativeQueue } {
-  const [on] = useState(() => nativeMenu());
+  const [on, setOn] = useState(() => nativeMenu());
   const [queue, setQueue] = useState(() => nativeQueue());
   useEffect(() => {
-    if (!on) return;
-    const sync = () => setQueue(nativeQueue());
+    // no Android o aviso de antes da página pode chegar tarde: a fila (mandada ao fim da carga) confirma
+    const sync = () => {
+      setOn(nativeMenu());
+      setQueue(nativeQueue());
+    };
     window.addEventListener(NATIVE_QUEUE_EVENT, sync);
     sync();
     return () => window.removeEventListener(NATIVE_QUEUE_EVENT, sync);
-  }, [on]);
+  }, []);
   return { on, queue };
 }
 
