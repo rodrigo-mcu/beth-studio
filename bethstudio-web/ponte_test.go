@@ -349,7 +349,7 @@ func (p *mcpProc) init(t *testing.T) {
 	p.send(t, map[string]any{"jsonrpc": "2.0", "id": p.next, "method": "tools/list"})
 	tl := p.recv(t)
 	tools, _ := tl["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 4 { // agentes, enviar, aguardar, estado (ponte v2)
+	if len(tools) != 5 { // agentes, enviar, aguardar, estado, renomear
 		t.Fatalf("tools/list: %+v", tl)
 	}
 }

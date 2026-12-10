@@ -284,15 +284,16 @@ func TestPonteNomeReservadoEAdocao(t *testing.T) {
 	ponteTestClock(h)
 	a := h.register("cc-1", "MOBI", "windows", `C:\mobi`, 1)
 	h.bye(a.ID)
-	// outra pasta pede o mesmo nome: fica com "MOBI 2"
+	// sessão encerrada não reserva o nome: a outra pasta também fica "MOBI"
 	o := h.register("cc-2", "MOBI", "windows", `C:\outra`, 2)
-	if o.Name != "MOBI 2" {
-		t.Fatalf("reserva: %q", o.Name)
+	if o.Name != "MOBI" {
+		t.Fatalf("reserva de ausente: %q", o.Name)
 	}
-	// mensagem guardada para MOBI (ausente)
+	// mensagem para MOBI, mandada por quem também se chama assim, vai ao ausente
 	if m, err := h.send(o.ID, "MOBI", "para o mobi"); err != nil || m.State != "guardada" {
 		t.Fatalf("guardar: %+v %v", m, err)
 	}
+	h.bye(o.ID)
 	// sessão nova do Claude na pasta do MOBI, com o mesmo nome: herda a caixa
 	n, _ := h.join(ponteJoin{ID: "cc-3", Name: "MOBI", Side: "windows", Cwd: `C:\mobi`, PID: 3, Tool: ""})
 	if n.Name != "MOBI" || n.Stored != 1 {
@@ -300,6 +301,91 @@ func TestPonteNomeReservadoEAdocao(t *testing.T) {
 	}
 	if _, ok := h.known["cc-1"]; ok {
 		t.Fatal("o cadastro antigo ficou")
+	}
+}
+
+func TestPonteSessaoEncerradaNaoEmpilhaSufixo(t *testing.T) {
+	h := newPonteHub()
+	ponteTestClock(h)
+	a, err := h.join(ponteJoin{Side: "wsl", Cwd: "/repo/mobi-server", Tool: "muse", PID: 1})
+	if err != nil || a.Name != "muse-mobi-server" {
+		t.Fatalf("primeiro: %+v %v", a, err)
+	}
+	h.bye(a.ID)
+	b, _ := h.join(ponteJoin{Side: "wsl", Cwd: "/repo/mobi-server", Tool: "muse", PID: 2})
+	if b.Name != "muse-mobi-server" {
+		t.Fatalf("sozinho depois de encerrada: %q", b.Name)
+	}
+	c, _ := h.join(ponteJoin{Side: "wsl", Cwd: "/repo/mobi-server", Tool: "muse", PID: 3})
+	if c.ID == b.ID || c.Name != "muse-mobi-server 2" {
+		t.Fatalf("dois ligados: %+v %+v", b, c)
+	}
+	h.bye(b.ID)
+	h.bye(c.ID)
+	d, _ := h.join(ponteJoin{Side: "wsl", Cwd: "/repo/mobi-server", Tool: "muse", PID: 4})
+	if d.Name != "muse-mobi-server" {
+		t.Fatalf("voltou sozinho: %q id=%s", d.Name, d.ID)
+	}
+}
+
+func TestPonteRenomearQualquerAgente(t *testing.T) {
+	h := newPonteHub()
+	ponteTestClock(h)
+	a, _ := h.join(ponteJoin{Side: "windows", Cwd: `C:\r`, Tool: "codex", PID: 1})
+	got, err := h.setName(a.ID, "MEU CODEX")
+	if err != nil || got.Name != "MEU CODEX" || !got.hasAliasLocked("codex-r") {
+		t.Fatalf("renomear: %+v %v", got, err)
+	}
+	again, _ := h.join(ponteJoin{ID: a.ID, Side: "windows", Cwd: `C:\r`, Tool: "codex", PID: 1})
+	if again.ID != a.ID || again.Name != "MEU CODEX" {
+		t.Fatalf("desfez: %+v", again)
+	}
+	chosen, _ := h.join(ponteJoin{ID: a.ID, Name: "OUTRO", UserName: true, Side: "windows", Cwd: `C:\r`, Tool: "codex", PID: 1})
+	if chosen.ID != a.ID || chosen.Name != "OUTRO" || !chosen.hasAliasLocked("MEU CODEX") {
+		t.Fatalf("escolhido: %+v", chosen)
+	}
+	h.bye(chosen.ID)
+	live, _ := h.join(ponteJoin{Name: "OUTRO", UserName: true, Side: "windows", Cwd: `C:\outra`, Tool: "grok", PID: 3})
+	if live.Name != "OUTRO" {
+		t.Fatalf("encerrado não devia sufixar: %q", live.Name)
+	}
+	other, _ := h.join(ponteJoin{Name: "OUTRO", UserName: true, Side: "wsl", Cwd: "/z", Tool: "opencode", PID: 4})
+	if other.Name != "OUTRO 2" {
+		t.Fatalf("dois ligados: %q", other.Name)
+	}
+}
+
+// Um agente que saiu pode voltar com outro nome no mesmo id. O nome da pasta,
+// vazio ou apelido, não desfaz o que já foi escolhido.
+func TestPonteReabreComNomeNovoNoMesmoID(t *testing.T) {
+	h := newPonteHub()
+	ponteTestClock(h)
+	a, err := h.join(ponteJoin{Side: "wsl", Cwd: "/repo/mobi-server", Tool: "muse", PID: 1})
+	if err != nil || a.Name != "muse-mobi-server" {
+		t.Fatalf("início: %+v %v", a, err)
+	}
+	renamed, err := h.setName(a.ID, "sprint-dois")
+	if err != nil || renamed.Name != "sprint-dois" || !renamed.hasAliasLocked("muse-mobi-server") {
+		t.Fatalf("renomear: %+v %v", renamed, err)
+	}
+	again, _ := h.join(ponteJoin{ID: a.ID, Name: "muse-mobi-server", Side: "wsl", Cwd: "/repo/mobi-server", Tool: "muse", PID: 1})
+	if again.ID != a.ID || again.Name != "sprint-dois" {
+		t.Fatalf("nome da pasta voltou: %+v", again)
+	}
+	h.bye(a.ID)
+	back, _ := h.join(ponteJoin{ID: a.ID, Side: "wsl", Cwd: "/repo/mobi-server", Tool: "muse", PID: 2})
+	if back.ID != a.ID || back.Name != "sprint-dois" {
+		t.Fatalf("reabriu sem nome: %+v", back)
+	}
+	h.bye(back.ID)
+	folder, _ := h.join(ponteJoin{ID: a.ID, Name: "muse-mobi-server", Side: "wsl", Cwd: "/repo/mobi-server", Tool: "muse", PID: 3})
+	if folder.Name != "sprint-dois" {
+		t.Fatalf("pasta depois de sair: %q", folder.Name)
+	}
+	h.bye(folder.ID)
+	next, _ := h.join(ponteJoin{ID: a.ID, Name: "outro", Side: "wsl", Cwd: "/repo/mobi-server", Tool: "muse", PID: 4})
+	if next.ID != a.ID || next.Name != "outro" || !next.hasAliasLocked("sprint-dois") {
+		t.Fatalf("nome novo: %+v", next)
 	}
 }
 

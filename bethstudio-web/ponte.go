@@ -100,9 +100,12 @@ type ponteAgent struct {
 	// pasta). ponte_enviar ainda acha o agente por eles.
 	Aliases []string `json:"aliases,omitempty"`
 	// sessName: o último nome lido no registro da sessão do Claude pelo Studio
-	// (ponteRefreshNames). Um servidor antigo que volta com o nome velho não o
-	// desfaz.
+	// (ponteRefreshNames), ou o nome que o harness escolheu. Um servidor antigo
+	// que volta com o nome velho não o desfaz.
 	sessName string
+	// harnessName: o nome veio do harness (user_name), não da pasta nem do
+	// registro do Claude. Uma leitura automática não troca; um /rename troca.
+	harnessName bool
 	// Tool: claude, codex, cursor, grok... ("" = servidor antigo, não disse)
 	Tool string `json:"tool,omitempty"`
 	// Online: está na ponte agora (false = ausente conhecido, recebe na caixa)
@@ -219,20 +222,45 @@ func (h *ponteHub) pruneLocked() {
 	h.purgeLocked(now.UnixMilli(), false)
 }
 
-// nameTakenLocked: o nome é de outro agente, ligado ou ausente conhecido
-// (reserva de nome: ponte_caixa.go).
+// nameTakenLocked: o nome é de outro agente que está na ponte agora.
+// Sessão encerrada não reserva o nome: a próxima com o mesmo nome fica
+// com ele, sem ganhar " 2". Dois ligados ao mesmo tempo continuam distintos.
 func (h *ponteHub) nameTakenLocked(name, exceptID string) bool {
 	for _, a := range h.agents {
 		if a.ID != exceptID && strings.EqualFold(a.Name, name) {
 			return true
 		}
 	}
-	for id, k := range h.known {
-		if id != exceptID && h.agents[id] == nil && strings.EqualFold(k.Name, name) {
-			return true
+	return false
+}
+
+// ponteAutoBase: o nome que a ponte inventa pela pasta ("muse-mobi-server",
+// "wsl-mobi").
+func ponteAutoBase(side, cwd, tool string) string {
+	if tool == "" || tool == "mcp" || tool == "claude" {
+		return ponteDefaultName(side, cwd)
+	}
+	name := tool
+	if f := strings.ToLower(ponteFolderBase(cwd)); f != "" && !strings.HasSuffix(f, ":") {
+		name = tool + "-" + f
+	}
+	return name
+}
+
+// ponteUnsuffixAuto: "muse-mobi-server 2 2" volta a "muse-mobi-server" quando
+// esse sufixo foi a ponte separando colisões. Um nome escolhido pela pessoa
+// não passa por aqui.
+func ponteUnsuffixAuto(name, side, cwd, tool string) string {
+	base := ponteAutoBase(side, cwd, tool)
+	if base == "" || name == base || !strings.HasPrefix(name, base+" ") {
+		return name
+	}
+	for _, p := range strings.Fields(strings.TrimSpace(name[len(base):])) {
+		if p == "" || strings.TrimLeft(p, "0123456789") != "" {
+			return name
 		}
 	}
-	return false
+	return base
 }
 
 // register entra na ponte. Com o id de antes (o Studio reiniciou ou o laço
@@ -251,6 +279,9 @@ type ponteJoin struct {
 	Tool string
 	// Transient: chamada do CLI (só enquanto o comando roda).
 	Transient bool
+	// UserName: o harness ou o agente escolheu este nome (sessão, --nome,
+	// ponte_renomear). Não é o nome automático da pasta.
+	UserName bool
 	// ClaudePID: o pid do Claude que abriu o servidor (0 = não sabe).
 	ClaudePID int
 	// Ver, Bin, PPID: versão do protocolo, programa e pai do cliente (diagnóstico).
@@ -337,9 +368,15 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 			for _, al := range k.Aliases {
 				a.addAliasLocked(al)
 			}
-			if k.Name != "" && (strings.HasPrefix(id, "ag-") || ponteDefaultish(name, side) || strings.EqualFold(name, k.Name) || conflict) {
+			// Nome vazio, da pasta, automático ou apelido não desfaz o gravado.
+			// Um nome novo no mesmo id substitui, e o anterior vira apelido.
+			// (Até 2026-12-07 todo ag- reabria com o primeiro nome, para sempre.)
+			incomingAuto := !r.UserName && (name == "" || ponteDefaultish(name, side) ||
+				strings.EqualFold(name, ponteAutoBase(side, r.Cwd, tool)) || a.hasAliasLocked(name))
+			keep := conflict || strings.EqualFold(name, k.Name) || incomingAuto
+			if k.Name != "" && keep {
 				name = k.Name
-			} else {
+			} else if k.Name != "" {
 				a.addAliasLocked(k.Name)
 			}
 		} else if !conflict && !strings.HasPrefix(id, "ag-") {
@@ -384,13 +421,23 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 	}
 	// O Studio já leu o nome atual da sessão (um /rename): um servidor antigo
 	// que entra de novo com o nome velho ou o da pasta não volta atrás.
-	if a.sessName != "" && a.Name != "" && (ponteDefaultish(name, side) || a.hasAliasLocked(name)) {
+	// Servidor antigo manda o nome da pasta ou um apelido: não desfaz o rename.
+	// Nome escolhido agora (UserName) vale, mesmo que seja um apelido antigo.
+	if !r.UserName && a.sessName != "" && a.Name != "" && (ponteDefaultish(name, side) || a.hasAliasLocked(name)) {
 		name = a.Name
 	}
+	if !r.UserName {
+		name = ponteUnsuffixAuto(name, side, r.Cwd, tool)
+	}
+	requested := name
 	base, n := name, 2
 	for h.nameTakenLocked(name, id) {
 		name = fmt.Sprintf("%s %d", base, n)
 		n++
+	}
+	if r.UserName && requested != "" {
+		a.sessName = requested
+		a.harnessName = true
 	}
 	old := a.Name
 	prevPID := a.PID
@@ -1055,12 +1102,13 @@ var ponte = newPonteHub()
 // nome atual da sessão do Claude (/rename) relido pelo Studio
 // ---------------------------------------------------------------------------
 //
-// O nome na ponte é o da sessão do Claude, e a pessoa o troca com /rename sem
-// reabrir a sessão. Servidores MCP de builds antigos só mandam o nome quando
-// entram na ponte; por isso o próprio Studio relê o nome de cada agente no
-// registro do Claude (~/.claude/sessions/<pid>.json, campo "name") de tempos
-// em tempos e quando um ponte_enviar não acha ninguém. O nome velho fica como
-// apelido: quem ainda usa o nome antigo continua achando o agente.
+// O nome na ponte acompanha o nome da sessão, e a pessoa o troca sem reabrir
+// a sessão. Servidores MCP de builds antigos só mandam o nome quando entram
+// na ponte; por isso o próprio Studio relê o nome de cada agente de tempos
+// em tempos e quando um ponte_enviar não acha ninguém. No Claude, a fonte é
+// ~/.claude/sessions/<pid>.json. No Muse, é o logged_session_name da sessão
+// (o Muse começa com um nome automático e troca depois). O nome velho fica
+// como apelido: quem ainda usa o nome antigo continua achando o agente.
 
 const (
 	ponteNamesEvery  = 20 * time.Second // releitura de fundo
@@ -1070,8 +1118,8 @@ const (
 
 // ponteNameReq: o que o Studio sabe de um agente para achar a sessão dele.
 type ponteNameReq struct {
-	ID, Side, Cwd, Session string
-	PID                    int
+	ID, Side, Cwd, Session, Tool string
+	PID                          int
 }
 
 // ponteNameInfo: o nome atual da sessão do Claude do agente.
@@ -1134,7 +1182,7 @@ func (h *ponteHub) nameReqs() []ponteNameReq {
 	h.pruneLocked()
 	out := make([]ponteNameReq, 0, len(h.agents))
 	for _, a := range h.agents {
-		out = append(out, ponteNameReq{ID: a.ID, Side: a.Side, Cwd: a.Cwd, Session: a.Session, PID: a.PID})
+		out = append(out, ponteNameReq{ID: a.ID, Side: a.Side, Cwd: a.Cwd, Session: a.Session, Tool: a.Tool, PID: a.PID})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
@@ -1154,6 +1202,10 @@ func (h *ponteHub) applyName(id string, pid int, info ponteNameInfo) bool {
 	if a == nil || a.PID != pid {
 		return false
 	}
+	// Nome que o harness escolheu fica até um /rename de verdade.
+	if !info.User && a.harnessName {
+		return false
+	}
 	if !info.User && a.sessName == "" && !ponteDefaultish(a.Name, a.Side) {
 		return false
 	}
@@ -1168,9 +1220,109 @@ func (h *ponteHub) applyName(id string, pid int, info ponteNameInfo) bool {
 	}
 	old := a.Name
 	a.Name, a.sessName = name, n
+	if info.User {
+		a.harnessName = false
+	}
 	a.addAliasLocked(old)
 	a.dropAliasLocked(name)
+	h.rememberLocked(a)
 	return true
+}
+
+// setName troca o nome de um agente que está na ponte. O nome anterior vira
+// apelido. Vale para qualquer ferramenta: quem está ligado com o mesmo nome
+// ganha " 2"; quem já saiu não empurra sufixo.
+func (h *ponteHub) setName(id, name string) (*ponteAgent, error) {
+	name = cleanAgentName(name)
+	if name == "" {
+		return nil, errors.New("diga o nome")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	a := h.agents[id]
+	if a == nil {
+		return nil, errPonteUnknown
+	}
+	base := name
+	if !strings.EqualFold(a.Name, name) {
+		n := 2
+		for h.nameTakenLocked(name, id) {
+			name = fmt.Sprintf("%s %d", base, n)
+			n++
+		}
+		old := a.Name
+		a.Name = name
+		a.addAliasLocked(old)
+		a.dropAliasLocked(name)
+	}
+	a.sessName = base
+	a.harnessName = true
+	h.rememberLocked(a)
+	return h.viewLocked(a), nil
+}
+
+// setNameByPlace: o CLI não tem o id. Acha o agente desta pasta e ferramenta
+// (o que está ligado; senão o ausente visto por último) e troca o nome.
+func (h *ponteHub) setNameByPlace(side, cwd, tool, name string) (*ponteAgent, error) {
+	name = cleanAgentName(name)
+	if name == "" {
+		return nil, errors.New("diga o nome")
+	}
+	side = normSide(side)
+	tool = ponteCleanTool(tool)
+	ck := ponteCwdKey(cwd)
+	h.mu.Lock()
+	var ids []string
+	for _, a := range h.agents {
+		if a.transient || a.Side != side || ponteCwdKey(a.Cwd) != ck {
+			continue
+		}
+		if tool != "" && a.Tool != "" && a.Tool != tool {
+			continue
+		}
+		ids = append(ids, a.ID)
+	}
+	knownID := ""
+	if len(ids) == 0 {
+		var best *ponteKnown
+		for id, k := range h.known {
+			if h.agents[id] != nil || k.Side != side || ponteCwdKey(k.Cwd) != ck {
+				continue
+			}
+			if tool != "" && k.Tool != "" && k.Tool != tool {
+				continue
+			}
+			if best == nil || k.Seen > best.Seen {
+				best, knownID = k, id
+			}
+		}
+	}
+	if len(ids) == 0 && knownID != "" {
+		k := h.known[knownID]
+		if !strings.EqualFold(k.Name, name) {
+			old := k.Name
+			k.Name = name
+			if old != "" {
+				k.Aliases = append(k.Aliases, old)
+				if len(k.Aliases) > ponteMaxAliases {
+					k.Aliases = k.Aliases[len(k.Aliases)-ponteMaxAliases:]
+				}
+			}
+			h.dirtyLocked()
+		}
+		v := k.agent()
+		v.Stored = h.boxStoredLocked(knownID)
+		h.mu.Unlock()
+		return v, nil
+	}
+	h.mu.Unlock()
+	if len(ids) > 1 {
+		return nil, errors.New("há mais de um agente desta pasta na ponte")
+	}
+	if len(ids) == 1 {
+		return h.setName(ids[0], name)
+	}
+	return nil, errors.New("ninguém desta pasta está na ponte")
 }
 
 // refreshNames relê o nome da sessão de cada agente. force=false respeita
@@ -1193,7 +1345,7 @@ func (h *ponteHub) refreshOne(id string) (ponteAgent, bool) {
 	a := h.agents[id]
 	var r ponteNameReq
 	if a != nil {
-		r = ponteNameReq{ID: a.ID, Side: a.Side, Cwd: a.Cwd, Session: a.Session, PID: a.PID}
+		r = ponteNameReq{ID: a.ID, Side: a.Side, Cwd: a.Cwd, Session: a.Session, Tool: a.Tool, PID: a.PID}
 	}
 	h.mu.Unlock()
 	if a == nil {
@@ -1731,6 +1883,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		TimeoutMS int    `json:"timeout_ms"`
 		Upto      int64  `json:"upto"`
 		AutoName  bool   `json:"auto_name"` // o nome veio da pasta, não de uma escolha
+		UserName  bool   `json:"user_name"` // o cliente diz que este nome foi escolhido (sessão, --nome)
 		Session   string `json:"session"`   // id atual da sessão do Claude (registro do Claude)
 		Tool      string `json:"tool"`      // claude, codex, cursor, grok...
 		Transient bool   `json:"transient"` // chamada do CLI (ponte ler/enviar)
@@ -1753,13 +1906,31 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		// depois de um /rename) o Studio relê no registro do Claude, também
 		// para servidores antigos que mandam o nome velho ou o da pasta.
 		a, err := ponte.join(ponteJoin{ID: req.ID, Name: req.Name, Side: normSide(req.Side), Cwd: req.Cwd, PID: req.PID, Session: req.Session,
-			Tool: req.Tool, Transient: req.Transient, ClaudePID: req.ClaudePID, Ver: req.V, Bin: req.Bin, PPID: req.PPID})
+			Tool: req.Tool, Transient: req.Transient, UserName: req.UserName,
+			ClaudePID: req.ClaudePID, Ver: req.V, Bin: req.Bin, PPID: req.PPID})
 		if err != nil {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
 		}
 		if cur, ok := ponte.refreshOne(a.ID); ok {
 			a = &cur
+		}
+		writeJSON(w, http.StatusOK, a)
+	case "/nome":
+		var a *ponteAgent
+		var err error
+		if req.ID != "" {
+			a, err = ponte.setName(req.ID, req.Name)
+		} else {
+			a, err = ponte.setNameByPlace(req.Side, req.Cwd, req.Tool, req.Name)
+		}
+		if err != nil {
+			code := http.StatusBadRequest
+			if errors.Is(err, errPonteUnknown) {
+				code = http.StatusGone
+			}
+			writeJSON(w, code, map[string]string{"error": err.Error()})
+			return
 		}
 		writeJSON(w, http.StatusOK, a)
 	case "/agents":

@@ -160,12 +160,18 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   (`--so-se-houver`, em `~/.config/muse/settings.json`). O OpenCode entrega
   esse aviso pelo plugin `~/.config/opencode/plugins/beth-ponte.js`. Qualquer
   agente usa o CLI
-  `bethstudio-tool.exe ponte entrar|quem|enviar|ler|esperar` (no WSL também
+  `bethstudio-tool.exe ponte entrar|quem|enviar|ler|esperar|renomear` (no WSL também
   `bethstudio-ponte-linux-amd64 ponte ...`). Registro por clique em
   Configurações > Ponte de agentes > Outros agentes, com cópia
   `<arquivo>.beth-ponte.bak` e "Remover". Identidade: `cc-<sessão>` (Claude)
-  ou `ag-<hash de lado, pasta e nome>`; nome reservado para a pasta e a
-  ferramenta; dois servidores vivos com a mesma sessão em Claudes vivos
+  ou `ag-<hash de lado, pasta e nome>`. O nome mostrado é o da sessão quando
+  o harness passa `--nome`, `BETHSTUDIO_PONTE_NOME` ou a primeira linha de
+  `BETHSTUDIO_PONTE_NOME_ARQUIVO` (relido com o servidor aberto).
+  `ponte_renomear` e `ponte renomear` trocam o nome de qualquer ferramenta;
+  o anterior fica como apelido. No Muse, o Studio lê o nome atual da sessão
+  (`logged_session_name`) e acompanha um rename feito depois do início, cerca
+  de cada 20 segundos. Só quem está na ponte agora reserva o nome.
+  Dois servidores vivos com a mesma sessão em Claudes vivos
   diferentes não se fundem (`PONTE CONFLITO` no `events.log`). Texto com cara
   de segredo é recusado. `BETHSTUDIO_PONTE_PRAZO_S` encurta o prazo só em
   teste. Desenho:
