@@ -1,7 +1,7 @@
 import { isRemote } from "@/lib/remote";
 import { FolderBrowser } from "./FolderBrowser";
 import { useEffect, useState } from "react";
-import { AppWindow, Bot, Box, UserCog, ShieldAlert, Cable, FileText, FolderOpen, Globe, Loader2, PanelTop, Server, SquareArrowOutUpRight, SquareTerminal, Terminal, TerminalSquare } from "lucide-react";
+import { AppWindow, Bot, Box, FolderGit2, UserCog, ShieldAlert, Cable, FileText, FolderOpen, Globe, Loader2, PanelTop, Server, SquareArrowOutUpRight, SquareTerminal, Terminal, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo, ShellInfo } from "@/lib/types";
 import { cwdFromPickedFolder, explorerStart, shellKind, spawnCwd, type ShellKind } from "@/lib/agents";
@@ -68,11 +68,13 @@ interface Props {
   onStartPage?: () => void;
   onCreated: (pane: number, tabName: string, opts?: SpawnCreatedOpts) => void;
   onOpenTools: (kind: ToolKind) => void;
+  /** "Tarefa isolada…" (só com a opção ligada em Configurações) */
+  onOpenGitTasks?: () => void;
   onClose: () => void;
 }
 
 /** "Novo terminal": escolhe o shell e cria o terminal no host (patch 0176). */
-export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab, onStartPage, onCreated, onOpenTools, onClose }: Props) {
+export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab, onStartPage, onCreated, onOpenTools, onOpenGitTasks, onClose }: Props) {
   const [shell, setShell] = useState<ShellInfo | null>(null);
   const [cwd, setCwd] = useState("");
   const [cwdTouched, setCwdTouched] = useState(false);
@@ -273,6 +275,18 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
                   title="Serial…"
                   sub="Porta COM"
                 />
+                {onOpenGitTasks && (
+                  <SettingsChoice
+                    on={false}
+                    onClick={() => {
+                      onClose();
+                      onOpenGitTasks();
+                    }}
+                    icon={<FolderGit2 size={16} />}
+                    title="Tarefa isolada…"
+                    sub="git worktree + agente"
+                  />
+                )}
               </div>
             </div>
 

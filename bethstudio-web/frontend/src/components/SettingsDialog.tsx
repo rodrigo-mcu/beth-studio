@@ -45,6 +45,7 @@ import { BackupsSection } from "./BackupsSection";
 import { PonteSection } from "./PonteSection";
 import { McpCatalogSection } from "./McpCatalogSection";
 import { PapeisSection } from "./PapeisSection";
+import { GitTasksSection } from "./GitTasksSection";
 import { AgentResumeSection } from "./AgentResumeSection";
 import { MsgQueueSection } from "./MsgQueueSection";
 import { AutomationsSection } from "./AutomationsSection";
@@ -317,6 +318,7 @@ export function SettingsDialog(p: Props) {
                   <PapeisSection conn={p.conn} onMessage={p.onMessage} />
                   <MsgQueueSection conn={p.conn} onMessage={p.onMessage} />
                   <AutomationsSection conn={p.conn} onMessage={p.onMessage} />
+                  <GitTasksSection conn={p.conn} onMessage={p.onMessage} />
                   <DiffCommentsSection onMessage={p.onMessage} />
                   {!isRemote() && <ChatSection conn={p.conn} onMessage={p.onMessage} />}
                   <CpuHogsSection conn={p.conn} onMessage={p.onMessage} />

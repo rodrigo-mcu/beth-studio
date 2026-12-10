@@ -56,6 +56,8 @@ var remoteOnlyOnPC = map[string]bool{
 	// gancho de fase e cadastro de MCP (o cadastro pode ter token)
 	"/api/agent-phase/setup": true,
 	"/api/launchers":         true, // inclui a chave "o celular pode editar"
+	// tarefas isoladas: repositórios e scripts que rodam no PC (git_tasks.go)
+	"/api/tasks/config": true,
 }
 
 func remoteBlocked(sub, method string) bool {

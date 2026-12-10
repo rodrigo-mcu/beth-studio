@@ -41,6 +41,9 @@ import { useSearch } from "@/lib/useSearch";
 import { SettingsDialog, type SettingsSection } from "@/components/SettingsDialog";
 import { TaskManager } from "@/components/TaskManager";
 import { NewTerminalDialog } from "@/components/NewTerminalDialog";
+import { GitTasksDialog } from "@/components/GitTasksDialog";
+import { GitShipDialog } from "@/components/GitShipDialog";
+import { useGitTasksEnabled } from "@/lib/useGitTasks";
 import { EmptyTabBoard } from "@/components/EmptyTabBoard";
 import { StartPage } from "@/components/StartPage";
 import { layoutIsEmpty } from "@/lib/startPage";
@@ -385,6 +388,10 @@ export function App() {
     setGeneral(true);
   };
   const [newTab, setNewTab] = useState(false);
+  // Tarefas isoladas (git worktree): opção desligada por padrão.
+  const gitTasksOn = useGitTasksEnabled(conn);
+  const [gitTasksOpen, setGitTasksOpen] = useState(false);
+  const [shipTarget, setShipTarget] = useState<{ id?: string; path?: string } | null>(null);
   const [pendingSpawn, setPendingSpawn] = useState<{
     pane: number;
     name: string;
@@ -2111,6 +2118,7 @@ export function App() {
                         setFilePreviewPath(null);
                         setGitDiff({ path, folder: focusedFolder() });
                       }}
+                      onShip={gitTasksOn && !readOnly ? (path) => setShipTarget({ path }) : undefined}
                     />
                   </div>
                 )}
@@ -2265,9 +2273,28 @@ export function App() {
             setSplitTool(null);
             setToolScreen(kind);
           }}
+          onOpenGitTasks={gitTasksOn ? () => setGitTasksOpen(true) : undefined}
           onClose={() => setNewTab(false)}
         />
       )}
+      {gitTasksOpen && (
+        <GitTasksDialog
+          conn={conn}
+          onClose={() => setGitTasksOpen(false)}
+          onCreated={(pane, name) => setPendingSpawn({ pane, name, at: Date.now() })}
+          onGoToPane={(pane) => {
+            setGitTasksOpen(false);
+            goPane(pane);
+          }}
+          onShip={(id) => setShipTarget({ id })}
+          onOpenSettings={() => {
+            setGitTasksOpen(false);
+            openSettings("retomar");
+          }}
+          onMessage={setNotice}
+        />
+      )}
+      {shipTarget && <GitShipDialog conn={conn} target={shipTarget} onClose={() => setShipTarget(null)} onMessage={setNotice} />}
       {taskManager && (
         <TaskManager
           conn={conn}

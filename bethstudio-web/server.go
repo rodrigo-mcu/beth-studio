@@ -252,6 +252,9 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		serveWorktree(w, r)
 	case "/api/worktree/diff":
 		serveWorktreeDiff(w, r)
+	case "/api/tasks", "/api/tasks/config", "/api/tasks/create", "/api/tasks/open", "/api/tasks/archive",
+		"/api/tasks/issue", "/api/tasks/ship/info", "/api/tasks/ship", "/api/tasks/ask-message", "/api/tasks/agent-message":
+		s.serveGitTasks(w, r)
 	case "/api/pane/clear", "/api/pane/agent-restart", "/api/pane/usage":
 		s.servePaneClear(w, r)
 	case "/api/pane/agent-handoff":

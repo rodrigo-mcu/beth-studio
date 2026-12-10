@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight, Folder, FolderGit2, GitBranch, GitCompareArrows, Loader2, PanelRightClose, RefreshCw, Search, X } from "lucide-react";
+import { ChevronRight, Folder, FolderGit2, GitBranch, GitCompareArrows, GitPullRequestArrow, Loader2, PanelRightClose, RefreshCw, Search, X } from "lucide-react";
 import { FileKindIcon } from "./FileKindIcon";
 import type { Connection } from "@/lib/connection";
 import {
@@ -63,6 +63,7 @@ export function WorktreePanel({
   onClose,
   onOpenFile,
   onOpenDiff,
+  onShip,
 }: {
   conn: Connection;
   /** pasta do terminal em foco, caminho que o Go abre; "" = a guia não tem pasta */
@@ -72,6 +73,8 @@ export function WorktreePanel({
   onOpenFile: (path: string) => void;
   /** clique em Mudanças: abre o diff vs HEAD */
   onOpenDiff?: (path: string, status: string) => void;
+  /** Commit e PR (só com a opção "Tarefas isoladas" ligada) */
+  onShip?: (folder: string) => void;
 }) {
   const [list, setList] = useState<Listing | null>(null);
   const [open, setOpen] = useState<Record<string, Entry[] | "loading" | "err">>({});
@@ -280,6 +283,16 @@ export function WorktreePanel({
                     {c.n}
                   </span>
                 ))}
+                {onShip && (
+                  <button
+                    type="button"
+                    className="ml-auto inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-accent-text hover:bg-bg-hover"
+                    title="Commit, push e PR desta pasta"
+                    onClick={() => onShip(folder)}
+                  >
+                    <GitPullRequestArrow size={12} /> Commit e PR
+                  </button>
+                )}
               </div>
               {trackedChanges.length === 0 ? (
                 <p className="px-3 py-2 text-text-3">Nenhuma mudança nesta pasta.</p>
