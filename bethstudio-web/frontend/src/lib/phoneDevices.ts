@@ -53,7 +53,7 @@ export function countdownLabel(expiresAt: string, now: number): string | null {
 }
 
 /**
- * Estado do bloco "Conectar um celular".
+ * Estado do quadro "Conectar celular".
  * idle: sem QR; waiting: QR valendo e ninguém usou; used: o link foi usado
  * (pendentes zerou antes de vencer); expired: venceu sem uso.
  */
@@ -69,4 +69,47 @@ export function pairingState(p: Pairing | null, pending: number, now: number): P
 /** Nome do aparelho para a lista: nunca vazio. */
 export function deviceTitle(d: Pick<PhoneDevice, "name">): string {
   return d.name.trim() || "Celular";
+}
+
+/** GET /api/phone/setup: o que o topo da página Celular precisa. */
+export type PhoneAccess = {
+  domain: string;
+  configured: boolean;
+  link: "off" | "connecting" | "up" | "down";
+  mode?: "proxy" | "cloudflare";
+};
+
+/**
+ * O QR único da página: https://<domínio>/#pair=<token>. Serve aos dois: o app
+ * (botão "Escanear QR code", parsePairLink aceita este formato desde a 0.2.6) e
+ * a câmera do iPhone, que abre o link no Safari e entra pela página do celular.
+ */
+export function isUniversalPairLink(link: string): boolean {
+  return /^https:\/\/[^/?#\s]+\/?#pair=[A-Za-z0-9_-]+$/.test(link);
+}
+
+/** Linha curta abaixo do QR: por onde o celular chega e em que endereço. */
+export function accessStatusLine(a: PhoneAccess | null): string {
+  if (!a) return "";
+  if (!a.configured) return "Acesso do celular ainda não configurado.";
+  const via = a.mode === "cloudflare" ? "pela Cloudflare" : "pelo servidor próprio";
+  const at = a.domain ? ` · ${a.domain}` : "";
+  if (a.link === "up") return `Conectado ${via}${at}`;
+  if (a.link === "connecting") return `Conectando ${via}${at}…`;
+  return `Desconectado ${via}${at}. O PC tenta de novo sozinho.`;
+}
+
+/** O que o quadro "Conectar celular" mostra: esperando a API, o passo a passo ou o QR. */
+export function connectMode(view: Pick<DevicesView, "configured"> | null): "loading" | "steps" | "qr" {
+  if (!view) return "loading";
+  return view.configured ? "qr" : "steps";
+}
+
+/**
+ * Gera o QR sozinho? Só uma vez por abertura da página, com o acesso pronto e
+ * sem QR na tela. Quando o QR vence, a pessoa toca em "Gerar outro" (nada de
+ * gerar em laço).
+ */
+export function shouldAutoPair(s: { configured: boolean; hasPairing: boolean; autoDone: boolean; busy: boolean }): boolean {
+  return s.configured && !s.hasPairing && !s.autoDone && !s.busy;
 }

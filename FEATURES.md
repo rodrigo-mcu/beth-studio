@@ -873,8 +873,8 @@ ends the shell together with everything it started (patch 0203).
   saved shortcut and one of those folders. **O celular pode criar e editar
   atalhos** (off by default) lets the phone edit the list too. Every launch
   goes to `host-life.log`.
-- 🟢 **Celular: QR code, aparelhos e PC offline** (2026-10-18). Configurações
-  → Celular → **Conectar um celular** shows a QR code and a link that open
+- 🟢 **Celular: QR code, aparelhos e PC offline** (2026-10-18, Atualizado
+  2026-12-10). Configurações → Celular → **Conectar celular** shows a QR code and a link that open
   the phone web app already signed in: single use, valid 5 minutes, the
   token travels in the URL fragment (never a query string). Every phone that
   enters (QR or password) becomes a named device with creation date, last use
@@ -903,14 +903,31 @@ ends the shell together with everything it started (patch 0203).
   a real device (see `bethstudio-mobile/docs/PUBLICACAO.md`). Notifications
   with the phone locked need a push sender on the PC and are left for a
   later phase.
+- 🟢 **Configurações → Celular simplificada** (2026-12-10, Atualizado
+  2026-12-10). The page opens with **Conectar celular**: when the phone
+  access is set up, the QR code is already there (made on opening the page,
+  no click), with a short status line ("Conectado pela Cloudflare ·
+  <domínio>" or "pelo servidor próprio"), the countdown, **Gerar outro** and
+  "No app Beth Studio toque em Escanear QR code, ou aponte a câmera do
+  iPhone". One QR serves both: `https://<domínio>/#pair=<token>` (the app's
+  scanner reads it since app 0.2.6; the iPhone camera opens it in Safari,
+  which signs in through the phone web page). When it expires it waits for
+  **Gerar outro** (no endless regeneration); when a phone uses it the box
+  says "Conectado" and the list updates. **Mais opções** keeps the link, a
+  QR that opens the app directly (`bethstudio://pair`) and cancel. Below:
+  **Aparelhos conectados** (rename, revoke, revoke all). Everything else
+  (Cloudflare, own server, VPS installer, authenticator code, agent
+  shortcuts, remote Studio) sits in **Configuração do acesso**, closed by
+  default. With nothing set up, the top shows three short steps and
+  **Configurar o acesso**, which opens that section at the Cloudflare part.
+  Frontend only.
 - 🟢 **Conectar o app iOS/Android por QR code** (2026-12-10, Atualizado
-  2026-12-10). Configurações → Celular → **Conectar app iOS/Android por QR
-  code** shows a QR code made on this PC (no outside service) with
+  2026-12-10). The QR code at the top of Configurações → Celular (see
+  above); under **Mais opções**, **QR que abre direto o app** makes one with
   `bethstudio://pair?domain=<domínio>&token=<token>`: the same single-use
-  pairing token as **Conectar um celular**, valid 5 minutes, with the
-  countdown and **Gerar outro**; never the phone password. Without the phone
-  access set up (Cloudflare or your own server, plus the phone password) it
-  explains what to set up instead of showing a code. In the app, the first
+  pairing token, valid 5 minutes, never the phone password. Without the
+  phone access set up (Cloudflare or your own server, plus the phone
+  password) the page shows the steps instead of a code. In the app, the first
   screen has **Escanear QR code do Beth Studio** (camera asked only then;
   the manual domain + password path stays): it checks that the code is a
   Beth Studio link (`bethstudio://pair` or the browser link

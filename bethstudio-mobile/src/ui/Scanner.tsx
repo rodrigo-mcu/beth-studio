@@ -40,7 +40,7 @@ export function Scanner({ visible, onScanned, onClose }: { visible: boolean; onS
     >
       <View style={[s.root, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16 }]}>
         <Text style={s.title}>Escanear QR code do Beth Studio</Text>
-        <Text style={s.sub}>No PC, abra Configurações → Celular → “Conectar app iOS/Android por QR code” e aponte a câmera para o código.</Text>
+        <Text style={s.sub}>No PC, abra Configurações → Celular e aponte a câmera para o QR code do topo.</Text>
         <View style={s.frame}>
           {granted ? (
             <CameraView

@@ -71,7 +71,7 @@ export function Setup({ onDone }: { onDone: () => void }) {
           }}
           disabled={busy}
         />
-        <Text style={s.fine}>No PC: Configurações → Celular → Conectar app iOS/Android por QR code.</Text>
+        <Text style={s.fine}>No PC: Configurações → Celular (o QR code fica no topo).</Text>
         <Text style={s.or}>ou digite</Text>
         <Text style={s.label}>Endereço do servidor</Text>
         <TextInput

@@ -103,9 +103,9 @@ In **Configurações → Celular → "Celular pela Cloudflare (sem servidor)"** 
 
 **With the QR code (recommended).**
 
-1. On the PC, open **Configurações → Celular → Aparelhos conectados** (Settings → Phone → Connected devices) and click **Conectar um celular** (Connect a phone).
-2. Point the phone's camera at the QR code (or copy the link and send it to the phone).
-3. The app opens already signed in. That's it: no domain and no password.
+1. On the PC, open **Configurações → Celular** (Settings → Phone). When the phone access is set up, the **Conectar celular** (Connect phone) box at the top already shows the QR code.
+2. In the Beth Studio app tap **Escanear QR code**, or point the iPhone camera at the code (or copy the link and send it to the phone).
+3. The phone opens already signed in. That's it: no domain and no password.
 
 The link is valid for **5 minutes** and **once only**. Generating another one invalidates the previous one. If the phone shows "Link inválido ou expirado" (Invalid or expired link), generate a new one.
 
@@ -209,7 +209,7 @@ The IP comes from the proxy (which overwrites the `X-BethStudio-Client` header),
 
 **Trust in the server.** TLS terminates at the server's HTTPS proxy, so whoever controls that server can see the traffic passing through it (terminal text, what you type). To sign in, that person would still need the password (and the code, for the remote Studio), but the content is not end-to-end encrypted beyond the proxy's TLS. Use a server that is yours and that you trust.
 
-**Phone QR code.** The **Conectar um celular** QR code leads to `https://meu-dominio.exemplo/#pair=<token>`. The token sits after the `#`, which the browser does not send to the server (it does not appear in the proxy log or in `Referer`); the app reads it, removes it from the address bar and exchanges it for a session with a POST. Do not confuse it with the remote Studio's second-factor QR code (authenticator app).
+**Phone QR code.** The **Conectar celular** QR code leads to `https://meu-dominio.exemplo/#pair=<token>`. The token sits after the `#`, which the browser does not send to the server (it does not appear in the proxy log or in `Referer`); the app reads it, removes it from the address bar and exchanges it for a session with a POST. Do not confuse it with the remote Studio's second-factor QR code (authenticator app).
 
 **Last seen.** `bethstudio-proxy` records the time the PC was online (on connect, every 30 seconds and on disconnect) in the `last-seen` file in its data folder, so the information survives a proxy restart. The public "computer disconnected" page shows only that time, nothing else. This needs the new version of `bethstudio-proxy` on the server.
 

@@ -36,19 +36,13 @@ import { WslMemorySettings } from "./WslMemorySettings";
 import { VoiceSettingsDialog } from "./VoiceSettingsDialog";
 import { AIUsageSection } from "./AIUsage";
 import { DbAssistSettings } from "./DbAssistSettings";
-import { PhoneRemoteSection } from "./PhoneRemoteSection";
-import { PhoneCloudflareSection } from "./PhoneCloudflareSection";
-import { PhoneTotpSection } from "./PhoneTotpSection";
-import { PhoneDevicesSection } from "./PhoneDevicesSection";
-import { VpsInstallWizard } from "./VpsInstallWizard";
-import { RemoteStudioSection } from "./RemoteStudioSection";
+import { PhoneSettingsPage } from "./PhoneSettingsPage";
 import { UpdateSection } from "./UpdateSection";
 import { PerformanceSection } from "./PerformanceSection";
 import { AntivirusSection } from "./AntivirusSection";
 import { TempCleanSection } from "./TempCleanSection";
 import { BackupsSection } from "./BackupsSection";
 import { PonteSection } from "./PonteSection";
-import { LaunchersSection } from "./LaunchersSection";
 import { AgentResumeSection } from "./AgentResumeSection";
 import { MsgQueueSection } from "./MsgQueueSection";
 import { AutomationsSection } from "./AutomationsSection";
@@ -290,13 +284,7 @@ export function SettingsDialog(p: Props) {
                 remoteOnly("O celular e o acesso remoto se configuram só no Studio do PC.")
               ) : (
                 <SettingsPage title={page.title} subtitle={page.subtitle}>
-                  <PhoneTotpSection conn={p.conn} onMessage={p.onMessage} />
-                  <PhoneCloudflareSection conn={p.conn} onMessage={p.onMessage} />
-                  <PhoneRemoteSection conn={p.conn} onMessage={p.onMessage} />
-                  <LaunchersSection conn={p.conn} onMessage={p.onMessage} />
-                  <VpsInstallWizard conn={p.conn} onMessage={p.onMessage} />
-                  <PhoneDevicesSection conn={p.conn} onMessage={p.onMessage} />
-                  <RemoteStudioSection conn={p.conn} onMessage={p.onMessage} />
+                  <PhoneSettingsPage conn={p.conn} onMessage={p.onMessage} />
                 </SettingsPage>
               ))}
             {sec === "voz" && (
