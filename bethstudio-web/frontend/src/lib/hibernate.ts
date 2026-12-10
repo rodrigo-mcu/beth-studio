@@ -20,11 +20,54 @@ export interface HibPaneView {
   note?: string;
 }
 
+/** Diagnóstico (hibernate_diag.go): só números, motivos e nomes de processo. */
+export interface HibDiag {
+  terminals: number;
+  agents: number;
+  /** passam nas condições baratas agora */
+  ok: number;
+  /** contando o tempo parado */
+  counting: number;
+  oldest_min: number;
+  in_hibernation: number;
+  /** -1 = nunca */
+  report_age_s: number;
+  proc_age_s: number;
+  /** filhos ativos que seguraram, por nome de processo */
+  kids?: Record<string, number>;
+  /** motivos da conferência da conversa gravada */
+  deep?: Record<string, number>;
+}
+
 export interface HibView {
   settings: HibernateSettings;
   panes: Record<string, HibPaneView>;
   never: number[];
   count: number;
+  /** com a opção ligada: terminais por motivo de não hibernar */
+  blocks?: Record<string, number>;
+  diag?: HibDiag;
+}
+
+export interface HibBlockLine {
+  reason: string;
+  n: number;
+  detail?: string;
+}
+
+const byCount = (m: Record<string, number>) =>
+  Object.entries(m).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+
+/** As linhas de "Por que não hibernou" em Configurações (vazio com a opção desligada). */
+export function hibBlockLines(v: HibView): HibBlockLine[] {
+  if (!v.settings.on) return [];
+  const out: HibBlockLine[] = [];
+  for (const [reason, n] of byCount(v.blocks ?? {})) {
+    const kids = reason === "filhos ativos" ? byCount(v.diag?.kids ?? {}) : [];
+    out.push(kids.length ? { reason, n, detail: kids.map(([k, c]) => `${k} ${c}`).join(" · ") } : { reason, n });
+  }
+  for (const [reason, n] of byCount(v.diag?.deep ?? {})) out.push({ reason, n, detail: "na conferência da conversa gravada" });
+  return out;
 }
 
 export interface HibReport {

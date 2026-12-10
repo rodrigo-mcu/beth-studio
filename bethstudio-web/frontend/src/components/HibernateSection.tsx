@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Connection } from "@/lib/connection";
-import type { HibView } from "@/lib/hibernate";
+import { hibBlockLines, type HibView } from "@/lib/hibernate";
 import { SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
 // Configurações > Sessões e processos > Hibernar agentes parados (hibernate.go). Desligado por padrão.
@@ -18,7 +18,22 @@ export function HibernateSection({ conn, onMessage }: { conn: Connection; onMess
       .catch(() => setView(null));
   }, [conn]);
 
+  // com a opção ligada, o resumo de "por que não hibernou" se atualiza enquanto a seção está aberta
+  const on = !!view?.settings.on;
+  useEffect(() => {
+    if (!on) return;
+    const t = window.setInterval(() => {
+      conn
+        .api<HibView>("/api/hibernate")
+        .then((v) => setView(v))
+        .catch(() => undefined);
+    }, 10000);
+    return () => window.clearInterval(t);
+  }, [conn, on]);
+
   const s = view?.settings ?? {};
+  const blocks = view ? hibBlockLines(view) : [];
+  const diag = view?.diag;
   const save = (next: { on?: boolean; minutes?: number; no_claude?: boolean }, msg?: string) => {
     const body = { on: !!s.on, minutes: s.minutes ?? 30, no_claude: !!s.no_claude, ...next };
     conn
@@ -79,6 +94,24 @@ export function HibernateSection({ conn, onMessage }: { conn: Connection; onMess
             <SettingsRow label="Hibernados agora" hint="Terminais com o agente fora, esperando você abrir.">
               <span className="text-text-2">{view?.count ?? 0}</span>
             </SettingsRow>
+            {diag && (
+              <SettingsRow
+                label="Por que não hibernaram"
+                hint={`${diag.agents} terminais com agente; ${diag.ok} sem bloqueio agora${
+                  diag.counting ? `, ${diag.counting} contando o tempo (o mais antigo há ${diag.oldest_min} min)` : ""
+                }. Atualiza a cada 10 s.`}
+              >
+                <ul className="m-0 list-none p-0 text-right text-[12px] text-text-2" aria-label="Terminais por motivo de não hibernar">
+                  {blocks.length === 0 && <li>nenhum bloqueio</li>}
+                  {blocks.map((b) => (
+                    <li key={b.reason + (b.detail ?? "")} title={b.detail}>
+                      {b.reason}: {b.n}
+                      {b.detail && <span className="text-text-3"> ({b.detail})</span>}
+                    </li>
+                  ))}
+                </ul>
+              </SettingsRow>
+            )}
           </>
         )}
       </SettingsGroup>

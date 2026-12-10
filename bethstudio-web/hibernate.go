@@ -99,7 +99,8 @@ type hibProc struct {
 	Session  string // Windows: a sessão que o próprio Claude registrou para o processo
 	ParentOK bool   // o pai é um shell interativo: sair do agente volta ao shell
 	Busy     bool   // filhos ativos (comando, subagente, servidor)
-	Side     string // windows | wsl
+	BusyKids []string // nomes de processo dos filhos ativos (só para o diagnóstico)
+	Side     string   // windows | wsl
 }
 
 var hibBenignNames = map[string]bool{"conhost": true, "openconsole": true}
@@ -139,36 +140,37 @@ func hibProcFacts(nodes []apNode, side string, cmdOf func(pid int) string) map[i
 		if pcmd == "" && cmdOf != nil && hasParent {
 			pcmd = cmdOf(parent.PID)
 		}
+		busy := hibBusyKids(n, kids)
 		out[pane] = hibProc{Agent: agentOfNode(n), Count: len(list), PID: n.PID, Start: n.Start, Cmd: n.Cmd, Session: n.Session, Side: side,
 			ParentOK: hasParent && parent.Start <= n.Start+2 && hibShellKeeps(parent.Name, pcmd),
-			Busy:     hibBusy(n, kids)}
+			Busy:     len(busy) > 0, BusyKids: busy}
 	}
 	return out
 }
 
-// hibBusy: o agente tem filho ativo? Veja o desenho (item 7).
-func hibBusy(agent apNode, kids map[int][]apNode) bool {
+// hibBusyKids: os filhos ativos do agente (só os nomes de processo, para o resumo do
+// diagnóstico); vazio = parado. Veja o desenho (item 7).
+func hibBusyKids(agent apNode, kids map[int][]apNode) []string {
+	var out []string
 	for _, c := range kids[agent.PID] {
+		busy := false
 		switch {
 		case hibBenign(c):
 		case agentOfNode(c) != "":
-			return true
+			busy = true
 		case apShells[c.Name]:
-			if !hibOnlyStudioHook(c, kids, 0) {
-				return true
-			}
+			busy = !hibOnlyStudioHook(c, kids, 0)
 		case c.Name == "cmd":
 			// cmd /c npx ... : servidor MCP aberto com o agente; depois disso, dúvida
-			if c.Start > agent.Start+hibStartupGrace && !hibOnlyStudioHook(c, kids, 0) {
-				return true
-			}
+			busy = c.Start > agent.Start+hibStartupGrace && !hibOnlyStudioHook(c, kids, 0)
 		default:
-			if c.Start > agent.Start+hibStartupGrace {
-				return true
-			}
+			busy = c.Start > agent.Start+hibStartupGrace
+		}
+		if busy {
+			out = append(out, c.Name)
 		}
 	}
-	return false
+	return out
 }
 
 // hibOnlyStudioHook: o shell só embrulha um gancho do Studio (ponte-hook,
@@ -591,6 +593,11 @@ type hibCoord struct {
 	viewN   map[int]int // verificações seguidas com o terminal hibernado à vista
 	recent  []time.Time // hibernações do último minuto
 	loaded  bool
+	// diagnóstico (hibernate_diag.go): o motivo de cada terminal no último giro, o da
+	// última conferência funda e quando gravar o próximo resumo
+	lastBlock map[int]string
+	deepWhy   map[int]string
+	sumNext   time.Time
 }
 
 var errHibUnknown = errors.New("terminal sem hibernação")
@@ -606,7 +613,8 @@ func newHibCoord(d hibDeps) *hibCoord {
 		d.changed = func() {}
 	}
 	c := &hibCoord{d: d, procs: map[int]hibProc{}, reports: map[int]hibReport{}, repAt: map[int]time.Time{},
-		since: map[int]time.Time{}, sinceS: map[int]string{}, deepAt: map[int]time.Time{}, viewN: map[int]int{}}
+		since: map[int]time.Time{}, sinceS: map[int]string{}, deepAt: map[int]time.Time{}, viewN: map[int]int{},
+		lastBlock: map[int]string{}, deepWhy: map[int]string{}}
 	c.f = hibFile{Version: 1, Entries: map[int]*hibEntry{}}
 	if b, ok := d.load(); ok {
 		var f hibFile
@@ -729,7 +737,9 @@ func (c *hibCoord) Tick() {
 		return
 	}
 	f := c.factsLocked(pane, now, set, panes)
-	if hibBlock(f) != "" || f.Session != sid || hibDeepBlock(deep, set.Minutes) != "" {
+	deepWhy := hibDeepBlock(deep, set.Minutes)
+	c.deepWhy[pane] = deepWhy
+	if hibBlock(f) != "" || f.Session != sid || deepWhy != "" {
 		return
 	}
 	if c.hibernateLocked(pane, f) {
@@ -865,6 +875,9 @@ func (c *hibCoord) considerLocked(now time.Time, panes map[int]hibPaneMeta) (int
 	set := c.d.settings()
 	if !set.On {
 		c.since = map[int]time.Time{}
+		c.lastBlock = map[int]string{}
+		c.deepWhy = map[int]string{}
+		c.sumNext = time.Time{}
 		return -1, ""
 	}
 	keep := c.recent[:0]
@@ -884,12 +897,24 @@ func (c *hibCoord) considerLocked(now time.Time, panes map[int]hibPaneMeta) (int
 			delete(c.since, p)
 		}
 	}
+	for p := range c.deepWhy {
+		if _, ok := c.procs[p]; !ok {
+			delete(c.deepWhy, p)
+		}
+	}
+	// o giro passa por todos (o resumo do diagnóstico precisa do motivo de cada um),
+	// mas só o primeiro que venceu o prazo vai à conferência funda, como antes
+	c.lastBlock = make(map[int]string, len(ids))
+	limited := len(c.recent) >= hibPerMinute
+	cand, candSID := -1, ""
 	for _, pane := range ids {
 		if c.f.Entries[pane] != nil {
 			continue
 		}
 		f := c.factsLocked(pane, now, set, panes)
-		if why := hibBlock(f); why != "" {
+		why := hibBlock(f)
+		c.lastBlock[pane] = why
+		if why != "" {
 			delete(c.since, pane)
 			continue
 		}
@@ -900,16 +925,17 @@ func (c *hibCoord) considerLocked(now time.Time, panes map[int]hibPaneMeta) (int
 		} else if now.Sub(s) < time.Duration(set.Minutes)*time.Minute {
 			continue
 		}
-		if len(c.recent) >= hibPerMinute {
-			return -1, ""
+		if limited || cand >= 0 {
+			continue
 		}
 		if at, ok := c.deepAt[pane]; ok && now.Sub(at) < hibRecheck {
 			continue
 		}
 		c.deepAt[pane] = now
-		return pane, f.Session
+		cand, candSID = pane, f.Session
 	}
-	return -1, ""
+	c.summaryTickLocked(now, panes)
+	return cand, candSID
 }
 
 func (c *hibCoord) factsLocked(pane int, now time.Time, set HibernateSettings, panes map[int]hibPaneMeta) hibFacts {
@@ -1063,12 +1089,21 @@ type hibView struct {
 	Panes    map[string]hibPaneView `json:"panes"`
 	Never    []int                  `json:"never"`
 	Count    int                    `json:"count"` // hibernados agora
+	// Com a opção ligada: por que os terminais não hibernam (hibernate_diag.go).
+	Blocks map[string]int `json:"blocks,omitempty"`
+	Diag   *hibSummary    `json:"diag,omitempty"`
 }
 
 func (c *hibCoord) View() hibView {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	v := hibView{Settings: c.d.settings(), Panes: map[string]hibPaneView{}, Never: []int{}}
+	if v.Settings.On {
+		if panes := c.d.panes(); panes != nil {
+			s := c.summaryLocked(c.d.now(), panes)
+			v.Blocks, v.Diag = s.Blocks, &s
+		}
+	}
 	for p, e := range c.f.Entries {
 		v.Panes[fmt.Sprint(p)] = hibPaneView{State: e.State, Since: e.At, Note: e.Note}
 		if e.State == hibStHibernated || e.State == hibStWaking {

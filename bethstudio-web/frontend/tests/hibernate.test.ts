@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { claudeInputText, hibIsFailure, hibReports, hibScreenIdle, hibStripText } from "../src/lib/hibernate.ts";
+import { claudeInputText, HIB_EMPTY, hibBlockLines, hibIsFailure, hibReports, hibScreenIdle, hibStripText } from "../src/lib/hibernate.ts";
 import type { PaneInfo } from "../src/lib/types.ts";
 
 const RULE = "─".repeat(60);
@@ -69,4 +69,33 @@ test("hibernar: textos da faixa", () => {
   assert.match(hibStripText({ state: "nao_voltou", since: now, note: "x" }, now) ?? "", /não voltou: x/);
   assert.equal(hibIsFailure({ state: "nao_hibernou", since: now }), true);
   assert.equal(hibIsFailure({ state: "hibernado", since: now }), false);
+});
+
+test("hibernar: resumo dos bloqueios para Configurações", () => {
+  assert.deepEqual(hibBlockLines(HIB_EMPTY), []);
+  const v = {
+    ...HIB_EMPTY,
+    settings: { on: true },
+    blocks: { "na tela": 3, "filhos ativos": 12, "a janela não relatou": 3 },
+    diag: {
+      terminals: 40,
+      agents: 38,
+      ok: 0,
+      counting: 0,
+      oldest_min: 0,
+      in_hibernation: 0,
+      report_age_s: 2,
+      proc_age_s: 9,
+      kids: { bash: 5, node: 8 },
+      deep: { "conversa gravada há pouco": 1 },
+    },
+  };
+  assert.deepEqual(hibBlockLines(v), [
+    { reason: "filhos ativos", n: 12, detail: "node 8 · bash 5" },
+    { reason: "a janela não relatou", n: 3 },
+    { reason: "na tela", n: 3 },
+    { reason: "conversa gravada há pouco", n: 1, detail: "na conferência da conversa gravada" },
+  ]);
+  // desligada: nada
+  assert.deepEqual(hibBlockLines({ ...v, settings: { on: false } }), []);
 });
