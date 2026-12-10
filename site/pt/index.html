@@ -26,6 +26,7 @@
       <a href="#voz">Voz</a>
       <a href="#ponte">Ponte</a>
       <a href="#dia-longo">Dia longo</a>
+      <a href="#novidades">Novidades</a>
       <a href="#funcionalidades">Funcionalidades</a>
       <a href="#uso-pesado">Uso pesado</a>
       <a href="#baixar">Baixar</a>
@@ -485,6 +486,57 @@
     </div>
   </section>
 
+  <section id="novidades" aria-labelledby="h-novidades">
+    <div class="wrap">
+      <p class="sec-label">novidades / depois da v0.4.1</p>
+      <h2 class="title" id="h-novidades">Novidades</h2>
+      <p class="sub">O que entrou desde a versão 0.4.1. Já está no código e vai no próximo instalador. Quase tudo que mexe com os agentes é opcional e vem desligado: ligue em Configurações só o que quiser.</p>
+      <p class="legend"><span><span class="tag">Opcional</span> vem desligado; nada muda até você ligar</span><span><span class="tag win">Só Windows</span> depende de recursos do Windows</span><span><span class="tag pc">Só no PC</span> não existe no celular nem no Studio pelo navegador</span></p>
+
+      <div class="cat" id="n-agentes">
+        <div class="cat-head"><p class="idx">1</p><h3>Agentes que trabalham enquanto você faz outra coisa</h3><p>Saber o que terminou, o que parou e o que espera você, sem ficar olhando cada aba.</p></div>
+        <ul class="rows">
+          <li><h4>Caixa de não lidos dos agentes</h4><p>Um ícone na barra de abas conta os agentes que terminaram a vez ou passaram a esperar você enquanto o terminal estava fora da tela. A lista mostra um trecho da última resposta e leva ao terminal com um clique. “Aguardando você” vem primeiro.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Aviso quando o agente para por limite de uso</h4><p>Se o Claude Code, o Codex ou outro agente parar porque a cota acabou, o Studio avisa (notificação, aviso na tela e som, se ligado) e diz a hora de volta quando o agente a mostra. É só um aviso: não troca de conta nem contorna o limite.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Continuar sozinho quando o limite renova</h4><p>Quando a hora de volta é conhecida, o Studio espera a renovação, mais uma margem, e digita <code>continue</code> (ou o texto que você escolher) no terminal do Claude Code ou do Codex. Um selo “Continua às 15:02” mostra o plano e tem um X para cancelar. Antes de digitar, ele confere a tela e desiste se você mexeu no terminal, se o agente já voltou a trabalhar ou se há uma pergunta na tela.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Medidor de limites do Claude e do Codex</h4><p>Um medidor na barra lateral mostra quanto das janelas de 5 horas e da semana já foi usado e quando renova, com aviso em 80% e 95%. Lê só dados locais, sem login. No Claude, depende de um trecho na sua statusline.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Hibernar agentes parados</h4><p>Com dezenas de agentes abertos, um Claude Code que terminou a vez, não espera nada e ninguém está olhando sai depois de alguns minutos parado (30, por padrão) e libera memória e processos. O terminal fica aberto com a faixa “Hibernado — volta ao abrir”. Quando você abre esse terminal, ou chega uma mensagem para ele, o Studio retoma a mesma conversa. Recurso novo, ainda em avaliação; por enquanto só para o Claude Code, e um terminal pode ser marcado para nunca hibernar.<br><span class="tag">Opcional</span> <span class="tag win">Só Windows</span></p></li>
+          <li><h4>Fila de mensagens ao agente</h4><p>Escreva a próxima mensagem enquanto o agente trabalha, sem interromper. O Studio envia uma de cada vez quando ele fica pronto, e nunca enquanto ele espera uma permissão sua. A fila pode ser editada, reordenada e pausada, e sobrevive a um reinício do Studio.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Automações agendadas</h4><p>Um prompt que roda sozinho num horário: todo dia, em dias da semana, a cada N minutos ou por cron. O Studio abre o terminal, inicia o agente e só digita depois de reconhecer o agente. Execuções perdidas não disparam em lote, há limite por hora e um histórico de cada execução.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Chat do agente</h4><p>A conversa do Claude Code como mensagens em balões, ao lado do terminal ou no lugar dele: Markdown com botão Copiar, ações do agente resumidas numa linha, busca com Ctrl+F, anexar, microfone e exportar para Markdown. O chat só lê a conversa; o que você envia vai ao terminal como se fosse digitado. Também existe na página do celular.<br><span class="tag">Opcional</span></p></li>
+          <li><h4>Comentar mudanças e enviar ao agente</h4><p>No painel Mudanças, comente linhas do diff e mande tudo ao agente num prompt só, com arquivo, linhas e trecho do código.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Ponte com mais agentes e caixa de entrada</h4><p>Além do Claude, entram na ponte Codex, Grok, Cursor, Muse Code e OpenCode, no Windows ou no WSL, cada um com Registrar, Verificar e Remover. Uma mensagem para quem está fora fica guardada até 7 dias e é entregue quando ele voltar, e quem enviou sabe quando ela foi entregue e lida.<br><span class="tag win">Só Windows</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Reiniciar com pausa combinada</h4><p>Para reiniciar o host sem perder o trabalho: o Studio pede pela ponte que os agentes em andamento terminem o passo e escrevam um handoff, confere que tudo foi salvo, reinicia só depois da sua confirmação e retoma as sessões. Fica em Avançado, na bandeja e em Configurações.<br><span class="tag pc">Só no PC</span></p></li>
+        </ul>
+      </div>
+
+      <div class="cat" id="n-terminais">
+        <div class="cat-head"><p class="idx">2</p><h3>Terminais e organização</h3><p>Achar e reabrir terminais com menos cliques.</p></div>
+        <ul class="rows">
+          <li><h4>Todos os terminais: “Em aba” e “Na tela”</h4><p>Na grade, cada terminal de uma aba aberta ganha um selo: “Em aba”, em verde, ou “Na tela”, para os que você está vendo agora. Os que rodam fora de qualquer aba ficam no filtro Sem aba.</p></li>
+          <li><h4>Página de início para restaurar abas</h4><p>Em Terminal novo, a Página de início traz de volta abas antigas sem fechar nem mexer nas atuais, e sem duplicar terminais que já estão numa aba.</p></li>
+          <li><h4>PowerShell ou cmd como administrador</h4><p>Em Nova aba, abra só aquele terminal como administrador, com um UAC. O Studio continua sem elevação, e a aba mostra um escudo.<br><span class="tag win">Só Windows</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>CPU e memória de cada terminal</h4><p>O cabeçalho mostra quanto o terminal consome. Se o Claude fica pesado parado, ou a conversa cresce demais, o indicador fica amarelo e oferece Reiniciar sessão (a mesma conversa volta) ou Nova sessão com handoff. Limpar histórico apaga as linhas antigas do terminal.</p></li>
+          <li><h4>Caminhos do Windows viram link</h4><p>Pastas com contrabarra, de rede (<code>\\servidor\pasta</code>) e com acento abrem no Explorer com Ctrl+clique.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Tema do Studio separado do tema dos terminais</h4><p>Desligue “Aplicar também aos terminais” para trocar só a aparência do Studio. Por padrão, continua como antes.</p></li>
+          <li><h4>Números de linha no editor</h4><p>Notas, <code>.md</code> e <code>.txt</code> mostram números de linha ao editar.</p></li>
+        </ul>
+      </div>
+
+      <div class="cat" id="n-pc">
+        <div class="cat-head"><p class="idx">3</p><h3>O PC de pé em dias pesados</h3><p>Avisos antes de travar, com o nome do terminal ou agente responsável.</p></div>
+        <ul class="rows">
+          <li><h4>Avisos de CPU, memória e processos</h4><p>Notificação na bandeja e medidor na barra de abas quando um processo fica muito tempo com CPU alta, quando a memória está quase no fim, quando um processo cresce sem parar, quando o número de processos se aproxima do risco de travar ou quando o mesmo programa abre cópias demais. Cada aviso diz qual terminal ou agente abriu o processo, e há Encerrar, inclusive pelo celular.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Freio de emergência</h4><p>Com a memória do Windows em 95%, ou um programa se multiplicando sem parar, o Studio encerra o culpado, só se ele veio de um terminal ou agente do Studio, e anota no registro.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Sobras dos agentes encerradas sozinhas</h4><p>Navegadores de automação, servidores MCP e comandos que um agente já encerrado deixou rodando saem depois de 15 minutos. Um agente vivo nunca é tocado. Ligado por padrão, com chave em Configurações.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Pastas fora do exame do Defender</h4><p>Uma página em Configurações &gt; Antivírus lista as pastas do Studio, dos projetos e dos caches de build e as tira do exame do Defender com um UAC, para builds e agentes mais rápidos.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Restauração mais firme</h4><p>Os terminais WSL esperam o WSL subir depois de ligar o PC, a restauração continua se for interrompida e a lista de terminais sobrevive a uma queda de energia.</p></li>
+          <li><h4>Código do autenticador no celular</h4><p>Entrar na página do celular com senha num aparelho novo também pede o código do app autenticador, o mesmo do Studio pelo navegador.</p></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
   <section id="funcionalidades" aria-labelledby="h-func">
     <div class="wrap">
       <p class="sec-label">05 / tudo o que tem</p>
@@ -498,7 +550,7 @@
           <li><h4>Novos terminais</h4><p>cmd, PowerShell 5.1 e 7, WSL (padrão e distros nomeadas) e Git Bash, com pasta inicial escolhida em Procurar…<br><span class="tag win">Só Windows</span></p></li>
           <li><h4>Abas e divisões</h4><p>Divisões arrastáveis (à direita, abaixo, acima, à esquerda), abas que se renomeiam, reordenam e reabrem. Fechar uma aba não encerra o terminal.</p></li>
           <li><h4>Vistas da barra lateral e busca</h4><p>Minha organização, Como no Beth Studio, Por tipo e Por pasta. Busca por título, pasta, aba e, se quiser, pelo texto da tela.</p></li>
-          <li><h4>Todos os terminais</h4><p>Uma grade com um cartão por terminal e uma prévia do texto da tela, com filtros Todos, Em abas, Sem aba e Encerrados. Também existe na página do celular.</p></li>
+          <li><h4>Todos os terminais</h4><p>Uma grade com um cartão por terminal e uma prévia do texto da tela, com filtros Todos, Em abas, Sem aba e Encerrados, e selos “Em aba” e “Na tela”. Também existe na página do celular.</p></li>
           <li><h4>Terminal destacado</h4><p>Leve um terminal para uma janela própria, inclusive em outro monitor, e arraste de volta para as abas. Ele continua rodando.<br><span class="tag pc">Só no PC</span></p></li>
           <li><h4>Encerrar com confirmação</h4><p>Só Encerrar terminal… encerra o processo, e antes pergunta, avisando se há um agente esperando. Encerrar leva junto tudo o que o terminal abriu (agentes, servidores MCP, <code>wsl.exe</code>).</p></li>
           <li><h4>Reiniciar ou matar um terminal</h4><p>No menu da aba, Reiniciar este terminal… abre um shell novo do mesmo tipo, na mesma pasta e lugar, antes de fechar o antigo. Matar terminal… encerra e tira da aba. Os dois pedem confirmação.</p></li>

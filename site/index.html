@@ -26,6 +26,7 @@
       <a href="#voice">Voice</a>
       <a href="#bridge">Bridge</a>
       <a href="#long-days">Long days</a>
+      <a href="#whats-new">What’s new</a>
       <a href="#features">Features</a>
       <a href="#heavy-use">Heavy use</a>
       <a href="#download">Download</a>
@@ -485,6 +486,57 @@
     </div>
   </section>
 
+  <section id="whats-new" aria-labelledby="h-new">
+    <div class="wrap">
+      <p class="sec-label">what’s new / after v0.4.1</p>
+      <h2 class="title" id="h-new">What’s new</h2>
+      <p class="sub">What came in since version 0.4.1. It is already in the code and ships with the next installer. Almost everything that touches the agents is optional and off by default: turn on in Settings only what you want.</p>
+      <p class="legend"><span><span class="tag">Optional</span> off by default; nothing changes until you turn it on</span><span><span class="tag win">Windows only</span> relies on Windows features</span><span><span class="tag pc">PC only</span> not available on the phone or in Studio through the browser</span></p>
+
+      <div class="cat" id="n-agents">
+        <div class="cat-head"><p class="idx">1</p><h3>Agents that work while you do something else</h3><p>Know what finished, what stopped and what is waiting for you, without checking every tab.</p></div>
+        <ul class="rows">
+          <li><h4>Unread inbox for agents</h4><p>An icon in the tab bar counts the agents that finished their turn or started waiting for you while their terminal was off screen. The list shows a snippet of the last reply and takes you to the terminal in one click. “Aguardando você” (waiting for you) comes first.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
+          <li><h4>A notice when an agent stops on a usage limit</h4><p>If Claude Code, Codex or another agent stops because the quota ran out, Studio tells you (notification, on-screen notice and a sound, if on) and gives the time it comes back when the agent prints it. It is only a notice: it does not switch accounts or work around the limit.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
+          <li><h4>Carry on by itself when the limit resets</h4><p>When the return time is known, Studio waits for the reset plus a margin and types <code>continue</code> (or a text you choose) into the Claude Code or Codex terminal. A “Continua às 15:02” (continues at 15:02) chip shows the plan and has an X to cancel. Before typing it checks the screen and gives up if you touched the terminal, the agent is already working again, or a question is on screen.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
+          <li><h4>Claude and Codex limits meter</h4><p>A meter in the sidebar shows how much of the 5-hour and weekly windows is used and when they reset, with notices at 80% and 95%. It reads local data only, no login. For Claude it needs a small block in your statusline.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
+          <li><h4>Hibernate idle agents</h4><p>With dozens of agents open, a Claude Code that finished its turn, waits for nothing and nobody is watching exits after a few idle minutes (30 by default), freeing memory and processes. The terminal stays open with a “Hibernado — volta ao abrir” (hibernated, comes back when opened) strip. When you open that terminal, or a message arrives for it, Studio resumes the same conversation. A new feature, still being evaluated; for now Claude Code only, and a terminal can be marked to never hibernate.<br><span class="tag">Optional</span> <span class="tag win">Windows only</span></p></li>
+          <li><h4>Message queue for the agent</h4><p>Write the next message while the agent works, without interrupting it. Studio sends them one at a time when it becomes ready, and never while it waits for your permission. The queue can be edited, reordered and paused, and survives a Studio restart.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
+          <li><h4>Scheduled automations</h4><p>A prompt that runs by itself at a set time: every day, on chosen weekdays, every N minutes or by cron. Studio opens the terminal, starts the agent and types only after it recognizes the agent. Missed runs never fire in bulk, there is an hourly limit and a history of every run.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
+          <li><h4>Agent chat</h4><p>The Claude Code conversation as message bubbles, next to the terminal or in its place: Markdown with a Copy button, agent actions summed up in one line, Ctrl+F search, attach, microphone and export to Markdown. The chat only reads the conversation; what you send goes to the terminal as if typed. Also on the phone page.<br><span class="tag">Optional</span></p></li>
+          <li><h4>Comment on changes and send to the agent</h4><p>In the Mudanças (changes) panel, comment on diff lines and send them all to the agent in one prompt, with file, lines and the code snippet.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
+          <li><h4>Bridge with more agents and an inbox</h4><p>Besides Claude, Codex, Grok, Cursor, Muse Code and OpenCode join the bridge, on Windows or in WSL, each with Register, Check and Remove. A message to an agent that is away is kept for up to 7 days and delivered when it comes back, and the sender learns when it was delivered and read.<br><span class="tag win">Windows only</span> <span class="tag pc">PC only</span></p></li>
+          <li><h4>Restart with a coordinated pause</h4><p>To restart the host without losing work: through the bridge, Studio asks the running agents to finish their step and write a handoff, checks that everything was saved, restarts only after you confirm, and resumes the sessions. It lives under Avançado (advanced), in the tray and in Settings.<br><span class="tag pc">PC only</span></p></li>
+        </ul>
+      </div>
+
+      <div class="cat" id="n-terminals">
+        <div class="cat-head"><p class="idx">2</p><h3>Terminals and layout</h3><p>Find and reopen terminals with fewer clicks.</p></div>
+        <ul class="rows">
+          <li><h4>All terminals: “Em aba” and “Na tela”</h4><p>In the grid, every terminal of an open tab gets a badge: “Em aba” (in a tab), in green, or “Na tela” (on screen) for the ones you are looking at now. Those running outside every tab are in the Sem aba (no tab) filter.</p></li>
+          <li><h4>Start page to restore tabs</h4><p>From Terminal novo (new terminal), the start page brings old tabs back without closing or touching the current ones, and without duplicating terminals that are already in a tab.</p></li>
+          <li><h4>PowerShell or cmd as administrator</h4><p>From Nova aba (new tab), open just that terminal as administrator, with one UAC prompt. Studio itself stays unelevated, and the tab shows a shield.<br><span class="tag win">Windows only</span> <span class="tag pc">PC only</span></p></li>
+          <li><h4>CPU and memory per terminal</h4><p>The header shows what the terminal uses. If Claude gets heavy while idle, or the conversation grows too large, the indicator turns yellow and offers Reiniciar sessão (restart the session; the same conversation comes back) or a new session with a handoff. Limpar histórico (clear history) erases the terminal’s old lines.</p></li>
+          <li><h4>Windows paths become links</h4><p>Folders with backslashes, network folders (<code>\\server\share</code>) and folder names with accents open in Explorer with Ctrl+click.<br><span class="tag win">Windows only</span></p></li>
+          <li><h4>Studio theme separate from the terminals’ theme</h4><p>Turn off “Aplicar também aos terminais” (apply to terminals too) to change only Studio’s look. By default it works as before.</p></li>
+          <li><h4>Line numbers in the editor</h4><p>Notes, <code>.md</code> and <code>.txt</code> show line numbers while editing.</p></li>
+        </ul>
+      </div>
+
+      <div class="cat" id="n-pc">
+        <div class="cat-head"><p class="idx">3</p><h3>Keeping the PC up on heavy days</h3><p>Warnings before it freezes, naming the terminal or agent responsible.</p></div>
+        <ul class="rows">
+          <li><h4>CPU, memory and process warnings</h4><p>A tray notification and a gauge in the tab bar when a process stays on high CPU for a long time, memory is almost full, a process keeps growing, the process count nears the point where the PC freezes, or one program opens too many copies. Each warning says which terminal or agent started the process, with an End button, from the phone too.<br><span class="tag win">Windows only</span></p></li>
+          <li><h4>Emergency brake</h4><p>With Windows memory at 95%, or a program multiplying non-stop, Studio ends the culprit, only if it came from a Studio terminal or agent, and logs it.<br><span class="tag win">Windows only</span></p></li>
+          <li><h4>Agent leftovers cleaned up</h4><p>Automation browsers, MCP servers and commands left running by an agent that already exited are ended after 15 minutes. A live agent is never touched. On by default, with a switch in Settings.<br><span class="tag win">Windows only</span></p></li>
+          <li><h4>Folders out of Defender scanning</h4><p>A page under Settings &gt; Antivírus lists Studio’s folders, the project folders and build caches, and excludes them from Defender scanning with one UAC prompt, for faster builds and agents.<br><span class="tag win">Windows only</span></p></li>
+          <li><h4>Sturdier restore</h4><p>WSL terminals wait for WSL to come up after the PC starts, the restore carries on if it is interrupted, and the terminal list survives a power cut.</p></li>
+          <li><h4>Authenticator code on the phone</h4><p>Signing in to the phone page with the password on a new device also asks for the authenticator app code, the same one as Studio through the browser.</p></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
   <section id="features" aria-labelledby="h-feat">
     <div class="wrap">
       <p class="sec-label">05 / everything it does</p>
@@ -498,7 +550,7 @@
           <li><h4>New terminals</h4><p>cmd, PowerShell 5.1 and 7, WSL (default and named distros) and Git Bash, with the starting folder picked via Browse…<br><span class="tag win">Windows only</span></p></li>
           <li><h4>Tabs and splits</h4><p>Draggable splits (right, below, above, left), and tabs you can rename, reorder and reopen. Closing a tab does not end the terminal.</p></li>
           <li><h4>Sidebar views and search</h4><p>Minha organização, Como no Beth Studio, Por tipo and Por pasta (my layout, as in Beth Studio, by type, by folder). Search by title, folder, tab and, if you want, screen text.</p></li>
-          <li><h4>All terminals</h4><p>A grid with one card per terminal and a preview of its screen, with the filters All, In tabs, No tab and Ended. It also exists on the phone page.</p></li>
+          <li><h4>All terminals</h4><p>A grid with one card per terminal and a preview of its screen, with the filters All, In tabs, No tab and Ended, and “Em aba” (in a tab) and “Na tela” (on screen) badges. It also exists on the phone page.</p></li>
           <li><h4>Detached terminal</h4><p>Move a terminal to its own window, even on another monitor, and drag it back to the tabs. It keeps running.<br><span class="tag pc">PC only</span></p></li>
           <li><h4>End with confirmation</h4><p>Only “Encerrar terminal…” ends the process, and it asks first, warning you if an agent is waiting. Ending takes along everything the terminal started (agents, MCP servers, <code>wsl.exe</code>).</p></li>
           <li><h4>Restart or kill a terminal</h4><p>In the tab menu, “Reiniciar este terminal…” opens a new shell of the same type, in the same folder and place, before closing the old one. “Matar terminal…” ends it and takes it out of the tab. Both ask first.</p></li>
