@@ -98,7 +98,7 @@ func main() {
 	exe := resolveExe(*exeFlag)
 	token := randomToken()
 
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
+	ln, err := listenUI(dataDir(), "", *port, !*noWindow, true) // ui_origin.go: a mesma porta de antes
 	if err != nil {
 		fatal("não foi possível abrir a porta local: %v", err)
 	}

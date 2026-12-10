@@ -600,3 +600,26 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
   `MUSE_SESSION_ID` como nome). As ferramentas que só leem declaram
   `readOnlyHint`. O chip do terminal reconhece `muse`, `muse.exe` e
   `muse-bin-…`; `claude-muse` continua Claude.
+
+## 2026-12-10 — Preferências da página não somem ao reabrir o Studio
+
+- Defeito: o Studio abria a interface em `127.0.0.1:<porta aleatória>` e o
+  localStorage do WebView2 é separado por origem, porta incluída. A cada
+  reinício a página começava vazia (no PC do Rodrigo havia chaves sob três
+  portas; o "Medidor de limites" sumiu).
+- Porta lembrada (`bethstudio-web/ui_origin.go`): o Studio grava a porta em
+  `<pasta de dados>\ui-port` e tenta a mesma ao abrir (até ~1,6 s, para o
+  "Reiniciar Beth Studio"); ocupada, usa outra, grava e anota `PORTA` no
+  events.log. Banco e Gerenciador de tarefas usam `ui-port-db` e
+  `ui-port-tasks`; editor e SFTP (várias janelas ao mesmo tempo) usam
+  `ui-port-editor` e `ui-port-sftp`, e a segunda janela não troca a lembrada.
+  A janela destacada do terminal já abre na origem do Studio. `--port` manda;
+  `--no-window` (testes) continua aleatória e não grava nada.
+- Cópia das preferências (`/api/ui-prefs`, `frontend/src/lib/uiPrefsSync.ts`):
+  a página guarda as chaves dela em `<pasta de dados>\ui-prefs\<janela>.json`
+  a cada 15 s quando mudam e ao esconder a janela; numa origem que nunca
+  recuperou, busca a cópia antes de abrir e preenche só o que falta. Ficam de
+  fora rascunhos do chat, o rascunho da pasta, texto ditado, histórico de falas
+  e a caixa de avisos. Sem a cópia (falha de rede) a página não grava, e o
+  servidor não troca uma cópia boa por uma vazia. O Studio remoto e o celular
+  não usam a rota.

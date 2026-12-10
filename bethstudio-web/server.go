@@ -105,6 +105,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveSSH(w, r)
 		return
 	}
+	if r.URL.Path == "/api/ui-prefs" { // ui_origin.go
+		s.serveUIPrefs(w, r, remoteKey)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/api/serial/") {
 		s.serveSerial(w, r)
 		return

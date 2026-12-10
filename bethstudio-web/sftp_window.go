@@ -65,7 +65,7 @@ func runSFTPMode(hostID string, noWindow, devtools bool, port int, winSize, devO
 	}
 
 	token := randomToken()
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	ln, err := listenUI(dataDir(), "sftp", port, !noWindow, false) // ui_origin.go
 	if err != nil {
 		fatal("não foi possível abrir a porta local: %v", err)
 	}

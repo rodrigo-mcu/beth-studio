@@ -77,7 +77,7 @@ func runEditorMode(path string, edit, devtools bool, port int, winSize, devOrig 
 	settings.load(dataDir())
 
 	token := randomToken()
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	ln, err := listenUI(dataDir(), "editor", port, true, false) // ui_origin.go
 	if err != nil {
 		fatal("não foi possível abrir a porta local: %v", err)
 	}
