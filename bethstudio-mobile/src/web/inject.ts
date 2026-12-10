@@ -1,6 +1,13 @@
 // Tudo que o app nativo mexe dentro do web app do celular (WebView), em um
-// lugar só. O web app não foi alterado: o app injeta pequenos scripts e só
-// confia em UMA mensagem de volta (parseAck), com formato fixo.
+// lugar só. O app injeta pequenos scripts e só confia em mensagens de volta
+// com formato fixo (parseAck, parsePageMessage).
+//
+// Microfone (um só): o app avisa a página que leva o microfone para ela
+// (appMicScript). A página põe o botão dele embaixo, junto ao campo, manda
+// {beth:"mic"} ao tocar e {beth:"mic-ready"} ao carregar; com o "mic-ready" o
+// app tira o microfone da barra de cima. Página antiga (sem "mic-ready"): o
+// microfone fica na barra de cima, como antes. Lado web:
+// bethstudio-web/frontend/src/lib/phoneNative.ts.
 
 /** Texto como literal JS seguro (sem fechar o script, sem quebrar em U+2028). */
 function js(value: string): string {
@@ -104,4 +111,36 @@ export interface Presence {
 export function shouldWake(prev: Presence, next: Presence): boolean {
   if (next.appState !== "active" || !next.online) return false;
   return prev.appState !== "active" || !prev.online;
+}
+
+/** Roda antes da página: diz a ela que o microfone do app vai no lugar do dela. */
+export function appMicScript(): string {
+  return `window.__bethAppMic = true;
+true;`;
+}
+
+/** Estado da gravação do app para o botão da página (evento "bethapp:rec"). */
+export function recStateScript(recording: boolean): string {
+  return `(function(){
+  try {
+    window.__bethAppMic = true;
+    window.__bethAppRec = ${recording ? "true" : "false"};
+    window.dispatchEvent(new Event("bethapp:rec"));
+  } catch (e) {}
+})();
+true;`;
+}
+
+export type PageMessage = { kind: "mic" } | { kind: "mic-ready" };
+
+/** Pedidos da página: ligar/parar o microfone do app, e "o microfone está aqui embaixo". */
+export function parsePageMessage(raw: string): PageMessage | null {
+  try {
+    const v = JSON.parse(raw) as { beth?: unknown };
+    if (v.beth === "mic") return { kind: "mic" };
+    if (v.beth === "mic-ready") return { kind: "mic-ready" };
+    return null;
+  } catch {
+    return null;
+  }
 }

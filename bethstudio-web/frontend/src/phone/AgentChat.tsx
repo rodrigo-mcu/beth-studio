@@ -4,40 +4,26 @@ import type { Connection } from "@/lib/connection";
 import type { AgentInfo } from "@/lib/agents";
 import type { PaneInfo } from "@/lib/types";
 import { nextScrollOffset, plainScreen } from "@/lib/phoneScreen";
-import { loadPhoneView, otherView, savePhoneView, type PhoneView } from "@/lib/phoneChat";
+import {
+  fieldPx,
+  loadPhoneView,
+  loadViewPrefs,
+  otherView,
+  savePhoneView,
+  saveViewPrefs,
+  stepText,
+  textLimits,
+  type PhoneView,
+  type ViewPrefs,
+} from "@/lib/phoneChat";
 import { ChatBubbles } from "./ChatBubbles";
 import { Composer } from "./Composer";
 import { ThemePicker } from "./theme";
 import { detectAgent, screenLines, waitedFor, type AgentKind } from "./text";
 import { cachedScreen, rememberScreen } from "./screenCache";
 
-interface ViewPrefs {
-  size: number;
-  wrap: boolean;
-}
-
-const PREFS_KEY = "bethphone.view";
-
 // Agente já reconhecido em cada terminal nesta visita ao app.
 const seenAgent = new Map<number, AgentKind>();
-
-function loadPrefs(): ViewPrefs {
-  try {
-    const v = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "null") as Partial<ViewPrefs> | null;
-    if (v && typeof v.size === "number") return { size: Math.min(20, Math.max(10, v.size)), wrap: v.wrap !== false };
-  } catch {
-    /* sem storage */
-  }
-  return { size: 13, wrap: true };
-}
-
-function savePrefs(p: ViewPrefs) {
-  try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(p));
-  } catch {
-    /* sem storage */
-  }
-}
 
 interface Props {
   conn: Connection;
@@ -54,7 +40,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
   const [screen, setScreen] = useState("");
   const [offset, setOffset] = useState(0);
   const [scrollback, setScrollback] = useState(0);
-  const [prefs, setPrefs] = useState(loadPrefs);
+  const [prefs, setPrefs] = useState(() => loadViewPrefs());
   const [menu, setMenu] = useState(false);
   const [view, setViewMode] = useState<PhoneView>(() => loadPhoneView());
   const switchView = () => {
@@ -79,7 +65,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
 
   const setView = (p: ViewPrefs) => {
     setPrefs(p);
-    savePrefs(p);
+    saveViewPrefs(p);
   };
 
   useEffect(() => {
@@ -176,6 +162,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
   }, [info.pane_id]);
 
   const lines = useMemo(() => screenLines(screen), [screen]);
+  const limits = textLimits(prefs, view);
   const status = offset > 0 ? `Histórico, ${offset} linhas acima` : agent ? `Esperando você ${waitedFor(agent.since, Date.now())}` : "Ao vivo";
 
   return (
@@ -211,10 +198,10 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
             <label>
               Tamanho do texto
               <span className="p-stepper">
-                <button type="button" aria-label="Diminuir" disabled={prefs.size <= 10} onClick={() => setView({ ...prefs, size: prefs.size - 1 })}>
+                <button type="button" aria-label="Diminuir" disabled={!limits.canShrink} onClick={() => setView(stepText(prefs, view, -1))}>
                   A−
                 </button>
-                <button type="button" aria-label="Aumentar" disabled={prefs.size >= 20} onClick={() => setView({ ...prefs, size: prefs.size + 1 })}>
+                <button type="button" aria-label="Aumentar" disabled={!limits.canGrow} onClick={() => setView(stepText(prefs, view, 1))}>
                   A+
                 </button>
               </span>
@@ -231,7 +218,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
       {banner}
       {view === "chat" && (
         <div className="p-term-wrap">
-          <ChatBubbles conn={conn} pane={info.pane_id} waiting={false} onShowTerminal={switchView} />
+          <ChatBubbles conn={conn} pane={info.pane_id} waiting={false} onShowTerminal={switchView} textScale={prefs.chat / 100} />
         </div>
       )}
       <div className="p-term-wrap" hidden={view === "chat"}>
@@ -261,7 +248,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
           </button>
         )}
       </div>
-      <Composer conn={conn} paneId={info.pane_id} readOnly={readOnly} focusRef={focusField} fontSize={prefs.size} agentKind={agentKind} />
+      <Composer conn={conn} paneId={info.pane_id} readOnly={readOnly} focusRef={focusField} fontSize={fieldPx(prefs, view)} agentKind={agentKind} />
     </>
   );
 }

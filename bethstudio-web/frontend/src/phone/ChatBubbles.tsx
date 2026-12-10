@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowDown, Check, ChevronRight, Copy, MessageSquareDashed, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
@@ -147,9 +147,11 @@ interface Props {
   /** o agente avisou que espera uma resposta (precisa do terminal) */
   waiting: boolean;
   onShowTerminal: () => void;
+  /** tamanho do texto dos balões (1 = padrão), do A−/A+ do menu "Texto e tema" */
+  textScale?: number;
 }
 
-export function ChatBubbles({ conn, pane, waiting, onShowTerminal }: Props) {
+export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1 }: Props) {
   const [model, setModel] = useState<ChatModel>(EMPTY_CHAT);
   const modelRef = useRef<ChatModel>(EMPTY_CHAT);
   const [shown, setShown] = useState(PAGE);
@@ -246,7 +248,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal }: Props) {
   };
 
   return (
-    <div className="pc-root">
+    <div className="pc-root" style={{ "--chat-scale": textScale } as CSSProperties}>
       {needsTerminal(waiting, screenPrompt) && (
         <div role="status" className="pc-band">
           <TerminalSquare size={16} aria-hidden />

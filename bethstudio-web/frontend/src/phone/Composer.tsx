@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
-import { Check, ClipboardPaste, ImagePlus, Loader2, Mic, Send, X } from "lucide-react";
+import { Check, ClipboardPaste, ImagePlus, Loader2, Mic, Send, Square, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { composeMessage, isLongPaste } from "@/lib/voice";
 import { phonePaste } from "@/lib/phoneScreen";
+import { micMode, nativeRecording, NATIVE_REC_EVENT, toggleNativeMic, type MicMode } from "@/lib/phoneNative";
 import { correctStreaming, correctTimeoutMs, transcribe, VoiceError } from "@/lib/voicePipeline";
 import { appendDictation, clock } from "./audio";
 import { PhoneRecorder } from "./recorder";
@@ -100,6 +101,25 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
   };
 
   if (focusRef) focusRef.current = () => fieldRef.current?.focus();
+
+  // Um microfone só (lib/phoneNative.ts): no app, o botão daqui grava pelo app ou some.
+  const [mic, setMic] = useState<MicMode>(() => micMode());
+  const [nativeRec, setNativeRec] = useState(() => nativeRecording());
+  useEffect(() => {
+    const sync = () => {
+      setMic(micMode());
+      setNativeRec(nativeRecording());
+    };
+    window.addEventListener(NATIVE_REC_EVENT, sync);
+    return () => window.removeEventListener(NATIVE_REC_EVENT, sync);
+  }, []);
+  const talk = () => {
+    if (mic === "native") {
+      if (!readOnly) toggleNativeMic();
+      return;
+    }
+    onTalk();
+  };
 
   const addImages = (files: FileList | File[] | null) => {
     if (!files?.length || readOnly) return;
@@ -610,7 +630,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
             value={draft.text}
             readOnly={phase === "correcting"}
             disabled={readOnly || phase === "transcribing"}
-            placeholder={readOnly ? "O PC está em somente leitura" : "Escreva ou toque no microfone"}
+            placeholder={readOnly ? "O PC está em somente leitura" : mic === "none" ? "Escreva aqui" : "Escreva ou toque no microfone"}
             aria-label="Mensagem para o terminal"
             enterKeyHint="enter"
             onPaste={(e) => {
@@ -628,18 +648,20 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
           />
           {hasText ? (
             <>
+              {mic !== "none" && (
+                <button
+                  type="button"
+                  className="p-round p-round--ghost p-push"
+                  aria-label={nativeRec ? "Parar e transcrever" : "Ditar mais"}
+                  disabled={readOnly || busy || phase === "privacy"}
+                  onClick={talk}
+                >
+                  {nativeRec ? <Square size={20} /> : <Mic size={22} />}
+                </button>
+              )}
               <button
                 type="button"
-                className="p-round p-round--ghost p-push"
-                aria-label="Ditar mais"
-                disabled={readOnly || busy || phase === "privacy"}
-                onClick={onTalk}
-              >
-                <Mic size={22} />
-              </button>
-              <button
-                type="button"
-                className="p-round p-round--brand"
+                className={mic === "none" ? "p-round p-round--brand p-push" : "p-round p-round--brand"}
                 aria-label={uploading ? "Subindo imagem" : "Enviar"}
                 disabled={readOnly || busy || uploading}
                 onClick={() => void send()}
@@ -647,17 +669,17 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
                 {uploading ? <Loader2 size={20} className="p-spin" /> : <Send size={20} />}
               </button>
             </>
-          ) : (
+          ) : mic !== "none" ? (
             <button
               type="button"
               className="p-round p-round--brand p-push"
-              aria-label="Falar"
+              aria-label={nativeRec ? "Parar e transcrever" : "Falar"}
               disabled={readOnly || busy || phase === "privacy"}
-              onClick={onTalk}
+              onClick={talk}
             >
-              <Mic size={22} />
+              {nativeRec ? <Square size={20} /> : <Mic size={22} />}
             </button>
-          )}
+          ) : null}
         </div>
       )}
     </div>

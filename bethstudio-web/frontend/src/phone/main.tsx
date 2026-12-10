@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import "./phone.css";
 import { PhoneApp } from "./PhoneApp";
 import { applyTheme, loadTheme } from "./theme";
+import { announceNativeMic, NATIVE_REC_EVENT } from "@/lib/phoneNative";
 
 // Entrada própria do celular (phone.html). Não importa nada da interface do
 // Studio no PC; só as bibliotecas puras de src/lib.
@@ -26,6 +27,10 @@ function trackViewport() {
 }
 trackViewport();
 applyTheme(loadTheme());
+
+// Dentro do app nativo: avisa que o microfone dele está aqui embaixo (lib/phoneNative.ts).
+announceNativeMic();
+window.addEventListener(NATIVE_REC_EVENT, () => announceNativeMic());
 
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   window.addEventListener("load", () => {

@@ -1351,7 +1351,7 @@ button:disabled {
   flex-direction: column;
   gap: 10px;
   padding: 12px 10px 18px;
-  font-size: 15.5px;
+  font-size: calc(15.5px * var(--chat-scale, 1));
   line-height: 1.5;
 }
 
@@ -1406,12 +1406,12 @@ button:disabled {
 }
 
 .pc-imgs {
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-scale, 1));
   color: var(--muted);
 }
 
 .pc-meta {
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-scale, 1));
   color: var(--muted);
   padding: 0 6px;
 }
@@ -1468,7 +1468,7 @@ button:disabled {
   background: var(--term-bg);
   color: var(--term-ink);
   border-radius: 0 0 8px 8px;
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-scale, 1));
 }
 
 .pc-md pre code {
@@ -1502,7 +1502,7 @@ button:disabled {
   display: block;
   overflow-x: auto;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: calc(14px * var(--chat-scale, 1));
 }
 
 .pc-md th,
@@ -1529,7 +1529,7 @@ button:disabled {
   border: 1px solid var(--line);
   background: var(--bg);
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--chat-scale, 1));
 }
 
 .pc-dot {
@@ -1562,7 +1562,7 @@ button:disabled {
 .pc-actlist {
   margin: 4px 0 0;
   padding: 0 4px 0 18px;
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-scale, 1));
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -1577,7 +1577,7 @@ button:disabled {
 .pc-note pre {
   margin: 4px 0 0;
   padding: 8px;
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-scale, 1));
   white-space: pre-wrap;
   background: var(--surface);
   border-radius: 8px;

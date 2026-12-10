@@ -1,4 +1,4 @@
-import { deliverTextScript, isAllowedNavigation, loginScript, parseAck, resumeScript, shouldWake, wakeScript } from "../inject";
+import { appMicScript, deliverTextScript, isAllowedNavigation, loginScript, parseAck, parsePageMessage, recStateScript, resumeScript, shouldWake, wakeScript } from "../inject";
 
 describe("isAllowedNavigation", () => {
   const host = "beth.exemplo.com";
@@ -185,5 +185,34 @@ describe("wakeScript / shouldWake", () => {
     expect(shouldWake({ appState: "active", online: true }, { appState: "active", online: true })).toBe(false);
     expect(shouldWake({ appState: "active", online: true }, { appState: "background", online: true })).toBe(false);
     expect(shouldWake({ appState: "active", online: true }, { appState: "active", online: false })).toBe(false);
+  });
+});
+
+describe("um microfone só (página e app)", () => {
+  it("antes da página carregar, avisa que o microfone do app vai embaixo", () => {
+    const w: Record<string, unknown> = {};
+    run(appMicScript(), { window: w });
+    expect(w.__bethAppMic).toBe(true);
+  });
+  it("passa o estado da gravação para o botão da página", () => {
+    const events: string[] = [];
+    const w: Record<string, unknown> = { dispatchEvent: (e: { type: string }) => events.push(e.type) };
+    class Ev {
+      constructor(public type: string) {}
+    }
+    run(recStateScript(true), { window: w, Event: Ev });
+    expect(w.__bethAppRec).toBe(true);
+    expect(w.__bethAppMic).toBe(true);
+    run(recStateScript(false), { window: w, Event: Ev });
+    expect(w.__bethAppRec).toBe(false);
+    expect(events).toEqual(["bethapp:rec", "bethapp:rec"]);
+  });
+  it("entende só os pedidos de microfone da página", () => {
+    expect(parsePageMessage(JSON.stringify({ beth: "mic" }))).toEqual({ kind: "mic" });
+    expect(parsePageMessage(JSON.stringify({ beth: "mic-ready" }))).toEqual({ kind: "mic-ready" });
+    expect(parsePageMessage(JSON.stringify({ beth: "ack", id: "1", ok: true }))).toBeNull();
+    expect(parsePageMessage(JSON.stringify({ beth: "outra" }))).toBeNull();
+    expect(parsePageMessage("lixo")).toBeNull();
+    expect(parseAck(JSON.stringify({ beth: "mic" }))).toBeNull();
   });
 });

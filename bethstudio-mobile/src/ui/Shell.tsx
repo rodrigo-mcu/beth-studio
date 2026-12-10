@@ -10,13 +10,27 @@ import { clock } from "@/voice/describe";
 import { retryDelayMs } from "@/voice/retry";
 import type { Take } from "@/voice/queue";
 import { voice } from "@/voice/service";
-import { deliverTextScript, isAllowedNavigation, loginScript, parseAck, resumeScript, shouldWake, wakeScript, type Presence } from "@/web/inject";
+import {
+  appMicScript,
+  deliverTextScript,
+  isAllowedNavigation,
+  loginScript,
+  parseAck,
+  parsePageMessage,
+  recStateScript,
+  resumeScript,
+  shouldWake,
+  wakeScript,
+  type Presence,
+} from "@/web/inject";
 import { Banner, Button } from "./components";
 import { TakesPanel } from "./TakesPanel";
 import { C } from "./theme";
 
 // Casca fina: o web app do celular dentro de um WebView, mais uma barra nativa
-// no topo com o microfone (gravação em arquivo, fila de envio, textos prontos).
+// no topo (gravação em andamento, fila de envio, textos prontos). O microfone é
+// UM só: o botão da página, embaixo, grava pelo app (web/inject.ts). Só com uma
+// página antiga, que não avisa "mic-ready", o microfone fica nesta barra.
 
 const PRIVACY = "O áudio vai para o PC, que o transcreve com o provedor de voz configurado lá. Nada entra no terminal antes de você revisar e tocar em Enviar.";
 
@@ -37,6 +51,8 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
   const [panel, setPanel] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // a página mostra o microfone do app embaixo: a barra de cima não mostra outro
+  const [pageMic, setPageMic] = useState(false);
   const origin = originOf(host);
   const mainUrl = `${origin}/`;
 
@@ -123,6 +139,9 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
   }, [snap.takes, place]);
 
   const onMessage = (e: WebViewMessageEvent) => {
+    const msg = parsePageMessage(e.nativeEvent.data);
+    if (msg?.kind === "mic-ready") return setPageMic(true);
+    if (msg?.kind === "mic") return void onMic();
     const ack = parseAck(e.nativeEvent.data);
     if (!ack) return;
     if (ack.ok) voice.delivered(ack.id);
@@ -134,6 +153,12 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
     if (!(await voice.ensurePrivacy(askPrivacy))) return;
     await voice.startRecording();
   };
+
+  // botão da página mostra "parar" enquanto o app grava
+  const recording = !!snap.recording;
+  useEffect(() => {
+    web.current?.injectJavaScript(recStateScript(recording));
+  }, [recording]);
 
   const waiting = snap.takes.filter((t) => t.status !== "recording" || t.parts.length > 0);
   const ready = snap.takes.filter((t) => t.status === "ready").length;
@@ -169,9 +194,11 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
                 </View>
               )}
             </Pressable>
-            <Pressable style={[s.iconBtn, s.mic]} onPress={() => void onMic()} accessibilityRole="button" accessibilityLabel="Gravar voz">
-              <Ionicons name="mic" size={22} color={C.text1} />
-            </Pressable>
+            {!pageMic && (
+              <Pressable style={[s.iconBtn, s.mic]} onPress={() => void onMic()} accessibilityRole="button" accessibilityLabel="Gravar voz">
+                <Ionicons name="mic" size={22} color={C.text1} />
+              </Pressable>
+            )}
           </>
         )}
       </View>
@@ -198,6 +225,8 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
           allowsBackForwardNavigationGestures={false}
           pullToRefreshEnabled
           onMessage={onMessage}
+          injectedJavaScriptBeforeContentLoaded={appMicScript()}
+          onLoadStart={() => setPageMic(false)}
           onShouldStartLoadWithRequest={(r) => {
             if (isAllowedNavigation(r.url, host)) return true;
             if (/^https:\/\//i.test(r.url)) void Linking.openURL(r.url).catch(() => undefined);
@@ -206,6 +235,8 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
           onLoadEnd={(e) => {
             const url = e.nativeEvent.url;
             if (!url.startsWith("https://") || !isAllowedNavigation(url, host)) return;
+            // de novo depois de carregar: no Android o script de antes da página pode chegar tarde
+            web.current?.injectJavaScript(recStateScript(recording));
             if (passwordRef.current) web.current?.injectJavaScript(loginScript(passwordRef.current));
             else if (sessionRef.current) web.current?.injectJavaScript(resumeScript(sessionRef.current));
           }}

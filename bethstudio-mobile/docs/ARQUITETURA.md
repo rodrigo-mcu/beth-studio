@@ -46,7 +46,7 @@ app/pair.tsx            link bethstudio://pair aberto de fora (câmera do iPhone
 src/ui/Setup.tsx        QR code do Beth Studio ou domínio + senha; testa antes de guardar
 src/ui/Scanner.tsx      câmera (expo-camera) lendo só QR code
 src/config/pairLink.ts  valida o QR code (bethstudio://pair ou https://<domínio>/#pair=)
-src/ui/Shell.tsx        WebView + barra nativa (microfone, lista, aviso)
+src/ui/Shell.tsx        WebView + barra nativa (gravação, lista, aviso)
 src/ui/TakesPanel.tsx   lista de áudios/textos: Tentar de novo / Baixar / Descartar
 src/storage/secrets.ts  domínio e senha (ou sessão do QR code) no cofre (expo-secure-store)
 src/config/domain.ts    valida o domínio (só HTTPS)
@@ -134,10 +134,16 @@ uma pequena falha de áudio (centenas de ms) na troca. Se atrapalhar, aumente
   ditado; o texto injetado conta como digitado. Para igualar, a solução limpa é
   um gancho pequeno no `Composer.tsx` (evento `beth-native-text` que chama
   `setDraft({ voice: true })`), em vez do campo ser preenchido por injeção.
-- A gravação do botão de microfone **do próprio web app** continua existindo
-  (com `getUserMedia`); com `mediaCapturePermissionGrantType="grant"` o iOS não
-  pergunta de novo, mas a gravação do web continua sendo a de navegador. O
-  caminho seguro é o botão da barra nativa.
+- **Um microfone só** (2026-12-10). O app injeta `window.__bethAppMic = true`
+  antes da página carregar (`appMicScript`). A página do celular então usa o
+  seu botão de microfone (embaixo, junto ao campo) para gravar **pelo app**:
+  manda `{beth:"mic"}`, e o app devolve o estado pelo evento `bethapp:rec`
+  (`recStateScript`), que vira "parar" no botão. Ao carregar, a página manda
+  `{beth:"mic-ready"}` e o app tira o microfone da barra de cima (a barra
+  continua mostrando a gravação, o tempo, parar e descartar). Página antiga,
+  sem `mic-ready`: o microfone fica na barra de cima. App antigo (sem
+  `__bethAppMic`): a página esconde o próprio microfone. Lado web:
+  `bethstudio-web/frontend/src/lib/phoneNative.ts`.
 - A barra nativa ocupa ~44 pt no topo.
 
 ## Fase 2: notificações com o celular bloqueado
