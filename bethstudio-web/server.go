@@ -303,6 +303,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveAgentPhase(w, r)
 	case "/api/mcp-catalog", "/api/mcp-catalog/save", "/api/mcp-catalog/apply":
 		s.serveMCPCatalog(w, r)
+	case "/api/papeis", "/api/papeis/save", "/api/papeis/comando", "/api/papeis/instrucao", "/api/papeis/nota":
+		s.servePapeis(w, r)
 	case "/api/restore/pending":
 		restorePendingHandler(s.hub, s.hub.readOnly, s.hub.pendingDeps).ServeHTTP(w, r)
 	case "/api/start", "/api/start/recreate":

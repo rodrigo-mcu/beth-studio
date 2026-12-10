@@ -1,7 +1,7 @@
 import { isRemote } from "@/lib/remote";
 import { FolderBrowser } from "./FolderBrowser";
 import { useEffect, useState } from "react";
-import { AppWindow, Bot, Box, ShieldAlert, Cable, FileText, FolderOpen, Globe, Loader2, PanelTop, Server, SquareArrowOutUpRight, SquareTerminal, Terminal, TerminalSquare } from "lucide-react";
+import { AppWindow, Bot, Box, UserCog, ShieldAlert, Cable, FileText, FolderOpen, Globe, Loader2, PanelTop, Server, SquareArrowOutUpRight, SquareTerminal, Terminal, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo, ShellInfo } from "@/lib/types";
 import { cwdFromPickedFolder, explorerStart, shellKind, spawnCwd, type ShellKind } from "@/lib/agents";
@@ -9,6 +9,8 @@ import { paneLabel } from "@/lib/panes";
 import { isMacOS } from "@/lib/windowFrame";
 import { displayName, isAgentTool, type AgentTool } from "@/lib/paneIdentity";
 import { ToolIcon } from "./ToolIcon";
+import { showPapelPicker } from "@/lib/papeis";
+import { papelCommand, usePapeis } from "@/lib/usePapeis";
 import type { ToolKind } from "./SshScreen";
 import {
   AppSheet,
@@ -88,6 +90,10 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
   const [error, setError] = useState<string | null>(null);
   const [agents, setAgents] = useState<InstalledAgent[] | null>(null);
   const [agent, setAgent] = useState<InstalledAgent | null>(null);
+  // Papéis de agentes (papeis.go): só com a chave ligada em Configurações.
+  const papeis = usePapeis(conn, readOnly);
+  const [role, setRole] = useState("");
+  const pickRole = showPapelPicker(papeis, agent?.command);
 
   useEffect(() => {
     if (!readOnly) conn.requestShells();
@@ -149,6 +155,8 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
         return;
       }
     }
+    let agentCmd = agent?.command;
+    if (agentCmd && !adminCmd && papeis?.enabled) agentCmd = await papelCommand(conn, agentCmd, pickRole ? role : "", cwd.trim(), shell.id);
     // Janela nova: nasce na mux do foco (se houver) e o Studio abre a janela destacada.
     const windowId = focused?.window_id;
     conn
@@ -168,7 +176,7 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
                 : "";
         onCreated(ev.pane_id, tab, {
           detach: where === "new",
-          agentCmd: adminCmd ?? agent?.command,
+          agentCmd: adminCmd ?? agentCmd,
           agentName: adminCmd ? undefined : agent?.name,
         });
         onClose();
@@ -314,6 +322,29 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
                       />
                     );
                   })}
+                </div>
+              </div>
+            )}
+
+            {shell && !asAdmin && pickRole && papeis && (
+              <div>
+                <SettingsSectionLabel>
+                  <span className="inline-flex items-center gap-1.5">
+                    <UserCog size={13} /> Papel (opcional)
+                  </span>
+                </SettingsSectionLabel>
+                <div className="bt-settings-choice-grid">
+                  <SettingsChoice on={role === ""} onClick={() => setRole("")} icon={<Bot size={16} />} title="Sem papel" sub="só as instruções do repositório" />
+                  {papeis.papeis.map((p) => (
+                    <SettingsChoice
+                      key={p.id}
+                      on={role === p.id}
+                      onClick={() => setRole(p.id)}
+                      icon={<UserCog size={16} />}
+                      title={p.name}
+                      sub={p.instructions.length > 60 ? p.instructions.slice(0, 57) + "…" : p.instructions}
+                    />
+                  ))}
                 </div>
               </div>
             )}

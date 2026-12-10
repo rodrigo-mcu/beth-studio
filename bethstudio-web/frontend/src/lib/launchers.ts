@@ -6,6 +6,8 @@ export interface Launcher {
   shell_id: string;
   cwd?: string;
   command?: string;
+  /** papel do agente (papeis.go); vazio = sem papel */
+  role?: string;
 }
 
 export interface LaunchFolder {

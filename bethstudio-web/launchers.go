@@ -35,6 +35,8 @@ type Launcher struct {
 	ShellID string `json:"shell_id"`
 	Cwd     string `json:"cwd,omitempty"`
 	Command string `json:"command,omitempty"`
+	// Papel do agente (papeis.go); vazio = sem papel.
+	Role string `json:"role,omitempty"`
 }
 
 // LauncherSettings: os atalhos e a chave de edição pelo celular.
@@ -69,6 +71,9 @@ func cleanLaunchers(in []Launcher) ([]Launcher, error) {
 			return nil, fmt.Errorf("%s: pasta inválida", l.Name)
 		case len(l.Command) > 300 || strings.ContainsAny(l.Command, "\x00\r\n"):
 			return nil, fmt.Errorf("%s: o comando tem que ser uma linha só, até 300 caracteres", l.Name)
+		}
+		if l.Role = strings.TrimSpace(l.Role); l.Role != "" && !papelIDRe.MatchString(l.Role) {
+			return nil, fmt.Errorf("%s: papel inválido", l.Name)
 		}
 		if launcherIsWSL(l.ShellID) && l.Cwd != "" && !strings.HasPrefix(l.Cwd, "/") && !strings.HasPrefix(l.Cwd, "~") {
 			return nil, fmt.Errorf("%s: no WSL a pasta é um caminho Linux (/home/..., /mnt/c/...)", l.Name)
@@ -220,14 +225,22 @@ func (h *hub) launch(ctx context.Context, l Launcher, cwd string) (int, error) {
 		return 0, err
 	}
 	lifeLog(fmt.Sprintf("atalho %q aberto pelo celular: terminal #%d (%s)", l.Name, pane, l.ShellID))
-	if l.Command != "" {
+	command := l.Command
+	if command != "" {
+		if c, err := papelAgentCommand(command, l.Role, cwd, l.ShellID); err != nil {
+			lifeLog(fmt.Sprintf("atalho %q: papel não aplicado: %v", l.Name, err))
+		} else {
+			command = c
+		}
+	}
+	if command != "" {
 		go func() {
 			// o shell novo ainda está subindo (perfil do PowerShell, login do bash)
 			time.Sleep(1200 * time.Millisecond)
 			if h.bridge == nil {
 				return
 			}
-			_ = h.bridge.write(map[string]any{"op": "send", "pane_id": pane, "data": l.Command})
+			_ = h.bridge.write(map[string]any{"op": "send", "pane_id": pane, "data": command})
 			time.Sleep(300 * time.Millisecond)
 			_ = h.bridge.write(map[string]any{"op": "send", "pane_id": pane, "data": "\r"})
 		}()
@@ -293,6 +306,14 @@ func (s *server) servePhoneLaunchers(w http.ResponseWriter, r *http.Request) {
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body) != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
 			return
+		}
+		// o celular não conhece papéis: o papel do atalho fica o do PC
+		for i := range body.Launchers {
+			for _, old := range ls.Items {
+				if old.ID != "" && old.ID == body.Launchers[i].ID {
+					body.Launchers[i].Role = old.Role
+				}
+			}
 		}
 		items, err := cleanLaunchers(body.Launchers)
 		if err != nil {

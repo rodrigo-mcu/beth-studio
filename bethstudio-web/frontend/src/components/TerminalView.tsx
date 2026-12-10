@@ -31,6 +31,7 @@ import {
   ScrollText,
   TextSelect,
   X,
+  NotebookPen,
 } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo, ScreenEvent, ScreenImage, SettingsEvent } from "@/lib/types";
@@ -74,6 +75,7 @@ import { MsgQueueStrip } from "./MsgQueueStrip";
 import { QuotaResumeChip } from "./QuotaResumeChip";
 import { HibernateStrip, type HibernateProps } from "./HibernateStrip";
 import { ChatView } from "./ChatView";
+import { AgentNotePanel } from "./AgentNotePanel";
 import { ChatModeSwitch, useChatSplit } from "./ChatModeSwitch";
 import { MODE_LABEL, type ChatMode } from "@/lib/chat";
 import { isQueueShortcut, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
@@ -140,6 +142,8 @@ interface Props {
   chat?: { mode: ChatMode; onMode: (m: ChatMode) => void; waiting: boolean };
   /** hibernar agentes parados (hibernate.go): ausente = opção desligada */
   hibernate?: HibernateProps;
+  /** nota de progresso do agente (papeis.go): ausente = desligada ou terminal sem agente */
+  agentNote?: boolean;
 }
 
 // Fora do TerminalView de propósito: um componente declarado lá dentro ganha
@@ -354,7 +358,9 @@ export function TerminalView({
   msgQueue,
   chat,
   hibernate,
+  agentNote,
 }: Props) {
+  const [noteOpen, setNoteOpen] = useState(false);
   const [flashing, setFlashing] = useState(false);
   useEffect(() => {
     if (!flashKey) return;
@@ -1668,6 +1674,11 @@ Arraste para outra aba ou para a borda de outro terminal`
           </button>
         )}
         {chat && <ChatModeSwitch mode={chat.mode} onMode={chat.onMode} />}
+        {agentNote && (
+          <button title="Nota do agente: progresso, decisões e próximos passos (.beth/notas.md)" className={cn(noteOpen && "bt-on")} onClick={() => setNoteOpen(!noteOpen)}>
+            <NotebookPen size={14} />
+          </button>
+        )}
         {onSpeak && !readOnly && (
           <button title="Falar (microfone): ditar um texto para este terminal" onClick={onSpeak}>
             <Mic size={14} />
@@ -1938,6 +1949,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             </button>
           </div>
         )}
+        {agentNote && noteOpen && <AgentNotePanel conn={conn} paneId={paneId} onClose={() => setNoteOpen(false)} />}
         {overlay}
         {chat && chat.mode === "chat" && (
           <ChatView

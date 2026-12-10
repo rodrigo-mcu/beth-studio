@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { suggestedLaunchers, type Launcher, type ShellOption } from "@/lib/launchers";
+import { papelTool } from "@/lib/papeis";
+import { usePapeis } from "@/lib/usePapeis";
 import {
   SettingsBtn,
   SettingsGroup,
@@ -28,6 +30,7 @@ export function LaunchersSection({ conn, onMessage }: { conn: Connection; onMess
   const [phoneEdit, setPhoneEdit] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const papeis = usePapeis(conn);
 
   useEffect(() => {
     conn
@@ -118,6 +121,17 @@ export function LaunchersSection({ conn, onMessage }: { conn: Connection; onMess
                 spellCheck={false}
                 onChange={(e) => change(i, { command: e.target.value })}
               />
+              {papeis?.enabled && papelTool(l.command ?? "") && (
+                <select className={input} value={l.role ?? ""} title="Papel do agente (Configurações > Sessões e processos)" onChange={(e) => change(i, { role: e.target.value })}>
+                  <option value="">Sem papel</option>
+                  {l.role && !papeis.papeis.some((p) => p.id === l.role) && <option value={l.role}>{l.role} (apagado)</option>}
+                  {papeis.papeis.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      Papel: {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
             <button
               type="button"

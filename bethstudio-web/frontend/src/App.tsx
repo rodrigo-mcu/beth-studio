@@ -91,6 +91,7 @@ import { AGENT_COMMAND, agentFolder, screenLooksWorking, spawnCwd } from "@/lib/
 import { cn } from "@/lib/utils";
 import { eventMatches, shortcutOf } from "@/lib/shortcut";
 import { useCatalog } from "@/lib/appearance";
+import { papelCommand, usePapeis } from "@/lib/usePapeis";
 import { LIGHT, NAVY_DARK, VSCODE_DARK, applyUI, deriveUI, followedTermTheme, normalizeUIMode, uiCSSPayload, type UIColors } from "@/lib/uiTheme";
 
 // Um socket por pagina (fora do React: o StrictMode monta duas vezes).
@@ -461,6 +462,8 @@ export function App() {
   };
 
   const readOnly = snap.status?.read_only ?? false;
+  // Papéis de agentes (papeis.go): desligado por padrão.
+  const papeis = usePapeis(conn, readOnly);
   // o microfone do campo do chat pede o "Falar" com destino no chat (o texto volta por evento, sem passar por props)
   useEffect(() => {
     const f = (e: Event) => {
@@ -606,15 +609,17 @@ export function App() {
       if (!shell) throw new Error("nenhum shell compatível disponível");
       const cwd = agentFolder(dest, info.cwd, shell);
       if (!cwd) throw new Error("o caminho informado não é válido para este shell");
-      return conn.spawn({ shell_id: shell, window_id: info.window_id, cwd });
-    })().then(async ({ pane_id }) => {
+      const r = await conn.spawn({ shell_id: shell, window_id: info.window_id, cwd });
+      return { pane_id: r.pane_id, cwd, shell };
+    })().then(async ({ pane_id, cwd, shell }) => {
         await untilListed(pane_id);
         const latest = getLayout();
         if (!latest) throw new Error("a organização das abas não está disponível");
         const next = L.addTab(latest, displayName(tool), pane_id);
         commit(next);
         focusPane(next.active, pane_id);
-        if (!conn.send(pane_id, AGENT_COMMAND[tool] + "\r")) throw new Error("sem conexão com o terminal novo");
+        const cmd = papeis?.enabled ? await papelCommand(conn, AGENT_COMMAND[tool], "", cwd, shell) : AGENT_COMMAND[tool];
+        if (!conn.send(pane_id, cmd + "\r")) throw new Error("sem conexão com o terminal novo");
       })
       .catch((e: Error) => setError(`Não foi possível abrir ${displayName(tool)} na nova pasta: ${e.message}`))
       .finally(() => agentFolderRequests.current.delete(paneId));
@@ -1982,6 +1987,7 @@ export function App() {
                           : undefined
                       }
                       msgQueue={mq.enabled && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent) ? { view: mq.views[String(pane)], onView: setMq } : undefined}
+                      agentNote={!!(papeis?.enabled && papeis.note && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent || paneById.get(pane)?.tool))}
                       hibernate={
                         hib.settings.on || hib.panes[String(pane)]
                           ? {
