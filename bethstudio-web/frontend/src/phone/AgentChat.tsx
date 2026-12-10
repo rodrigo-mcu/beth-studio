@@ -21,6 +21,7 @@ import { Composer } from "./Composer";
 import { ThemePicker } from "./theme";
 import { detectAgent, screenLines, waitedFor, type AgentKind } from "./text";
 import { cachedScreen, rememberScreen } from "./screenCache";
+import { NativeMenuItems, QueueBadge, queueLabel, useNativeMenu } from "./nativeMenu";
 
 // Agente já reconhecido em cada terminal nesta visita ao app.
 const seenAgent = new Map<number, AgentKind>();
@@ -42,6 +43,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
   const [scrollback, setScrollback] = useState(0);
   const [prefs, setPrefs] = useState(() => loadViewPrefs());
   const [menu, setMenu] = useState(false);
+  const app = useNativeMenu();
   const [view, setViewMode] = useState<PhoneView>(() => loadPhoneView());
   const switchView = () => {
     const next = otherView(view);
@@ -187,8 +189,9 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
         >
           {view === "chat" ? <Terminal size={22} /> : <MessageSquare size={22} />}
         </button>
-        <button type="button" className="p-icon-btn" aria-label="Texto e tema" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+        <button type="button" className="p-icon-btn" aria-label={queueLabel("Texto e tema", app.queue)} aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
           <ALargeSmall size={22} />
+          <QueueBadge queue={app.queue} />
         </button>
       </header>
       {menu && (
@@ -212,6 +215,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
             </label>
             <div className="p-menu__hint">Sem quebrar, as caixas e tabelas do agente ficam no lugar; arraste para o lado para ler.</div>
             <ThemePicker />
+            {app.on && <NativeMenuItems queue={app.queue} onDone={() => setMenu(false)} />}
           </div>
         </>
       )}

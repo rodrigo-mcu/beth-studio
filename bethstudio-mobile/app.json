@@ -3,7 +3,7 @@
     "name": "Beth Studio",
     "slug": "bethstudio-mobile",
     "scheme": "bethstudio",
-    "version": "0.2.6",
+    "version": "0.2.7",
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0F1729",

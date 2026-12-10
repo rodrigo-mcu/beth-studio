@@ -11,6 +11,7 @@ import { ThemePicker } from "./theme";
 import { PaneGrid } from "./PaneGrid";
 import { LaunchScreen } from "./LaunchScreen";
 import { AgentChip } from "./AgentChip";
+import { NativeMenuItems, QueueBadge, queueLabel, useNativeMenu } from "./nativeMenu";
 import { byRecent, filterPanes, kindChips, kindText, KIND_LABELS, waitedFor, type KindFilter, type Recent } from "./text";
 
 // Busca e filtro sobrevivem a abrir um terminal e voltar.
@@ -62,6 +63,8 @@ interface Props {
 
 export function AgentList({ conn, panes, agents, recent, nameOf, online, gone, banner, canLogout, kindOrder, onOpen, onLogout }: Props) {
   const [menu, setMenu] = useState(false);
+  // dentro do app novo, o menu do app vem para cá (uma tarja só)
+  const app = useNativeMenu();
   // "Abrir agente" (LaunchScreen) e o terminal novo que espera aparecer na lista
   const [launching, setLaunching] = useState(false);
   const [waitPane, setWaitPane] = useState<number | null>(null);
@@ -190,14 +193,16 @@ export function AgentList({ conn, panes, agents, recent, nameOf, online, gone, b
         <button type="button" className="p-icon-btn" aria-label="Atualizar a lista" onClick={() => conn.refreshList()}>
           <RefreshCw size={20} />
         </button>
-        <button type="button" className="p-icon-btn" aria-label="Mais opções" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+        <button type="button" className="p-icon-btn" aria-label={queueLabel("Mais opções", app.queue)} aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
           <MoreVertical size={20} />
+          <QueueBadge queue={app.queue} />
         </button>
       </header>
       {menu && (
         <>
           <div className="p-scrim" onClick={() => setMenu(false)} />
           <div className="p-menu" role="dialog" aria-label="Opções">
+            {app.on && <NativeMenuItems queue={app.queue} onDone={() => setMenu(false)} />}
             <label>
               Tamanho do texto
               <span className="p-stepper">

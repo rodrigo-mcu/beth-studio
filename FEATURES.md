@@ -886,8 +886,18 @@ ends the shell together with everything it started (patch 0203).
   attempt for the per-address limit, and the proxy caps logins at 20 per
   minute per address.
 - 🟡 **App nativo do celular** (`bethstudio-mobile/`, Android and iOS,
-  2026-10-18): a thin shell that opens the phone web app in a WebView at
-  your own domain and adds a native bar on top. The first run asks for the
+  2026-10-18, Atualizado 2026-12-10): a thin shell that opens the phone web app in a WebView at
+  your own domain. **One bar only (app 0.2.7, 2026-12-10):** with the current
+  phone page the app's own top bar is gone; its menu moved into the page's ⋮
+  menu (**Áudios e textos** with the count, **Trocar servidor ou senha**, with
+  a native confirmation; also in the "Texto e tema" menu of a conversation),
+  and a badge on that button shows how many recordings or texts wait in the
+  app's list (red when one failed). Only the clock/notch strip stays, painted
+  with the page's top color. The native bar comes back while recording (timer,
+  stop, discard), on the app's error screen (which also has **Trocar servidor
+  ou senha**), on page screens without ⋮ (sign-in, PC disconnected) and with
+  an older phone page; an older app keeps its bar and the page does not add
+  the app items. The first run asks for the
   domain and the phone password once (kept in the device vault, HTTPS
   only). The system asks for the microphone once. **Gravar** (one mic only, 2026-12-10: the phone page's own mic button, at the bottom next to the message field, records through the app; the top bar shows the recording, its timer, stop and discard; with an older phone page that does not know the app the mic stays in the top bar, and with an older app the page hides its own mic so there are never two)
   records straight to files on the device, cut into closed 2-minute

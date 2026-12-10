@@ -33,6 +33,8 @@ export function applyTheme(t: PhoneTheme) {
   }
   if (t === "auto") root.removeAttribute("data-theme");
   else root.setAttribute("data-theme", t);
+  // Dentro do app nativo, a faixa do relógio acompanha (main.tsx).
+  window.dispatchEvent(new Event("bethphone:theme"));
   // Barra do sistema acompanha a escolha.
   document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
     m.dataset.media ??= m.media;

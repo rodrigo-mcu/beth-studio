@@ -8,6 +8,14 @@
 // app tira o microfone da barra de cima. Página antiga (sem "mic-ready"): o
 // microfone fica na barra de cima, como antes. Lado web:
 // bethstudio-web/frontend/src/lib/phoneNative.ts.
+//
+// Uma tarja só (2026-12-10): o app também diz que leva o menu dele para a
+// página (window.__bethAppMenu). A página nova põe no ⋮ dela "Áudios e
+// textos" ({beth:"takes"}) e "Trocar servidor ou senha" ({beth:"server"}),
+// mostra a fila do app num selo (queueScript) e avisa {beth:"caps", menu, bg}:
+// menu=true, o app tira a barra de cima e pinta só a faixa do relógio com a
+// cor bg; menu=false (tela de entrar, PC desconectado), a barra volta. Página
+// antiga, que não manda "caps": a barra aparece depois de carregar (nativeBar).
 
 /** Texto como literal JS seguro (sem fechar o script, sem quebrar em U+2028). */
 function js(value: string): string {
@@ -113,9 +121,29 @@ export function shouldWake(prev: Presence, next: Presence): boolean {
   return prev.appState !== "active" || !prev.online;
 }
 
-/** Roda antes da página: diz a ela que o microfone do app vai no lugar do dela. */
-export function appMicScript(): string {
+/** Roda antes da página: o microfone e o menu do app vão para dentro dela. */
+export function appBootScript(): string {
   return `window.__bethAppMic = true;
+window.__bethAppMenu = true;
+true;`;
+}
+
+export interface QueueCounts {
+  waiting: number;
+  failed: number;
+  ready: number;
+}
+
+/** Fila de envio do app para o selo do ⋮ da página (evento "bethapp:queue"). */
+export function queueScript(q: QueueCounts): string {
+  const n = (v: number) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+  return `(function(){
+  try {
+    window.__bethAppMenu = true;
+    window.__bethAppQueue = { waiting: ${n(q.waiting)}, failed: ${n(q.failed)}, ready: ${n(q.ready)} };
+    window.dispatchEvent(new Event("bethapp:queue"));
+  } catch (e) {}
+})();
 true;`;
 }
 
@@ -131,16 +159,74 @@ export function recStateScript(recording: boolean): string {
 true;`;
 }
 
-export type PageMessage = { kind: "mic" } | { kind: "mic-ready" };
+export type PageMessage =
+  | { kind: "mic" }
+  | { kind: "mic-ready" }
+  | { kind: "caps"; menu: boolean; bg: string | null }
+  | { kind: "takes" }
+  | { kind: "server" };
 
-/** Pedidos da página: ligar/parar o microfone do app, e "o microfone está aqui embaixo". */
+/** Cor que a página manda para a faixa do relógio: só #rgb, #rrggbb ou rgb()/rgba() simples. */
+export function safeColor(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const c = v.trim();
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c)) return c;
+  if (/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*[\d.]+\s*)?\)$/i.test(c)) return c;
+  return null;
+}
+
+/** Cor clara? (relógio e bateria escuros sobre ela). */
+export function isLightColor(c: string): boolean {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+  if (hex) {
+    const h = hex[1]!.length === 3 ? hex[1]!.split("").map((x) => x + x).join("") : hex[1]!;
+    r = parseInt(h.slice(0, 2), 16);
+    g = parseInt(h.slice(2, 4), 16);
+    b = parseInt(h.slice(4, 6), 16);
+  } else {
+    const m = /(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/.exec(c);
+    if (!m) return false;
+    [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  }
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150;
+}
+
+/** Pedidos da página: microfone do app, capacidades (menu do app no ⋮) e ações do menu. */
 export function parsePageMessage(raw: string): PageMessage | null {
   try {
-    const v = JSON.parse(raw) as { beth?: unknown };
+    const v = JSON.parse(raw) as { beth?: unknown; menu?: unknown; bg?: unknown };
     if (v.beth === "mic") return { kind: "mic" };
     if (v.beth === "mic-ready") return { kind: "mic-ready" };
+    if (v.beth === "takes") return { kind: "takes" };
+    if (v.beth === "server") return { kind: "server" };
+    if (v.beth === "caps" && typeof v.menu === "boolean") return { kind: "caps", menu: v.menu, bg: safeColor(v.bg) };
     return null;
   } catch {
     return null;
   }
+}
+
+export interface BarInput {
+  /** o que a página disse por último: true = o ⋮ dela tem o menu do app; null = não disse */
+  menu: boolean | null;
+  /** a página terminou de carregar há um tempo e não disse nada (página antiga) */
+  settled: boolean;
+  /** a página não carregou (sem rede, servidor fora): tela de erro do app */
+  failed: boolean;
+  recording: boolean;
+}
+
+/**
+ * Barra nativa de cima: some quando a página leva o menu do app. Volta na
+ * gravação (tempo, parar, descartar), na tela de erro, nas telas da página
+ * sem ⋮ e com página antiga, para nada ficar sem acesso.
+ */
+export function nativeBar(i: BarInput): "full" | "rec" | "none" {
+  if (i.recording) return "rec";
+  if (i.failed || i.menu === false) return "full";
+  if (i.menu === null && i.settled) return "full";
+  return "none";
 }

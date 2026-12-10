@@ -1,5 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { addNetworkStateListener, getNetworkStateAsync } from "expo-network";
+import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, AppState, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,12 +12,15 @@ import { retryDelayMs } from "@/voice/retry";
 import type { Take } from "@/voice/queue";
 import { voice } from "@/voice/service";
 import {
-  appMicScript,
+  appBootScript,
   deliverTextScript,
   isAllowedNavigation,
+  isLightColor,
   loginScript,
+  nativeBar,
   parseAck,
   parsePageMessage,
+  queueScript,
   recStateScript,
   resumeScript,
   shouldWake,
@@ -27,10 +31,17 @@ import { Banner, Button } from "./components";
 import { TakesPanel } from "./TakesPanel";
 import { C } from "./theme";
 
-// Casca fina: o web app do celular dentro de um WebView, mais uma barra nativa
-// no topo (gravação em andamento, fila de envio, textos prontos). O microfone é
-// UM só: o botão da página, embaixo, grava pelo app (web/inject.ts). Só com uma
-// página antiga, que não avisa "mic-ready", o microfone fica nesta barra.
+// Casca fina: o web app do celular dentro de um WebView. Uma tarja só: com a
+// página nova, o menu do app (lista de áudios e textos, trocar servidor) fica
+// no ⋮ da página e a barra nativa de cima some; sobra a faixa do relógio,
+// pintada com a cor do topo da página. A barra volta enquanto grava (tempo,
+// parar, descartar), na tela de erro, nas telas da página sem ⋮ e com página
+// antiga (web/inject.ts, nativeBar). O microfone é UM só: o botão da página,
+// embaixo, grava pelo app. Só com uma página antiga, que não avisa
+// "mic-ready", o microfone fica na barra.
+
+/** Espera da página antiga: sem "caps" até este tempo depois de carregar, a barra aparece. */
+const CAPS_WAIT_MS = 2000;
 
 const PRIVACY = "O áudio vai para o PC, que o transcreve com o provedor de voz configurado lá. Nada entra no terminal antes de você revisar e tocar em Enviar.";
 
@@ -53,6 +64,16 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
   const [attempt, setAttempt] = useState(0);
   // a página mostra o microfone do app embaixo: a barra de cima não mostra outro
   const [pageMic, setPageMic] = useState(false);
+  // o que a página disse do menu (null: ainda nada), cor do topo dela, e se já deu tempo de dizer
+  const [pageMenu, setPageMenu] = useState<boolean | null>(null);
+  const [pageBg, setPageBg] = useState<string | null>(null);
+  const [settled, setSettled] = useState(false);
+  const [loadedAt, setLoadedAt] = useState(0);
+  useEffect(() => {
+    if (!loadedAt) return;
+    const t = setTimeout(() => setSettled(true), CAPS_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [loadedAt]);
   const origin = originOf(host);
   const mainUrl = `${origin}/`;
 
@@ -138,10 +159,24 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
     }
   }, [snap.takes, place]);
 
+  const changeServer = () => {
+    Alert.alert("Trocar servidor ou senha", `Este celular sai de ${host} e volta para a tela de conectar (QR code ou domínio e senha). Os áudios na lista continuam guardados.`, [
+      { text: "Cancelar", style: "cancel" },
+      { text: "Trocar", style: "destructive", onPress: onChangeServer },
+    ]);
+  };
+
   const onMessage = (e: WebViewMessageEvent) => {
     const msg = parsePageMessage(e.nativeEvent.data);
     if (msg?.kind === "mic-ready") return setPageMic(true);
     if (msg?.kind === "mic") return void onMic();
+    if (msg?.kind === "takes") return setPanel(true);
+    if (msg?.kind === "server") return changeServer();
+    if (msg?.kind === "caps") {
+      setPageMenu(msg.menu);
+      if (msg.bg) setPageBg(msg.bg);
+      return;
+    }
     const ack = parseAck(e.nativeEvent.data);
     if (!ack) return;
     if (ack.ok) voice.delivered(ack.id);
@@ -164,44 +199,60 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
   const ready = snap.takes.filter((t) => t.status === "ready").length;
   const failedTakes = snap.takes.filter((t) => t.status === "failed").length;
   const elapsed = snap.recording ? now - snap.recording.startedAt : 0;
+  const bar = nativeBar({ menu: pageMenu, settled, failed, recording });
+  const band = pageBg ?? C.bgPanel;
+
+  // fila do app para o selo do ⋮ da página
+  const queue = queueScript({ waiting: waiting.length, failed: failedTakes, ready });
+  useEffect(() => {
+    web.current?.injectJavaScript(queue);
+  }, [queue]);
 
   return (
     <View style={s.root}>
-      <View style={[s.bar, { paddingTop: insets.top + 4 }, snap.recording && s.barRec]}>
-        {snap.recording ? (
-          <>
-            <Ionicons name="radio-button-on" size={16} color={C.err} />
-            <Text style={s.timer}>{clock(elapsed)}</Text>
-            <View style={s.meter}>
-              <View style={[s.meterFill, { width: `${Math.round(snap.level * 100)}%` }]} />
-            </View>
-            <Pressable style={s.iconBtn} onPress={() => void voice.cancelRecording()} accessibilityRole="button" accessibilityLabel="Descartar gravação">
-              <Ionicons name="close" size={24} color={C.text1} />
-            </Pressable>
-            <Pressable style={[s.iconBtn, s.stop]} onPress={() => void onMic()} accessibilityRole="button" accessibilityLabel="Parar e transcrever">
-              <Ionicons name="stop" size={22} color={C.text1} />
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <Text style={s.brand}>Beth Studio</Text>
-            <View style={{ flex: 1 }} />
-            <Pressable style={s.iconBtn} onPress={() => setPanel(true)} accessibilityRole="button" accessibilityLabel={`Áudios e textos, ${waiting.length} na lista`}>
-              <Ionicons name="list" size={24} color={failedTakes ? C.err : C.text1} />
-              {waiting.length > 0 && (
-                <View style={[s.badge, failedTakes > 0 && { backgroundColor: C.err }]}>
-                  <Text style={s.badgeText}>{waiting.length}</Text>
-                </View>
-              )}
-            </Pressable>
-            {!pageMic && (
-              <Pressable style={[s.iconBtn, s.mic]} onPress={() => void onMic()} accessibilityRole="button" accessibilityLabel="Gravar voz">
-                <Ionicons name="mic" size={22} color={C.text1} />
+      {bar === "none" ? (
+        <>
+          <StatusBar style={isLightColor(band) ? "dark" : "light"} />
+          <View style={{ height: insets.top, backgroundColor: band }} />
+        </>
+      ) : (
+        <View style={[s.bar, { paddingTop: insets.top + 4 }, snap.recording && s.barRec]}>
+          <StatusBar style="light" />
+          {snap.recording ? (
+            <>
+              <Ionicons name="radio-button-on" size={16} color={C.err} />
+              <Text style={s.timer}>{clock(elapsed)}</Text>
+              <View style={s.meter}>
+                <View style={[s.meterFill, { width: `${Math.round(snap.level * 100)}%` }]} />
+              </View>
+              <Pressable style={s.iconBtn} onPress={() => void voice.cancelRecording()} accessibilityRole="button" accessibilityLabel="Descartar gravação">
+                <Ionicons name="close" size={24} color={C.text1} />
               </Pressable>
-            )}
-          </>
-        )}
-      </View>
+              <Pressable style={[s.iconBtn, s.stop]} onPress={() => void onMic()} accessibilityRole="button" accessibilityLabel="Parar e transcrever">
+                <Ionicons name="stop" size={22} color={C.text1} />
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Text style={s.brand}>Beth Studio</Text>
+              <View style={{ flex: 1 }} />
+              <Pressable style={s.iconBtn} onPress={() => setPanel(true)} accessibilityRole="button" accessibilityLabel={`Áudios e textos, ${waiting.length} na lista`}>
+                <Ionicons name="list" size={24} color={failedTakes ? C.err : C.text1} />
+                {waiting.length > 0 && (
+                  <View style={[s.badge, failedTakes > 0 && { backgroundColor: C.err }]}>
+                    <Text style={s.badgeText}>{waiting.length}</Text>
+                  </View>
+                )}
+              </Pressable>
+              {!pageMic && (
+                <Pressable style={[s.iconBtn, s.mic]} onPress={() => void onMic()} accessibilityRole="button" accessibilityLabel="Gravar voz">
+                  <Ionicons name="mic" size={22} color={C.text1} />
+                </Pressable>
+              )}
+            </>
+          )}
+        </View>
+      )}
 
       {snap.notice && (
         <Banner kind={snap.notice.error ? "error" : "info"} onClose={voice.dismissNotice}>
@@ -225,8 +276,12 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
           allowsBackForwardNavigationGestures={false}
           pullToRefreshEnabled
           onMessage={onMessage}
-          injectedJavaScriptBeforeContentLoaded={appMicScript()}
-          onLoadStart={() => setPageMic(false)}
+          injectedJavaScriptBeforeContentLoaded={appBootScript()}
+          onLoadStart={() => {
+            setPageMic(false);
+            setPageMenu(null);
+            setSettled(false);
+          }}
           onShouldStartLoadWithRequest={(r) => {
             if (isAllowedNavigation(r.url, host)) return true;
             if (/^https:\/\//i.test(r.url)) void Linking.openURL(r.url).catch(() => undefined);
@@ -237,6 +292,8 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
             if (!url.startsWith("https://") || !isAllowedNavigation(url, host)) return;
             // de novo depois de carregar: no Android o script de antes da página pode chegar tarde
             web.current?.injectJavaScript(recStateScript(recording));
+            web.current?.injectJavaScript(queue);
+            setLoadedAt(Date.now());
             if (passwordRef.current) web.current?.injectJavaScript(loginScript(passwordRef.current));
             else if (sessionRef.current) web.current?.injectJavaScript(resumeScript(sessionRef.current));
           }}
@@ -264,6 +321,7 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
                 reload();
               }}
             />
+            <Button label="Trocar servidor ou senha" kind="secondary" icon="swap-horizontal-outline" onPress={changeServer} />
           </View>
         )}
       </View>

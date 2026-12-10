@@ -5,6 +5,7 @@ import { Studio } from "./Studio";
 import { Mark } from "./Mark";
 import { clearPairFragment, exchangePair, hasPairFragment, parsePairFragment, type PairResult } from "./pair";
 import { formatLastSeen, OFFLINE_RETRY_MS } from "./offline";
+import { announceCaps } from "@/lib/phoneNative";
 
 type Screen = SessionState | "pairing" | "pairfail";
 
@@ -38,6 +39,20 @@ function startPairing(): Promise<PairResult> {
   clearPairFragment(location, history); // o token sai da barra e do histórico já
   pairing = token ? exchangePair(token) : Promise.resolve({ ok: false, error: "Link inválido ou expirado." });
   return pairing;
+}
+
+/** Cor do topo da página (tema atual), para o app pintar a faixa do relógio com ela. */
+export function topColor(): string {
+  try {
+    return getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+  } catch {
+    return "";
+  }
+}
+
+/** Telas sem o menu ⋮: dentro do app novo, a barra do app aparece para dar acesso a ele. */
+function hasMenu(s: Screen): boolean {
+  return s !== "login" && s !== "offline" && s !== "pairfail";
 }
 
 export function PhoneApp() {
@@ -83,6 +98,12 @@ export function PhoneApp() {
     // só na primeira montagem
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Uma tarja só (lib/phoneNative.ts): diz ao app se esta tela tem o ⋮ com o menu dele.
+  const menu = hasMenu(state);
+  useEffect(() => {
+    announceCaps(menu, topColor());
+  }, [menu]);
 
   // Offline: tenta de novo sozinho e atualiza a hora, sem piscar a tela.
   useEffect(() => {

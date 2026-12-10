@@ -46,7 +46,7 @@ app/pair.tsx            link bethstudio://pair aberto de fora (câmera do iPhone
 src/ui/Setup.tsx        QR code do Beth Studio ou domínio + senha; testa antes de guardar
 src/ui/Scanner.tsx      câmera (expo-camera) lendo só QR code
 src/config/pairLink.ts  valida o QR code (bethstudio://pair ou https://<domínio>/#pair=)
-src/ui/Shell.tsx        WebView + barra nativa (gravação, lista, aviso)
+src/ui/Shell.tsx        WebView + barra nativa só quando precisa (gravação, erro, página antiga)
 src/ui/TakesPanel.tsx   lista de áudios/textos: Tentar de novo / Baixar / Descartar
 src/storage/secrets.ts  domínio e senha (ou sessão do QR code) no cofre (expo-secure-store)
 src/config/domain.ts    valida o domínio (só HTTPS)
@@ -120,9 +120,14 @@ uma pequena falha de áudio (centenas de ms) na troca. Se atrapalhar, aumente
 - Só HTTPS: `normalizeDomain` recusa `http://`, IP e esquemas; o WebView só
   navega dentro do domínio (`isAllowedNavigation`); links externos abrem no
   navegador do sistema.
-- O web app **não ganhou ponte** para o nativo: a única mensagem aceita de
-  volta é o `ack` de entrega de texto, com formato fixo (`parseAck`). Não há
-  `window.Beth...` exposto à página.
+- A ponte com a página é só por mensagens de formato fixo: `ack` de entrega
+  de texto (`parseAck`) e os pedidos de `parsePageMessage` (`mic`,
+  `mic-ready`, `caps`, `takes`, `server`). Qualquer outra mensagem é
+  ignorada. A cor que vem em `caps` só é usada se for `#rgb`, `#rrggbb` ou
+  `rgb()` simples (`safeColor`). "Trocar servidor ou senha" pedido pela
+  página sempre passa por uma confirmação nativa. Não há `window.Beth...`
+  exposto à página: o app só põe valores (`__bethAppMic`, `__bethAppMenu`,
+  `__bethAppRec`, `__bethAppQueue`) e dispara eventos.
 - O script de login leva a senha como literal JS escapado (testado com aspas,
   barra invertida, `</script>` e U+2028).
 
@@ -144,7 +149,35 @@ uma pequena falha de áudio (centenas de ms) na troca. Se atrapalhar, aumente
   sem `mic-ready`: o microfone fica na barra de cima. App antigo (sem
   `__bethAppMic`): a página esconde o próprio microfone. Lado web:
   `bethstudio-web/frontend/src/lib/phoneNative.ts`.
-- A barra nativa ocupa ~44 pt no topo.
+- **Uma tarja só** (2026-12-10, app 0.2.7). Antes havia duas tarjas: a
+  barra nativa ("Beth Studio" + lista) e, logo abaixo, o cabeçalho da
+  página. Agora o app injeta também `window.__bethAppMenu = true`
+  (`appBootScript`). A página nova então:
+  - põe no menu ⋮ da lista (e no menu "Texto e tema" da conversa) os itens
+    do app, **Áudios e textos** (com a contagem) e **Trocar servidor ou
+    senha**, que mandam `{beth:"takes"}` e `{beth:"server"}`;
+  - mostra a fila de envio do app num selo no botão do menu (o app manda
+    `window.__bethAppQueue` e o evento `bethapp:queue`, `queueScript`);
+  - avisa `{beth:"caps", menu, bg}`: `menu: true` nas telas com o ⋮,
+    `menu: false` nas telas sem ele (entrar, PC desconectado, QR code
+    recusado); `bg` é a cor do topo da página (tema atual).
+
+  O app decide a barra com `nativeBar`: com `menu: true` ela some e fica só
+  a faixa do relógio/notch (`insets.top`), pintada com `bg`, com a cor do
+  relógio escolhida pelo brilho dela. A barra volta inteira enquanto grava
+  (tempo, nível, descartar, parar), na tela de erro nativa (que também
+  ganhou **Trocar servidor ou senha**), nas telas da página sem ⋮ e com uma
+  página antiga (que não manda `caps`: 2 s depois de carregar). Durante o
+  carregamento a barra não aparece, para não piscar.
+
+  Compatibilidade:
+
+  | Página | App | Resultado |
+  | --- | --- | --- |
+  | nova | novo (0.2.7+) | uma tarja; menu do app no ⋮; barra só gravando/erro/sem ⋮ |
+  | nova | antigo (0.2.6) | sem `__bethAppMenu`: a página não mostra os itens do app; a barra do app fica como antes |
+  | antiga | novo | sem `caps`: a barra do app aparece 2 s depois de carregar, com lista e servidor |
+  | qualquer | navegador comum | nada muda |
 
 ## Fase 2: notificações com o celular bloqueado
 

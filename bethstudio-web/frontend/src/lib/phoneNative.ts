@@ -57,3 +57,80 @@ export function nativeRecording(w?: NativeWindow | null): boolean {
 }
 
 export const NATIVE_REC_EVENT = "bethapp:rec";
+
+// --- Uma tarja só (2026-12-10) ----------------------------------------------------------------
+//
+// O app novo injeta window.__bethAppMenu = true antes da página carregar: "posso tirar a minha
+// barra de cima se você levar o meu menu". A página então:
+//  - põe no seu menu ⋮ os itens do app (Áudios e textos, Trocar servidor ou senha), que mandam
+//    {beth:"takes"} e {beth:"server"} ao app;
+//  - mostra a fila de envio do app (window.__bethAppQueue, evento "bethapp:queue") num selo;
+//  - avisa {beth:"caps", menu, bg}: menu=true quando a tela tem o ⋮ (o app esconde a barra),
+//    menu=false nas telas sem ⋮ (entrar, PC desconectado): o app mostra a barra dele. bg é a cor
+//    do topo da página, para o app pintar a faixa do relógio/notch com ela.
+// App antigo (sem __bethAppMenu): nada disso aparece e a barra dele fica, como antes.
+// Página antiga (não manda "caps"): o app novo mostra a barra dele depois de carregar.
+
+export interface NativeQueue {
+  /** áudios e textos ainda na lista do app */
+  waiting: number;
+  /** quantos deles falharam */
+  failed: number;
+  /** quantos já viraram texto */
+  ready: number;
+}
+
+export interface NativeMenuWindow extends NativeWindow {
+  __bethAppMenu?: unknown;
+  __bethAppQueue?: unknown;
+}
+
+const EMPTY_QUEUE: NativeQueue = { waiting: 0, failed: 0, ready: 0 };
+
+/** O app leva o menu dele para o ⋮ da página (e tira a barra de cima). */
+export function nativeMenu(w?: NativeMenuWindow | null): boolean {
+  const x = win(w) as NativeMenuWindow | null;
+  return !!x?.ReactNativeWebView && typeof x.ReactNativeWebView.postMessage === "function" && x.__bethAppMenu === true;
+}
+
+function count(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+}
+
+/** Fila de envio do app, só com números válidos. */
+export function nativeQueue(w?: NativeMenuWindow | null): NativeQueue {
+  const x = win(w) as NativeMenuWindow | null;
+  const q = x?.__bethAppQueue;
+  if (!nativeMenu(x) || !q || typeof q !== "object") return EMPTY_QUEUE;
+  const o = q as Record<string, unknown>;
+  return { waiting: count(o.waiting), failed: count(o.failed), ready: count(o.ready) };
+}
+
+export const NATIVE_QUEUE_EVENT = "bethapp:queue";
+
+let lastMenu: boolean | null = null;
+
+/**
+ * Diz ao app se esta tela tem o ⋮ com o menu dele (menu=false: o app mostra a barra dele) e a
+ * cor do topo. Sem menu não informado, repete o último (troca de tema).
+ */
+export function announceCaps(menu: boolean | null, bg: string, w?: NativeMenuWindow | null): boolean {
+  if (menu !== null) lastMenu = menu;
+  if (lastMenu === null || !nativeMenu(w)) return false;
+  return post({ beth: "caps", menu: lastMenu, bg }, w);
+}
+
+/** Abre a lista nativa de áudios e textos. */
+export function openNativeTakes(w?: NativeMenuWindow | null): boolean {
+  return nativeMenu(w) && post({ beth: "takes" }, w);
+}
+
+/** Pede ao app para trocar o servidor ou a senha (o app confirma antes). */
+export function openNativeServer(w?: NativeMenuWindow | null): boolean {
+  return nativeMenu(w) && post({ beth: "server" }, w);
+}
+
+/** Só para os testes: esquece o último estado anunciado. */
+export function resetCapsForTest(): void {
+  lastMenu = null;
+}

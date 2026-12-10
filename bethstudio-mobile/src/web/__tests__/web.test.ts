@@ -1,4 +1,19 @@
-import { appMicScript, deliverTextScript, isAllowedNavigation, loginScript, parseAck, parsePageMessage, recStateScript, resumeScript, shouldWake, wakeScript } from "../inject";
+import {
+  appBootScript,
+  deliverTextScript,
+  isAllowedNavigation,
+  isLightColor,
+  loginScript,
+  nativeBar,
+  parseAck,
+  parsePageMessage,
+  queueScript,
+  recStateScript,
+  resumeScript,
+  safeColor,
+  shouldWake,
+  wakeScript,
+} from "../inject";
 
 describe("isAllowedNavigation", () => {
   const host = "beth.exemplo.com";
@@ -191,7 +206,7 @@ describe("wakeScript / shouldWake", () => {
 describe("um microfone só (página e app)", () => {
   it("antes da página carregar, avisa que o microfone do app vai embaixo", () => {
     const w: Record<string, unknown> = {};
-    run(appMicScript(), { window: w });
+    run(appBootScript(), { window: w });
     expect(w.__bethAppMic).toBe(true);
   });
   it("passa o estado da gravação para o botão da página", () => {
@@ -214,5 +229,58 @@ describe("um microfone só (página e app)", () => {
     expect(parsePageMessage(JSON.stringify({ beth: "outra" }))).toBeNull();
     expect(parsePageMessage("lixo")).toBeNull();
     expect(parseAck(JSON.stringify({ beth: "mic" }))).toBeNull();
+  });
+});
+
+describe("uma tarja só (menu do app no ⋮ da página)", () => {
+  class Ev {
+    constructor(public type: string) {}
+  }
+  it("antes da página: diz que leva o microfone e o menu", () => {
+    const w: Record<string, unknown> = {};
+    run(appBootScript(), { window: w });
+    expect(w.__bethAppMenu).toBe(true);
+  });
+  it("passa a fila para o selo da página, só com números", () => {
+    const events: string[] = [];
+    const w: Record<string, unknown> = { dispatchEvent: (e: { type: string }) => events.push(e.type) };
+    run(queueScript({ waiting: 3, failed: 1, ready: 2 }), { window: w, Event: Ev });
+    expect(w.__bethAppQueue).toEqual({ waiting: 3, failed: 1, ready: 2 });
+    expect(w.__bethAppMenu).toBe(true);
+    run(queueScript({ waiting: NaN, failed: -2, ready: 1.9 }), { window: w, Event: Ev });
+    expect(w.__bethAppQueue).toEqual({ waiting: 0, failed: 0, ready: 1 });
+    expect(events).toEqual(["bethapp:queue", "bethapp:queue"]);
+  });
+  it("entende caps, takes e server; recusa caps sem menu booleano e cor estranha", () => {
+    expect(parsePageMessage(JSON.stringify({ beth: "caps", menu: true, bg: "#14203a" }))).toEqual({ kind: "caps", menu: true, bg: "#14203a" });
+    expect(parsePageMessage(JSON.stringify({ beth: "caps", menu: false, bg: "url(javascript:x)" }))).toEqual({ kind: "caps", menu: false, bg: null });
+    expect(parsePageMessage(JSON.stringify({ beth: "caps", menu: "true" }))).toBeNull();
+    expect(parsePageMessage(JSON.stringify({ beth: "takes" }))).toEqual({ kind: "takes" });
+    expect(parsePageMessage(JSON.stringify({ beth: "server" }))).toEqual({ kind: "server" });
+  });
+  it("cor da faixa do relógio", () => {
+    expect(safeColor(" #EEF2F9 ")).toBe("#EEF2F9");
+    expect(safeColor("rgb(20, 32, 58)")).toBe("rgb(20, 32, 58)");
+    expect(safeColor("red")).toBeNull();
+    expect(safeColor(12)).toBeNull();
+    expect(isLightColor("#eef2f9")).toBe(true);
+    expect(isLightColor("#14203a")).toBe(false);
+    expect(isLightColor("#fff")).toBe(true);
+    expect(isLightColor("rgb(27, 29, 33)")).toBe(false);
+  });
+  it("barra: some com a página nova, volta gravando, no erro, sem ⋮ e com página antiga", () => {
+    const base = { menu: null, settled: false, failed: false, recording: false };
+    // carregando: não pisca a barra
+    expect(nativeBar(base)).toBe("none");
+    // página nova com ⋮
+    expect(nativeBar({ ...base, menu: true, settled: true })).toBe("none");
+    // gravando: tempo, parar, descartar
+    expect(nativeBar({ ...base, menu: true, recording: true })).toBe("rec");
+    // tela de entrar / PC desconectado (sem ⋮)
+    expect(nativeBar({ ...base, menu: false })).toBe("full");
+    // não carregou
+    expect(nativeBar({ ...base, menu: true, failed: true })).toBe("full");
+    // página antiga: carregou e não disse nada
+    expect(nativeBar({ ...base, settled: true })).toBe("full");
   });
 });
