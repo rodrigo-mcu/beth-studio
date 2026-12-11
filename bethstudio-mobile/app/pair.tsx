@@ -1,8 +1,12 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { canConnect } from "@/billing/access";
+import { billing } from "@/billing/store";
 import { parsePairLink } from "@/config/pairLink";
+import { deviceLang } from "@/i18n/lang";
+import { Paywall } from "@/ui/Paywall";
 import { Banner, Button } from "@/ui/components";
 import { pairAndSave } from "@/ui/pairing";
 import { C } from "@/ui/theme";
@@ -26,6 +30,11 @@ export default function Pair() {
   const link = parsePairLink(`bethstudio://pair?domain=${encodeURIComponent(one(params.domain))}&token=${encodeURIComponent(one(params.token))}`);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // conectar exige a assinatura (iOS): sem ela, a tela de assinatura vem antes
+  const bill = useSyncExternalStore(billing.subscribe, billing.getSnapshot);
+  useEffect(() => {
+    void billing.start();
+  }, []);
 
   const connect = async () => {
     if (!link.ok) return;
@@ -40,6 +49,10 @@ export default function Pair() {
       setBusy(false);
     }
   };
+
+  if (bill.required && bill.checked && !canConnect(bill.access)) {
+    return <Paywall lang={deviceLang()} onAllowed={() => undefined} onDemo={() => router.push("/demo")} onBack={home} />;
+  }
 
   return (
     <ScrollView style={s.root} contentContainerStyle={[s.body, { paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24 }]}>

@@ -1,7 +1,11 @@
-import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, View } from "react-native";
+import { canConnect } from "@/billing/access";
+import { billing } from "@/billing/store";
+import { deviceLang } from "@/i18n/lang";
 import { clearCredentials, loadHost, loadPassword, loadSession } from "@/storage/secrets";
+import { Paywall } from "@/ui/Paywall";
 import { Setup } from "@/ui/Setup";
 import { Shell } from "@/ui/Shell";
 import { C } from "@/ui/theme";
@@ -9,6 +13,13 @@ import { C } from "@/ui/theme";
 // Uma tela só: na primeira vez pede o domínio e a senha (ou o QR code do Beth
 // Studio) e depois abre o web app do celular dentro do Shell (WebView +
 // microfone nativo).
+//
+// No iOS, conectar ao PC exige a assinatura Beth Studio Pro (ou o teste
+// grátis): sem ela, a tela de assinatura (Paywall) aparece no lugar. A
+// demonstração ("Ver demonstração", app/demo.tsx) é sempre livre.
+
+/** Espera máxima pela loja antes de decidir (sem rede, vale o que estiver guardado). */
+const STORE_WAIT_MS = 6000;
 
 async function loadState(): Promise<State> {
   const [host, password, session] = await Promise.all([loadHost(), loadPassword(), loadSession()]);
@@ -19,6 +30,18 @@ type State = { kind: "loading" } | { kind: "setup" } | { kind: "ready"; host: st
 
 export default function Home() {
   const [state, setState] = useState<State>({ kind: "loading" });
+  const bill = useSyncExternalStore(billing.subscribe, billing.getSnapshot);
+  const [storeWaited, setStoreWaited] = useState(false);
+  const [paywall, setPaywall] = useState(false);
+  const lang = deviceLang();
+  useEffect(() => {
+    void billing.start();
+    const t = setTimeout(() => setStoreWaited(true), STORE_WAIT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const allowed = !bill.required || canConnect(bill.access);
+  const openDemo = useCallback(() => router.push("/demo"), []);
+  const closePaywall = useCallback(() => setPaywall(false), []);
 
   const refresh = useCallback(async () => {
     setState(await loadState());
@@ -41,14 +64,19 @@ export default function Home() {
     }, [refresh]),
   );
 
-  if (state.kind === "loading") {
+  const storeUnknown = bill.required && !bill.checked && !storeWaited;
+  if (state.kind === "loading" || (state.kind === "ready" && storeUnknown)) {
     return (
       <View style={{ flex: 1, backgroundColor: C.bgBody, alignItems: "center", justifyContent: "center" }}>
         <ActivityIndicator color={C.accentText} />
       </View>
     );
   }
-  if (state.kind === "setup") return <Setup onDone={refresh} />;
+  if (state.kind === "setup") {
+    if (paywall && !allowed) return <Paywall lang={lang} onAllowed={closePaywall} onDemo={openDemo} onBack={closePaywall} />;
+    return <Setup onDone={refresh} onDemo={openDemo} allowed={allowed} onNeedSubscription={() => setPaywall(true)} />;
+  }
+  if (!allowed) return <Paywall lang={lang} onAllowed={refresh} onDemo={openDemo} />;
   return (
     <Shell
       host={state.host}

@@ -1,0 +1,123 @@
+import {
+  accessFrom,
+  accessOffline,
+  billingApplies,
+  canConnect,
+  canOpenDemo,
+  decodeAccess,
+  encodeAccess,
+  isFreeTrial,
+  NO_ACCESS,
+  PRO_PRODUCT_ID,
+  restoreOutcome,
+  type Access,
+} from "../access";
+import { freeTrialDays, PAYWALL, trialDays } from "../texts";
+import { langFrom } from "@/i18n/lang";
+
+const NOW = Date.UTC(2026, 11, 11);
+const DAY = 86_400_000;
+const sub = (over: Partial<Parameters<typeof accessFrom>[0][number]> = {}) => ({ productId: PRO_PRODUCT_ID, isActive: true, expirationDateIOS: NOW + 300 * DAY, ...over });
+
+describe("acesso: demonstração", () => {
+  it("a demonstração é sempre livre, com ou sem assinatura", () => {
+    expect(canOpenDemo()).toBe(true);
+    expect(canConnect(NO_ACCESS)).toBe(false);
+  });
+});
+
+describe("acesso: assinatura ativa e teste grátis", () => {
+  it("sem compra nenhuma: none, não conecta", () => {
+    const a = accessFrom([], NOW);
+    expect(a.state).toBe("none");
+    expect(canConnect(a)).toBe(false);
+  });
+
+  it("assinatura anual ativa: conecta até a data de fim", () => {
+    const a = accessFrom([sub({ willAutoRenew: true })], NOW);
+    expect(a).toEqual({ state: "active", expiresAt: NOW + 300 * DAY, willRenew: true });
+    expect(canConnect(a)).toBe(true);
+  });
+
+  it("dentro dos 14 dias grátis: trial, também conecta", () => {
+    for (const mode of ["free-trial", "FREE_TRIAL", "FreeTrial"]) {
+      const a = accessFrom([sub({ expirationDateIOS: NOW + 14 * DAY, offerPaymentMode: mode })], NOW);
+      expect(a.state).toBe("trial");
+      expect(canConnect(a)).toBe(true);
+    }
+    expect(isFreeTrial("pay-as-you-go")).toBe(false);
+  });
+
+  it("outro produto não libera", () => {
+    expect(accessFrom([sub({ productId: "outro.produto" })], NOW).state).toBe("none");
+  });
+
+  it("vale a assinatura que termina por último", () => {
+    const a = accessFrom([sub({ expirationDateIOS: NOW + DAY, offerPaymentMode: "free-trial" }), sub({ expirationDateIOS: NOW + 100 * DAY })], NOW);
+    expect(a.state).toBe("active");
+    expect(a.expiresAt).toBe(NOW + 100 * DAY);
+  });
+});
+
+describe("acesso: vencida", () => {
+  it("data de fim no passado: não conecta; quem já assinou vê 'expired'", () => {
+    const old = sub({ expirationDateIOS: NOW - DAY });
+    expect(accessFrom([old], NOW).state).toBe("none");
+    expect(accessFrom([old], NOW, true).state).toBe("expired");
+    expect(canConnect(accessFrom([old], NOW, true))).toBe(false);
+  });
+
+  it("sem rede: a última leitura vale até o fim do período, não depois", () => {
+    const cached: Access = { state: "active", expiresAt: NOW + DAY, willRenew: true };
+    expect(accessOffline(cached, NOW)).toEqual(cached);
+    expect(accessOffline(cached, NOW + 2 * DAY).state).toBe("unknown");
+    expect(canConnect(accessOffline(cached, NOW + 2 * DAY))).toBe(false);
+    expect(accessOffline({ state: "active", expiresAt: null, willRenew: null }, NOW).state).toBe("unknown");
+    expect(accessOffline(null, NOW).state).toBe("unknown");
+  });
+});
+
+describe("acesso: restaurar compras", () => {
+  it("restaurou, nada achado ou vencida", () => {
+    expect(restoreOutcome(accessFrom([sub()], NOW))).toBe("restored");
+    expect(restoreOutcome(accessFrom([sub({ offerPaymentMode: "free-trial" })], NOW))).toBe("restored");
+    expect(restoreOutcome(accessFrom([], NOW))).toBe("nothing");
+    expect(restoreOutcome(accessFrom([], NOW, true))).toBe("expired");
+  });
+});
+
+describe("acesso: plataforma e armazenamento", () => {
+  it("só o iOS cobra; o Android (APK interno) conecta livre", () => {
+    expect(billingApplies("ios")).toBe(true);
+    expect(billingApplies("android")).toBe(false);
+  });
+
+  it("guarda só estado e datas, e recusa lixo", () => {
+    const a: Access = { state: "trial", expiresAt: NOW, willRenew: false };
+    expect(decodeAccess(encodeAccess(a))).toEqual(a);
+    expect(encodeAccess(a)).not.toMatch(/transaction|receipt|token/i);
+    expect(decodeAccess("{")).toBeNull();
+    expect(decodeAccess(JSON.stringify({ s: "vip" }))).toBeNull();
+    expect(decodeAccess(null)).toBeNull();
+  });
+});
+
+describe("paywall: textos e teste grátis", () => {
+  it("dias do teste pela oferta da loja", () => {
+    expect(trialDays("week", 2)).toBe(14);
+    expect(trialDays("day", 14)).toBe(14);
+    expect(trialDays("year", 1)).toBeNull();
+    expect(freeTrialDays({ subscriptionOffers: [{ paymentMode: "free-trial", period: { unit: "week", value: 2 }, periodCount: 1 }] })).toBe(14);
+    expect(freeTrialDays({ subscriptionOffers: [] , introductoryPricePaymentModeIOS: "free-trial" })).toBeNull();
+  });
+
+  it("preço vem da loja, em pt e en, com renovação e cancelamento", () => {
+    expect(PAYWALL.pt.price("R$ 54,90")).toBe("R$ 54,90 por ano");
+    expect(PAYWALL.en.trial(14, "$9.99")).toBe("14 days free, then $9.99 per year");
+    expect(PAYWALL.pt.renew).toMatch(/renovação automática/);
+    expect(PAYWALL.en.cancel).toMatch(/Subscriptions/);
+    expect(langFrom("pt-BR")).toBe("pt");
+    expect(langFrom("en-US")).toBe("en");
+    expect(langFrom(undefined)).toBe("en");
+  });
+});

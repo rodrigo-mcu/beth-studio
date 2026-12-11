@@ -3,7 +3,7 @@
     "name": "Beth Studio",
     "slug": "bethstudio-mobile",
     "scheme": "bethstudio",
-    "version": "0.2.7",
+    "version": "1.0.0",
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0F1729",
@@ -51,7 +51,8 @@
       ],
       "expo-sharing",
       "expo-font",
-      "expo-asset"
+      "expo-asset",
+      "expo-iap"
     ],
     "experiments": {
       "typedRoutes": false

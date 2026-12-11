@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-12-10.
+Atualizado: 2026-12-11.
 
 ---
 
@@ -922,6 +922,29 @@ ends the shell together with everything it started (patch 0203).
   a real device (see `bethstudio-mobile/docs/PUBLICACAO.md`). Notifications
   with the phone locked need a push sender on the PC and are left for a
   later phase.
+- 🟡 **App do iPhone na App Store: demonstração e assinatura** (app 1.0.0,
+  2026-12-11, Atualizado 2026-12-11). **Ver demonstração** on the first
+  screen opens the real phone page bundled inside the app with a fake,
+  offline server (`bethstudio-web/frontend/src/phone/demo`, built by
+  `pnpm build:phone-demo` into `bethstudio-mobile/src/demo/demoPage.generated.ts`):
+  sample terminals (Claude waiting for you, Codex, WSL, PowerShell), the
+  terminal screen, chat bubbles, the Claude suggestion, typing and sending
+  (sample replies), opening an agent, and voice recording (records for real,
+  shows it would go to the send queue, deletes the audio and puts a sample
+  text in the field). A fixed strip says "Demonstração — conecte ao seu PC
+  para usar de verdade" with **Sair**. Sample content follows the phone
+  language (pt or en). **Beth Studio Pro** (auto-renewable yearly
+  subscription, US$ 9.99 or the App Store equivalent, 14 days free) is needed
+  on iPhone to connect to a PC: tapping **Escanear QR code** or **Entrar**
+  without it, or opening an already connected app after it expired, shows the
+  subscription screen (pt-BR/en: price and trial from the store, auto-renewal
+  and how to cancel, **Assinar**, **Restaurar compras**, **Ver demonstração**,
+  Terms of Use (Apple EULA), Privacy Policy, Manage subscription). Checked on
+  the device with StoreKit 2 through `expo-iap`, no server of ours; only the
+  state and end date are cached, so the app opens offline until the paid
+  period ends. The demo is always free; Android (internal APK) stays free.
+  Privacy and support pages: `site/privacy.html`, `site/support.html`
+  (and `site/pt/`).
 - 🟢 **Configurações → Celular simplificada** (2026-12-10, Atualizado
   2026-12-10). The page opens with **Conectar celular**: when the phone
   access is set up, the QR code is already there (made on opening the page,
