@@ -13,7 +13,7 @@ import {
   type Access,
 } from "../access";
 import { freeTrialDays, PAYWALL, trialDays } from "../texts";
-import { langFrom } from "@/i18n/lang";
+import { firstAppleLanguage, langFrom } from "@/i18n/lang";
 
 const NOW = Date.UTC(2026, 11, 11);
 const DAY = 86_400_000;
@@ -119,5 +119,8 @@ describe("paywall: textos e teste grátis", () => {
     expect(langFrom("pt-BR")).toBe("pt");
     expect(langFrom("en-US")).toBe("en");
     expect(langFrom(undefined)).toBe("en");
+    expect(firstAppleLanguage(["pt-BR", "en-US"])).toBe("pt-BR");
+    expect(firstAppleLanguage(undefined)).toBeNull();
+    expect(firstAppleLanguage([42])).toBeNull();
   });
 });

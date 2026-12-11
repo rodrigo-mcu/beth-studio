@@ -52,7 +52,8 @@
       "expo-sharing",
       "expo-font",
       "expo-asset",
-      "expo-iap"
+      "expo-iap",
+      "./plugins/withSceneLifecycle"
     ],
     "experiments": {
       "typedRoutes": false
