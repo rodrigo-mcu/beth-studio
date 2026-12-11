@@ -196,6 +196,48 @@ Sem isso, o que existe hoje é o que o web app já faz com a página aberta.
 Notificações locais (app vivo) não resolvem o caso do celular bloqueado e por
 isso não foram feitas.
 
+## Demonstração e assinatura (app 1.0.0, 2026-12-11)
+
+**Demonstração.** Escolhida a forma mais fiel com menos risco: a própria
+página do celular (`bethstudio-web/frontend/src/phone`), empacotada no app,
+com um servidor de mentira que roda dentro da página
+(`frontend/src/phone/demo/server.ts`: responde ao `/ws` e ao `/api` com
+terminais, telas, conversa e sugestão de exemplo; `install.ts` troca o
+`WebSocket` e o `fetch`). Telas nativas novas teriam de copiar a página e
+ficariam diferentes dela; trocar a API dentro da página reaproveita tudo e
+não muda nada na página servida pelo PC (o código da demo só entra no
+build `phone-demo.html`). `corepack pnpm build:phone-demo` (em
+`bethstudio-web/frontend`) gera um HTML único, com JS, CSS e a marca
+embutidos, em `src/demo/demoPage.generated.ts` (commitado; o build do iOS
+não precisa do frontend). O app abre esse HTML com `baseUrl`
+`http://localhost/`, o que põe a página no modo "local" (sem Sair, sem aviso
+de PC desligado). `DemoShell` põe a faixa fixa de demonstração com Sair e
+atende o microfone: grava de verdade com `expo-audio`, apaga o arquivo ao
+parar, mostra o selo da fila e coloca um texto de exemplo no campo. Nada
+sai do aparelho. `bethstudio://demo?lang=pt|en&shot=list|terminal|chat|voice`
+abre telas fixas. Para automatizar as capturas da loja no simulador use os
+argumentos de inicialização `-bethDemoShot <tela> -bethDemoLang pt|en`
+(`app/index.tsx`), porque o link pede confirmação do sistema.
+
+**iOS 27: ciclo de vida por cenas.** Compilado com o SDK do iOS 27, o app sem
+`UIApplicationSceneManifest` fecha ao abrir. `plugins/withSceneLifecycle.js`
+(rodado pelo `expo prebuild`) declara a cena com `EXExpoAppSceneDelegate` (do
+Expo 57) e faz o `AppDelegate` gerado expor a fábrica do React Native
+(`ExpoReactNativeFactoryProvider`) em vez de criar a janela. Se o template do
+`AppDelegate` mudar numa versão nova do Expo, o prebuild para com erro: revise o
+plugin (ou remova-o, se o template já trouxer a cena).
+
+**Assinatura.** `src/billing/access.ts` tem a regra (pura, testada):
+demonstração sempre livre; conectar ao PC (QR code, Entrar, link
+`bethstudio://pair` e abrir um app já conectado) exige Beth Studio Pro ativo
+ou no teste grátis; só no iOS. `src/billing/store.ts` fala com a App Store
+pelo `expo-iap` (StoreKit 2): `getAvailablePurchases` com só os itens ativos,
+`verifyPurchase` (verificação local do StoreKit 2; só um "não" explícito
+derruba o acesso), compra por `requestPurchase` e `finishTransaction` no
+ouvinte, `restorePurchases`, `deepLinkToSubscriptions`. Sem servidor da MCU.
+No `AsyncStorage` fica só o estado e a data de fim, para abrir sem rede até
+o fim do período pago. `src/ui/Paywall.tsx` é a tela de assinatura (pt/en).
+
 ## Testes
 
 `npm run verify` = `tsc --noEmit` + `eslint --max-warnings 0` + `jest`. Os

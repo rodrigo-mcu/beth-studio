@@ -3,7 +3,7 @@
 Guia para gerar os builds e distribuir internamente, sem custo para o usuário
 final. Escrito em 2026-10-18.
 
-> **Estado em 2026-12-10: iOS no TestFlight.** O app é gerado e enviado no
+> **Estado em 2026-12-11: versão 1.0.0 com demonstração e assinatura (veja "App Store" abaixo). Antes, em 2026-12-10: iOS no TestFlight.** O app é gerado e enviado no
 > Mac da MCU, sem EAS, com `scripts/ios-testflight.sh --upload` (só
 > `--upload-only <arquivo.ipa>` para reenviar um `.ipa`). O script lê as
 > credenciais de `~/credenciais-apple/apple-api.env`, fora do repositório
@@ -15,6 +15,102 @@ final. Escrito em 2026-10-18.
 > depois de um envio que falhou, então o script só considera enviado com saída
 > 0 **e** a linha "UPLOAD SUCCEEDED"; senão, termina com erro. Os passos de
 > EAS abaixo não são o caminho usado hoje.
+
+## App Store (versão 1.0.0, 2026-12-11)
+
+Decisões do Rodrigo: publicar na App Store; o revisor entra pelo **modo
+demonstração** (sem expor os terminais reais); assinatura anual
+auto-renovável **Beth Studio Pro** de **US$ 9,99** (preço equivalente nas
+outras moedas pela equalização da Apple; Brasil R$ 59,90) com **14 dias
+grátis**; a demonstração é sempre grátis. Versão **1.0.0**: é a primeira
+versão pública na loja, com cobrança; a numeração 0.x era do TestFlight
+interno. O Beth Studio para Windows continua gratuito.
+
+**No app** (detalhes em [`ARQUITETURA.md`](ARQUITETURA.md#demonstração-e-assinatura-app-100-2026-12-11)):
+"Ver demonstração" na primeira tela; conectar ao PC sem assinatura abre a
+tela de assinatura. Produto `br.com.mcu.bethstudio.pro.anual`, pelo
+`expo-iap` 6.7.3 (StoreKit 2; módulo Expo, compatível com o Expo 57 do
+projeto; a dependência OpenIAP vem por Swift Package no `pod install`, então o
+Mac precisa de rede nesse passo). Para refazer a página da demonstração depois
+de mudar a página do celular: `corepack pnpm build:phone-demo` em
+`bethstudio-web/frontend` e commit do `src/demo/demoPage.generated.ts`.
+
+**Teste local da compra:** `storekit/BethStudio.storekit` (produto, preço e
+teste grátis de 14 dias, sem nenhum id real). No Xcode: Product → Scheme →
+Edit Scheme → Run → Options → StoreKit Configuration. No TestFlight a compra
+usa o sandbox da Apple e não cobra.
+
+**Criado na App Store Connect pela API (2026-12-11):**
+
+| Item | Estado |
+| --- | --- |
+| Grupo de assinatura "Beth Studio" (id 22690712), pt-BR e en-US | criado |
+| Assinatura `br.com.mcu.bethstudio.pro.anual` (id 6845881916), ONE_YEAR, nome "Beth Studio Pro" em pt-BR e en-US, nota de revisão | criada; fica em `MISSING_METADATA` até ter a captura de tela de revisão |
+| Preço: US$ 9,99 nos EUA; 174 territórios pela equalização da Apple (BRA R$ 59,90) | 175 de 175 |
+| Disponibilidade da assinatura | 175 territórios, novos territórios ligados |
+| Oferta introdutória FREE_TRIAL, TWO_WEEKS | 175 de 175 territórios |
+| Preço do app (grátis) e disponibilidade do app | criados (não existiam) |
+| Versão iOS "1.0" renomeada para **1.0.0** (id 5a112b3e-59f7-4776-854c-fa25ebfb47c0), copyright "2026 MCU", sem IDFA | feito |
+| Ficha pt-BR (principal) e en-US: nome, subtítulo ("Terminais e agentes no celular" / "Terminals and agents on the go"), descrição, palavras-chave, texto promocional, URLs de suporte, marketing e privacidade | feito |
+| Categorias Developer Tools / Productivity; direitos de conteúdo (sem conteúdo de terceiros); classificação etária tudo "nenhum" | feito |
+| Informações para o revisor (App Review) | **não gravado**: a API exige `contactPhone` |
+| App Privacy ("Data Not Collected") | **não existe na API pública** |
+| Capturas de tela da versão 1.0.0: iPhone 6.9" (1320×2868, `APP_IPHONE_67`) e iPad 13" (2064×2752, `APP_IPAD_PRO_3GEN_129`), pt-BR e en-US, 5 cada (lista, terminal, bolhas, gravação de voz, primeira tela) | 20 enviadas, todas `COMPLETE` |
+| Captura de revisão da assinatura (tela de assinatura) | **não enviada**: tirar no TestFlight com o preço do sandbox |
+
+**Build.** O primeiro build 1.0.0 (29949420) ficou `VALID` e chegou ao grupo
+MCU do TestFlight, mas **fecha ao abrir no iOS 27**: compilado com o SDK do
+iOS 27, um app sem ciclo de vida por cenas (UIScene) é derrubado pelo UIKit
+(visto no simulador iOS 27.2). O plugin `plugins/withSceneLifecycle.js`
+(commit f200d4d) liga a cena com o delegado do próprio Expo 57
+(`EXExpoAppSceneDelegate`); o build seguinte, **1.0.0 (29949475)**, já tem a correção (conferida
+no `Info.plist` do IPA), ficou `VALID` e está no grupo MCU do TestFlight
+(`IN_BETA_TESTING`). Use esse build na versão 1.0.0, não o 29949420.
+
+**Capturas.** Geradas no simulador com o app em modo demonstração:
+`xcrun simctl launch <udid> br.com.mcu.bethstudio -bethDemoShot list|terminal|chat|voice -bethDemoLang pt|en`
+(o link `bethstudio://demo` pede confirmação do sistema e não serve para
+automatizar). No iPad a página do celular ocupa uma coluna estreita: as
+capturas de iPad mostram isso.
+
+URLs no site (workflow Pages): <https://bethstudio.dev/privacy.html>,
+<https://bethstudio.dev/pt/privacidade.html>, <https://bethstudio.dev/support.html>,
+<https://bethstudio.dev/pt/suporte.html>. Termos: EULA padrão da Apple.
+
+**Notas para o revisor** (colar em App Review Information → Notes, com o
+telefone):
+
+> Beth Studio for iPhone is the mobile companion of Beth Studio, a free
+> Windows app (https://bethstudio.dev) that hosts the user's terminals and AI
+> coding agents. The phone connects only to the user's own PC, through a
+> domain the user configures, so we cannot provide a reviewer account without
+> exposing a real computer. On the first screen, tap "Ver demonstração" (See
+> demo): it opens a fully local demo with sample terminals (Claude, Codex,
+> WSL, PowerShell), the terminal view, the chat-bubble view (speech-bubble
+> button at the top of a terminal), a suggestion, sending messages (sample
+> replies) and voice recording (the microphone button; the audio is recorded,
+> shown as queued and deleted, never sent). Tap "Sair" to leave the demo. The
+> Beth Studio Pro annual subscription (US$ 9.99, 14-day free trial) is needed
+> only to connect to a real PC: on the first screen, under "Conectar ao meu
+> PC", tap "Escanear QR code do Beth Studio" or "Entrar" to open the
+> subscription screen, which offers Subscribe, Restore Purchases, Terms of Use
+> and Privacy Policy. The demo is always free. The app is shown in Portuguese
+> or English according to the device language.
+
+**Passos que só o Rodrigo faz antes de mandar para revisão** (lista
+completa e atual no relato de 2026-12-11; ver abaixo):
+
+1. App Store Connect → Business: aceitar o **Paid Applications Agreement** e
+   cadastrar dados bancários e fiscais (sem isso a assinatura não é vendida).
+2. App Review Information: **telefone** de contato (e colar as notas acima;
+   contato Rodrigo Peres Assis, rodrigo@mcu.com.br).
+3. Assinatura: enviar a **captura de revisão** (a tela de assinatura, tirada
+   no TestFlight) para sair de `MISSING_METADATA`.
+4. App Privacy: responder **Data Not Collected** e publicar.
+5. Testar no TestFlight a demonstração e a compra sandbox (conta de teste em
+   Users and Access → Sandbox), inclusive Restaurar compras.
+6. Na versão 1.0.0: escolher o build, conferir as capturas e adicionar a
+   assinatura em "In-App Purchases and Subscriptions"; então enviar.
 
 > **Leia primeiro: o que não foi testado** (texto de 2026-10-18; para o iOS, veja o estado acima). Este código foi escrito e validado
 > numa máquina Windows, sem Mac, sem aparelho e sem emulador. O que rodou de
