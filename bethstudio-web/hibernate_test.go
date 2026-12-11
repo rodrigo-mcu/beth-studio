@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -76,6 +79,79 @@ func TestHibClaudeFlags(t *testing.T) {
 		if got := strings.Join(keep, "|"); !c.bad && got != c.keep {
 			t.Errorf("%q: keep=%q, esperava %q", c.cmd, got, c.keep)
 		}
+	}
+}
+
+// Claude aberto com papel (papeis.go): hiberna e volta com o mesmo arquivo; arquivo
+// fora da pasta de papéis do Studio ou com caractere perigoso não hiberna.
+func TestHibClaudeFlagsPapel(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "papeis")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldDir := hibPapeisDir
+	hibPapeisDir = func() string { return dir }
+	t.Cleanup(func() { hibPapeisDir = oldDir })
+	name := "i-0123456789abcdef.md"
+	file := filepath.Join(dir, name)
+	if err := os.WriteFile(file, []byte("# papel\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sid := "0123abcd-1111-2222-3333-444455556666"
+
+	// o comando como o "Papéis" digita (papelCommandWith)
+	cmd, err := papelCommandWith("claude --dangerously-skip-permissions", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep, why := hibClaudeFlags(cmd)
+	if why != "" {
+		t.Fatalf("%q: não devia recusar: %s", cmd, why)
+	}
+	want := `--append-system-prompt-file "` + file + `"|--dangerously-skip-permissions`
+	if got := strings.Join(keep, "|"); got != want {
+		t.Fatalf("keep=%q, esperava %q", got, want)
+	}
+	got, err := hibResumeCommand("", sid, keep)
+	if err != nil || got != "claude --resume "+sid+` --append-system-prompt-file "`+file+`" --dangerously-skip-permissions` {
+		t.Fatalf("retomada = %q, %v", got, err)
+	}
+	// forma com "=" e sem aspas (ps do Linux)
+	if keep, why := hibClaudeFlags("claude --append-system-prompt-file=" + file); why != "" || len(keep) != 1 {
+		t.Fatalf("forma com =: keep=%v why=%q", keep, why)
+	}
+
+	// WSL: /mnt/<letra>/... da mesma pasta (só no Windows, onde a pasta é C:\...)
+	if runtime.GOOS == "windows" {
+		wsl := wslLinuxCwd(dir) + "/" + name
+		cmd, _ := papelCommandWith("claude", wsl)
+		keep, why := hibClaudeFlags("/usr/bin/node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js " + strings.TrimPrefix(cmd, "claude "))
+		if why != "" || len(keep) != 1 || keep[0] != `--append-system-prompt-file "`+wsl+`"` {
+			t.Fatalf("WSL %q: keep=%v why=%q", wsl, keep, why)
+		}
+	}
+
+	sep := string(filepath.Separator)
+	up := dir + sep + ".." + sep + "papeis" + sep + name
+	bad := []string{
+		`claude --append-system-prompt-file "` + filepath.Join(t.TempDir(), name) + `"`,            // outra pasta
+		`claude --append-system-prompt-file "` + filepath.Join(dir, "i-0123456789ABCDEF.md") + `"`, // nome fora do padrão
+		`claude --append-system-prompt-file "` + filepath.Join(dir, "outro.md") + `"`,              // nome fora do padrão
+		`claude --append-system-prompt-file "` + filepath.Join(dir, "i-ffffffffffffffff.md") + `"`, // não existe
+		`claude --append-system-prompt-file "` + up + `"`,                                          // ".." no caminho
+		`claude --append-system-prompt-file "` + filepath.Join(dir, "$(x)", name) + `"`,            // caractere de shell
+		`claude --append-system-prompt-file`,                                                       // sem valor
+		`claude --append-system-prompt-file ` + name,                                               // sem pasta
+		`claude --append-system-prompt-file "/mnt/c/outra/papeis/` + name + `"`,                    // WSL, outra pasta
+	}
+	for _, c := range bad {
+		if keep, why := hibClaudeFlags(c); why == "" {
+			t.Errorf("%q: devia recusar (keep=%v)", c, keep)
+		}
+	}
+	// o texto inline continua recusado
+	if _, why := hibClaudeFlags(`claude --append-system-prompt oi`); why == "" {
+		t.Error("--append-system-prompt com texto devia recusar")
 	}
 }
 

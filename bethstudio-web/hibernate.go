@@ -20,8 +20,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -346,6 +349,19 @@ func hibClaudeFlags(cmd string) (keep []string, why string) {
 				return nil, "valor que o Studio não repete com segurança em " + name
 			}
 			keep = append(keep, name+" "+val)
+		case name == "--append-system-prompt-file":
+			// o arquivo do "Papéis de agentes" (papeis.go): só o da pasta do Studio
+			if !hasEq {
+				if j+1 >= len(args) {
+					return nil, "opção sem valor: " + name
+				}
+				j++
+				val = args[j]
+			}
+			if !hibPapelFileOK(val) {
+				return nil, "arquivo de instruções fora da pasta de papéis do Studio em " + name
+			}
+			keep = append(keep, name+` "`+val+`"`)
 		case hibFlagDrop[name] && !hasEq:
 		case hibFlagDropValue[name]:
 			if !hasEq {
@@ -360,6 +376,49 @@ func hibClaudeFlags(cmd string) (keep []string, why string) {
 		}
 	}
 	return keep, ""
+}
+
+var (
+	// hibPapeisDir: a pasta onde papelArquivo grava (os testes trocam).
+	hibPapeisDir = func() string { return filepath.Join(ponteDataDir(), "papeis") }
+	// hibPapelExists: o arquivo ainda está lá (sem ele o claude retomado falha).
+	hibPapelExists = func(p string) bool { _, err := os.Stat(p); return err == nil }
+	hibPapelName   = regexp.MustCompile(`^i-[0-9a-f]{16}\.md$`)
+)
+
+// hibPapelFileOK: o valor de --append-system-prompt-file é um arquivo do Studio
+// (<dados>/papeis/i-<hash>.md, no caminho do Windows ou no /mnt/<letra>/... do WSL),
+// sem caractere que o shell interprete, e ainda existe. Outro arquivo: não repete.
+func hibPapelFileOK(val string) bool {
+	if val == "" || strings.ContainsAny(val, "\"$`%!'\r\n\t") {
+		return false
+	}
+	norm := strings.ReplaceAll(val, `\`, "/")
+	i := strings.LastIndex(norm, "/")
+	if i < 0 {
+		return false
+	}
+	dir, base := norm[:i], norm[i+1:]
+	if !hibPapelName.MatchString(base) {
+		return false
+	}
+	pd := hibPapeisDir()
+	if pd == "" {
+		return false
+	}
+	same := func(a, b string) bool {
+		if runtime.GOOS == "windows" {
+			return strings.EqualFold(a, b)
+		}
+		return a == b
+	}
+	switch {
+	case same(dir, strings.ReplaceAll(pd, `\`, "/")):
+	case runtime.GOOS == "windows" && strings.HasPrefix(dir, "/mnt/") && strings.EqualFold(dir, wslLinuxCwd(pd)):
+	default:
+		return false
+	}
+	return hibPapelExists(filepath.Join(pd, base))
 }
 
 // hibResumeCommand: o modelo de "Retomar sessões" com o id e as opções originais que

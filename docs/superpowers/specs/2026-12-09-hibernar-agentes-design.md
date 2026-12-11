@@ -85,6 +85,11 @@ N minutos (padrão 30, de 5 a 1440):
    `--strict-mcp-config`...). `--resume`/`-r`/`--continue`/`-c`/`--session-id`/
    `--fork-session` e o texto inicial são trocados pelo `--resume` da sessão.
    Opção desconhecida ou valor com espaço/aspas = não hiberna.
+   Exceção (2026-12-10): `--append-system-prompt-file <arquivo>` do "Papéis de
+   agentes" volta entre aspas quando o arquivo é `<dados>/papeis/i-<16 hex>.md`
+   (caminho do Windows ou `/mnt/<letra>/...` do WSL), sem aspas, `$`, crase,
+   `%`, `!` nem apóstrofo, e o arquivo existe; qualquer outro arquivo = não hiberna. O
+   Codex não hiberna, então o `-c developer_instructions=...` dele não entra.
 10. Limites: no máximo 2 hibernações por minuto e uma de cada vez.
 
 ## Como encerra
