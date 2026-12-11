@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Platform, Settings, View } from "react-native";
 import { canConnect } from "@/billing/access";
 import { billing } from "@/billing/store";
 import { deviceLang } from "@/i18n/lang";
@@ -42,6 +42,18 @@ export default function Home() {
   const allowed = !bill.required || canConnect(bill.access);
   const openDemo = useCallback(() => router.push("/demo"), []);
   const closePaywall = useCallback(() => setPaywall(false), []);
+
+  // Capturas da loja no simulador: `xcrun simctl launch <udid> br.com.mcu.bethstudio
+  // -bethDemoShot chat -bethDemoLang en` abre a demonstração na tela pedida
+  // (argumentos de inicialização viram NSUserDefaults; o link bethstudio://demo
+  // pede confirmação do sistema e não serve para automatizar).
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const shot = Settings.get("bethDemoShot");
+    if (typeof shot !== "string" || !shot) return;
+    const l = Settings.get("bethDemoLang");
+    router.push(`/demo?shot=${encodeURIComponent(shot)}&lang=${encodeURIComponent(typeof l === "string" ? l : "")}`);
+  }, []);
 
   const refresh = useCallback(async () => {
     setState(await loadState());
