@@ -644,3 +644,178 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
   e a caixa de avisos. Sem a cópia (falha de rede) a página não grava, e o
   servidor não troca uma cópia boa por uma vazia. O Studio remoto e o celular
   não usam a rota.
+
+## 2026-12-09 e 2026-12-10 — Avisos de agente e hibernação (opcionais)
+
+- Tudo desligado por padrão; detalhes em `FEATURES.md`. Avisos de agente
+  (Configurações > Aparência geral > Avisos de agente): agente parado por
+  limite de uso (`cf7e2d3`), caixa de não lidos na barra de abas (`5fc8a67`,
+  rota `POST /api/chat/last`) e continuar sozinho quando o limite renova
+  (`7964735`, texto padrão "continue", margem padrão 2 min).
+- Hibernar agentes parados (`eaf368b`, desenho em
+  `docs/superpowers/specs/2026-12-09-hibernar-agentes-design.md`): um Claude
+  Code parado há N minutos (padrão 30), sem ninguém olhando, sai com `/exit` e
+  volta com `claude --resume` quando o terminal aparece ou chega mensagem.
+- Ligada no PC do Rodrigo, nada hibernava, e o `events.log` não dizia por quê.
+  Em sequência: a linha `HIBERNA resumo` e "Por que não hibernaram"
+  (`69f64c1`); o resumo mostrou 28 terminais sem tela confirmada, porque a
+  janela só observa 16 terminais e o critério rodava sobre o texto ainda com
+  cores (`eacaee4`: o Studio passa a ler a tela dos outros e tira os escapes);
+  depois, 24 a 26 de 37 terminais com "tela mostra ocupado", por três falsos
+  positivos do Claude Code atual: nome da sessão na borda da caixa, sugestão
+  esmaecida no campo vazio e o rodapé `← N agents` (`758804b`).
+- O que aprendemos: com uma regra que só age quando tudo confere, o primeiro
+  entregável é o motivo de não agir. Sem o resumo, as três causas não
+  apareceriam.
+- "Todos os terminais" ganhou os selos "Na tela" e "Em aba" (`7adeea8`,
+  `6e3a8f5`, `e9b8172`).
+
+## 2026-12-10 — Celular: app conectado por QR code e página simplificada
+
+- Antes, o app iOS/Android pedia domínio e senha digitados. `f1d3e18`:
+  Configurações → Celular ganha o QR `bethstudio://pair?domain=&token=`, com o
+  mesmo token de uso único e 5 minutos do link de pareamento que já existia
+  (nunca a senha). `/api/phone/devices/pairing` aceita `{"app":true}`; a rota
+  pública `/api/phone/resume` troca, dentro do WebView, a sessão guardada pelo
+  app pelo cookie HttpOnly (só confere sessão que já vale; erro conta nas
+  travas do login). O aparelho aparece como "iPhone — app Beth Studio".
+- `60338a5` (app 0.2.6): a primeira tela do app tem "Escanear QR code do Beth
+  Studio" (expo-camera, permissão pedida só ao tocar). `parsePairLink` aceita
+  o QR do app e o link do navegador `https://<domínio>/#pair=` e recusa
+  qualquer outro QR com explicação. O cofre guarda o domínio e a sessão do
+  aparelho no lugar da senha; sem senha, um 401 pede um novo QR.
+- Pedido do Rodrigo: "tem que simplificar a vida para os humanos".
+  `a15d954`: a página Celular começa pelo quadro "Conectar celular", com o QR
+  já aberto (gerado uma vez por abertura; ao vencer, espera "Gerar outro", sem
+  laço), a linha de status curta e "Aparelhos conectados" logo abaixo.
+  Cloudflare, servidor próprio, instalador do VPS, autenticador, atalhos e
+  Studio remoto ficam em "Configuração do acesso", recolhido. Um QR só,
+  `https://<domínio>/#pair=<token>`: o scanner do app lê desde a 0.2.6 e a
+  câmera do iPhone abre no Safari. O QR `bethstudio://pair` ficou em "Mais
+  opções". No mesmo espírito, `d920487` levou "Atualizar a lista" do cabeçalho
+  do celular para o ⋮ (a lista já se atualiza sozinha).
+- O que aprendemos: o mesmo link serve ao app e ao navegador, então um QR
+  basta, e o que é configuração do acesso pode ficar recolhido.
+
+## 2026-12-10 — App iOS no TestFlight
+
+- O app (`bethstudio-mobile`) passou a ser gerado no Mac da MCU com
+  `bethstudio-mobile/scripts/ios-testflight.sh --upload` e enviado ao
+  TestFlight, grupo interno MCU. Builds do dia, em ordem: 29948227 → 29948405
+  → 29948949 → 29948999 (o número padrão do script é a hora em minutos Unix);
+  a versão chegou a 0.2.7. Chaves e certificado ficam fora do repositório,
+  pela regra de assinatura do `AGENTS.md`.
+- O que mudou entre os builds, tudo vindo do uso no aparelho:
+  - QR code na primeira tela (`60338a5`, 0.2.6).
+  - Uma tarja só (`9e675e9`, 0.2.7): havia a barra nativa e, logo abaixo, o
+    cabeçalho da página. Com a página nova a barra nativa some; o menu do app
+    ("Áudios e textos", "Trocar servidor ou senha") vai para o ⋮ da página.
+    A barra volta enquanto grava, na tela de erro, nas telas sem ⋮ e com
+    página antiga. `9860022`: no Android o script do app pode chegar depois
+    do React montar, e o ⋮ reconfere o app a cada fila recebida.
+  - Um microfone só (`48de658`): o app tinha o seu na barra de cima e a
+    página o dela, junto ao campo. Agora o botão de baixo grava pelo app.
+  - Texto do chat em balões até 250% (`48de658`): o A−/A+ não mexia nos
+    balões (fonte fixa de 15,5 px); agora vai de 80% a 250%.
+- `ios-testflight.sh` agora falha se o upload falhar: o `altool` pode sair com
+  0 depois de um envio que falhou (só imprime o erro). O envio só conta com
+  saída 0 **e** a linha "UPLOAD SUCCEEDED".
+- O que aprendemos: no aparelho apareceram coisas que os testes não mostravam
+  (duas tarjas, dois microfones, texto pequeno demais). Página e app evoluem
+  separados, então cada mudança precisa funcionar com a outra parte antiga
+  (tabela de compatibilidade em `bethstudio-mobile/docs/ARQUITETURA.md`).
+
+## 2026-12-10 — Pré-visualização de imagem voltou a falhar
+
+- Defeito: o painel de pré-visualização mostrava "Não foi possível mostrar a
+  imagem" para um arquivo que existia (ex. um `.png` em `Downloads`).
+- Causa: desde `e57d946e` (Studio no Mac, 2026-11-25) o `/` é servido como
+  asset antes de olhar o token, e o cookie do token deixou de ser gravado. O
+  `<img src="/api/local-file?...">` (e o link de baixar e as imagens do
+  Markdown) não manda o header do token e levava 401. O `/ws` escreve o 101 à
+  mão depois do Hijack e jogava fora o `Set-Cookie`.
+- Correção: `e004f07` — o index aberto com `?t=` válido grava de novo o
+  cookie (HttpOnly, SameSite=Strict, por porta) e manda
+  `Referrer-Policy: no-referrer`; sem token ou com token errado, nada de
+  cookie. `d3646f9` — o painel busca a imagem com `conn.getBlob` (header do
+  token) e mostra por `URL.createObjectURL`, sem depender do cookie; o upgrade
+  do WebSocket repassa o `Set-Cookie` (recusado se tiver quebra de linha).
+  Teste: `TestIndexTokenSetsCookieForImages`.
+- O que aprendemos: uma mudança na ordem das rotas para outro sistema
+  operacional quebrou, em silêncio, um efeito colateral (o cookie) de que
+  outra tela dependia. O teste novo prende esse efeito.
+
+## 2026-12-10 — Sugestão do Claude no celular
+
+- Pedido do Rodrigo: ver no celular a sugestão de próximo prompt que o Claude
+  Code mostra esmaecida na caixa de entrada (ou o texto já digitado nela no PC)
+  e enviar dali. `44a6812`.
+- `claude_input.go` lê a caixa na tela que a ponte já manda ao celular que olha
+  o terminal, com o mesmo leitor da hibernação: sem o esmaecido sobra texto =
+  rascunho; só com ele aparece texto = sugestão; `Try "…"` não conta. Só
+  terminais com o processo do Claude, só para clientes do celular, e o evento
+  `{"ev":"claude_input"}` só vai quando muda. Nenhuma leitura de tela a mais.
+- No celular: "Sugestão: …" ou "Na caixa do PC: …" acima do campo, com Enviar
+  e Editar. Para enviar um rascunho editado, o Studio apaga antes a caixa do PC
+  (Ctrl+E Ctrl+U, Delete e Backspace por linha, nunca Esc nem Ctrl+C, para não
+  interromper um turno) e espera o PC mostrar vazia. Ligado por padrão; opção
+  no menu Texto e tema.
+- O leitor da caixa escrito para a hibernação (`758804b`) serviu aqui sem
+  mudança: as telas reais viraram fixtures
+  (`testdata/claude_input_screens.json`), com o texto pessoal trocado.
+
+## 2026-12-10 — Trabalho não commitado de 08/12 integrado
+
+- Uma sessão parada em 2026-12-08 15:07 deixou trabalho não commitado na
+  árvore principal. Antes de mexer, foi guardado no branch
+  `backup/arvore-principal-2026-12-08` (commit `08cb27b5`, também no GitHub e
+  no Gitea).
+- Foi integrado em commits separados, cada um com seus testes: nome da sessão
+  na ponte em qualquer agente e rename do Muse (`1974879`), estado do agente
+  pelo gancho (`57f676d`), servidores MCP para todos os agentes (`b40a38d`) e
+  a segunda metade da correção da pré-visualização de imagem (`d3646f9`).
+- O remote `gitea` (git.mcu.com.br) estava parado desde 2026-11-02 (`eb1f8fa`)
+  e voltou a receber o `main` a cada push.
+- O que aprendemos: trabalho que fica só na árvore de trabalho some com a
+  sessão; o backup em branch antes de integrar permite comparar e desfazer.
+  O push passa a ir aos dois remotes.
+
+## 2026-12-10 — Ideias de Conductor, T3 Code, Herdr e Maestri
+
+- Da comparação com Conductor, T3 Code, Herdr e Maestri saiu uma lista de
+  ideias; o Rodrigo aprovou itens dela. Regra de design: tudo opcional e **desligado por
+  padrão**; com a opção desligada nada muda na tela. Cada item tem desenho em
+  `docs/superpowers/specs/2026-12-10-*`.
+- Papéis de agentes e nota de progresso (`bb61395`, inspirado em Maestri e
+  Conductor): biblioteca de papéis (Revisor, Testador, Implementador,
+  Documentador, editáveis) e instruções por repositório, guardadas no PC.
+  Abrir Claude ou Codex pelo Studio grava o texto em
+  `<dados>/papeis/i-<hash>.md` e o comando ganha só o caminho
+  (`--append-system-prompt-file` no Claude, `-c developer_instructions` no
+  Codex). A nota de progresso fica em `.beth/notas.md`, posto no
+  `.git/info/exclude`, com o botão Nota no cabeçalho. Rotas
+  `/api/papeis/*`.
+- Tarefas isoladas (`e40c8c1`, itens 1, 2 e 7, de Conductor, T3 Code e Herdr):
+  `git worktree add` em `<repo>/.beth-worktrees/<slug>` na branch
+  `beth/<slug>`, cópia só de arquivos que o git ignora, script de preparação e
+  terminal com o agente; tarefa a partir de issue do GitHub/Gitea; commit,
+  push (nunca `--force`) e PR com um botão, recusando arquivos com cara de
+  segredo. Repositórios em `tasks.json` (0600), editáveis só no PC. Rotas
+  `/api/tasks/*`.
+- Ponte que abre e comanda agentes e "Pedir revisão" (`1b316f2`, itens 3 e 5,
+  de Herdr, Maestri e Conductor): `ponte_abrir_agente`, `ponte_ler_tela`,
+  `ponte_escrever_agente`, `ponte_esperar_estado` e `ponte_fechar_agente` (e o
+  CLI `ponte abrir|tela|escrever|esperar-estado|fechar`). Limites: só os
+  agentes que o chamador abriu (salvo opção), fechar só os próprios, no máximo
+  4 por chamador, um nível de profundidade, cada ação no `events.log` sem o
+  texto. O terminal é aberto pelo host, então não herda o ambiente do Claude
+  que pediu (o problema de `cli spawn` com `CLAUDE_CODE_CHILD_SESSION`).
+  "Pedir revisão" e "Ajudar a resolver conflitos" no painel Mudanças. Rotas
+  `/api/ponte/cmd` e `/api/ponte/revisao`.
+- Hibernação com papel (`de7b2a6`): a hibernação recusava qualquer opção
+  desconhecida, então um Claude aberto com papel nunca hibernava. Agora aceita
+  `--append-system-prompt-file` quando o arquivo está na pasta `papeis` do
+  Studio, tem o nome `i-<16 hex>.md`, não tem caractere de shell e existe.
+- O que aprendemos: um recurso novo que muda a linha de comando do agente
+  precisa passar pelas outras partes que leem essa linha (hibernação,
+  retomada). Como a hibernação falha fechada, o efeito foi só não hibernar.

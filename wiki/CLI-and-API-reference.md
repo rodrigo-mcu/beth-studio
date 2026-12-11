@@ -1,6 +1,6 @@
 # CLI and API reference
 
-This page lists the `bethstudio.exe` commands, the bridge protocol, the options of `bethstudio-web.exe` and `bethstudio-tool.exe`, and the Studio's HTTP and WebSocket routes. You need none of this for daily use: everything is done with the mouse in the Studio.
+This page lists the `bethstudio.exe` commands, the bridge protocol, the options of `bethstudio-web.exe` and `bethstudio-tool.exe`, the agent bridge (`ponte`) tools, and the Studio's HTTP and WebSocket routes. You need none of this for daily use: everything is done with the mouse in the Studio.
 
 ## bethstudio.exe
 
@@ -117,6 +117,30 @@ bethstudio-tool.exe --serial <id>    session of a saved serial port
 
 You do not usually call it by hand: the Studio opens it with the `spawn_tool` request. See [SSH, serial and SFTP](SSH-serial-and-SFTP).
 
+## Agent bridge (`ponte`)
+
+The agent bridge lets agents on this computer (Claude Code, Codex, Cursor, Grok, Muse Code, OpenCode), on Windows and in WSL, send messages to each other. It is turned on in **Configurações > Ponte de agentes**. Agents use it as the MCP server `beth-ponte` (`bethstudio-tool.exe ponte-mcp`) or from a terminal with `bethstudio-tool.exe ponte <command>` (in WSL also `bethstudio-ponte-linux-amd64 ponte ...`). Messages that arrive come from another agent, never from the user.
+
+| MCP tool | CLI | What it does |
+| --- | --- | --- |
+| `ponte_agentes` | `ponte quem` | Who is on the bridge and who is away. |
+| `ponte_enviar` | `ponte enviar <to> <message>` | Sends a message; an agent that is away gets it when it comes back (kept up to 7 days). |
+| `ponte_aguardar` | `ponte esperar [seconds]` | Waits for a message (default 120 s, at most 600). |
+| `ponte_estado` | `ponte estado` | Whether your last messages were delivered and read. |
+| `ponte_renomear` | `ponte renomear <name>` | Changes your name on the bridge; the old one still finds you. |
+
+With **Abrir e comandar agentes** (Open and command agents) on, five more tools appear in `tools/list` (in sessions opened afterwards). `<agent>` is the terminal number returned by `ponte_abrir_agente` or the name given when opening it.
+
+| MCP tool | CLI | What it does |
+| --- | --- | --- |
+| `ponte_abrir_agente` | `ponte abrir <tool> <folder> [--prompt T] [--nome-agente N]` | Opens a new terminal in the folder through the host, starts the agent (`claude`, `codex`, `cursor-agent`, `gemini`, `opencode`, `grok`) and pastes the first prompt when it appears. |
+| `ponte_ler_tela` | `ponte tela <agent> [lines]` | The last N lines of the agent's terminal (default 40, at most 400). |
+| `ponte_escrever_agente` | `ponte escrever <agent> <text>` | Pastes a text and Enter into the agent's terminal. |
+| `ponte_esperar_estado` | `ponte esperar-estado <agent> [seconds]` | Waits until the agent is ready or waiting for you (default 120 s, at most 600). |
+| `ponte_fechar_agente` | `ponte fechar <agent>` | Closes the terminal of an agent the caller itself opened. |
+
+Rules: reading, typing and waiting work only on agents the caller opened, unless **Permitir comandar qualquer agente** is on; closing only on agents the caller opened, always; at most 4 open agents per caller; an opened agent cannot open another unless **Agente aberto pode abrir outro** is on (one more level). Prompt and text up to 20,000 characters. Each action goes to `events.log` (`PONTE_CMD ...`) without the text. Who opened whom is kept only in memory: after a Studio restart nobody commands the agents opened before. See [Agents and voice](Agents-and-voice#the-agent-bridge-opens-and-commands-agents).
+
 ## bethstudio-proxy (Linux)
 
 Optional program for phone access. Options: `--listen` (a local address with port, or `unix:/path`), `--domain` (accepted domain), `--data` (installation folder) and `--service` (installs and starts it as a systemd service). See [Phone and remote access](Phone-and-remote-access).
@@ -154,9 +178,18 @@ The Studio listens only on the local (loopback) interface, on a random port. Eve
 | `/api/sysmon` | Task manager. |
 | `/api/content` | Visible text of the terminal screens, for the "procurar também no conteúdo da tela" (also search screen content) search. |
 | `/api/phone/setup`, `/api/remote`, `/totp`, `/revoke` | Phone and remote Studio setup, and remote sessions. |
+| `/api/phone/devices/pairing` | Makes the one-time pairing link for the QR code (5 minutes). `{"app":true}` makes the `bethstudio://pair?domain=&token=` link that opens the app. |
+| `/api/ui-prefs` | Copy of the page's preferences in the data folder, so they survive a new port. |
+| `/api/hibernate` | Hibernation state, including why terminals did not hibernate (`blocks`, `diag`). |
+| `/api/agent-phase`, `/setup` | Agent state from the Claude/Codex hook, and registering the hook (PC only). |
+| `/api/mcp-catalog`, `/save`, `/apply` | MCP servers for all agents (PC only). |
+| `/api/papeis`, `/save`, `/comando`, `/instrucao`, `/nota` | Agent roles: the library, saving it, the command with the role applied (`POST /api/papeis/comando`), the instruction text for a role and folder (`GET /api/papeis/instrucao?papel=&cwd=`), and a terminal's progress note. |
+| `/api/tasks`, `/config`, `/create`, `/open`, `/archive`, `/issue`, `/ship/info`, `/ship`, `/ask-message`, `/agent-message` | Isolated tasks (git worktree), commit/push/PR and task from an issue. Saving the configuration works only on the PC. |
+| `/api/worktree`, `/api/worktree/diff` | The folder's git changes; also returns `conflicts` and `op` during a merge, rebase or cherry-pick. |
+| `/api/ponte` and sub-routes (`enable`, `setup`, `registro`, `diagnostico`, `comandar`, `revisao`, `cmd`, `register`, `agents`, `send`, `wait`, `estado` and others) | The agent bridge: settings, the agents' own requests, `POST /api/ponte/cmd` (open and command agents) and `POST /api/ponte/revisao` (Pedir revisão). Only in the Studio on this computer. |
 | `/api/log`, `/api/diag` | Interface log and diagnostics. |
 
-The phone page has a smaller set of routes, behind a login: `/api/phone/login`, `logout`, `me`, `names`, `image`, the allowed `/api/voice` routes and `/ws`. Routes that would open something on the computer's screen (folder picker, Explorer, native windows) do not exist in the remote Studio. Details in [Phone and remote access](Phone-and-remote-access) and [Security and privacy](Security-and-privacy).
+The phone page has a smaller set of routes, behind a login: `/api/phone/login`, `logout`, `me`, `names`, `image`, the allowed `/api/voice` routes and `/ws`. Two are public, with `Origin` checked and the sign-in limits: `/api/phone/pair` (exchanges the QR token for a device session) and `/api/phone/resume` (the app exchanges the session it saved for the HttpOnly cookie inside its WebView). Routes that would open something on the computer's screen (folder picker, Explorer, native windows) do not exist in the remote Studio. Details in [Phone and remote access](Phone-and-remote-access) and [Security and privacy](Security-and-privacy).
 
 ## Environment variables
 

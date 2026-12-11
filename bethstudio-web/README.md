@@ -189,6 +189,37 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   "Registrar de novo" copia o arquivo para `.claude.json.antes-ponte-<data>`
   antes. Teste no WSL real, com HOME temporário e `claude` falso:
   `BETHSTUDIO_TEST_WSL_DISTRO=Debian go test -run TestPonteWSLRealFakeClaude .`
+- **Ponte: abrir e comandar agentes** (`ponte_comanda.go`,
+  `ponte_comanda_client.go`, `ponte_comanda_wire.go`). Desligado por padrão
+  (Configurações > Ponte de agentes > Abrir e comandar agentes). Ferramentas
+  `ponte_abrir_agente`, `ponte_ler_tela`, `ponte_escrever_agente`,
+  `ponte_esperar_estado` e `ponte_fechar_agente` (CLI `ponte abrir|tela|
+  escrever|esperar-estado|fechar`), só em `tools/list` com a opção ligada.
+  Caminho: MCP/CLI → `POST /api/ponte/cmd` → Studio → host (o terminal não
+  herda o ambiente de quem pediu). Só os agentes que o chamador abriu (salvo
+  "Permitir comandar qualquer agente"), fechar só os próprios, até 4 por
+  chamador, 1 nível (2 com a opção), `PONTE_CMD` no `events.log` sem texto.
+  "Pedir revisão" e "Ajudar a resolver conflitos" usam `POST
+  /api/ponte/revisao`; `/api/worktree` devolve `conflicts` e `op`. Desenho:
+  `docs/superpowers/specs/2026-12-10-ponte-comanda-agentes-design.md`.
+- **Papéis de agentes e nota de progresso** (`papeis.go`). Desligado por
+  padrão. Biblioteca e instruções por repositório em `papeis.json` na pasta
+  de dados; ao abrir Claude ou Codex, o texto vai para
+  `<dados>/papeis/i-<hash>.md` e o comando ganha
+  `--append-system-prompt-file` (Claude) ou `-c developer_instructions`
+  (Codex). Rotas `/api/papeis`, `/save`, `/comando`, `/instrucao`, `/nota`.
+  Desenho: `docs/superpowers/specs/2026-12-10-papeis-agentes-design.md`.
+- **Tarefas isoladas** (`git_tasks*.go`). Desligado por padrão. `git
+  worktree add` em `<repo>/.beth-worktrees/<slug>`, branch `beth/<slug>`,
+  tarefa a partir de issue, commit/push/PR (`gh` ou API do GitHub/Gitea com
+  o token do `git credential fill`, nunca gravado). Repositórios em
+  `tasks.json` (0600); `/api/tasks/config` só no PC. Desenho:
+  `docs/superpowers/specs/2026-12-10-tarefa-isolada-design.md`.
+- **Sugestão do Claude no celular** (`claude_input.go`). Sobre a tela que já
+  vai ao celular, lê a caixa do Claude com o leitor da hibernação e manda
+  `{"ev":"claude_input"}` só quando muda, só a clientes do celular e só em
+  terminais com o processo do Claude. Fixtures em
+  `testdata/claude_input_screens.json`.
 - **Microfone e IA de voz** ("Voz e IA"): grava, transcreve
   (Whisper-compatível) e opcionalmente corrige o texto com um LLM antes
   de colar no terminal (sem Enter — o usuário revisa e confirma), com

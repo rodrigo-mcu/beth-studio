@@ -24,6 +24,8 @@ In its own HTTPS mode, the browser padlock is the certificate of `bethstudio-pro
 
 ## How to use it
 
+**Configurações → Celular** (Settings → Phone) starts with what you use every day: the **Conectar celular** (Connect phone) box with the QR code, and **Aparelhos conectados** (Connected devices) below it. The setup options in the steps below (Cloudflare, own server, the VPS installer, the authenticator, phone launchers and the remote Studio) are under **Configuração do acesso** (Access setup), collapsed. With nothing set up yet, the top box shows three steps and **Configurar o acesso** (Set up access), which opens that part.
+
 ### Option A: the "Instalar servidor" wizard (clean VPS, no terminal)
 
 For a **new VPS used only for this** (Debian 11/12/13 or Ubuntu 22.04/24.04/26.04, amd64 or arm64). In **Configurações → Celular → Instalar servidor** (Settings → Phone → Install server):
@@ -106,6 +108,8 @@ In **Configurações → Celular → "Celular pela Cloudflare (sem servidor)"** 
 1. On the PC, open **Configurações → Celular** (Settings → Phone). When the phone access is set up, the **Conectar celular** (Connect phone) box at the top already shows the QR code.
 2. In the Beth Studio app tap **Escanear QR code**, or point the iPhone camera at the code (or copy the link and send it to the phone).
 3. The phone opens already signed in. That's it: no domain and no password.
+
+The same QR code works for the app's scanner and for the iPhone camera (which opens it in Safari). Under **Mais opções** (More options) there is also a QR code that opens the app directly (`bethstudio://pair?domain=&token=`).
 
 The link is valid for **5 minutes** and **once only**. Generating another one invalidates the previous one. If the phone shows "Link inválido ou expirado" (Invalid or expired link), generate a new one.
 
@@ -215,8 +219,15 @@ The IP comes from the proxy (which overwrites the `X-BethStudio-Client` header),
 
 **Out of scope.** A native app with notifications, several people on the same proxy, and simultaneous layout editing in both Studios (the last write wins).
 
-## Expo app `bethstudio-mobile` (skeleton)
+## The native app (iOS and Android)
 
-The `bethstudio-mobile/` folder has an Android/iOS app in Expo and TypeScript. **It is a skeleton, not the path that works today.** It has screens for connections (with "Somente leitura" (Read-only) per connection, on by default), terminals, and a terminal with xterm.js, and it runs against a test server. Remote access is not wired into it yet: the phone path that works is the web app described above, with `bethstudio-proxy`. The document `bethstudio-mobile/docs/REMOTE_ACCESS.md` is an old proposal and is not what runs.
+`bethstudio-mobile/` is an Expo app that is a thin shell around the phone web app above: a WebView on the same page, plus native recording, a persistent send queue and secure storage for the connection. Since 2026-12-10 the iOS app is distributed through TestFlight to MCU's internal group (version 0.2.7). It is built and uploaded on MCU's Mac with `bethstudio-mobile/scripts/ios-testflight.sh --upload`; signing material stays on that Mac, never in the repository.
+
+- **Connecting.** The first screen has **Escanear QR code do Beth Studio** (Scan the Beth Studio QR code); the camera permission is asked only when you tap it. The app accepts the QR code from **Conectar celular** and rejects any other QR code with an explanation. It stores the domain and the device session in the phone's secure storage, not the password. Typing the domain and the password still works. If the PC revokes the device, the app asks for a new QR code.
+- **One bar.** With the current phone page the app's own top bar disappears and only the page header remains. The app's items, **Áudios e textos** (Recordings and texts, with the send-queue count) and **Trocar servidor ou senha** (Change server or password), are in the page's ⋮ menu. The app bar comes back while recording, on the error screen, on screens without ⋮, and with an older page.
+- **One microphone.** The microphone button next to the message field records through the app. With an older page, the app keeps its own microphone at the top.
+- Text size in the chat, and Claude's suggestion above the field, work the same as in the browser (see [Agents and voice](Agents-and-voice#talking-to-the-agent-from-the-phone)).
+
+How the page and the app talk to each other, and which combinations of old and new versions work, is in `bethstudio-mobile/docs/ARQUITETURA.md`. The document `bethstudio-mobile/docs/REMOTE_ACCESS.md` is an old proposal and is not what runs.
 
 To see how the rest fits together, see [Architecture](Architecture), [Tray and supervision](Tray-and-supervision) and [Persistent host and restore](Persistent-host-and-restore).

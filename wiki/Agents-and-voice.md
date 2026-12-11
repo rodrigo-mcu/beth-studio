@@ -2,7 +2,7 @@
 
 Beth Studio notices when an AI agent (Claude Code, Codex, Cursor and others) has stopped and is waiting for you, and alerts you in several ways. It also lets you dictate text with the microphone, transcribe it and, if you want, correct it with a language model before pasting it into the terminal.
 
-This page covers the "agent waiting" alert, talking to the agent from the phone, voice dictation, AI providers and the cost log.
+This page covers the "agent waiting" alert, talking to the agent from the phone, voice dictation, AI providers, the cost log, and the optional agent features (roles, isolated tasks, the agent bridge commanding other agents, hibernation).
 
 ## Agent waiting
 
@@ -38,6 +38,10 @@ The alert also clears when you send something to the terminal. On the phone, wai
 ## Talking to the agent from the phone
 
 The phone app (see [Phone and remote access](Phone-and-remote-access)) has a list of terminals and a chat screen per terminal (`AgentList` and `AgentChat` in the code). You read the agent's text in large type, write in the message field and tap **Enviar** (Send), which pastes the text and presses Enter. There are quick keys (1, 2, 3, arrows, Enter and Esc) for agent menus, and **Falar** (Speak) for dictation. This screen does not exist in the PC Studio: there you type into the terminal itself.
+
+**Claude's suggestion on the phone** (on by default). In a Claude Code terminal, what is in Claude's input box on the PC shows above the phone's field: the dimmed next-prompt suggestion as "Sugestão: …" (Suggestion), or text already typed on the PC as "Na caixa do PC: …" (In the PC box). **Enviar** sends it; **Editar** (Edit) brings it into the phone field. Before sending an edited PC draft, the Studio clears the PC box with Ctrl+E Ctrl+U, Delete and Backspace (never Esc or Ctrl+C, so a running turn is not interrupted) and waits until the PC shows it empty. The Studio reads this from the screen it already sends to the phone, so there is no extra screen reading. Turn it off in the phone's **Texto e tema** (Text and theme) menu.
+
+**Text size.** In the bubble chat, **A−/A+** goes from 80% to 250%; on the terminal screen it stays 10 to 20 px.
 
 ## Voice dictation
 
@@ -145,6 +149,42 @@ When an agent (such as Claude Code or Codex) starts `bethstudio-web.exe`, its en
 - any variable starting with `CLAUDE_CODE_` or `CODEX_`.
 
 Only what is not saved in the Windows variables (User or Machine) is removed. Anything you set on purpose stays. The removed names go to the log, never the values.
+
+## Optional agent features (off by default)
+
+These features change nothing until you turn them on. The full descriptions are in `FEATURES.md` and the designs in `docs/superpowers/specs/`.
+
+### Agent roles and progress note
+
+**Configurações > Sessões e processos > Papéis de agentes** (Agent roles). A library of roles (name and instructions) comes with four editable models: **Revisor** (Reviewer), **Testador** (Tester), **Implementador** (Implementer) and **Documentador** (Documenter). You can also write instructions per repository (a folder and a text, kept on this PC, never in the repository).
+
+With it on, opening **Claude Code** or **Codex** through the Studio (**Nova aba** shows **Papel (opcional)**, the phone launchers have a **Papel** field) writes the text to `<data folder>/papeis/i-<hash>.md` and adds only the path to the command: `claude --append-system-prompt-file "<file>"` or `codex -c "developer_instructions=…"`. Other agents are not changed.
+
+**Nota de progresso** (Progress note, a second switch): the agent keeps `.beth/notas.md` in its folder; the Studio adds `.beth/` to `.git/info/exclude`. A **Nota** button in the terminal header shows the file, re-read every 3 seconds.
+
+### Isolated tasks (git worktree)
+
+**Configurações > Sessões e processos > Tarefas isoladas (git worktree)**. Register a repository (Windows or WSL terminal, folder, ignored files to copy such as `.env`, optional preparation and cleanup scripts, agent and base branch). The list is saved in `tasks.json` in the Studio data folder and can only be edited on the PC.
+
+Then **Nova aba > Tarefa isolada…** runs `git worktree add` into `<repo>/.beth-worktrees/<slug>` on a new branch `beth/<slug>`, copies only the listed files that git ignores, runs the preparation script and opens a terminal there with the agent. A GitHub or Gitea issue (link or `#12`) can become the branch name and the agent's first request. For WSL repositories, git and the scripts run inside the distribution.
+
+The task list shows ahead/behind and uncommitted files. **Commit e PR** writes the message (from the diff, or asks the agent), commits with the repository hooks, refuses files that look like secrets, pushes without `--force` and opens a pull request (with `gh`, or the GitHub/Gitea API with the token from `git credential fill`, never saved or logged). **Arquivar** (Archive) shows what would be lost and asks before deleting.
+
+### The agent bridge opens and commands agents
+
+The agent bridge (`beth-ponte`) lets agents on this computer send messages to each other. With **Configurações > Ponte de agentes > Abrir e comandar agentes** (Open and command agents) on, an agent can also:
+
+- open another agent (Claude, Codex, Cursor, Gemini, OpenCode or Grok) in a new terminal, in a folder, with a first prompt and a name on the bridge;
+- read the last lines of its screen, type into it, and wait until it is ready or waiting for you;
+- close it.
+
+The tool names are in [CLI and API reference](CLI-and-API-reference#agent-bridge-ponte). Limits: reading, typing and waiting work only on agents the caller opened, unless **Permitir comandar qualquer agente** (Allow commanding any agent) is on; closing works only on agents the caller opened, always, so your own terminals are never closed by the bridge; at most 4 open agents per caller; an opened agent cannot open another unless **Agente aberto pode abrir outro** (An opened agent can open another) is on. The new terminal is opened by the host, so it does not inherit the calling agent's environment. Each action goes to `events.log` without the text. The sidebar card shows "aberto por <name>" (opened by).
+
+In the folder panel (**Mudanças**, Changes) and in a file diff, **Pedir revisão** (Ask for review) sends the changes to another agent, told only to read, and can have the review sent back through the bridge. When the repository is in a merge, rebase or cherry-pick with conflicts, **Ajudar a resolver conflitos** (Help resolve conflicts) sends the conflicted files to the chosen agent, which must not commit, push or `--continue` without you.
+
+### Hibernating idle agents
+
+**Configurações > Sessões e processos > Hibernar agentes parados** (Hibernate idle agents). A Claude Code that finished its turn, waits for nothing and nobody is looking at exits with `/exit` after N minutes (default 30). The terminal stays, with the strip "Hibernado — volta ao abrir" (Hibernated, comes back when opened). When the terminal is shown again, or a message arrives for it, the Studio types `claude --resume <session>` with the original options and only then accepts typing. It hibernates only when every check passes; "Por que não hibernaram" (Why they did not hibernate) under the switch and a `HIBERNA resumo` line in `events.log` say what blocked. A Claude opened with a role also hibernates. Codex does not hibernate.
 
 ## Details and limits
 

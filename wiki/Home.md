@@ -30,7 +30,7 @@ Common questions are answered in the [FAQ](FAQ).
 
 - [Files, notes and clipboard](Files-notes-and-clipboard): editor, notes, preview, pasting files and images.
 - [SSH, serial and SFTP](SSH-serial-and-SFTP): saved hosts, serial ports and the SFTP window.
-- [Agents and voice](Agents-and-voice): "agent waiting" alerts and voice dictation.
+- [Agents and voice](Agents-and-voice): "agent waiting" alerts, voice dictation, and optional agent roles, isolated tasks, the agent bridge and hibernation.
 - [Database](Database): PostgreSQL, MySQL/MariaDB, SQL Server and SQLite.
 - [System monitor](System-monitor): CPU, memory, GPU, disk and per-terminal usage.
 

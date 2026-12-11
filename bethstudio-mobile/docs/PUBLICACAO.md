@@ -3,7 +3,20 @@
 Guia para gerar os builds e distribuir internamente, sem custo para o usuário
 final. Escrito em 2026-10-18.
 
-> **Leia primeiro: o que não foi testado.** Este código foi escrito e validado
+> **Estado em 2026-12-10: iOS no TestFlight.** O app é gerado e enviado no
+> Mac da MCU, sem EAS, com `scripts/ios-testflight.sh --upload` (só
+> `--upload-only <arquivo.ipa>` para reenviar um `.ipa`). O script lê as
+> credenciais de `~/credenciais-apple/apple-api.env`, fora do repositório
+> (regra "Secrets and signing" do `AGENTS.md`), e usa a assinatura gerenciada
+> do Xcode com a chave da API do App Store Connect. O número do build é, por
+> padrão, a hora em minutos Unix (`BUILD_NUMBER`). Os builds vão ao grupo
+> interno MCU do TestFlight; em 2026-12-10 foram 29948227, 29948405,
+> 29948949 e 29948999, e a versão chegou a 0.2.7. O `altool` pode sair com 0
+> depois de um envio que falhou, então o script só considera enviado com saída
+> 0 **e** a linha "UPLOAD SUCCEEDED"; senão, termina com erro. Os passos de
+> EAS abaixo não são o caminho usado hoje.
+
+> **Leia primeiro: o que não foi testado** (texto de 2026-10-18; para o iOS, veja o estado acima). Este código foi escrito e validado
 > numa máquina Windows, sem Mac, sem aparelho e sem emulador. O que rodou de
 > verdade está em [O que foi validado](#o-que-foi-validado). Nenhum build
 > Android ou iOS foi gerado e nada foi instalado num celular. Os passos de
