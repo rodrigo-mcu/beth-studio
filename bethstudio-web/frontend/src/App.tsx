@@ -570,6 +570,19 @@ export function App() {
       ? paneFolder(p.cwd, { paneKind: p.kind, paneWsl: p.wsl, paneDistro: p.wsl_distro || p.distro, paneCwd: p.cwd }, !/Windows/.test(navigator.userAgent))
       : "";
   };
+  // terminais com agente numa pasta (Enviar ao agente, Pedir revisão)
+  const folderAgents = (folder: string) =>
+    (snap.panes ?? [])
+      .filter((p) => (p.agent_name || p.agent) && p.cwd && folder && folderKey(paneFolder(p.cwd, { paneKind: p.kind, paneWsl: p.wsl, paneDistro: p.wsl_distro || p.distro, paneCwd: p.cwd }, !/Windows/.test(navigator.userAgent))) === folderKey(folder))
+      .map((p) => {
+        const id = paneIdentity({ title: p.title, kind_label: p.kind_label, tool: p.tool, agent: p.agent_name, screen: conn.lastScreenText(p.pane_id) }, paneLabel(p));
+        return {
+          pane: p.pane_id,
+          label: id.name,
+          tool: id.tool || (p.agent_name ?? ""),
+          phase: queuePhase({ agentName: (p.agent_name ?? p.tool ?? "").toLowerCase(), title: p.title, screen: conn.lastScreenText(p.pane_id), waiting: !!snap.agents[p.pane_id], hook: agentHookFor(p.pane_id) }),
+        };
+      });
   // events.log: qual terminal está ativo (só o número)
   useEffect(() => {
     if (focusedPane === null) return;
@@ -2083,13 +2096,7 @@ export function App() {
                     onClose={() => setGitDiff(null)}
                     queueEnabled={mq.enabled}
                     readOnly={readOnly}
-                    agents={(snap.panes ?? [])
-                      .filter((p) => (p.agent_name || p.agent) && p.cwd && gitDiff.folder && folderKey(paneFolder(p.cwd, { paneKind: p.kind, paneWsl: p.wsl, paneDistro: p.wsl_distro || p.distro, paneCwd: p.cwd }, !/Windows/.test(navigator.userAgent))) === folderKey(gitDiff.folder))
-                      .map((p) => ({
-                        pane: p.pane_id,
-                        label: paneIdentity({ title: p.title, kind_label: p.kind_label, tool: p.tool, agent: p.agent_name, screen: conn.lastScreenText(p.pane_id) }, paneLabel(p)).name,
-                        phase: queuePhase({ agentName: (p.agent_name ?? p.tool ?? "").toLowerCase(), title: p.title, screen: conn.lastScreenText(p.pane_id), waiting: !!snap.agents[p.pane_id], hook: agentHookFor(p.pane_id) }),
-                      }))}
+                    agents={folderAgents(gitDiff.folder)}
                   />
                 ) : editorDocked && filePreviewPath ? (
                   <FilePreviewPanel
@@ -2119,6 +2126,8 @@ export function App() {
                         setGitDiff({ path, folder: focusedFolder() });
                       }}
                       onShip={gitTasksOn && !readOnly ? (path) => setShipTarget({ path }) : undefined}
+                      agents={folderAgents(focusedFolder())}
+                      readOnly={readOnly}
                     />
                   </div>
                 )}

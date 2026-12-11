@@ -160,6 +160,8 @@ func main() {
 		go hub.runHibernate(ctx)
 		// Automações agendadas (automations.go): opcional, desligadas por padrão.
 		hub.autos = newHubAutomations(hub)
+		// Ponte que abre e comanda agentes (ponte_comanda.go): opcional, desligada por padrão.
+		ponteCmd = newHubPonteCmd(hub)
 		go hub.runAutomations(ctx)
 		// Bandeja do Studio (tray_windows.go): só sobe se a GUI antiga não estiver cuidando dela.
 		// Sem janela (--no-window --supervise, só nos testes): sem ícone na bandeja.

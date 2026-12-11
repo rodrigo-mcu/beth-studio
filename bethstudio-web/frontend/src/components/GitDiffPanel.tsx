@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 import { FileKindIcon } from "./FileKindIcon";
 import { CommentBar, CommentCard, CommentEditor, type AgentTarget } from "./DiffCommentUI";
+import { ReviewAskBox } from "./ReviewAskBox";
 import { useDiffComments } from "@/lib/diffCommentsStore";
 import { chatEnterDelayMs } from "@/lib/chat";
 import { isLongPaste } from "@/lib/voice";
@@ -217,6 +218,8 @@ export function GitDiffPanel({
           <X size={15} />
         </IconButton>
       </header>
+      {/* Pedir revisão a outro agente (só com Abrir e comandar agentes ligada) */}
+      <ReviewAskBox conn={conn} folder={folder} file={doc.phase === "ok" ? doc.rel : undefined} agents={agents} readOnly={readOnly} />
       {cOn && (
         <>
           <CommentBar

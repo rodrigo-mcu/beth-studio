@@ -3,6 +3,7 @@ import { Copy, Loader2 } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
+import { PONTE_CMD_OFF, ponteCmdPath, type PonteCmdView } from "@/lib/ponteCmd";
 import { SideBadge, stateAfter, type SideState } from "./SideStatus";
 import {
   isPonteDiagView,
@@ -432,6 +433,8 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
             </ul>
           </div>
 
+          <PonteCmdSettings conn={conn} onMessage={onMessage} />
+
           {view.tools && view.tools.length > 0 && (
             <div className="space-y-2">
               <SettingsSectionLabel>Outros agentes (Codex, Grok, Cursor, Muse Code, OpenCode)</SettingsSectionLabel>
@@ -803,6 +806,74 @@ function WSLLinuxCard({ conn, view, distro, onDone }: { conn: Connection; view: 
         </SettingsRow>
       </SettingsGroup>
       {msg && <p className={cn("text-[12px]", msg.ok ? "text-status-ok" : "text-status-err")}>{msg.text}</p>}
+    </div>
+  );
+}
+
+// Abrir e comandar agentes (ponte_comanda.go): três opções, todas desligadas por padrão.
+function PonteCmdSettings({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
+  const [v, setV] = useState<PonteCmdView>(PONTE_CMD_OFF);
+  useEffect(() => {
+    let live = true;
+    conn
+      .api<PonteCmdView>(ponteCmdPath())
+      .then((r) => live && setV(r))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [conn]);
+  const set = async (patch: Partial<Record<"comandar" | "qualquer" | "encadear", boolean>>, msg: string) => {
+    try {
+      setV(await conn.api<PonteCmdView>("/api/ponte/comandar", patch));
+      onMessage(msg);
+    } catch (e) {
+      onMessage((e as Error).message || "Não consegui salvar");
+    }
+  };
+  return (
+    <div>
+      <SettingsSectionLabel>Abrir e comandar agentes</SettingsSectionLabel>
+      <SettingsGroup>
+        <SettingsRow
+          label="Abrir e comandar agentes"
+          hint="Um agente abre outro (Claude, Codex…) num terminal novo, lê a tela dele, escreve nele, espera ele ficar pronto e o fecha. Também liga “Pedir revisão” e “Ajudar a resolver conflitos” no painel Mudanças."
+        >
+          <SettingsSwitch
+            on={v.comandar}
+            onChange={(on) => void set({ comandar: on }, on ? "Abrir e comandar agentes ligado" : "Abrir e comandar agentes desligado")}
+            label="Abrir e comandar agentes"
+          />
+        </SettingsRow>
+        {v.comandar && (
+          <>
+            <SettingsRow
+              label="Permitir comandar qualquer agente"
+              hint="Sem esta opção, um agente só lê, escreve e espera os agentes que ele mesmo abriu. Fechar vale sempre só para esses."
+            >
+              <SettingsSwitch
+                on={v.qualquer}
+                onChange={(on) => void set({ qualquer: on }, on ? "Comandar qualquer agente ligado" : "Comandar qualquer agente desligado")}
+                label="Permitir comandar qualquer agente"
+              />
+            </SettingsRow>
+            <SettingsRow label="Agente aberto pode abrir outro" hint="Sem esta opção, um agente aberto pela ponte não abre outro. Ligada, permite um nível a mais.">
+              <SettingsSwitch
+                on={v.encadear}
+                onChange={(on) => void set({ encadear: on }, on ? "Agente aberto pode abrir outro" : "Agente aberto não abre outro")}
+                label="Agente aberto pode abrir outro"
+              />
+            </SettingsRow>
+          </>
+        )}
+      </SettingsGroup>
+      <SettingsHint>
+        Ferramentas novas na ponte: <code>ponte_abrir_agente</code>, <code>ponte_ler_tela</code>, <code>ponte_escrever_agente</code>,{" "}
+        <code>ponte_esperar_estado</code> e <code>ponte_fechar_agente</code> (no terminal: <code>ponte abrir | tela | escrever | esperar-estado | fechar</code>).
+        Aparecem nas sessões abertas depois de ligar. No máximo 4 agentes abertos por agente; terminais seus nunca são fechados pela ponte. Cada ação vai para o
+        events.log, sem o texto. O cartão do terminal mostra “aberto por …”.
+        {v.agents.length > 0 && ` Abertos agora: ${v.agents.map((a) => `#${a.pane} ${a.name} (por ${a.owner_name})`).join(", ")}.`}
+      </SettingsHint>
     </div>
   );
 }

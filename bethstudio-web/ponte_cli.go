@@ -63,7 +63,7 @@ func ponteCLIDetectTool() string {
 
 // ponteCLIMain: código 0 ok, 1 erro, 2 uso errado, 3 Studio fechado ou ponte desligada.
 func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
-	var nome, ferramenta, lado, arquivo, formato string
+	var nome, ferramenta, lado, arquivo, formato, prompt, nomeAgente string
 	var soSeHouver bool
 	var rest []string
 	for i := 0; i < len(args); i++ {
@@ -86,10 +86,14 @@ func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
 			arquivo = val()
 		case "--formato":
 			formato = val()
+		case "--prompt":
+			prompt = val()
+		case "--nome-agente":
+			nomeAgente = val()
 		case "--so-se-houver":
 			soSeHouver = true
 		case "-h", "--help", "ajuda":
-			fmt.Fprintln(out, ponteCLIHelp)
+			fmt.Fprintln(out, ponteCLIHelp+ponteCLICmdHelp)
 			return 0
 		default:
 			rest = append(rest, a)
@@ -169,6 +173,22 @@ func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
 		return 3
 	}
 	defer c.leave()
+
+	// abrir e comandar agentes (ponte_comanda_client.go)
+	if cmd == "abrir" && prompt == "" && arquivo != "" {
+		b, err := os.ReadFile(arquivo)
+		if arquivo == "-" {
+			b, err = io.ReadAll(io.LimitReader(stdin, ponteMaxTextCLI+1))
+		}
+		if err != nil {
+			fmt.Fprintln(errOut, "ponte: não li o prompt: "+err.Error())
+			return 1
+		}
+		prompt = string(b)
+	}
+	if code, ok := ponteCLICmd(ctx, c, cmd, rest, prompt, nomeAgente, out, errOut); ok {
+		return code
+	}
 
 	switch cmd {
 	case "entrar":

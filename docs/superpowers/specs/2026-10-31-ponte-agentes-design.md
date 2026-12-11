@@ -111,6 +111,14 @@ copiar e colar. Então:
 - Opcional, para push: comando de abrir o Claude com o canal de
   desenvolvimento, explicado como opcional e experimental.
 
+## Abrir e comandar agentes (2026-12-10)
+
+Opcional, desligado: `ponte_abrir_agente`, `ponte_ler_tela`,
+`ponte_escrever_agente`, `ponte_esperar_estado` e `ponte_fechar_agente` (e
+`ponte abrir | tela | escrever | esperar-estado | fechar` no CLI), pela rota
+`POST /api/ponte/cmd`. Regras de segurança, limites e o "Pedir revisão" do
+painel Mudanças: `2026-12-10-ponte-comanda-agentes-design.md`.
+
 ## Fora da fase 1
 
 - Acordar sozinho uma sessão ociosa sem o canal de desenvolvimento.

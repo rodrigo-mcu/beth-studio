@@ -39,6 +39,13 @@ type PonteSettings struct {
 	// WSLLinux: os agentes do WSL usam o servidor MCP Linux pela placa do WSL
 	// (ponte_wsl_listen.go), em vez do .exe do Windows pelo interop.
 	WSLLinux bool `json:"wsl_linux,omitempty"`
+	// Abrir e comandar agentes (ponte_comanda.go), tudo desligado por padrão:
+	// Comandar liga as ferramentas; ComandarQualquer deixa ler, escrever e
+	// esperar em qualquer agente (fechar continua só os abertos pelo chamador);
+	// ComandarEncadear deixa um agente aberto abrir outro (2 níveis).
+	Comandar         bool `json:"comandar,omitempty"`
+	ComandarQualquer bool `json:"comandar_qualquer,omitempty"`
+	ComandarEncadear bool `json:"comandar_encadear,omitempty"`
 }
 
 func (st *settingsStore) ponte() PonteSettings {
@@ -1863,6 +1870,15 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
+	// abrir e comandar agentes: as opções e o "Pedir revisão" da tela (ponte_comanda_wire.go)
+	switch path {
+	case "/comandar":
+		s.servePonteComandar(w, r)
+		return
+	case "/revisao":
+		s.servePonteRevisao(w, r)
+		return
+	}
 	// rotas dos agentes (servidor MCP)
 	if !settings.ponte().Enabled {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "A ponte de agentes está desligada (Configurações > Ponte de agentes)."})
@@ -1870,6 +1886,10 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "use POST", http.StatusMethodNotAllowed)
+		return
+	}
+	if path == "/cmd" {
+		s.servePonteCmd(w, r)
 		return
 	}
 	var req struct {

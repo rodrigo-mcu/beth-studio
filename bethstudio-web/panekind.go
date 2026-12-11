@@ -388,6 +388,10 @@ func enrichList(list []byte, gui map[int][]string, spawned map[int]string) []byt
 		if k.Distro != "" {
 			p["distro"] = k.Distro
 		}
+		// aberto pela ponte (ponte_comanda.go): "aberto por X" no cartão
+		if by := ponteCmd.Label(int(id)); by != "" {
+			p["opened_by"] = by
+		}
 		if k.Shell != "" {
 			p["shell_kind"] = k.Shell
 		}

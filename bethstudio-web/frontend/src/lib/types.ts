@@ -34,6 +34,8 @@ export interface PaneInfo {
   agent?: boolean;
   /** agente que roda no terminal, pelo processo (agent_ident.go): claude | codex | opencode | cursor | grok | gemini | muse */
   agent_name?: string;
+  /** aberto pela ponte que comanda agentes (ponte_comanda.go): quem abriu */
+  opened_by?: string;
   /** shell de administrador (admin_shell_windows.go), pelo processo */
   admin?: boolean;
   /** grok | cursor | claude | codex | opencode | muse, quando o pane é uma dessas ferramentas */

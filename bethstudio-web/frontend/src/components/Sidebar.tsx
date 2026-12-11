@@ -527,6 +527,11 @@ function PaneItem(p: {
               na aba “{p.badge}”
             </div>
           )}
+          {x.opened_by && (
+            <div className={cn("mt-0.5 truncate text-[10px]", p.focused ? "text-white/85" : "text-text-3")} title="Aberto pela ponte de agentes">
+              aberto por {x.opened_by}
+            </div>
+          )}
           <QuotaResumeChip pane={x.pane_id} className="mt-0.5" />
           {phaseLabel && (
             <div

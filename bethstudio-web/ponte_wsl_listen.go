@@ -44,6 +44,8 @@ var ponteWSLPaths = map[string]bool{
 	"/api/ponte/ack": true, "/api/ponte/notify": true, "/api/ponte/bye": true,
 	// ponte v2: o estado das mensagens do agente e o diagnóstico (só leitura)
 	"/api/ponte/estado": true, "/api/ponte/diagnostico": true,
+	// abrir e comandar agentes (o Studio recusa com a opção desligada)
+	"/api/ponte/cmd": true,
 }
 
 type ponteWSLState struct {

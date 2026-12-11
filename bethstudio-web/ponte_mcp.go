@@ -928,6 +928,9 @@ func (c *ponteClient) tool(ctx context.Context, name string, args map[string]any
 	case "ponte_renomear":
 		return c.toolRenomear(ctx, str("nome"))
 	}
+	if ponteIsCmdTool(name) {
+		return c.cmdTool(ctx, name, args)
+	}
 	return ponteResult("ferramenta desconhecida: "+name, true)
 }
 
@@ -1204,7 +1207,8 @@ func ponteMCPMain(args []string, in io.Reader, out io.Writer) int {
 		case "ping":
 			reply(map[string]any{})
 		case "tools/list":
-			reply(map[string]any{"tools": ponteTools})
+			// as de abrir e comandar agentes só com a opção ligada (ponte_comanda_client.go)
+			reply(map[string]any{"tools": c.ponteToolsFor(ctx)})
 		case "tools/call":
 			var p struct {
 				Name      string         `json:"name"`

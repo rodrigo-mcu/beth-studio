@@ -16,6 +16,7 @@ import {
   type WorktreeChange,
 } from "@/lib/worktree";
 import { cn } from "@/lib/utils";
+import { ReviewAskBox, type ReviewAgent } from "./ReviewAskBox";
 
 // Sidebar da direita de UMA guia. A pasta é a do terminal em foco nessa
 // guia; o componente é montado de novo quando a guia muda, então a árvore
@@ -23,7 +24,7 @@ import { cn } from "@/lib/utils";
 
 type Entry = { name: string; is_dir: boolean };
 type Listing = { path: string; parent: string; entries: Entry[] };
-type GitInfo = { path: string; repo: boolean; root: string; branch: string; changes: WorktreeChange[] };
+type GitInfo = { path: string; repo: boolean; root: string; branch: string; changes: WorktreeChange[]; conflicts?: string[]; op?: string };
 
 const STATUS_COLOR: Record<string, string> = {
   alterado: "text-status-warn",
@@ -64,6 +65,8 @@ export function WorktreePanel({
   onOpenFile,
   onOpenDiff,
   onShip,
+  agents = [],
+  readOnly = false,
 }: {
   conn: Connection;
   /** pasta do terminal em foco, caminho que o Go abre; "" = a guia não tem pasta */
@@ -75,6 +78,9 @@ export function WorktreePanel({
   onOpenDiff?: (path: string, status: string) => void;
   /** Commit e PR (só com a opção "Tarefas isoladas" ligada) */
   onShip?: (folder: string) => void;
+  /** agentes abertos nesta pasta (Pedir revisão / Ajudar a resolver conflitos) */
+  agents?: ReviewAgent[];
+  readOnly?: boolean;
 }) {
   const [list, setList] = useState<Listing | null>(null);
   const [open, setOpen] = useState<Record<string, Entry[] | "loading" | "err">>({});
@@ -294,6 +300,9 @@ export function WorktreePanel({
                   </button>
                 )}
               </div>
+              {(trackedChanges.length > 0 || (git.conflicts?.length ?? 0) > 0) && (
+                <ReviewAskBox conn={conn} folder={folder} agents={agents} conflicts={git.conflicts} op={git.op} readOnly={readOnly} />
+              )}
               {trackedChanges.length === 0 ? (
                 <p className="px-3 py-2 text-text-3">Nenhuma mudança nesta pasta.</p>
               ) : gitChanges.length === 0 ? (

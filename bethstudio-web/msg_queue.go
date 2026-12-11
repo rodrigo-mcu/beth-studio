@@ -281,6 +281,19 @@ func (c *mqCoord) Report(list []mqPaneReport) {
 	}
 }
 
+// PhaseOf: a última fase que a janela informou para o terminal (running, ready,
+// waiting, unknown), se o relato tem até maxAge. Usada pela ponte que comanda
+// agentes (ponte_comanda.go).
+func (c *mqCoord) PhaseOf(pane int, maxAge time.Duration) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := c.panes[pane]
+	if st == nil || c.d.now().Sub(st.seen) > maxAge {
+		return "", false
+	}
+	return st.phase, true
+}
+
 func (c *mqCoord) otherPaneUsesSpec(pane int, spec string) bool {
 	for p, st := range c.panes {
 		if p != pane && st.key == spec {

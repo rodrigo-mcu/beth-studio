@@ -65,13 +65,20 @@ func serveWorktree(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	root, branch, changes, repo := worktreeStatus(ctx, clean)
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"path":    clean,
 		"repo":    repo,
 		"root":    root,
 		"branch":  branch,
 		"changes": changes,
-	})
+	}
+	// conflito de merge/rebase (ponte_comanda: "Ajudar a resolver conflitos")
+	if repo {
+		if conf, op := worktreeConflicts(ctx, clean); len(conf) > 0 {
+			resp["conflicts"], resp["op"] = conf, op
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // worktreeStatus: root, branch e mudanças dentro de dir. repo=false quando
@@ -124,6 +131,54 @@ func worktreeStatus(ctx context.Context, dir string) (root, branch string, chang
 		changes = append(changes, worktreeChange{Path: p, Status: worktreeStatusLabel(st)})
 	}
 	return root, branch, changes, true
+}
+
+// worktreeUnmerged: os códigos XY do git status para arquivo em conflito.
+var worktreeUnmerged = map[string]bool{"DD": true, "AU": true, "UD": true, "UA": true, "DU": true, "AA": true, "UU": true}
+
+// worktreeConflictPaths: os arquivos em conflito numa saída de git status --porcelain.
+func worktreeConflictPaths(porcelain string) []string {
+	var out []string
+	for _, line := range strings.Split(porcelain, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if len(line) < 4 || !worktreeUnmerged[line[:2]] {
+			continue
+		}
+		p := strings.Trim(line[3:], `"`)
+		if p != "" {
+			out = append(out, filepath.ToSlash(p))
+		}
+	}
+	return out
+}
+
+// worktreeConflicts: a operação em andamento (merge, rebase, cherry-pick,
+// revert) e os arquivos em conflito (caminho a partir da raiz). Sem operação
+// em andamento não roda o git status (o painel relê a cada 4 s).
+func worktreeConflicts(ctx context.Context, dir string) ([]string, string) {
+	gd, err := worktreeGit(ctx, dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return nil, ""
+	}
+	g := strings.TrimSpace(string(gd))
+	op := ""
+	for _, c := range []struct{ file, op string }{
+		{"rebase-merge", "rebase"}, {"rebase-apply", "rebase"}, {"MERGE_HEAD", "merge"},
+		{"CHERRY_PICK_HEAD", "cherry-pick"}, {"REVERT_HEAD", "revert"},
+	} {
+		if _, err := os.Stat(filepath.Join(g, c.file)); err == nil {
+			op = c.op
+			break
+		}
+	}
+	if op == "" {
+		return nil, ""
+	}
+	porcelain, err := worktreeGit(ctx, dir, "status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return nil, ""
+	}
+	return worktreeConflictPaths(string(porcelain)), op
 }
 
 func worktreeStatusLabel(xy string) string {

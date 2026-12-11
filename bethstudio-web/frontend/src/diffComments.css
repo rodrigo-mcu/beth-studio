@@ -47,3 +47,7 @@
 .bt-dc-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .bt-dc-quote { margin: 0 0 4px; padding: 2px 6px; border-left: 2px solid rgb(var(--bt-border-strong)); color: rgb(var(--bt-text-3)); font-family: ui-monospace, Consolas, monospace; font-size: 11px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .bt-dc-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 5px; }
+
+/* "Pedir revisão a outro agente" (ReviewAskBox): só com Abrir e comandar agentes ligada. */
+.bt-dc-review { border-bottom: 1px solid rgb(var(--bt-border)); }
+.bt-dc-review > .bt-dc-actions { padding: 5px 12px; flex-wrap: wrap; }
