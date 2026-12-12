@@ -112,8 +112,8 @@ describe("paywall: textos e teste grátis", () => {
   });
 
   it("preço vem da loja, em pt e en, com renovação e cancelamento", () => {
-    expect(PAYWALL.pt.price("R$ 19,90")).toBe("R$ 19,90 a cada 6 meses");
-    expect(PAYWALL.en.trial(14, "$3.99")).toBe("14 days free, then $3.99 every 6 months");
+    expect(PAYWALL.pt.price("US$ 19,99")).toBe("US$ 19,99 a cada 6 meses");
+    expect(PAYWALL.en.trial(14, "$19.99")).toBe("14 days free, then $19.99 every 6 months");
     expect(PAYWALL.pt.renew).toMatch(/renovação automática/);
     expect(PAYWALL.en.cancel).toMatch(/Subscriptions/);
     expect(langFrom("pt-BR")).toBe("pt");

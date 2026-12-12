@@ -20,12 +20,13 @@ final. Escrito em 2026-10-18.
 
 Decisões do Rodrigo: publicar na App Store; o revisor entra pelo **modo
 demonstração** (sem expor os terminais reais); assinatura **semestral**
-auto-renovável **Beth Studio Pro** de **R$ 19,90** no Brasil (base) e
-**US$ 3,99** nos EUA, demais países pela equalização da Apple a partir do
-Brasil, com **14 dias grátis**; a demonstração é sempre grátis. A assinatura é
-descrita como acesso completo ao app; nenhum texto promete túnel hospedado
-(ainda não existe). Até 2026-12-11 o plano era anual de US$ 9,99 / R$ 59,90;
-o Rodrigo trocou para semestral em 2026-12-12. Versão **1.0.0**: é a primeira
+auto-renovável **Beth Studio Pro**, com **14 dias grátis**; a demonstração é
+sempre grátis. O preço é definido na App Store Connect (base nos EUA, os
+outros territórios pela equalização da Apple) e a loja mostra o valor local:
+textos do app, da ficha e da documentação dizem só "assinatura semestral",
+sem valor fixo. A assinatura é descrita como acesso completo ao app; nenhum
+texto promete túnel hospedado (ainda não existe). Até 2026-12-11 o plano era
+anual; o Rodrigo trocou para semestral em 2026-12-12. Versão **1.0.0**: é a primeira
 versão pública na loja, com cobrança; a numeração 0.x era do TestFlight
 interno. O Beth Studio para Windows continua gratuito.
 
@@ -50,7 +51,7 @@ usa o sandbox da Apple e não cobra.
 | --- | --- |
 | Grupo de assinatura "Beth Studio" (id 22690712), pt-BR e en-US | criado |
 | Assinatura `br.com.mcu.bethstudio.pro.anual` (id 6845881916), nome de referência "Beth Studio Pro semestral", **SIX_MONTHS** (era ONE_YEAR; em 2026-12-12 a API só aceitou mudar a duração depois de apagar as ofertas introdutórias, que foram recriadas), nome "Beth Studio Pro" em pt-BR e en-US, nota de revisão | fica em `MISSING_METADATA` até ter a captura de tela de revisão |
-| Preço (2026-12-12): BRA R$ 19,90 (base); USA US$ 3,99 (a equalização da Apple daria US$ 2,99, porque o preço brasileiro inclui impostos); os outros 173 territórios pela equalização a partir do ponto de R$ 19,90 (ex. EUR 2,99, GBP 2,99, JPY 500, MXN 69) | 175 de 175 |
+| Preço (2026-12-12): ponto de preço base nos EUA; os outros 174 territórios pela equalização da Apple a partir dele (valores na App Store Connect) | 175 de 175 |
 | Disponibilidade da assinatura | 175 territórios, novos territórios ligados |
 | Oferta introdutória FREE_TRIAL, TWO_WEEKS | 175 de 175 territórios |
 | Preço do app (grátis) e disponibilidade do app | criados (não existiam) |
@@ -94,8 +95,7 @@ telefone):
 > button at the top of a terminal), a suggestion, sending messages (sample
 > replies) and voice recording (the microphone button; the audio is recorded,
 > shown as queued and deleted, never sent). Tap "Sair" to leave the demo. The
-> Beth Studio Pro 6-month subscription (US$ 3.99 / R$ 19,90, 14-day free
-> trial) gives full access to the app and is needed only to connect to a
+> Beth Studio Pro 6-month subscription (14-day free trial) gives full access to the app and is needed only to connect to a
 > real PC: on the first screen, under "Conectar ao meu
 > PC", tap "Escanear QR code do Beth Studio" or "Entrar" to open the
 > subscription screen, which offers Subscribe, Restore Purchases, Terms of Use

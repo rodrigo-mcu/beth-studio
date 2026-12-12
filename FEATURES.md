@@ -934,8 +934,8 @@ ends the shell together with everything it started (patch 0203).
   text in the field). A fixed strip says "Demonstração — conecte ao seu PC
   para usar de verdade" with **Sair**. Sample content follows the phone
   language (pt or en). **Beth Studio Pro** (auto-renewable 6-month
-  subscription, R$ 19,90 in Brazil, US$ 3.99 in the US or the App Store
-  equivalent, 14 days free; full access to the app) is needed
+  subscription, price set in the App Store, 14 days free; full access to the
+  app) is needed
   on iPhone to connect to a PC: tapping **Escanear QR code** or **Entrar**
   without it, or opening an already connected app after it expired, shows the
   subscription screen (pt-BR/en: price and trial from the store, auto-renewal
