@@ -1,4 +1,4 @@
-// Quem pode conectar o app ao PC (assinatura Beth Studio Pro, anual, com 14
+// Quem pode conectar o app ao PC (assinatura Beth Studio Pro, semestral, com 14
 // dias grátis). Só lógica pura: billing/store.ts lê a loja (StoreKit 2, pelo
 // expo-iap) e passa para cá o que achou. Testado em __tests__/access.test.ts.
 //

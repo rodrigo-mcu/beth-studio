@@ -29,7 +29,7 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "9.99",
+          "displayPrice" : "19.90",
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "B1C2D3E4",
@@ -41,19 +41,19 @@
           },
           "localizations" : [
             {
-              "description" : "Conecte o celular ao Beth Studio do seu PC",
+              "description" : "Acesso completo ao Beth Studio no celular",
               "displayName" : "Beth Studio Pro",
               "locale" : "pt_BR"
             },
             {
-              "description" : "Connect your phone to Beth Studio on your PC",
+              "description" : "Full access to Beth Studio on your phone",
               "displayName" : "Beth Studio Pro",
               "locale" : "en_US"
             }
           ],
           "productID" : "br.com.mcu.bethstudio.pro.anual",
-          "recurringSubscriptionPeriod" : "P1Y",
-          "referenceName" : "Beth Studio Pro anual",
+          "recurringSubscriptionPeriod" : "P6M",
+          "referenceName" : "Beth Studio Pro semestral",
           "subscriptionGroupID" : "A1B2C3D4",
           "type" : "RecurringSubscription"
         }

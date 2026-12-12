@@ -923,7 +923,7 @@ ends the shell together with everything it started (patch 0203).
   with the phone locked need a push sender on the PC and are left for a
   later phase.
 - 🟡 **App do iPhone na App Store: demonstração e assinatura** (app 1.0.0,
-  2026-12-11, Atualizado 2026-12-11). **Ver demonstração** on the first
+  2026-12-11, Atualizado 2026-12-12). **Ver demonstração** on the first
   screen opens the real phone page bundled inside the app with a fake,
   offline server (`bethstudio-web/frontend/src/phone/demo`, built by
   `pnpm build:phone-demo` into `bethstudio-mobile/src/demo/demoPage.generated.ts`):
@@ -933,8 +933,9 @@ ends the shell together with everything it started (patch 0203).
   shows it would go to the send queue, deletes the audio and puts a sample
   text in the field). A fixed strip says "Demonstração — conecte ao seu PC
   para usar de verdade" with **Sair**. Sample content follows the phone
-  language (pt or en). **Beth Studio Pro** (auto-renewable yearly
-  subscription, US$ 9.99 or the App Store equivalent, 14 days free) is needed
+  language (pt or en). **Beth Studio Pro** (auto-renewable 6-month
+  subscription, R$ 19,90 in Brazil, US$ 3.99 in the US or the App Store
+  equivalent, 14 days free; full access to the app) is needed
   on iPhone to connect to a PC: tapping **Escanear QR code** or **Entrar**
   without it, or opening an already connected app after it expired, shows the
   subscription screen (pt-BR/en: price and trial from the store, auto-renewal

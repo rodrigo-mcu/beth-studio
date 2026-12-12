@@ -40,9 +40,9 @@ export interface PaywallText {
   title: string;
   subtitle: string;
   bullets: string[];
-  /** "R$ 54,90 por ano" */
+  /** "R$ 19,90 a cada 6 meses" */
   price: (displayPrice: string) => string;
-  /** "14 dias grátis, depois R$ 54,90 por ano" */
+  /** "14 dias grátis, depois R$ 19,90 a cada 6 meses" */
   trial: (days: number, displayPrice: string) => string;
   renew: string;
   cancel: string;
@@ -73,10 +73,10 @@ export const PAYWALL: Record<Lang, PaywallText> = {
       "Ditado por voz com fila: nada se perde se a rede cair",
       "O Beth Studio para Windows continua gratuito",
     ],
-    price: (p) => `${p} por ano`,
-    trial: (d, p) => `${d} dias grátis, depois ${p} por ano`,
+    price: (p) => `${p} a cada 6 meses`,
+    trial: (d, p) => `${d} dias grátis, depois ${p} a cada 6 meses`,
     renew:
-      "Assinatura anual com renovação automática. A cobrança é feita na sua conta Apple ao confirmar (ou no fim do teste grátis) e se repete a cada ano, a menos que seja cancelada até 24 horas antes do fim do período.",
+      "Assinatura semestral com renovação automática. A cobrança é feita na sua conta Apple ao confirmar (ou no fim do teste grátis) e se repete a cada 6 meses, a menos que seja cancelada até 24 horas antes do fim do período.",
     cancel: "Para cancelar: Ajustes do iPhone → seu nome → Assinaturas → Beth Studio.",
     subscribe: "Assinar",
     subscribeTrial: (d) => `Começar ${d} dias grátis`,
@@ -103,10 +103,10 @@ export const PAYWALL: Record<Lang, PaywallText> = {
       "Voice dictation with a queue: nothing is lost if the network drops",
       "Beth Studio for Windows stays free",
     ],
-    price: (p) => `${p} per year`,
-    trial: (d, p) => `${d} days free, then ${p} per year`,
+    price: (p) => `${p} every 6 months`,
+    trial: (d, p) => `${d} days free, then ${p} every 6 months`,
     renew:
-      "Auto-renewable annual subscription. Payment is charged to your Apple Account at confirmation (or when the free trial ends) and renews every year unless cancelled at least 24 hours before the end of the period.",
+      "Auto-renewable 6-month subscription. Payment is charged to your Apple Account at confirmation (or when the free trial ends) and renews every 6 months unless cancelled at least 24 hours before the end of the period.",
     cancel: "To cancel: iPhone Settings → your name → Subscriptions → Beth Studio.",
     subscribe: "Subscribe",
     subscribeTrial: (d) => `Start ${d}-day free trial`,

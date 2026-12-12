@@ -33,7 +33,7 @@ describe("acesso: assinatura ativa e teste grátis", () => {
     expect(canConnect(a)).toBe(false);
   });
 
-  it("assinatura anual ativa: conecta até a data de fim", () => {
+  it("assinatura semestral ativa: conecta até a data de fim", () => {
     const a = accessFrom([sub({ willAutoRenew: true })], NOW);
     expect(a).toEqual({ state: "active", expiresAt: NOW + 300 * DAY, willRenew: true });
     expect(canConnect(a)).toBe(true);
@@ -112,8 +112,8 @@ describe("paywall: textos e teste grátis", () => {
   });
 
   it("preço vem da loja, em pt e en, com renovação e cancelamento", () => {
-    expect(PAYWALL.pt.price("R$ 54,90")).toBe("R$ 54,90 por ano");
-    expect(PAYWALL.en.trial(14, "$9.99")).toBe("14 days free, then $9.99 per year");
+    expect(PAYWALL.pt.price("R$ 19,90")).toBe("R$ 19,90 a cada 6 meses");
+    expect(PAYWALL.en.trial(14, "$3.99")).toBe("14 days free, then $3.99 every 6 months");
     expect(PAYWALL.pt.renew).toMatch(/renovação automática/);
     expect(PAYWALL.en.cancel).toMatch(/Subscriptions/);
     expect(langFrom("pt-BR")).toBe("pt");

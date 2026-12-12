@@ -9,7 +9,7 @@ import type { Lang } from "@/i18n/lang";
 import { Banner, Button } from "./components";
 import { C } from "./theme";
 
-// Tela de assinatura (Beth Studio Pro, anual, com teste grátis). Aparece ao
+// Tela de assinatura (Beth Studio Pro, semestral, com teste grátis). Aparece ao
 // tentar conectar ao PC sem assinatura. Preço e teste grátis vêm da loja; a
 // demonstração continua a um toque, sempre grátis.
 
