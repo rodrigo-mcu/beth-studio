@@ -3,7 +3,7 @@ import ReactDOM from "react-dom/client";
 import "./phone.css";
 import { PhoneApp } from "./PhoneApp";
 import { applyTheme, loadTheme } from "./theme";
-import { announceCaps, announceNativeMic, NATIVE_QUEUE_EVENT, NATIVE_REC_EVENT, setCapsTheme } from "@/lib/phoneNative";
+import { announceCaps, announceNativeMic, announceNativeVoice, NATIVE_QUEUE_EVENT, NATIVE_REC_EVENT, setCapsTheme } from "@/lib/phoneNative";
 
 // Entrada própria do celular (phone.html). Não importa nada da interface do
 // Studio no PC; só as bibliotecas puras de src/lib.
@@ -31,7 +31,12 @@ applyTheme(loadTheme());
 
 // Dentro do app nativo: avisa que o microfone dele está aqui embaixo (lib/phoneNative.ts).
 announceNativeMic();
-window.addEventListener(NATIVE_REC_EVENT, () => announceNativeMic());
+// ...e que mostra o estado da voz do app (transcrevendo, falhou...) e recebe o texto na caixa.
+announceNativeVoice();
+window.addEventListener(NATIVE_REC_EVENT, () => {
+  announceNativeMic();
+  announceNativeVoice();
+});
 // Tema trocado (menu ou sistema no Automático): o app repinta a faixa do relógio com a cor nova.
 // O tema escolhido vai junto, para a lista nativa do app seguir a mesma escolha.
 const recolorTop = () => {

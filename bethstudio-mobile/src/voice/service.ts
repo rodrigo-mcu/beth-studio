@@ -15,6 +15,7 @@ import { PhoneApi } from "./api";
 import { nativeHttp } from "./http";
 import {
   addPart,
+  cancelSend,
   dueTakes,
   expedite,
   finishRecording,
@@ -100,6 +101,8 @@ export class VoiceService {
   private wakeTimer: ReturnType<typeof setTimeout> | null = null;
   private sending = false;
   private ready = false;
+  /** áudios que a pessoa cancelou enquanto o envio andava: o resultado desse envio é ignorado */
+  private canceled = new Set<string>();
 
   subscribe = (fn: Listener) => {
     this.listeners.add(fn);
@@ -236,10 +239,11 @@ export class VoiceService {
     this.notice("Gravação descartada.");
   }
 
-  async stopRecording(): Promise<void> {
+  /** Pára e põe na fila. Devolve o id do áudio (null: nada foi para a fila). */
+  async stopRecording(): Promise<string | null> {
     const rec = this.recorder;
     const take = this.current;
-    if (!rec || !take) return;
+    if (!rec || !take) return null;
     this.stopTimers();
     const done = await rec.stop();
     this.recorder = null;
@@ -257,17 +261,18 @@ export class VoiceService {
       this.set({ takes: this.snap.takes.filter((t) => t.id !== cur.id) });
       await this.persist();
       this.notice("O microfone não entregou áudio. Tente de novo; se repetir, veja se outro app está usando o microfone.", true);
-      return;
+      return null;
     }
     if (isSilent(done.peakDb)) {
       for (const p of parts) this.deleteFile(p.uri);
       this.set({ takes: this.snap.takes.filter((t) => t.id !== cur.id) });
       await this.persist();
       this.notice("O microfone não captou som. Veja se outro app está usando o microfone e tente de novo.", true);
-      return;
+      return null;
     }
     await this.replace(finishRecording({ ...cur, parts }, done.seconds, Date.now()));
     void this.pump();
+    return cur.id;
   }
 
   // ---------------------------------------------------------------- envio
@@ -297,8 +302,14 @@ export class VoiceService {
         const out = await processTake(next, {
           now: Date.now,
           transcribe: (uri, seconds) => api.transcribe(uri, seconds),
-          save: (t) => this.replace(t),
+          // cancelado no meio: não volta a pôr o áudio como "enviando" por cima do cancelamento
+          save: (t) => (this.canceled.has(t.id) ? Promise.resolve() : this.replace(t)),
         });
+        if (this.canceled.delete(out.id)) {
+          // o que já foi transcrito (trechos) fica guardado; o estado continua "cancelado"
+          if (this.snap.takes.some((x) => x.id === out.id)) await this.replace(cancelSend(out));
+          continue;
+        }
         await this.replace(out);
       }
     } finally {
@@ -320,10 +331,20 @@ export class VoiceService {
   retry(id: string) {
     const t = this.snap.takes.find((x) => x.id === id);
     if (!t || t.status !== "failed") return;
+    this.canceled.delete(id);
     void this.replace(manualRetry(t, Date.now())).then(() => this.pump());
   }
 
+  /** Cancelar enquanto transcreve: pára de tentar e o áudio fica guardado (Tentar de novo / Descartar). */
+  cancelSend(id: string) {
+    const t = this.snap.takes.find((x) => x.id === id);
+    if (!t || (t.status !== "pending" && t.status !== "sending")) return;
+    if (t.status === "sending") this.canceled.add(id);
+    void this.replace(cancelSend(t));
+  }
+
   discard(id: string) {
+    this.canceled.delete(id);
     const t = this.snap.takes.find((x) => x.id === id);
     if (!t) return;
     t.parts.forEach((p) => this.deleteFile(p.uri));

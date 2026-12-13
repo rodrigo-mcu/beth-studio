@@ -17,6 +17,8 @@
 // cor bg; menu=false (tela de entrar, PC desconectado), a barra volta. Página
 // antiga, que não manda "caps": a barra aparece depois de carregar (nativeBar).
 
+import type { PageVoiceState } from "@/voice/pageState";
+
 /** Texto como literal JS seguro (sem fechar o script, sem quebrar em U+2028). */
 function js(value: string): string {
   return JSON.stringify(value)
@@ -84,6 +86,31 @@ export function deliverTextScript(id: string, text: string): string {
     }
   } catch (e) {}
   window.ReactNativeWebView.postMessage(JSON.stringify({ beth: "ack", id: ${js(id)}, ok: ok }));
+})();
+true;`;
+}
+
+/**
+ * Página nova (avisou {beth:"voice-ui"}): o texto vai pelo evento "bethapp:text" e a própria página
+ * o põe na caixa, com a correção do PC se estiver ligada ("Corrigindo…"). Quem pega marca
+ * taken=true; o app confirma com o mesmo "ack" do deliverTextScript.
+ */
+export function pageTextScript(id: string, text: string): string {
+  return `(function(){
+  var d = { id: ${js(id)}, text: ${js(text)}, taken: false };
+  try { window.dispatchEvent(new CustomEvent("bethapp:text", { detail: d })); } catch (e) {}
+  window.ReactNativeWebView.postMessage(JSON.stringify({ beth: "ack", id: ${js(id)}, ok: d.taken === true }));
+})();
+true;`;
+}
+
+/** Estado da voz do app para a barra da página (evento "bethapp:voice"); null apaga a barra. */
+export function voiceStateScript(state: PageVoiceState | null): string {
+  return `(function(){
+  try {
+    window.__bethAppVoice = ${state ? `JSON.parse(${js(JSON.stringify(state))})` : "null"};
+    window.dispatchEvent(new Event("bethapp:voice"));
+  } catch (e) {}
 })();
 true;`;
 }
@@ -183,7 +210,13 @@ export type PageMessage =
   | { kind: "takes" }
   | { kind: "server" }
   /** Voltar da página num terminal aberto pela lista nativa */
-  | { kind: "list" };
+  | { kind: "list" }
+  /** a página mostra o estado da voz do app e recebe o texto pelo evento (pageTextScript) */
+  | { kind: "voice-ui" }
+  /** botões da barra de voz da página, para o áudio `id` */
+  | { kind: "voice-cancel" | "voice-retry" | "voice-discard"; id: string };
+
+const TAKE_ID = /^[A-Za-z0-9-]{1,64}$/;
 
 /** Cor que a página manda para a faixa do relógio: só #rgb, #rrggbb ou rgb()/rgba() simples. */
 export function safeColor(v: unknown): string | null {
@@ -216,12 +249,16 @@ export function isLightColor(c: string): boolean {
 /** Pedidos da página: microfone do app, capacidades (menu do app no ⋮) e ações do menu. */
 export function parsePageMessage(raw: string): PageMessage | null {
   try {
-    const v = JSON.parse(raw) as { beth?: unknown; menu?: unknown; bg?: unknown; theme?: unknown };
+    const v = JSON.parse(raw) as { beth?: unknown; menu?: unknown; bg?: unknown; theme?: unknown; id?: unknown };
     if (v.beth === "mic") return { kind: "mic" };
     if (v.beth === "mic-ready") return { kind: "mic-ready" };
     if (v.beth === "takes") return { kind: "takes" };
     if (v.beth === "server") return { kind: "server" };
     if (v.beth === "list") return { kind: "list" };
+    if (v.beth === "voice-ui") return { kind: "voice-ui" };
+    if ((v.beth === "voice-cancel" || v.beth === "voice-retry" || v.beth === "voice-discard") && typeof v.id === "string" && TAKE_ID.test(v.id)) {
+      return { kind: v.beth, id: v.id };
+    }
     if (v.beth === "caps" && typeof v.menu === "boolean") {
       const theme = typeof v.theme === "string" && THEME_ID.test(v.theme) ? v.theme : null;
       return theme ? { kind: "caps", menu: v.menu, bg: safeColor(v.bg), theme } : { kind: "caps", menu: v.menu, bg: safeColor(v.bg) };

@@ -922,6 +922,26 @@ ends the shell together with everything it started (patch 0203).
   a real device (see `bethstudio-mobile/docs/PUBLICACAO.md`). Notifications
   with the phone locked need a push sender on the PC and are left for a
   later phase.
+- 🟢 **Celular: "Transcrevendo…" e "Corrigindo…" depois de parar de gravar** (2026-12-13) —
+  after you stop a recording on the phone, a bar right above the message field
+  shows what is happening, with moving sound waves: **Transcrevendo…**
+  (with "parte 2 de 3" for long recordings), then **Corrigindo…** only when
+  text correction is on in the PC's voice settings, and the text goes into the
+  message field (after what was already typed, with a space), cursor at the
+  end, for you to review and tap **Enviar**. Nothing is sent by itself. While
+  it transcribes there is **Cancelar** (the audio stays saved); while it
+  corrects, **Pular correção**. If it fails: **Não deu para transcrever**, the
+  reason, **Tentar de novo** and **Descartar**, without losing the audio.
+  Without network, in the app: **Sem conexão** — the audio stays in the
+  app's queue and is transcribed by itself when the network comes back, and
+  the text then lands in the field. Works for both microphones: the phone
+  page's own (browser) and the app's (iOS/Android, which before showed
+  nothing between stopping and the text appearing, did not run the text
+  correction, and only told about failures in its list). App text now also
+  counts as dictation (the voice prefix and the "Revise o ditado" card, as with
+  the page's microphone). Follows the theme (light/dark) and the A+ size.
+  Needs the new phone page; the app part needs the new app build (an older
+  app keeps the old behavior with the new page).
 - 🟡 **App do celular: lista de terminais nativa** (2026-12-13) — first step of
   moving the phone app (`bethstudio-mobile`, iOS and Android) from the phone
   page in a WebView to native React Native screens. Once connected, the app

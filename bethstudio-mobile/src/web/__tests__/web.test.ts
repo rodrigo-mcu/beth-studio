@@ -5,6 +5,7 @@ import {
   isLightColor,
   loginScript,
   nativeBar,
+  pageTextScript,
   parseAck,
   parsePageMessage,
   queueScript,
@@ -12,6 +13,7 @@ import {
   resumeScript,
   safeColor,
   shouldWake,
+  voiceStateScript,
   wakeScript,
 } from "../inject";
 
@@ -309,5 +311,56 @@ describe("uma tarja só (menu do app no ⋮ da página)", () => {
     expect(parsePageMessage(JSON.stringify({ beth: "list" }))).toEqual({ kind: "list" });
     expect(parsePageMessage(JSON.stringify({ beth: "caps", menu: true, bg: "#282a36", theme: "dracula" }))).toEqual({ kind: "caps", menu: true, bg: "#282a36", theme: "dracula" });
     expect(parsePageMessage(JSON.stringify({ beth: "caps", menu: true, bg: "#282a36", theme: "<x>" }))).toEqual({ kind: "caps", menu: true, bg: "#282a36" });
+  });
+});
+
+describe("voz do app na página (2026-12-13)", () => {
+  class FakeEvent {
+    constructor(
+      public type: string,
+      public init?: { detail?: unknown },
+    ) {}
+    get detail() {
+      return this.init?.detail;
+    }
+  }
+
+  it("pageTextScript: a página pega o texto e o app recebe ok:true; ninguém pega, ok:false", () => {
+    for (const take of [true, false]) {
+      const posted: string[] = [];
+      const seen: string[] = [];
+      run(pageTextScript("t1", 'oi "mundo" </script>'), {
+        window: {
+          ReactNativeWebView: { postMessage: (m: string) => posted.push(m) },
+          dispatchEvent: (e: FakeEvent) => {
+            const d = e.detail as { text: string; taken: boolean };
+            seen.push(`${e.type}:${d.text}`);
+            if (take) d.taken = true;
+          },
+        },
+        CustomEvent: FakeEvent,
+      });
+      expect(seen).toEqual(['bethapp:text:oi "mundo" </script>']);
+      expect(JSON.parse(posted[0] ?? "{}")).toEqual({ beth: "ack", id: "t1", ok: take });
+    }
+  });
+
+  it("voiceStateScript: põe o estado (ou null) e avisa a página", () => {
+    const w: Record<string, unknown> = { dispatchEvent: (e: FakeEvent) => ((w.last = e.type), true) };
+    run(voiceStateScript({ id: "t1", phase: "failed", error: 'x "y" </script>' }), { window: w, Event: FakeEvent, JSON });
+    expect(w.__bethAppVoice).toEqual({ id: "t1", phase: "failed", error: 'x "y" </script>' });
+    expect(w.last).toBe("bethapp:voice");
+    run(voiceStateScript(null), { window: w, Event: FakeEvent, JSON });
+    expect(w.__bethAppVoice).toBeNull();
+  });
+
+  it("parsePageMessage: voice-ui e os botões só com id válido", () => {
+    expect(parsePageMessage('{"beth":"voice-ui"}')).toEqual({ kind: "voice-ui" });
+    expect(parsePageMessage('{"beth":"voice-cancel","id":"ab-1"}')).toEqual({ kind: "voice-cancel", id: "ab-1" });
+    expect(parsePageMessage('{"beth":"voice-retry","id":"ab-1"}')).toEqual({ kind: "voice-retry", id: "ab-1" });
+    expect(parsePageMessage('{"beth":"voice-discard","id":"ab-1"}')).toEqual({ kind: "voice-discard", id: "ab-1" });
+    expect(parsePageMessage('{"beth":"voice-discard"}')).toBeNull();
+    expect(parsePageMessage('{"beth":"voice-cancel","id":"a b"}')).toBeNull();
+    expect(parsePageMessage('{"beth":"voice-send","id":"ab"}')).toBeNull();
   });
 });

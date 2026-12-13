@@ -185,3 +185,97 @@ export function appStart(hash: string, w?: NativeListWindow | null): AppStart {
 export function backToNativeList(w?: NativeListWindow | null): boolean {
   return nativeList(w) && post({ beth: "list" }, w);
 }
+
+// --- Voz do app na página (2026-12-13) ----------------------------------------------------------
+//
+// Antes, depois de parar a gravação do app nada aparecia na página até o texto cair no campo (e,
+// se falhasse, só ia para a lista do app). Agora:
+//  - a página avisa {beth:"voice-ui"}: sabe mostrar o estado da voz do app e receber o texto;
+//  - o app põe window.__bethAppVoice ({id, phase, ...} ou null) e dispara "bethapp:voice" a cada
+//    mudança do áudio que acabou de ser gravado: transcrevendo, esperando a rede, falhou, cancelado;
+//  - o texto pronto chega pelo evento "bethapp:text" (detail {id, text, taken}): quem o pega marca
+//    taken=true e o põe na caixa (com a correção, se ligada no PC). O app confirma pelo taken.
+//  - os botões da página mandam {beth:"voice-cancel"|"voice-retry"|"voice-discard", id}.
+// App antigo: nada disso existe e a página fica como antes.
+
+export type NativeVoicePhase = "transcribing" | "waiting" | "offline" | "failed" | "canceled";
+
+export interface NativeVoice {
+  id: string;
+  phase: NativeVoicePhase;
+  /** trecho sendo transcrito (gravação longa, em trechos) */
+  part?: number;
+  parts?: number;
+  /** quando o app tenta de novo (ms desde 1970, relógio do próprio aparelho) */
+  retryAt?: number;
+  /** tentativa que falhou por último */
+  attempt?: number;
+  error?: string;
+}
+
+export interface NativeVoiceWindow extends NativeWindow {
+  __bethAppVoice?: unknown;
+}
+
+const VOICE_PHASES: readonly NativeVoicePhase[] = ["transcribing", "waiting", "offline", "failed", "canceled"];
+const TAKE_ID = /^[A-Za-z0-9-]{1,64}$/;
+
+function num(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
+}
+
+/** Estado da voz do app, só com campos válidos (null = nada a mostrar). */
+export function nativeVoice(w?: NativeVoiceWindow | null): NativeVoice | null {
+  const x = win(w) as NativeVoiceWindow | null;
+  const v = x?.__bethAppVoice;
+  if (!x?.ReactNativeWebView || !v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.id !== "string" || !TAKE_ID.test(o.id) || !VOICE_PHASES.includes(o.phase as NativeVoicePhase)) return null;
+  const out: NativeVoice = { id: o.id, phase: o.phase as NativeVoicePhase };
+  const part = num(o.part);
+  const parts = num(o.parts);
+  if (part && parts && parts > 1 && part <= parts) {
+    out.part = Math.floor(part);
+    out.parts = Math.floor(parts);
+  }
+  const retryAt = num(o.retryAt);
+  if (retryAt) out.retryAt = retryAt;
+  const attempt = num(o.attempt);
+  if (attempt) out.attempt = Math.floor(attempt);
+  if (typeof o.error === "string" && o.error.trim()) out.error = o.error.trim().slice(0, 300);
+  return out;
+}
+
+export const NATIVE_VOICE_EVENT = "bethapp:voice";
+export const NATIVE_TEXT_EVENT = "bethapp:text";
+
+/** Avisa o app que esta página mostra o estado da voz dele e recebe o texto pelo evento. */
+export function announceNativeVoice(w?: NativeWindow | null): void {
+  if (micMode(w) === "native") post({ beth: "voice-ui" }, w);
+}
+
+/** Botões do estado da voz do app: cancelar a transcrição, tentar de novo, descartar o áudio. */
+export function nativeVoiceAction(action: "cancel" | "retry" | "discard", id: string, w?: NativeWindow | null): boolean {
+  if (micMode(w) !== "native" || !TAKE_ID.test(id)) return false;
+  return post({ beth: `voice-${action}`, id }, w);
+}
+
+export interface NativeText {
+  id: string;
+  text: string;
+  taken?: boolean;
+}
+
+/**
+ * Pega o texto que o app mandou (evento "bethapp:text"). Devolve o texto só para o primeiro que
+ * pedir, e marca taken=true para o app saber que entrou na caixa. Lixo ou já pego: null.
+ */
+export function takeNativeText(detail: unknown): string | null {
+  if (!detail || typeof detail !== "object") return null;
+  const d = detail as NativeText;
+  if (d.taken || typeof d.text !== "string" || typeof d.id !== "string") return null;
+  const text = d.text.trim();
+  if (!text) return null;
+  d.taken = true;
+  return text;
+}

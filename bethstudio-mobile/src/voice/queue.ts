@@ -87,6 +87,14 @@ export function sendFailed(t: Take, error: unknown, now: number): Take {
   return { ...t, status: "pending", attempts, nextAttemptAt: now + retryDelayMs(attempts - 1), lastError: message };
 }
 
+/** Texto de quando a pessoa cancela a transcrição (a página mostra "Transcrição cancelada"). */
+export const CANCELED_ERROR = "Transcrição cancelada.";
+
+/** Botão Cancelar enquanto transcreve: pára de tentar, o áudio fica guardado (Tentar de novo / Descartar). */
+export function cancelSend(t: Take): Take {
+  return { ...t, status: "failed", lastError: CANCELED_ERROR };
+}
+
 /** Botão Tentar de novo. */
 export function manualRetry(t: Take, now: number): Take {
   return { ...t, status: "pending", attempts: 0, nextAttemptAt: now, lastError: null };

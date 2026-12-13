@@ -8,6 +8,7 @@ import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { originOf } from "@/config/domain";
 import { loadPassword, loadSession } from "@/storage/secrets";
 import { clock } from "@/voice/describe";
+import { pageVoiceState } from "@/voice/pageState";
 import { retryDelayMs } from "@/voice/retry";
 import type { Take } from "@/voice/queue";
 import { voice } from "@/voice/service";
@@ -18,12 +19,14 @@ import {
   isLightColor,
   loginScript,
   nativeBar,
+  pageTextScript,
   parseAck,
   parsePageMessage,
   queueScript,
   recStateScript,
   resumeScript,
   shouldWake,
+  voiceStateScript,
   wakeScript,
   type Presence,
 } from "@/web/inject";
@@ -84,6 +87,15 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
   const [attempt, setAttempt] = useState(0);
   // a página mostra o microfone do app embaixo: a barra de cima não mostra outro
   const [pageMic, setPageMic] = useState(false);
+  // a página nova mostra o estado da voz (Transcrevendo…, falhou...) e recebe o texto ela mesma
+  const [pageVoice, setPageVoice] = useState(false);
+  const pageVoiceRef = useRef(false);
+  useEffect(() => {
+    pageVoiceRef.current = pageVoice;
+  }, [pageVoice]);
+  // o áudio que acabou de ser gravado nesta tela: é dele que a página mostra o estado
+  const [watch, setWatch] = useState<string | null>(null);
+  const [online, setOnline] = useState(true);
   // o que a página disse do menu (null: ainda nada), cor do topo dela, e se já deu tempo de dizer
   const [pageMenu, setPageMenu] = useState<boolean | null>(null);
   const [pageBg, setPageBg] = useState<string | null>(null);
@@ -141,6 +153,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
       const prev = presence.current;
       const next = { ...prev, ...patch };
       presence.current = next;
+      setOnline(next.online);
       if (!shouldWake(prev, next)) return;
       voice.wake();
       if (failedRef.current) {
@@ -154,6 +167,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
     const net = addNetworkStateListener((e) => apply({ online: e.isConnected !== false && e.isInternetReachable !== false }));
     void getNetworkStateAsync().then((e) => {
       presence.current = { ...presence.current, online: e.isConnected !== false };
+      setOnline(e.isConnected !== false);
     });
     return () => {
       sub.remove();
@@ -174,7 +188,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
   // --- texto pronto -> campo de mensagem do web app
   const offered = useRef(new Set<string>());
   const place = useCallback((t: Take) => {
-    if (t.text) web.current?.injectJavaScript(deliverTextScript(t.id, t.text));
+    if (t.text) web.current?.injectJavaScript(pageVoiceRef.current ? pageTextScript(t.id, t.text) : deliverTextScript(t.id, t.text));
   }, []);
   useEffect(() => {
     for (const t of snap.takes) {
@@ -199,6 +213,16 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
     if (msg?.kind === "takes") return setPanel(true);
     if (msg?.kind === "server") return changeServer();
     if (msg?.kind === "list") return onList?.();
+    if (msg?.kind === "voice-ui") return setPageVoice(true);
+    if (msg?.kind === "voice-cancel") return voice.cancelSend(msg.id);
+    if (msg?.kind === "voice-retry") {
+      setWatch(msg.id);
+      return voice.retry(msg.id);
+    }
+    if (msg?.kind === "voice-discard") {
+      voice.discard(msg.id);
+      return voice.notice("Áudio descartado.");
+    }
     if (msg?.kind === "caps") {
       setPageMenu(msg.menu);
       if (msg.bg) setPageBg(msg.bg);
@@ -215,7 +239,11 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
   };
 
   const onMic = async () => {
-    if (snap.recording) return voice.stopRecording();
+    if (snap.recording) {
+      const id = await voice.stopRecording();
+      if (id) setWatch(id);
+      return;
+    }
     if (!(await voice.ensurePrivacy(askPrivacy))) return;
     await voice.startRecording();
   };
@@ -232,6 +260,14 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
   const elapsed = snap.recording ? now - snap.recording.startedAt : 0;
   const bar = nativeBar({ menu: pageMenu, settled, failed, recording });
   const band = pageBg ?? C.bgPanel;
+
+  // estado do áudio recém-gravado para a barra de voz da página (some quando o texto entra ou o áudio é descartado)
+  const watched = watch ? snap.takes.find((t) => t.id === watch) : undefined;
+  const voiceState = pageVoice ? pageVoiceState(watched, online) : null;
+  const voiceJs = voiceStateScript(voiceState);
+  useEffect(() => {
+    web.current?.injectJavaScript(voiceJs);
+  }, [voiceJs]);
 
   // fila do app para o selo do ⋮ da página
   const queue = queueScript({ waiting: waiting.length, failed: failedTakes, ready });
@@ -311,6 +347,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
           onLoadStart={() => {
             pageTheme.current = null;
             setPageMic(false);
+            setPageVoice(false);
             setPageMenu(null);
             setSettled(false);
           }}
@@ -325,6 +362,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
             // de novo depois de carregar: no Android o script de antes da página pode chegar tarde
             web.current?.injectJavaScript(recStateScript(recording));
             web.current?.injectJavaScript(queue);
+            web.current?.injectJavaScript(voiceJs);
             setLoadedAt(Date.now());
             if (passwordRef.current) web.current?.injectJavaScript(loginScript(passwordRef.current));
             else if (sessionRef.current) web.current?.injectJavaScript(resumeScript(sessionRef.current));

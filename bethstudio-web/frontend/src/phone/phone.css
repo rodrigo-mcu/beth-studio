@@ -1095,6 +1095,110 @@ button:disabled {
   }
 }
 
+/* Voz depois de parar (Composer.tsx, voiceStatus.ts): transcrevendo, corrigindo, sem rede, falhou */
+.p-vstat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 12px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.p-vstat--wait {
+  background: var(--wait-soft);
+}
+
+.p-vstat--err {
+  background: var(--rec-soft);
+}
+
+.p-vstat__icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--brand);
+}
+
+.p-vstat--wait .p-vstat__icon {
+  color: var(--wait);
+}
+
+.p-vstat--err .p-vstat__icon {
+  color: var(--rec);
+}
+
+.p-vstat__txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.p-vstat__txt strong {
+  font-weight: 600;
+}
+
+.p-vstat__detail {
+  font-size: 0.87em;
+  color: var(--muted);
+}
+
+.p-vstat__acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* ondas de áudio andando: "estou trabalhando no que você falou" */
+.p-vstat__wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+}
+
+.p-vstat__wave span {
+  width: 3px;
+  height: 6px;
+  border-radius: 2px;
+  background: currentColor;
+  animation: p-vwave 1s ease-in-out infinite;
+}
+
+.p-vstat__wave span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.p-vstat__wave span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.p-vstat__wave span:nth-child(4) {
+  animation-delay: 0.45s;
+}
+
+@keyframes p-vwave {
+  0%,
+  100% {
+    height: 6px;
+  }
+  50% {
+    height: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p-vstat__wave span {
+    animation: none;
+    height: 12px;
+  }
+}
+
 .p-card {
   margin: 10px 12px 0;
   padding: 12px 14px;

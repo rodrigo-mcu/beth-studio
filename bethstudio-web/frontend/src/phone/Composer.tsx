@@ -1,10 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
-import { Check, ClipboardPaste, ImagePlus, Loader2, Mic, Send, Square, X } from "lucide-react";
+import { AlertCircle, Check, ClipboardPaste, CloudOff, ImagePlus, Loader2, Mic, Send, Square, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { composeMessage, isLongPaste } from "@/lib/voice";
 import { phonePaste } from "@/lib/phoneScreen";
 import { clearPcInputKeys, pcInputLabel, pcInputOffer, pcInputPreview, type PcInput } from "@/lib/pcInput";
-import { micMode, nativeRecording, NATIVE_REC_EVENT, toggleNativeMic, type MicMode } from "@/lib/phoneNative";
+import {
+  micMode,
+  nativeRecording,
+  nativeVoice,
+  nativeVoiceAction,
+  NATIVE_REC_EVENT,
+  NATIVE_TEXT_EVENT,
+  NATIVE_VOICE_EVENT,
+  takeNativeText,
+  toggleNativeMic,
+  type MicMode,
+} from "@/lib/phoneNative";
 import { correctStreaming, correctTimeoutMs, transcribe, VoiceError } from "@/lib/voicePipeline";
 import { appendDictation, clock } from "./audio";
 import { PhoneRecorder } from "./recorder";
@@ -13,6 +24,7 @@ import { pastedImages } from "./imageFit";
 import { runWithRetry } from "./retry";
 import { clearTake, loadTake, saveTake } from "./takeStore";
 import { AGENT_NAMES, QUICK_KEYS, modelCommands, type AgentKind } from "./text";
+import { ACTION_LABEL, nativeVoiceStatus, webVoiceStatus, type VoiceAction, type VoiceStatus } from "./voiceStatus";
 
 /** O que o PC deixa o celular saber da voz (phone_gate.go, phoneVoiceView). */
 interface PhoneVoice {
@@ -142,6 +154,34 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     window.addEventListener(NATIVE_REC_EVENT, sync);
     return () => window.removeEventListener(NATIVE_REC_EVENT, sync);
   }, []);
+  // Voz do app (lib/phoneNative.ts): o estado do áudio que acabou de ser gravado, e o texto pronto.
+  const [nv, setNv] = useState(() => nativeVoice());
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    const sync = () => {
+      setNv(nativeVoice());
+      setClockNow(Date.now());
+    };
+    window.addEventListener(NATIVE_VOICE_EVENT, sync);
+    return () => window.removeEventListener(NATIVE_VOICE_EVENT, sync);
+  }, []);
+  // contagem até a próxima tentativa do app
+  useEffect(() => {
+    if (nv?.phase !== "waiting") return;
+    const t = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [nv?.phase]);
+  const placeHeardRef = useRef<(heard: string) => void>(() => undefined);
+  useEffect(() => {
+    const onText = (e: Event) => {
+      if (readOnly) return;
+      const heard = takeNativeText((e as CustomEvent).detail);
+      if (heard) placeHeardRef.current(heard);
+    };
+    window.addEventListener(NATIVE_TEXT_EVENT, onText);
+    return () => window.removeEventListener(NATIVE_TEXT_EVENT, onText);
+  }, [readOnly]);
+
   const talk = () => {
     if (mic === "native") {
       if (!readOnly) toggleNativeMic();
@@ -316,18 +356,76 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     await transcribeSaved(take.blob, take.seconds);
   };
 
+  /** Texto pronto (cursor no fim): o campo recebe o foco para revisar e tocar em Enviar. */
+  const focusEnd = () =>
+    window.setTimeout(() => {
+      const el = fieldRef.current;
+      if (!el) return;
+      el.focus();
+      const end = el.value.length;
+      el.setSelectionRange(end, end);
+    }, 0);
+
+  /**
+   * O que foi ouvido entra na caixa (no fim do que já estava escrito, com um espaço) e, se o PC
+   * corrige o texto, passa pela correção ("Corrigindo…"). Nunca envia: quem envia é a pessoa.
+   */
+  const placeHeard = async (heard: string, ac: AbortController) => {
+    const base = draftRef.current;
+    const raw = appendDictation(base.text, heard);
+    setDraft({ text: raw, voice: true, raw: null, fromPc: base.fromPc });
+    if (voice?.settings.llm_enabled) {
+      setPhase("correcting");
+      try {
+        const c = await correctStreaming(conn, heard, {
+          signal: ac.signal,
+          timeoutMs: correctTimeoutMs(voice.settings.correct_timeout_sec),
+          pane: paneId,
+          onDelta: (soFar) => setDraft({ text: appendDictation(base.text, soFar), voice: true, raw, fromPc: base.fromPc }),
+        });
+        const fixed = c.text.trim() ? appendDictation(base.text, c.text) : raw;
+        setDraft({ text: fixed, voice: true, raw: fixed !== raw ? raw : null, fromPc: base.fromPc });
+      } catch (e) {
+        setDraft({ text: raw, voice: true, raw: null, fromPc: base.fromPc });
+        if (!(e instanceof VoiceError && e.canceled)) setNote({ text: `Correção não aplicada: ${(e as Error).message}` });
+      }
+    }
+    setPhase("idle");
+    focusEnd();
+  };
+
+  // Texto do microfone do app: mesma entrada e correção do microfone da página.
+  placeHeardRef.current = (heard: string) => {
+    if (phase === "transcribing" || phase === "correcting") {
+      // a página está ocupada com outro ditado: só acrescenta, sem corrigir
+      const cur = draftRef.current;
+      setDraft({ ...cur, text: appendDictation(cur.text, heard), voice: true });
+      return;
+    }
+    setNote(null);
+    const ac = new AbortController();
+    abortRef.current = ac;
+    void placeHeard(heard, ac).finally(() => {
+      if (abortRef.current === ac) abortRef.current = null;
+    });
+  };
+
   /** Envia o áudio guardado (tenta de novo sozinho se a rede ou o PC falharem). O áudio só some depois de dar certo. */
   const transcribeSaved = async (blob: Blob, seconds: number) => {
     setNote(null);
     setPhase("transcribing");
-    const base = draftRef.current;
     const ac = new AbortController();
     abortRef.current = ac;
     try {
       const tr = await runWithRetry(() => transcribe(conn, blob, { signal: ac.signal, audioMs: seconds * 1000, pane: paneId }), {
         signal: ac.signal,
         onWait: ({ attempt, delayMs }) =>
-          setNote({ text: `Sem resposta do PC. Tentando de novo em ${Math.round(delayMs / 1000)} s (tentativa ${attempt}). O áudio está guardado.` }),
+          setNote({
+            text:
+              typeof navigator !== "undefined" && navigator.onLine === false
+                ? `Sem conexão. O áudio está guardado neste aparelho; tento de novo em ${Math.round(delayMs / 1000)} s (tentativa ${attempt}).`
+                : `Sem resposta do PC. Tentando de novo em ${Math.round(delayMs / 1000)} s (tentativa ${attempt}). O áudio está guardado.`,
+          }),
       });
       const heard = tr.text.trim();
       if (!heard) {
@@ -338,32 +436,14 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
       await clearTake(paneId);
       setPending(null);
       setNote(null);
-      const raw = appendDictation(base.text, heard);
-      setDraft({ text: raw, voice: true, raw: null });
-      if (voice?.settings.llm_enabled) {
-        setPhase("correcting");
-        try {
-          const c = await correctStreaming(conn, heard, {
-            signal: ac.signal,
-            timeoutMs: correctTimeoutMs(voice.settings.correct_timeout_sec),
-            pane: paneId,
-            onDelta: (soFar) => setDraft({ text: appendDictation(base.text, soFar), voice: true, raw }),
-          });
-          const fixed = c.text.trim() ? appendDictation(base.text, c.text) : raw;
-          setDraft({ text: fixed, voice: true, raw: fixed !== raw ? raw : null });
-        } catch (e) {
-          setDraft({ text: raw, voice: true, raw: null });
-          if (!(e instanceof VoiceError && e.canceled)) setNote({ text: `Correção não aplicada: ${(e as Error).message}` });
-        }
-      }
-      setPhase("idle");
+      await placeHeard(heard, ac);
     } catch (e) {
       setPhase("idle");
       if ((e as Error).name === "AbortError" || (e instanceof VoiceError && e.canceled)) {
         setNote({ text: "Transcrição cancelada. O áudio continua guardado.", err: true });
         return;
       }
-      setNote({ text: `${(e as Error).message}. O áudio está guardado: toque em Tentar de novo.`, err: true });
+      setNote({ text: `Não deu para transcrever: ${(e as Error).message}. O áudio está guardado: toque em Tentar de novo.`, err: true });
     } finally {
       abortRef.current = null;
     }
@@ -498,6 +578,17 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     navigator.vibrate?.(10);
     setNote({ text: `Enviado: ${text}` });
     conn.scroll(paneId, 0);
+  };
+
+  // Barra de voz depois de parar: o ditado da página (transcrevendo/corrigindo) vem antes do do app.
+  const voiceBar: VoiceStatus | null = webVoiceStatus(phase) ?? (mic === "native" && !readOnly ? nativeVoiceStatus(nv, clockNow) : null);
+  const voiceAct = (a: VoiceAction) => {
+    if (a === "cancel" || a === "skip") {
+      if (webVoiceStatus(phase)) abortRef.current?.abort();
+      else if (nv) nativeVoiceAction("cancel", nv.id);
+      return;
+    }
+    if (nv) nativeVoiceAction(a, nv.id);
   };
 
   const hasText = draft.text.trim().length > 0 || attachments.length > 0;
@@ -653,13 +744,38 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
         </div>
       )}
 
-      {(phase === "transcribing" || phase === "correcting") && (
-        <div className="p-busy" role="status">
-          <Loader2 size={18} className="p-spin" />
-          <span className="p-busy__txt">{phase === "transcribing" ? "Transcrevendo no PC…" : "Corrigindo o texto…"}</span>
-          <button type="button" className="p-btn p-btn--quiet" onClick={() => abortRef.current?.abort()}>
-            {phase === "transcribing" ? "Cancelar" : "Pular correção"}
-          </button>
+      {voiceBar && (
+        <div
+          className={`p-vstat p-vstat--${voiceBar.tone}`}
+          role={voiceBar.tone === "err" ? "alert" : "status"}
+          aria-live="polite"
+          style={fontSize ? { fontSize: `${Math.min(20, Math.max(14, fontSize))}px` } : undefined}
+        >
+          <span className="p-vstat__icon" aria-hidden="true">
+            {voiceBar.tone === "busy" ? (
+              <span className="p-vstat__wave">
+                <span />
+                <span />
+                <span />
+                <span />
+              </span>
+            ) : voiceBar.tone === "wait" ? (
+              <CloudOff size={18} />
+            ) : (
+              <AlertCircle size={18} />
+            )}
+          </span>
+          <span className="p-vstat__txt">
+            <strong>{voiceBar.title}</strong>
+            {voiceBar.detail && <span className="p-vstat__detail">{voiceBar.detail}</span>}
+          </span>
+          <span className="p-vstat__acts">
+            {voiceBar.actions.map((a) => (
+              <button key={a} type="button" className={a === "retry" ? "p-btn" : "p-btn p-btn--quiet"} onClick={() => voiceAct(a)}>
+                {ACTION_LABEL[a]}
+              </button>
+            ))}
+          </span>
         </div>
       )}
 
