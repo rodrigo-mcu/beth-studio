@@ -3,7 +3,7 @@ import ReactDOM from "react-dom/client";
 import "./phone.css";
 import { PhoneApp } from "./PhoneApp";
 import { applyTheme, loadTheme } from "./theme";
-import { announceCaps, announceNativeMic, NATIVE_QUEUE_EVENT, NATIVE_REC_EVENT } from "@/lib/phoneNative";
+import { announceCaps, announceNativeMic, NATIVE_QUEUE_EVENT, NATIVE_REC_EVENT, setCapsTheme } from "@/lib/phoneNative";
 
 // Entrada própria do celular (phone.html). Não importa nada da interface do
 // Studio no PC; só as bibliotecas puras de src/lib.
@@ -26,13 +26,18 @@ function trackViewport() {
   set();
 }
 trackViewport();
+setCapsTheme(loadTheme());
 applyTheme(loadTheme());
 
 // Dentro do app nativo: avisa que o microfone dele está aqui embaixo (lib/phoneNative.ts).
 announceNativeMic();
 window.addEventListener(NATIVE_REC_EVENT, () => announceNativeMic());
 // Tema trocado (menu ou sistema no Automático): o app repinta a faixa do relógio com a cor nova.
-const recolorTop = () => announceCaps(null, getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
+// O tema escolhido vai junto, para a lista nativa do app seguir a mesma escolha.
+const recolorTop = () => {
+  setCapsTheme(loadTheme());
+  announceCaps(null, getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
+};
 window.addEventListener("bethphone:theme", recolorTop);
 // O app manda a fila depois de cada carga: repete o aviso, caso ele tenha esquecido ao recarregar.
 window.addEventListener(NATIVE_QUEUE_EVENT, recolorTop);

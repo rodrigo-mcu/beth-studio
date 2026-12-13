@@ -283,4 +283,31 @@ describe("uma tarja só (menu do app no ⋮ da página)", () => {
     // página antiga: carregou e não disse nada
     expect(nativeBar({ ...base, settled: true })).toBe("full");
   });
+
+  it("lista nativa: o script de antes da página leva o Voltar e o tema; sem opções, fica como antes", () => {
+    expect(appBootScript()).toBe("window.__bethAppMic = true;\nwindow.__bethAppMenu = true;\ntrue;");
+    const store: Record<string, string> = {};
+    const localStorage = {
+      setItem: (k: string, v: string) => {
+        store[k] = v;
+      },
+      removeItem: (k: string) => {
+        delete store[k];
+      },
+    };
+    const w: Record<string, unknown> = {};
+    run(appBootScript({ list: true, theme: "nord" }), { window: w, localStorage });
+    expect(w.__bethAppList).toBe(true);
+    expect(store["bethphone.theme"]).toBe("nord");
+    run(appBootScript({ list: true, theme: "auto" }), { window: w, localStorage });
+    expect(store["bethphone.theme"]).toBeUndefined();
+    // tema estranho não entra no script
+    expect(appBootScript({ list: true, theme: '");alert(1);("' })).not.toContain("alert");
+  });
+
+  it("lista nativa: entende {beth:list} e o tema no caps (só id válido)", () => {
+    expect(parsePageMessage(JSON.stringify({ beth: "list" }))).toEqual({ kind: "list" });
+    expect(parsePageMessage(JSON.stringify({ beth: "caps", menu: true, bg: "#282a36", theme: "dracula" }))).toEqual({ kind: "caps", menu: true, bg: "#282a36", theme: "dracula" });
+    expect(parsePageMessage(JSON.stringify({ beth: "caps", menu: true, bg: "#282a36", theme: "<x>" }))).toEqual({ kind: "caps", menu: true, bg: "#282a36" });
+  });
 });

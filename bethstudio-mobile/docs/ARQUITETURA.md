@@ -1,8 +1,12 @@
 # Arquitetura do app nativo do celular
 
-Decisão registrada em 2026-10-18.
+Decisão registrada em 2026-10-18. **Atualizado em 2026-12-13:** o app passa
+a ter telas nativas, aos poucos (decisão do Rodrigo). A fase 1, a lista de
+terminais e agentes, já é nativa; o resto continua na WebView até a sua fase.
+Desenho e fases: `docs/superpowers/specs/2026-12-13-app-celular-nativo-design.md`
+(na raiz do repositório) e a seção "Telas nativas" abaixo.
 
-## Decisão: casca fina
+## Decisão: casca fina (2026-10-18; sendo trocada por telas nativas desde 2026-12-13)
 
 O app nativo **não reimplementa** o celular. Ele abre o web app do celular
 (`bethstudio-web/frontend/src/phone/`, servido pelo domínio do servidor da
@@ -41,7 +45,11 @@ antiga.
 ## Peças
 
 ```
-app/index.tsx           decide: Setup (sem domínio e senha/sessão) ou Shell
+app/index.tsx           decide: Setup (sem domínio e senha/sessão), Paywall ou a lista nativa
+app/terminal/[id].tsx   tela de um terminal aberta pela lista: Shell já no terminal (#pane=<id>; novo = Abrir agente, grade)
+src/ui/TerminalList.tsx lista nativa de terminais e agentes (fase 1)
+src/phone/              sessão, WebSocket da lista, estado, linhas, preferências (lógica pura, testada)
+src/shared/             CÓPIA de bethstudio-web/frontend/src/shared (npm run sync:shared; não edite aqui)
 app/pair.tsx            link bethstudio://pair aberto de fora (câmera do iPhone): confirma e pareia
 src/ui/Setup.tsx        QR code do Beth Studio ou domínio + senha; testa antes de guardar
 src/ui/Scanner.tsx      câmera (expo-camera) lendo só QR code
@@ -196,6 +204,51 @@ Sem isso, o que existe hoje é o que o web app já faz com a página aberta.
 Notificações locais (app vivo) não resolvem o caso do celular bloqueado e por
 isso não foram feitas.
 
+## Telas nativas (fase 1: lista, 2026-12-13)
+
+A tela inicial (conectado) é a lista nativa (`src/ui/TerminalList.tsx`), com o
+mesmo visual e as mesmas regras da lista da página: agentes esperando no
+topo com o tempo, etiqueta do agente, nome da aba dado no Studio, tipo e
+pasta, aberto por último primeiro, busca, tipos, puxar para atualizar, e o
+menu ⋮ (Áudios e textos, Atualizar a lista, Tamanho do texto, Tema, Trocar
+servidor ou senha). A grade e "Abrir agente" abrem a página.
+
+- **Rede.** `src/phone/listClient.ts` abre o mesmo WebSocket da página
+  (`wss://<domínio>/ws`, `Origin` e `Cookie` no cabeçalho) e pede só
+  `{op:"list"}` (sem `watch`: nenhuma tela chega à lista). Antes de abrir,
+  `src/phone/session.ts` confere `GET /api/phone/me`: 401 com senha entra de
+  novo; 401 com QR code pede QR novo; 503 é PC desligado (com a hora vista).
+  Reconexão 0,5 s → 5 s, PC desligado de 3 em 3 s, sonda de 20 s com 8 s de
+  folga, e `wake` ao voltar ao app ou à rede (as regras de `lib/connection.ts`).
+- **Login.** O cookie do login com senha fica no cofre
+  (`bethstudio_pw_cookie`), para não criar um aparelho novo no PC a cada
+  abertura. Trocar de servidor apaga.
+- **Terminal.** Tocar abre `/terminal/<id>`: `Shell` com
+  `https://<domínio>/#pane=<id>`, `window.__bethAppList = true` e o tema do app
+  no `localStorage` da página (`appBootScript({ list, theme })`). A página abre
+  direto o terminal (`appStart`, só dentro do app) e o Voltar dela manda
+  `{beth:"list"}` (`parsePageMessage` → `kind: "list"`). O gesto do iPhone e o
+  Voltar do Android voltam pelo Stack; a lista ficou montada por baixo.
+- **Tema.** `src/phone/prefs.ts` guarda a escolha (mesmos ids da página:
+  `auto`, `light`, `dark`, extras). A página manda `theme` no `caps`; o app
+  adota só quando muda depois da primeira mensagem da carga (troca pelo menu
+  da página). Cores: `src/ui/phoneColors.ts` (as do `phone.css`) e
+  `src/shared/phoneThemes.ts`.
+- **Voz.** A lista liga a fila (`voice.init`) e o `Shell` do terminal usa
+  `ownsVoice={false}`: a fila anda nas duas telas. O texto pronto vai para o
+  campo da página aberta; na lista, "Colocar no campo" pede para abrir um
+  terminal.
+- **Código compartilhado.** `src/shared` é cópia de
+  `bethstudio-web/frontend/src/shared` (fonte única, usada também pela
+  página). Mudou a fonte? `npm run sync:shared`; o teste
+  `src/shared/__tests__/sync.test.ts` falha enquanto a cópia estiver velha.
+  Cópia (e não import de fora da pasta) porque o build do iOS e o EAS só
+  levam a pasta do app.
+- **Compatibilidade.** Página antiga no PC (sem `appStart`): o terminal abre
+  na lista da página e o Voltar fica com ela. App antigo com página nova:
+  sem `__bethAppList` e sem `#`, nada muda. Navegador: o `#` é ignorado.
+- **Demonstração.** Continua inteira na WebView nesta fase.
+
 ## Demonstração e assinatura (app 1.0.0, 2026-12-11)
 
 **Demonstração.** Escolhida a forma mais fiel com menos risco: a própria
@@ -241,7 +294,9 @@ o fim do período pago. `src/ui/Paywall.tsx` é a tela de assinatura (pt/en).
 ## Testes
 
 `npm run verify` = `tsc --noEmit` + `eslint --max-warnings 0` + `jest`. Os
-testes cobrem a lógica pura: domínio, política de nova tentativa, fila
+testes cobrem a lógica pura: lista nativa (estado, linhas, rotas, sessão,
+WebSocket com socket e relógio de mentira, preferências e cores), cópia de
+`src/shared` igual à fonte, domínio, política de nova tentativa, fila
 (estados, atrasos, recuperação), envio por trechos, escolha do arquivo gravado,
 gravação em trechos (gravador falso), cliente HTTP (login, cookie, 401,
 tradução de erros), texto dos cartões e scripts injetados (executados num

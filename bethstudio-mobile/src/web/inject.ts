@@ -121,11 +121,28 @@ export function shouldWake(prev: Presence, next: Presence): boolean {
   return prev.appState !== "active" || !prev.online;
 }
 
-/** Roda antes da página: o microfone e o menu do app vão para dentro dela. */
-export function appBootScript(): string {
+/** Chave do tema da página (bethstudio-web/frontend/src/phone/theme.tsx). */
+const PAGE_THEME_KEY = "bethphone.theme";
+const THEME_ID = /^[a-z][a-z0-9-]{0,31}$/;
+
+export interface BootOptions {
+  /** o app tem a lista nativa (lista nativa, 2026-12-13): o Voltar da página volta para ela */
+  list?: boolean;
+  /** tema escolhido no app ("auto", "light", "dark" ou um extra), posto na página antes de ela ler */
+  theme?: string;
+}
+
+/** Roda antes da página: o microfone e o menu do app vão para dentro dela (e, com a lista nativa, o tema e o Voltar). */
+export function appBootScript(o: BootOptions = {}): string {
+  let extra = "";
+  if (o.list) extra += "window.__bethAppList = true;\n";
+  if (o.theme && THEME_ID.test(o.theme)) {
+    const set = o.theme === "auto" ? `localStorage.removeItem(${js(PAGE_THEME_KEY)})` : `localStorage.setItem(${js(PAGE_THEME_KEY)}, ${js(o.theme)})`;
+    extra += `try { ${set}; } catch (e) {}\n`;
+  }
   return `window.__bethAppMic = true;
 window.__bethAppMenu = true;
-true;`;
+${extra}true;`;
 }
 
 export interface QueueCounts {
@@ -162,9 +179,11 @@ true;`;
 export type PageMessage =
   | { kind: "mic" }
   | { kind: "mic-ready" }
-  | { kind: "caps"; menu: boolean; bg: string | null }
+  | { kind: "caps"; menu: boolean; bg: string | null; theme?: string }
   | { kind: "takes" }
-  | { kind: "server" };
+  | { kind: "server" }
+  /** Voltar da página num terminal aberto pela lista nativa */
+  | { kind: "list" };
 
 /** Cor que a página manda para a faixa do relógio: só #rgb, #rrggbb ou rgb()/rgba() simples. */
 export function safeColor(v: unknown): string | null {
@@ -197,12 +216,16 @@ export function isLightColor(c: string): boolean {
 /** Pedidos da página: microfone do app, capacidades (menu do app no ⋮) e ações do menu. */
 export function parsePageMessage(raw: string): PageMessage | null {
   try {
-    const v = JSON.parse(raw) as { beth?: unknown; menu?: unknown; bg?: unknown };
+    const v = JSON.parse(raw) as { beth?: unknown; menu?: unknown; bg?: unknown; theme?: unknown };
     if (v.beth === "mic") return { kind: "mic" };
     if (v.beth === "mic-ready") return { kind: "mic-ready" };
     if (v.beth === "takes") return { kind: "takes" };
     if (v.beth === "server") return { kind: "server" };
-    if (v.beth === "caps" && typeof v.menu === "boolean") return { kind: "caps", menu: v.menu, bg: safeColor(v.bg) };
+    if (v.beth === "list") return { kind: "list" };
+    if (v.beth === "caps" && typeof v.menu === "boolean") {
+      const theme = typeof v.theme === "string" && THEME_ID.test(v.theme) ? v.theme : null;
+      return theme ? { kind: "caps", menu: v.menu, bg: safeColor(v.bg), theme } : { kind: "caps", menu: v.menu, bg: safeColor(v.bg) };
+    }
     return null;
   } catch {
     return null;

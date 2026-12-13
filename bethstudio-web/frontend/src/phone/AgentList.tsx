@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { LayoutGrid, List, LogOut, MoreVertical, Plus, RefreshCw, Search, X } from "lucide-react";
+import { ChevronLeft, LayoutGrid, List, LogOut, MoreVertical, Plus, RefreshCw, Search, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { AgentState } from "@/lib/agents";
 import type { PaneInfo } from "@/lib/types";
@@ -59,14 +59,19 @@ interface Props {
   kindOrder?: string[] | null;
   onOpen: (id: number) => void;
   onLogout: () => void;
+  /** aberta pelo app com a lista nativa: começa em "Abrir agente" ou na grade */
+  startLaunch?: boolean;
+  startGrid?: boolean;
+  /** volta para a lista nativa do app (só dentro do app; false = app sem lista nativa) */
+  onAppBack?: () => boolean;
 }
 
-export function AgentList({ conn, panes, agents, recent, nameOf, online, gone, banner, canLogout, kindOrder, onOpen, onLogout }: Props) {
+export function AgentList({ conn, panes, agents, recent, nameOf, online, gone, banner, canLogout, kindOrder, onOpen, onLogout, startLaunch, startGrid, onAppBack }: Props) {
   const [menu, setMenu] = useState(false);
   // dentro do app novo, o menu do app vem para cá (uma tarja só)
   const app = useNativeMenu();
   // "Abrir agente" (LaunchScreen) e o terminal novo que espera aparecer na lista
-  const [launching, setLaunching] = useState(false);
+  const [launching, setLaunching] = useState(!!startLaunch);
   const [waitPane, setWaitPane] = useState<number | null>(null);
   useEffect(() => {
     if (waitPane == null) return;
@@ -89,7 +94,7 @@ export function AgentList({ conn, panes, agents, recent, nameOf, online, gone, b
     }, 20000);
     return () => window.clearTimeout(t);
   }, [waitPane]);
-  const [view, setViewState] = useState<View>(loadView);
+  const [view, setViewState] = useState<View>(() => (startGrid ? "grid" : loadView()));
   const setView = (v: View) => {
     setViewState(v);
     try {
@@ -163,14 +168,20 @@ export function AgentList({ conn, panes, agents, recent, nameOf, online, gone, b
         </div>
       </div>
     ) : (
-      <LaunchScreen conn={conn} onBack={() => setLaunching(false)} onLaunched={setWaitPane} />
+      <LaunchScreen conn={conn} onBack={() => (startLaunch && onAppBack?.()) || setLaunching(false)} onLaunched={setWaitPane} />
     );
   }
 
   return (
     <>
-      <header className="p-top">
-        <Mark className="p-mark" />
+      <header className={onAppBack ? "p-top p-top--chat" : "p-top"}>
+        {onAppBack ? (
+          <button type="button" className="p-icon-btn" aria-label="Voltar para a lista" onClick={() => onAppBack()}>
+            <ChevronLeft size={26} />
+          </button>
+        ) : (
+          <Mark className="p-mark" />
+        )}
         <div className="p-top__main">
           <div className="p-title">Beth Studio</div>
           <div className="p-sub">

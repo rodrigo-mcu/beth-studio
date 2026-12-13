@@ -9,6 +9,7 @@ import { AgentChat } from "./AgentChat";
 import { cleanTitle, touchRecent, type Recent } from "./text";
 import { prefetchIds, rememberScreen } from "./screenCache";
 import { MemAlert } from "./MemAlert";
+import { appStart, backToNativeList } from "@/lib/phoneNative";
 
 const RECENT_KEY = "bethphone.recent";
 
@@ -27,7 +28,10 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
   if (!connRef.current) connRef.current = new Connection();
   const conn = connRef.current;
   const snap = useSyncExternalStore(conn.subscribe, conn.getSnapshot);
-  const [paneId, setPaneId] = useState<number | null>(null);
+  // Dentro do app com a lista nativa: a URL diz o que abrir (#pane=, #launch, #grid). No navegador,
+  // nada. O # fica na URL: recarregar (puxar a página, voltar da falha de rede) abre o mesmo terminal.
+  const [start] = useState(() => appStart(window.location.hash));
+  const [paneId, setPaneId] = useState<number | null>(start.pane);
   const [pcDown, setPcDown] = useState(false);
   const [recent, setRecent] = useState<Recent>(loadRecent);
   const [storedNames, setStoredNames] = useState<Record<string, string>>({});
@@ -105,6 +109,8 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
     setPaneId(id);
   };
   const back = () => {
+    // aberto pela lista nativa do app: volta para ela
+    if (start.pane != null && paneId === start.pane && backToNativeList()) return;
     if (window.history.state?.pane != null) window.history.back();
     else setPaneId(null);
   };
@@ -178,6 +184,12 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
             banner={banner}
             onBack={back}
           />
+        ) : paneId != null && paneId === start.pane && !snap.panes ? (
+          <div className="p-scroll">
+            <div className="p-empty">
+              <strong>Abrindo o terminal…</strong>
+            </div>
+          </div>
         ) : (
           <AgentList
             conn={conn}
@@ -192,6 +204,9 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
             kindOrder={snap.settings?.sidebar?.kind_order}
             onOpen={open}
             onLogout={() => leave("login")}
+            startLaunch={start.launch}
+            startGrid={start.grid}
+            onAppBack={start.pane != null || start.launch || start.grid ? backToNativeList : undefined}
           />
         )}
       </div>

@@ -7,12 +7,13 @@ import { deviceLang } from "@/i18n/lang";
 import { clearCredentials, loadHost, loadPassword, loadSession } from "@/storage/secrets";
 import { Paywall } from "@/ui/Paywall";
 import { Setup } from "@/ui/Setup";
-import { Shell } from "@/ui/Shell";
+import { TerminalList } from "@/ui/TerminalList";
 import { C } from "@/ui/theme";
 
-// Uma tela só: na primeira vez pede o domínio e a senha (ou o QR code do Beth
-// Studio) e depois abre o web app do celular dentro do Shell (WebView +
-// microfone nativo).
+// Tela inicial: na primeira vez pede o domínio e a senha (ou o QR code do Beth
+// Studio); depois mostra a lista nativa de terminais (TerminalList). Tocar num
+// terminal abre /terminal/<id> (app/terminal/[id].tsx): a página do celular,
+// em WebView, já naquele terminal (migração para telas nativas, fase 1).
 //
 // No iOS, conectar ao PC exige a assinatura Beth Studio Pro (ou o teste
 // grátis): sem ela, a tela de assinatura (Paywall) aparece no lugar. A
@@ -93,7 +94,7 @@ export default function Home() {
   if (!allowed) return <Paywall lang={lang} onAllowed={refresh} onDemo={openDemo} />;
   if (paywall && bill.testBuild) return <Paywall lang={lang} onAllowed={closePaywall} onDemo={openDemo} onBack={closePaywall} />;
   return (
-    <Shell
+    <TerminalList
       host={state.host}
       onSubscription={openSubscription}
       onChangeServer={async () => {

@@ -109,6 +109,12 @@ export function nativeQueue(w?: NativeMenuWindow | null): NativeQueue {
 export const NATIVE_QUEUE_EVENT = "bethapp:queue";
 
 let lastMenu: boolean | null = null;
+let capsTheme: string | null = null;
+
+/** Tema escolhido nesta página (auto, light, dark ou um extra): vai junto no "caps" para a lista nativa seguir. */
+export function setCapsTheme(theme: string | null): void {
+  capsTheme = theme && /^[a-z][a-z0-9-]{0,31}$/.test(theme) ? theme : null;
+}
 
 /**
  * Diz ao app se esta tela tem o ⋮ com o menu dele (menu=false: o app mostra a barra dele) e a
@@ -117,7 +123,7 @@ let lastMenu: boolean | null = null;
 export function announceCaps(menu: boolean | null, bg: string, w?: NativeMenuWindow | null): boolean {
   if (menu !== null) lastMenu = menu;
   if (lastMenu === null || !nativeMenu(w)) return false;
-  return post({ beth: "caps", menu: lastMenu, bg }, w);
+  return post(capsTheme ? { beth: "caps", menu: lastMenu, bg, theme: capsTheme } : { beth: "caps", menu: lastMenu, bg }, w);
 }
 
 /** Abre a lista nativa de áudios e textos. */
@@ -133,4 +139,49 @@ export function openNativeServer(w?: NativeMenuWindow | null): boolean {
 /** Só para os testes: esquece o último estado anunciado. */
 export function resetCapsForTest(): void {
   lastMenu = null;
+  capsTheme = null;
+}
+
+// --- Lista nativa (app 1.1, 2026-12-13) ---------------------------------------------------------
+//
+// O app passa a ter a lista de terminais em tela nativa (bethstudio-mobile/src/phone). Ao tocar num
+// terminal, abre esta página já nele: a URL leva #pane=<id> (ou #launch para "Abrir agente", #grid
+// para a grade) e o app injeta window.__bethAppList = true. Aí:
+//  - a página abre direto aquele terminal (sem mostrar a lista dela antes);
+//  - o Voltar do terminal aberto assim manda {beth:"list"}: o app volta para a lista nativa.
+// Só vale dentro do app (window.ReactNativeWebView): no navegador, o # é ignorado e nada muda.
+
+export interface NativeListWindow extends NativeMenuWindow {
+  __bethAppList?: unknown;
+}
+
+export interface AppStart {
+  pane: number | null;
+  launch: boolean;
+  grid: boolean;
+}
+
+const NO_START: AppStart = { pane: null, launch: false, grid: false };
+
+/** O app tem a lista nativa (o Voltar da página volta para ela). */
+export function nativeList(w?: NativeListWindow | null): boolean {
+  const x = win(w) as NativeListWindow | null;
+  return !!x?.ReactNativeWebView && typeof x.ReactNativeWebView.postMessage === "function" && x.__bethAppList === true;
+}
+
+/** O que a página abre primeiro, pelo # que o app pôs na URL. Fora do app: nada. */
+export function appStart(hash: string, w?: NativeListWindow | null): AppStart {
+  const x = win(w) as NativeListWindow | null;
+  if (!x?.ReactNativeWebView) return NO_START;
+  const h = hash.replace(/^#/, "");
+  const m = /^pane=(\d{1,9})$/.exec(h);
+  if (m) return { pane: Number(m[1]), launch: false, grid: false };
+  if (h === "launch") return { pane: null, launch: true, grid: false };
+  if (h === "grid") return { pane: null, launch: false, grid: true };
+  return NO_START;
+}
+
+/** Volta para a lista nativa do app. false = app sem lista nativa (a página volta para a dela). */
+export function backToNativeList(w?: NativeListWindow | null): boolean {
+  return nativeList(w) && post({ beth: "list" }, w);
 }

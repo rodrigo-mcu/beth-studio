@@ -5,41 +5,11 @@ import { wslFromUNC } from "./folderBrowser.ts";
 import { stripFileScheme } from "./localFile.ts";
 import type { AgentTool } from "./paneIdentity.ts";
 
-export interface AgentEvent {
-  ev: "agent";
-  pane_id: number;
-  waiting: boolean;
-  reason: string; // bell | toast | user_var | input | dismissed
-  detail?: string;
-}
-
-export interface AgentInfo {
-  pane: number;
-  reason: string;
-  detail: string;
-  since: number;
-}
-
-export type AgentState = Record<number, AgentInfo>;
-
-/** Aplica um evento: waiting:true marca (mantendo o "desde"), false limpa. */
-export function applyAgent(state: AgentState, ev: AgentEvent, now = Date.now()): AgentState {
-  if (ev.waiting) {
-    const prev = state[ev.pane_id];
-    return { ...state, [ev.pane_id]: { pane: ev.pane_id, reason: ev.reason, detail: ev.detail ?? "", since: prev?.since ?? now } };
-  }
-  if (!(ev.pane_id in state)) return state;
-  const next = { ...state };
-  delete next[ev.pane_id];
-  return next;
-}
-
-/** Panes aguardando que ainda existem no host, o mais antigo primeiro. */
-export function waitingList(state: AgentState, alive?: Set<number>): AgentInfo[] {
-  return Object.values(state)
-    .filter((a) => !alive || alive.has(a.pane))
-    .sort((a, b) => a.since - b.since || a.pane - b.pane);
-}
+// Estado "agente aguardando" (AgentEvent, applyAgent, waitingList) fica em src/shared:
+// o app nativo usa o mesmo código.
+import type { AgentInfo } from "../shared/agentState.ts";
+export { applyAgent, waitingList } from "../shared/agentState.ts";
+export type { AgentEvent, AgentInfo, AgentState } from "../shared/agentState.ts";
 
 export function reasonLabel(a: AgentInfo): string {
   const r: Record<string, string> = {

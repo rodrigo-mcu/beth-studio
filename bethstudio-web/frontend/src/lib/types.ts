@@ -1,51 +1,8 @@
 // Eventos da ponte (`bethstudio cli bridge`, patch 0171) repassados pelo Go.
 
-export interface PaneSize {
-  rows: number;
-  cols: number;
-  pixel_width?: number;
-  pixel_height?: number;
-  dpi?: number;
-}
-
-export interface PaneInfo {
-  window_id: number;
-  tab_id: number;
-  pane_id: number;
-  workspace: string;
-  size: PaneSize;
-  title: string;
-  cwd: string;
-  cursor_x: number;
-  cursor_y: number;
-  tab_title: string;
-  window_title: string;
-  is_active: boolean;
-  is_zoomed: boolean;
-  /** tipo do terminal (panekind.go): wsl | powershell | pwsh | cmd | gitbash | mobaxterm | other | unknown */
-  kind?: string;
-  kind_label?: string;
-  distro?: string;
-  /** so' SSH: host remoto (user@host:port ou host solto) */
-  ssh_host?: string;
-  /** so' SSH salvo: id hex do ssh-hosts.json (abre janela SFTP) */
-  ssh_host_id?: string;
-  /** titulo de agente (Claude Code etc.) */
-  agent?: boolean;
-  /** agente que roda no terminal, pelo processo (agent_ident.go): claude | codex | opencode | cursor | grok | gemini | muse */
-  agent_name?: string;
-  /** aberto pela ponte que comanda agentes (ponte_comanda.go): quem abriu */
-  opened_by?: string;
-  /** shell de administrador (admin_shell_windows.go), pelo processo */
-  admin?: boolean;
-  /** grok | cursor | claude | codex | opencode | muse, quando o pane é uma dessas ferramentas */
-  tool?: string;
-  kind_source?: "gui" | "web" | "heuristic";
-  /** roda dentro do WSL (kind wsl, ou agente/outro com cwd Linux) — panekind.go */
-  wsl?: boolean;
-  /** distro do WSL deste pane (argv, cwd UNC ou a distro padrão do registro) */
-  wsl_distro?: string;
-}
+// PaneSize e PaneInfo ficam em src/shared (o app nativo usa os mesmos tipos).
+import type { PaneInfo } from "../shared/paneInfo.ts";
+export type { PaneInfo, PaneSize } from "../shared/paneInfo.ts";
 
 export interface ListEvent {
   ev: "list";

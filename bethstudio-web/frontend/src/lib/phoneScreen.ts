@@ -1,8 +1,6 @@
 // Tela do celular no Beth Studio: texto legível da tela do terminal,
 // ordem da lista e o que Enviar manda (colar + Enter).
 
-import { waitingList, type AgentState } from "./agents.ts";
-import type { PaneInfo } from "./types.ts";
 import { sanitizePaste } from "./voice.ts";
 
 const ansiRe =
@@ -18,25 +16,8 @@ export function plainScreen(sgr: string): string {
   return trimmed.slice(0, n).join("\n");
 }
 
-/** Agentes aguardando primeiro (o mais antigo no topo), depois o resto pelo título. */
-export function orderPhonePanes(panes: PaneInfo[], agents: AgentState, label: (p: PaneInfo) => string): PaneInfo[] {
-  const seen = new Set<number>();
-  const unique: PaneInfo[] = [];
-  for (const p of panes) {
-    if (seen.has(p.pane_id)) continue;
-    seen.add(p.pane_id);
-    unique.push(p);
-  }
-  const alive = new Set(unique.map((p) => p.pane_id));
-  const rank = new Map(waitingList(agents, alive).map((a, i) => [a.pane, i]));
-  return unique.sort((a, b) => {
-    const aw = rank.has(a.pane_id) ? rank.get(a.pane_id)! : 1_000_000;
-    const bw = rank.has(b.pane_id) ? rank.get(b.pane_id)! : 1_000_000;
-    if (aw !== bw) return aw - bw;
-    const byName = label(a).localeCompare(label(b), "pt");
-    return byName || a.pane_id - b.pane_id;
-  });
-}
+// Ordem da lista (orderPhonePanes) fica em src/shared: o app nativo usa a mesma.
+export { orderPhonePanes } from "../shared/phoneOrder.ts";
 
 /** Texto que vai ao terminal. null = nada para enviar. O Enter vai à parte. */
 export function phonePaste(text: string): string | null {

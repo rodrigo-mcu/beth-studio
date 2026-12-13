@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import {
   announceCaps,
   announceNativeMic,
+  appStart,
+  backToNativeList,
+  nativeList,
+  setCapsTheme,
   micMode,
   nativeMenu,
   nativeQueue,
@@ -106,4 +110,45 @@ test("fila do app: só números válidos, e só com o menu do app", () => {
   assert.deepEqual(nativeQueue(appWindow({ __bethAppMenu: true, __bethAppQueue: null }).w), { waiting: 0, failed: 0, ready: 0 });
   assert.deepEqual(nativeQueue(appWindow({ __bethAppQueue: { waiting: 3 } }).w), { waiting: 0, failed: 0, ready: 0 });
   assert.equal(nativeMenu(appWindow({ __bethAppMenu: "true" }).w), false, "só o valor true");
+});
+
+test("lista nativa: o # da URL só vale dentro do app", () => {
+  // navegador comum: nada muda, mesmo com # na URL
+  assert.deepEqual(appStart("#pane=12", {}), { pane: null, launch: false, grid: false });
+  const { w } = appWindow();
+  assert.deepEqual(appStart("#pane=12", w), { pane: 12, launch: false, grid: false });
+  assert.deepEqual(appStart("#launch", w), { pane: null, launch: true, grid: false });
+  assert.deepEqual(appStart("#grid", w), { pane: null, launch: false, grid: true });
+  assert.deepEqual(appStart("#pane=abc", w), { pane: null, launch: false, grid: false });
+  assert.deepEqual(appStart("#pair=xyz", w), { pane: null, launch: false, grid: false });
+  assert.deepEqual(appStart("", w), { pane: null, launch: false, grid: false });
+});
+
+test("lista nativa: Voltar manda {beth:list} só para o app que tem a lista", () => {
+  const old = appWindow({ __bethAppMenu: true });
+  assert.equal(nativeList(old.w), false);
+  assert.equal(backToNativeList(old.w), false, "app sem lista nativa: a página volta para a lista dela");
+  assert.deepEqual(old.posted, []);
+  const app = appWindow({ __bethAppMenu: true, __bethAppList: true });
+  assert.equal(nativeList(app.w), true);
+  assert.equal(backToNativeList(app.w), true);
+  assert.deepEqual(app.posted.map((m) => JSON.parse(m)), [{ beth: "list" }]);
+  assert.equal(backToNativeList({ __bethAppList: true }), false, "navegador comum");
+});
+
+test("caps leva o tema escolhido (para a lista nativa seguir), só com id válido", () => {
+  resetCapsForTest();
+  const { w, posted } = appWindow({ __bethAppMenu: true });
+  setCapsTheme("dracula");
+  announceCaps(true, "#282a36", w);
+  setCapsTheme("<script>");
+  announceCaps(null, "#282a36", w);
+  assert.deepEqual(
+    posted.map((m) => JSON.parse(m)),
+    [
+      { beth: "caps", menu: true, bg: "#282a36", theme: "dracula" },
+      { beth: "caps", menu: true, bg: "#282a36" },
+    ],
+  );
+  resetCapsForTest();
 });

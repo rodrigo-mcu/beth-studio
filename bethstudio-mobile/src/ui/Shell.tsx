@@ -54,7 +54,27 @@ function askPrivacy(): Promise<boolean> {
   });
 }
 
-export function Shell({ host, onChangeServer, onSubscription }: { host: string; onChangeServer: () => void; onSubscription?: () => void }) {
+interface ShellProps {
+  host: string;
+  onChangeServer: () => void;
+  onSubscription?: () => void;
+  /**
+   * Lista nativa (2026-12-13): o que a página abre primeiro ("pane=12",
+   * "launch" ou "grid", vai no # da URL). Sem isso, a página abre na lista
+   * dela, como antes.
+   */
+  start?: string;
+  /** Voltar da página num terminal aberto pela lista nativa */
+  onList?: () => void;
+  /** tema do app, posto na página antes de ela carregar (só com a lista nativa) */
+  theme?: string;
+  /** a página trocou o tema pelo menu dela */
+  onTheme?: (theme: string) => void;
+  /** false: a fila de voz é da lista nativa (que fica montada por baixo); o Shell não a liga nem desliga */
+  ownsVoice?: boolean;
+}
+
+export function Shell({ host, onChangeServer, onSubscription, start, onList, theme, onTheme, ownsVoice = true }: ShellProps) {
   const insets = useSafeAreaInsets();
   const web = useRef<WebView>(null);
   const snap = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
@@ -76,6 +96,11 @@ export function Shell({ host, onChangeServer, onSubscription }: { host: string; 
   }, [loadedAt]);
   const origin = originOf(host);
   const mainUrl = `${origin}/`;
+  const startUrl = start ? `${mainUrl}#${start}` : mainUrl;
+  // o tema vai só na primeira carga: depois, quem manda é o menu da página
+  const [boot] = useState(() => appBootScript(start ? { list: true, theme } : {}));
+  // primeiro tema que a página diz numa carga é o que já estava; mudança depois disso = a pessoa trocou no menu dela
+  const pageTheme = useRef<string | null>(null);
 
   // A senha (ou a sessão do QR code) só é lida do cofre aqui e usada para
   // entrar dentro da página do próprio servidor.
@@ -90,9 +115,10 @@ export function Shell({ host, onChangeServer, onSubscription }: { host: string; 
 
   // --- fila de voz
   useEffect(() => {
+    if (!ownsVoice) return;
     void voice.init(host, loadPassword, loadSession);
     return () => voice.shutdown();
-  }, [host]);
+  }, [host, ownsVoice]);
 
   useEffect(() => {
     if (!snap.recording && !panel) return;
@@ -172,9 +198,14 @@ export function Shell({ host, onChangeServer, onSubscription }: { host: string; 
     if (msg?.kind === "mic") return void onMic();
     if (msg?.kind === "takes") return setPanel(true);
     if (msg?.kind === "server") return changeServer();
+    if (msg?.kind === "list") return onList?.();
     if (msg?.kind === "caps") {
       setPageMenu(msg.menu);
       if (msg.bg) setPageBg(msg.bg);
+      if (msg.theme) {
+        if (pageTheme.current !== null && msg.theme !== pageTheme.current) onTheme?.(msg.theme);
+        pageTheme.current = msg.theme;
+      }
       return;
     }
     const ack = parseAck(e.nativeEvent.data);
@@ -266,7 +297,7 @@ export function Shell({ host, onChangeServer, onSubscription }: { host: string; 
       <View style={s.web}>
         <WebView
           ref={web}
-          source={{ uri: mainUrl }}
+          source={{ uri: startUrl }}
           style={s.webview}
           originWhitelist={[origin]}
           setSupportMultipleWindows={false}
@@ -276,8 +307,9 @@ export function Shell({ host, onChangeServer, onSubscription }: { host: string; 
           allowsBackForwardNavigationGestures={false}
           pullToRefreshEnabled
           onMessage={onMessage}
-          injectedJavaScriptBeforeContentLoaded={appBootScript()}
+          injectedJavaScriptBeforeContentLoaded={boot}
           onLoadStart={() => {
+            pageTheme.current = null;
             setPageMic(false);
             setPageMenu(null);
             setSettled(false);
@@ -303,7 +335,7 @@ export function Shell({ host, onChangeServer, onSubscription }: { host: string; 
           }}
           onError={() => setFailed(true)}
           onHttpError={(e) => {
-            if (e.nativeEvent.url === mainUrl && e.nativeEvent.statusCode >= 500) setFailed(true);
+            if ((e.nativeEvent.url === mainUrl || e.nativeEvent.url === startUrl) && e.nativeEvent.statusCode >= 500) setFailed(true);
           }}
           onContentProcessDidTerminate={reload}
           onRenderProcessGone={reload}

@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-12-11.
+Atualizado: 2026-12-13.
 
 ---
 
@@ -922,6 +922,32 @@ ends the shell together with everything it started (patch 0203).
   a real device (see `bethstudio-mobile/docs/PUBLICACAO.md`). Notifications
   with the phone locked need a push sender on the PC and are left for a
   later phase.
+- 🟡 **App do celular: lista de terminais nativa** (2026-12-13) — first step of
+  moving the phone app (`bethstudio-mobile`, iOS and Android) from the phone
+  page in a WebView to native React Native screens. Once connected, the app
+  opens on a **native list** of terminals and agents with the same look and
+  rules as the phone page's list: agents waiting for you on top with how long,
+  the agent chip (Claude, Codex…), the tab name given in the Studio, kind and
+  folder, last opened on this phone first, search, kind chips, **pull to
+  refresh**, and empty / searching / connecting / "PC disconnected" (with the
+  last-seen time) / session refused states. The ⋮ menu has **Áudios e
+  textos** (with the count), **Atualizar a lista**, **Tamanho do texto**,
+  **Tema** (the same Automático/Claro/Escuro and 6 extra themes as the page,
+  kept in sync both ways) and **Trocar servidor ou senha**. Tapping a terminal
+  opens its current screen (the phone page, still in a WebView) directly on
+  that terminal; the page's back arrow, the iPhone back gesture and Android
+  Back return to the native list instantly. **Abrir agente** (+) and the
+  **grade** open the page on those screens. Same login as before (password or
+  QR code; the password session is kept in the device vault so the PC does not
+  get a new device on every launch); the voice queue keeps working on both
+  screens. The demo mode and the subscription / test-build unlock are
+  unchanged. The phone page in a browser is unchanged (the new `#pane=`
+  start and `{beth:"list"}` back only act inside the app). Shared pure code
+  (list order, names, themes) now lives in `bethstudio-web/frontend/src/shared`
+  and is copied into the app by `npm run sync:shared`. Not yet tested on a
+  device; ships in the next TestFlight build. Next phases: native chat and
+  message box, then the terminal. Design:
+  `docs/superpowers/specs/2026-12-13-app-celular-nativo-design.md`.
 - 🟡 **App do iPhone na App Store: demonstração e assinatura** (app 1.0.0,
   2026-12-11, Atualizado 2026-12-13). **Ver demonstração** on the first
   screen opens the real phone page bundled inside the app with a fake,
