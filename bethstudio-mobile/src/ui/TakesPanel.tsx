@@ -1,6 +1,8 @@
 import * as Clipboard from "expo-clipboard";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { TEST_BUILD } from "@/billing/texts";
+import { deviceLang } from "@/i18n/lang";
 import { describeTake, type TakeAction } from "@/voice/describe";
 import type { Take } from "@/voice/queue";
 import { voice } from "@/voice/service";
@@ -18,6 +20,8 @@ interface Props {
   onClose: () => void;
   onPlace: (t: Take) => void;
   onChangeServer: () => void;
+  /** só na versão de teste (TestFlight): aviso discreto e a tela de assinatura */
+  onSubscription?: () => void;
 }
 
 const LABEL: Record<TakeAction, string> = {
@@ -29,7 +33,7 @@ const LABEL: Record<TakeAction, string> = {
   copy: "Copiar",
 };
 
-export function TakesPanel({ visible, takes, now, host, onClose, onPlace, onChangeServer }: Props) {
+export function TakesPanel({ visible, takes, now, host, onClose, onPlace, onChangeServer, onSubscription }: Props) {
   const insets = useSafeAreaInsets();
 
   const run = (t: Take, a: TakeAction) => {
@@ -94,6 +98,20 @@ export function TakesPanel({ visible, takes, now, host, onClose, onPlace, onChan
               Servidor: {host}
             </Text>
             <Button label="Trocar servidor ou senha" kind="secondary" icon="swap-horizontal-outline" onPress={onChangeServer} />
+            {onSubscription && (
+              <>
+                <Text style={s.server}>{TEST_BUILD[deviceLang()].notice}</Text>
+                <Button
+                  label={TEST_BUILD[deviceLang()].subscription}
+                  kind="secondary"
+                  icon="star-outline"
+                  onPress={() => {
+                    onClose();
+                    onSubscription();
+                  }}
+                />
+              </>
+            )}
           </View>
         </ScrollView>
       </View>

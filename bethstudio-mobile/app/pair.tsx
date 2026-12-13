@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { canConnect } from "@/billing/access";
+import { connectAllowed } from "@/billing/access";
 import { billing } from "@/billing/store";
 import { parsePairLink } from "@/config/pairLink";
 import { deviceLang } from "@/i18n/lang";
@@ -50,7 +50,7 @@ export default function Pair() {
     }
   };
 
-  if (bill.required && bill.checked && !canConnect(bill.access)) {
+  if (bill.checked && !connectAllowed(bill.required, bill.testBuild, bill.access)) {
     return <Paywall lang={deviceLang()} onAllowed={() => undefined} onDemo={() => router.push("/demo")} onBack={home} />;
   }
 

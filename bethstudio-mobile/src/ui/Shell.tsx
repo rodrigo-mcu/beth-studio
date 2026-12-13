@@ -54,7 +54,7 @@ function askPrivacy(): Promise<boolean> {
   });
 }
 
-export function Shell({ host, onChangeServer }: { host: string; onChangeServer: () => void }) {
+export function Shell({ host, onChangeServer, onSubscription }: { host: string; onChangeServer: () => void; onSubscription?: () => void }) {
   const insets = useSafeAreaInsets();
   const web = useRef<WebView>(null);
   const snap = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
@@ -326,7 +326,7 @@ export function Shell({ host, onChangeServer }: { host: string; onChangeServer: 
         )}
       </View>
 
-      <TakesPanel visible={panel} takes={waiting} now={now} host={host} onClose={() => setPanel(false)} onPlace={place} onChangeServer={onChangeServer} />
+      <TakesPanel visible={panel} takes={waiting} now={now} host={host} onClose={() => setPanel(false)} onPlace={place} onChangeServer={onChangeServer} onSubscription={onSubscription} />
     </View>
   );
 }

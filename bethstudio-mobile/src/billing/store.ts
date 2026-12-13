@@ -3,6 +3,7 @@ import {
   deepLinkToSubscriptions,
   fetchProducts,
   finishTransaction,
+  getAppTransactionIOS,
   getAvailablePurchases,
   initConnection,
   isEligibleForIntroOfferIOS,
@@ -20,8 +21,10 @@ import {
   accessOffline,
   billingApplies,
   canConnect,
+  connectAllowed,
   decodeAccess,
   encodeAccess,
+  isTestEnvironment,
   PRO_PRODUCT_ID,
   restoreOutcome,
   UNKNOWN_ACCESS,
@@ -58,6 +61,8 @@ export interface BillingSnapshot {
   error: string | null;
   /** última restauração (para a mensagem) */
   restored: RestoreOutcome | null;
+  /** TestFlight ou Xcode, pela AppTransaction verificada da Apple: acesso liberado sem assinatura */
+  testBuild: boolean;
 }
 
 type Listener = () => void;
@@ -82,6 +87,7 @@ export class BillingService {
     busy: null,
     error: null,
     restored: null,
+    testBuild: false,
   };
   private listeners = new Set<Listener>();
   private started: Promise<void> | null = null;
@@ -99,9 +105,9 @@ export class BillingService {
     this.listeners.forEach((fn) => fn());
   }
 
-  /** Pode conectar ao PC agora? (fora do iOS, sempre) */
+  /** Pode conectar ao PC agora? (fora do iOS e na versão de teste, sempre) */
   allowed(): boolean {
-    return !this.snap.required || canConnect(this.snap.access);
+    return connectAllowed(this.snap.required, this.snap.testBuild, this.snap.access);
   }
 
   /** Liga a loja uma vez (idempotente) e lê produto e assinatura. */
@@ -129,10 +135,26 @@ export class BillingService {
             this.set({ busy: null, error: isUserCancelledError(e) ? null : e.message || "Erro na compra." });
           }),
         );
+        // o ambiente vem antes de "checked": uma versão de teste não pisca a tela de assinatura
+        await this.loadEnvironment();
         await Promise.all([this.loadProduct(), this.refresh()]);
       })();
     }
     return this.started;
+  }
+
+  /**
+   * Versão de teste? Pela AppTransaction do StoreKit 2: o expo-iap (OpenIAP
+   * 4.4.1) só a devolve se a assinatura JWS da Apple for verificada no
+   * aparelho; não verificada vira null e conta como loja (paga).
+   */
+  private async loadEnvironment() {
+    try {
+      const t = await getAppTransactionIOS();
+      this.set({ testBuild: isTestEnvironment(t?.environment) });
+    } catch {
+      /* sem a transação (iOS < 16, sem rede na primeira vez): segue a regra da assinatura */
+    }
   }
 
   private async loadProduct() {

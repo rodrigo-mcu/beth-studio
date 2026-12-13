@@ -923,7 +923,7 @@ ends the shell together with everything it started (patch 0203).
   with the phone locked need a push sender on the PC and are left for a
   later phase.
 - 🟡 **App do iPhone na App Store: demonstração e assinatura** (app 1.0.0,
-  2026-12-11, Atualizado 2026-12-12). **Ver demonstração** on the first
+  2026-12-11, Atualizado 2026-12-13). **Ver demonstração** on the first
   screen opens the real phone page bundled inside the app with a fake,
   offline server (`bethstudio-web/frontend/src/phone/demo`, built by
   `pnpm build:phone-demo` into `bethstudio-mobile/src/demo/demoPage.generated.ts`):
@@ -944,6 +944,11 @@ ends the shell together with everything it started (patch 0203).
   the device with StoreKit 2 through `expo-iap`, no server of ours; only the
   state and end date are cached, so the app opens offline until the paid
   period ends. The demo is always free; Android (internal APK) stays free.
+  Test builds are unlocked: installed from TestFlight (or run from Xcode),
+  detected by the Apple-signed StoreKit 2 AppTransaction environment
+  (Sandbox/Xcode), the app connects without paying and shows "Versão de
+  teste: acesso liberado" with a link to the subscription screen (first screen
+  and app menu), so App Review can still test the purchase.
   Privacy and support pages: `site/privacy.html`, `site/support.html`
   (and `site/pt/`).
 - 🟢 **Configurações → Celular simplificada** (2026-12-10, Atualizado

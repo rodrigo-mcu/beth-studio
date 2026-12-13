@@ -1,7 +1,7 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Platform, Settings, View } from "react-native";
-import { canConnect } from "@/billing/access";
+import { connectAllowed } from "@/billing/access";
 import { billing } from "@/billing/store";
 import { deviceLang } from "@/i18n/lang";
 import { clearCredentials, loadHost, loadPassword, loadSession } from "@/storage/secrets";
@@ -39,7 +39,7 @@ export default function Home() {
     const t = setTimeout(() => setStoreWaited(true), STORE_WAIT_MS);
     return () => clearTimeout(t);
   }, []);
-  const allowed = !bill.required || canConnect(bill.access);
+  const allowed = connectAllowed(bill.required, bill.testBuild, bill.access);
   const openDemo = useCallback(() => router.push("/demo"), []);
   const closePaywall = useCallback(() => setPaywall(false), []);
 
@@ -84,14 +84,18 @@ export default function Home() {
       </View>
     );
   }
+  // versão de teste: a tela de assinatura só abre pelo menu (para o revisor ver a compra)
+  const openSubscription = bill.testBuild ? () => setPaywall(true) : undefined;
   if (state.kind === "setup") {
-    if (paywall && !allowed) return <Paywall lang={lang} onAllowed={closePaywall} onDemo={openDemo} onBack={closePaywall} />;
-    return <Setup onDone={refresh} onDemo={openDemo} allowed={allowed} onNeedSubscription={() => setPaywall(true)} />;
+    if (paywall && (!allowed || bill.testBuild)) return <Paywall lang={lang} onAllowed={closePaywall} onDemo={openDemo} onBack={closePaywall} />;
+    return <Setup onDone={refresh} onDemo={openDemo} allowed={allowed} onNeedSubscription={() => setPaywall(true)} onSubscription={openSubscription} />;
   }
   if (!allowed) return <Paywall lang={lang} onAllowed={refresh} onDemo={openDemo} />;
+  if (paywall && bill.testBuild) return <Paywall lang={lang} onAllowed={closePaywall} onDemo={openDemo} onBack={closePaywall} />;
   return (
     <Shell
       host={state.host}
+      onSubscription={openSubscription}
       onChangeServer={async () => {
         await clearCredentials();
         await refresh();

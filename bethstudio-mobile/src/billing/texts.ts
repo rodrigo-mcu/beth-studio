@@ -126,6 +126,12 @@ export const PAYWALL: Record<Lang, PaywallText> = {
   },
 };
 
+/** Versão de teste (TestFlight/Xcode): aviso discreto e o caminho para a tela de assinatura. */
+export const TEST_BUILD: Record<Lang, { notice: string; subscription: string }> = {
+  pt: { notice: "Versão de teste: acesso liberado", subscription: "Assinatura Beth Studio Pro" },
+  en: { notice: "Test version: full access unlocked", subscription: "Beth Studio Pro subscription" },
+};
+
 export interface DemoText {
   banner: string;
   exit: string;

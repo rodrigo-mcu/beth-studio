@@ -40,6 +40,18 @@ Mac precisa de rede nesse passo). Para refazer a página da demonstração depoi
 de mudar a página do celular: `corepack pnpm build:phone-demo` em
 `bethstudio-web/frontend` e commit do `src/demo/demoPage.generated.ts`.
 
+**Versão de teste liberada (decisão do Rodrigo, 2026-12-13).** Quem instala
+pelo TestFlight (ou roda pelo Xcode) usa tudo sem pagar. A prova é o ambiente
+da `AppTransaction` do StoreKit 2 (`getAppTransactionIOS` do `expo-iap`; o
+OpenIAP 4.4.1 só devolve a transação cuja assinatura JWS da Apple foi
+verificada no aparelho, e a não verificada conta como loja paga):
+`Sandbox` ou `Xcode` libera, `Production` segue a assinatura. Nada que o app
+ou a página escrevam muda isso (regra em `src/billing/access.ts`,
+`isTestEnvironment`/`connectAllowed`). O app mostra "Versão de teste: acesso
+liberado" (pt/en) no fim da primeira tela e no menu do app, com o link para a
+tela de assinatura, porque o revisor da Apple também roda em sandbox e precisa
+ver e testar a compra. Sem módulo nativo novo.
+
 **Teste local da compra:** `storekit/BethStudio.storekit` (produto, preço e
 teste grátis de 14 dias, sem nenhum id real). No Xcode: Product → Scheme →
 Edit Scheme → Run → Options → StoreKit Configuration. No TestFlight a compra
@@ -95,11 +107,19 @@ telefone):
 > button at the top of a terminal), a suggestion, sending messages (sample
 > replies) and voice recording (the microphone button; the audio is recorded,
 > shown as queued and deleted, never sent). Tap "Sair" to leave the demo. The
-> Beth Studio Pro 6-month subscription (14-day free trial) gives full access to the app and is needed only to connect to a
-> real PC: on the first screen, under "Conectar ao meu
-> PC", tap "Escanear QR code do Beth Studio" or "Entrar" to open the
-> subscription screen, which offers Subscribe, Restore Purchases, Terms of Use
-> and Privacy Policy. The demo is always free. The app is shown in Portuguese
+> Beth Studio Pro 6-month subscription (14-day free trial) gives full access
+> to the app; in the App Store version it is needed only to connect to a real
+> PC (on the first screen, under "Conectar ao meu PC", "Escanear QR code do
+> Beth Studio" or "Entrar" opens the subscription screen). Test builds are
+> unlocked: when StoreKit 2's verified AppTransaction reports the Sandbox
+> environment (TestFlight, and also App Review) or Xcode, connecting works
+> without paying and the app shows a small "Versão de teste: acesso liberado"
+> (Test version: full access unlocked) note. So in your review session the
+> subscription screen does not appear by itself: open it from the link "Beth
+> Studio Pro subscription" ("Assinatura Beth Studio Pro") at the bottom of the
+> first screen, or from the same button in the app menu. It offers Subscribe
+> (sandbox purchase), Restore Purchases, Terms of Use, Privacy Policy and
+> Manage subscription. The demo is always free. The app is shown in Portuguese
 > or English according to the device language.
 
 **Passos que só o Rodrigo faz antes de mandar para revisão** (lista

@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { normalizeDomain } from "@/config/domain";
 import { parsePairLink } from "@/config/pairLink";
+import { TEST_BUILD } from "@/billing/texts";
 import { deviceLang } from "@/i18n/lang";
 import { saveCredentials } from "@/storage/secrets";
 import { PhoneApi } from "@/voice/api";
@@ -61,11 +62,14 @@ interface Props {
   allowed: boolean;
   /** tentou conectar sem assinatura: mostra a tela de assinatura */
   onNeedSubscription: () => void;
+  /** só na versão de teste (TestFlight): aviso discreto e link para a tela de assinatura */
+  onSubscription?: () => void;
 }
 
-export function Setup({ onDone, onDemo, allowed, onNeedSubscription }: Props) {
+export function Setup({ onDone, onDemo, allowed, onNeedSubscription, onSubscription }: Props) {
   const insets = useSafeAreaInsets();
   const T = SETUP[deviceLang()];
+  const TB = TEST_BUILD[deviceLang()];
   const [domain, setDomain] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -160,6 +164,14 @@ export function Setup({ onDone, onDemo, allowed, onNeedSubscription }: Props) {
         )}
         <Button label={busy && password ? T.entering : T.enter} icon="log-in-outline" onPress={() => void submit()} disabled={busy} style={{ marginTop: 20 }} />
         <Text style={s.fine}>{T.fine}</Text>
+        {onSubscription && (
+          <>
+            <Text style={s.fine}>{TB.notice}</Text>
+            <Text style={s.link} accessibilityRole="link" onPress={onSubscription}>
+              {TB.subscription}
+            </Text>
+          </>
+        )}
       </ScrollView>
       <Scanner visible={scanning} onScanned={(d) => void scanned(d)} onClose={() => setScanning(false)} />
     </KeyboardAvoidingView>
@@ -185,4 +197,5 @@ const s = StyleSheet.create({
   fine: { color: C.text3, fontSize: 12, marginTop: 16, lineHeight: 17 },
   section: { color: C.text1, fontSize: 17, fontWeight: "700", marginTop: 24 },
   or: { color: C.text2, fontSize: 13, marginTop: 20, textAlign: "center" },
+  link: { color: C.accentText, fontSize: 14, textDecorationLine: "underline", paddingVertical: 6 },
 });

@@ -9,6 +9,12 @@
 //    verificadas pelo StoreKit 2). Sem rede, vale a última leitura até o fim do
 //    período pago que ela mostrava;
 //  - só no iOS. No Android (APK interno, sem loja) a conexão segue livre.
+//  - versão de teste (decisão do Rodrigo, 2026-12-13): quem instalou pelo
+//    TestFlight (ou roda pelo Xcode) usa tudo sem pagar. A prova é o ambiente
+//    da AppTransaction do StoreKit 2, assinada pela Apple e conferida no
+//    aparelho (só a verificada conta); nada que o app ou a página possam
+//    escrever. A tela de assinatura continua acessível pelo menu, para o
+//    revisor da Apple (que também roda em sandbox) ver e testar a compra.
 
 export const PRO_PRODUCT_ID = "br.com.mcu.bethstudio.pro.anual";
 export const PRO_GROUP_NAME = "Beth Studio";
@@ -59,6 +65,21 @@ export function isFreeTrial(mode: string | null | undefined): boolean {
 
 export function canConnect(a: Access): boolean {
   return a.state === "active" || a.state === "trial";
+}
+
+/**
+ * Ambiente da AppTransaction verificada (StoreKit 2: "Production", "Sandbox",
+ * "Xcode"). Sandbox = TestFlight (e revisão da Apple); Xcode = build local.
+ * Sem transação verificada (null) não é versão de teste.
+ */
+export function isTestEnvironment(environment: string | null | undefined): boolean {
+  const e = (environment ?? "").trim().toLowerCase();
+  return e === "sandbox" || e === "xcode";
+}
+
+/** Pode conectar ao PC: fora do iOS, na versão de teste ou com assinatura (ou teste grátis). */
+export function connectAllowed(required: boolean, testBuild: boolean, a: Access): boolean {
+  return !required || testBuild || canConnect(a);
 }
 
 /** A demonstração não depende de nada. */

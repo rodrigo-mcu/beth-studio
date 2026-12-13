@@ -4,15 +4,17 @@ import {
   billingApplies,
   canConnect,
   canOpenDemo,
+  connectAllowed,
   decodeAccess,
   encodeAccess,
   isFreeTrial,
+  isTestEnvironment,
   NO_ACCESS,
   PRO_PRODUCT_ID,
   restoreOutcome,
   type Access,
 } from "../access";
-import { freeTrialDays, PAYWALL, trialDays } from "../texts";
+import { freeTrialDays, PAYWALL, TEST_BUILD, trialDays } from "../texts";
 import { firstAppleLanguage, langFrom } from "@/i18n/lang";
 
 const NOW = Date.UTC(2026, 11, 11);
@@ -122,5 +124,31 @@ describe("paywall: textos e teste grátis", () => {
     expect(firstAppleLanguage(["pt-BR", "en-US"])).toBe("pt-BR");
     expect(firstAppleLanguage(undefined)).toBeNull();
     expect(firstAppleLanguage([42])).toBeNull();
+  });
+});
+
+describe("versão de teste (TestFlight/Xcode)", () => {
+  it("só Sandbox e Xcode da AppTransaction verificada liberam", () => {
+    expect(isTestEnvironment("Sandbox")).toBe(true);
+    expect(isTestEnvironment("Xcode")).toBe(true);
+    expect(isTestEnvironment(" sandbox ")).toBe(true);
+    expect(isTestEnvironment("Production")).toBe(false);
+    expect(isTestEnvironment("")).toBe(false);
+    expect(isTestEnvironment(null)).toBe(false);
+    expect(isTestEnvironment(undefined)).toBe(false);
+  });
+
+  it("conectar: fora do iOS, versão de teste ou assinatura", () => {
+    expect(connectAllowed(false, false, NO_ACCESS)).toBe(true);
+    expect(connectAllowed(true, true, NO_ACCESS)).toBe(true);
+    expect(connectAllowed(true, false, NO_ACCESS)).toBe(false);
+    expect(connectAllowed(true, false, { state: "expired", expiresAt: null, willRenew: null })).toBe(false);
+    expect(connectAllowed(true, false, { state: "trial", expiresAt: NOW + DAY, willRenew: true })).toBe(true);
+    expect(connectAllowed(true, false, { state: "active", expiresAt: NOW + DAY, willRenew: true })).toBe(true);
+  });
+
+  it("aviso em pt e en", () => {
+    expect(TEST_BUILD.pt.notice).toBe("Versão de teste: acesso liberado");
+    expect(TEST_BUILD.en.notice).toBe("Test version: full access unlocked");
   });
 });
