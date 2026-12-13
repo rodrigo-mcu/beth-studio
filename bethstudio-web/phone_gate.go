@@ -14,7 +14,7 @@ import (
 
 func phoneOpAllowed(op string) bool {
 	switch op {
-	case "list", "watch", "scroll", "send", "paste":
+	case "list", "watch", "scroll", "send", "paste", "menu_pick":
 		return true
 	default:
 		return false
@@ -284,6 +284,9 @@ func (s *server) servePhoneAuthed(w http.ResponseWriter, r *http.Request, device
 		s.serveContent(w, r)
 	case r.URL.Path == "/api/phone/image":
 		s.servePhoneImage(w, r)
+	case r.URL.Path == "/api/phone/commands":
+		// lista do botão "/" no chat (agent_commands.go)
+		s.serveAgentCommands(w, r)
 	case r.URL.Path == "/api/phone/text":
 		// Texto longo: grava num arquivo no PC e devolve a instrução curta;
 		// o celular é quem cola (como o Falar no desktop).

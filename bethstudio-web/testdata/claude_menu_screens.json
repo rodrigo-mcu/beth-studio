@@ -1,0 +1,239 @@
+[
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "No, exit",
+    "Yes, I trust this folder"
+   ],
+   "selected": 0,
+   "title": "Accessing workspace:"
+  },
+  "name": "real: confiança na pasta",
+  "screen": "Microsoft Windows [versão 10.0.19045.4046]\n(c) Microsoft Corporation. Todos os direitos reservados.\n\nR:\\bmt\\proj\u003eclaude\n\n\u001b[38:2::150:108:30m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m \u001b(B\u001b[0;1m\u001b[38:2::150:108:30mAccessing\u001b(B\u001b[0m \u001b(B\u001b[0;1m\u001b[38:2::150:108:30mworkspace:\n\n\u001b(B\u001b[0m \u001b(B\u001b[0;1mR:\\bmt\\proj\n\n\u001b(B\u001b[0m Quick safety check: Is this a project you created or one you trust? (Like your\n own code, a well-known open source project, or work from your team). If not,\n take a moment to review what's in this folder first.\n\n Claude Code'll be able to read, edit, and execute files here.\n\n \u001b[38:2::102:102:102m\u001b]8;id=zaxmda;https://code.claude.com/docs/en/security\u001b\\Security guide\n\n\u001b[39m\u001b]8;;\u001b\\ \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::87:105:247mNo,\u001b[39m \u001b[38:2::87:105:247mexit\n\u001b[39m   Yes, I trust this folder\n\n \u001b[38:2::102:102:102menter\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mconfirm\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mcancel\n\n\n\u001b[39m\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "✔ altium",
+    "✔ beth-ponte",
+    "✘ chrome-mcp-server",
+    "✘ swarmterm",
+    "✔ claude.ai CARDEA",
+    "✔ claude.ai Claude Docs",
+    "✔ claude.ai Gmail",
+    "✔ claude.ai Google Calendar"
+   ],
+   "more_below": 15,
+   "selected": 0,
+   "title": "MCP servers"
+  },
+  "name": "real: /mcp lista de servidores",
+  "screen": "\u001b[38:2::150:108:30m[Has\u001b[39m \u001b[38:2::150:108:30mwarnings]\u001b[39m User config (available in all your projects)\n\u001b[38:2::102:102:102mLocation:\u001b[39m \u001b[38:2::102:102:102mC:\\Users\\usuario\\.claude.json\u001b[39m\n \u001b[38:2::102:102:102m└\u001b[39m \u001b[38:2::150:108:30m[Warning]\u001b[38:2::102:102:102m [swarmterm]\u001b[39m \u001b[38:2::102:102:102mmcpServers.swarmterm:\u001b[39m \u001b[38:2::102:102:102mMissing\u001b[39m \u001b[38:2::102:102:102menvironment\u001b[39m \u001b[38:2::102:102:102mvariables:\u001b[39m\n   \u001b[38:2::102:102:102mSWARMTERM_MCP_URL,\u001b[39m \u001b[38:2::102:102:102mSWARMTERM_SESSION\u001b[39m\n\n\n────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mMCP\u001b(B\u001b[0m \u001b(B\u001b[0;1mservers\n\u001b(B\u001b[0m  \u001b[38:2::102:102:102m23\u001b[39m \u001b[38:2::102:102:102mservers\n\n\u001b[39m    \u001b(B\u001b[0;1mUser\u001b(B\u001b[0m \u001b(B\u001b[0;1mMCPs\u001b(B\u001b[0m\u001b[38:2::102:102:102m (C:\\Users\\usuario\\.claude.json)\n\u001b[39m  \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::44:122:57m✔\u001b[39m \u001b[38:2::87:105:247maltium\u001b[39m                          \u001b[38:2::102:102:102m504\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m    \u001b[38:2::44:122:57m✔\u001b[39m beth-ponte                      \u001b[38:2::102:102:102m5\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m    \u001b[38:2::171:43:63m✘\u001b[39m chrome-mcp-server\n    \u001b[38:2::171:43:63m✘\u001b[39m swarmterm                       \u001b[38:2::102:102:102mconfig\u001b[39m \u001b[38:2::102:102:102missue\n\n\u001b[39m    \u001b(B\u001b[0;1mclaude.ai\n\u001b(B\u001b[0m    \u001b[38:2::44:122:57m✔\u001b[39m claude.ai CARDEA                \u001b[38:2::102:102:102m45\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m    \u001b[38:2::44:122:57m✔\u001b[39m claude.ai Claude Docs           \u001b[38:2::102:102:102m9\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m    \u001b[38:2::44:122:57m✔\u001b[39m claude.ai Gmail                 \u001b[38:2::102:102:102m31\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m    \u001b[38:2::44:122:57m✔\u001b[39m claude.ai Google Calendar       \u001b[38:2::102:102:102m9\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m    \u001b[38:2::102:102:102m↓\u001b[39m \u001b[38:2::102:102:102m15\u001b[39m \u001b[38:2::102:102:102mmore\n\u001b[39m  \u001b[38:2::102:102:102mLearn\u001b[39m \u001b[38:2::102:102:102mmore:\u001b[39m \u001b[38:2::102:102:102m\u001b]8;id=c415zw;https://code.claude.com/docs/en/mcp\u001b\\https://code.claude.com/docs/en/mcp\n\n\u001b[39m\u001b]8;;\u001b\\  \u001b[38:2::102:102:102m↑/↓\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mnavigate\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102menter\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mview\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mclose\n\n\u001b[39m\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "✔ altium",
+    "✔ beth-ponte",
+    "✘ chrome-mcp-server",
+    "✘ swarmterm",
+    "✔ claude.ai CARDEA",
+    "✔ claude.ai Claude Docs",
+    "✔ claude.ai Gmail",
+    "✔ claude.ai Google Calendar"
+   ],
+   "more_below": 15,
+   "selected": 2,
+   "title": "MCP servers"
+  },
+  "name": "real: /mcp cursor no 3º (grupo)",
+  "screen": "\u001b[38:2::150:108:30m[Has\u001b[39m \u001b[38:2::150:108:30mwarnings]\u001b[39m User config (available in all your projects)\n\u001b[38:2::102:102:102mLocation:\u001b[39m \u001b[38:2::102:102:102mC:\\Users\\usuario\\.claude.json\u001b[39m\n \u001b[38:2::102:102:102m└\u001b[39m \u001b[38:2::150:108:30m[Warning]\u001b[38:2::102:102:102m [swarmterm]\u001b[39m \u001b[38:2::102:102:102mmcpServers.swarmterm:\u001b[39m \u001b[38:2::102:102:102mMissing\u001b[39m \u001b[38:2::102:102:102menvironment\u001b[39m \u001b[38:2::102:102:102mvariables:\u001b[39m\n   \u001b[38:2::102:102:102mSWARMTERM_MCP_URL,\u001b[39m \u001b[38:2::102:102:102mSWARMTERM_SESSION\u001b[39m\n\n\n────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mMCP\u001b(B\u001b[0m \u001b(B\u001b[0;1mservers\n\u001b(B\u001b[0m  \u001b[38:2::102:102:102m23\u001b[39m \u001b[38:2::102:102:102mservers\n\n\u001b[39m    \u001b(B\u001b[0;1mUser\u001b(B\u001b[0m \u001b(B\u001b[0;1mMCPs\u001b(B\u001b[0m\u001b[38:2::102:102:102m (C:\\Users\\usuario\\.claude.json)\n\u001b[39m    \u001b[38:2::44:122:57m✔\u001b[39m altium                          \u001b[38:2::102:102:102m504\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m    \u001b[38:2::44:122:57m✔\u001b[39m beth-ponte                      \u001b[38:2::102:102:102m5\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m  \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::171:43:63m✘\u001b[39m \u001b[38:2::87:105:247mchrome-mcp-server\n\u001b[39m    \u001b[38:2::171:43:63m✘\u001b[39m swarmterm                       \u001b[38:2::102:102:102mconfig\u001b[39m \u001b[38:2::102:102:102missue\n\n\u001b[39m    \u001b(B\u001b[0;1mclaude.ai\n\u001b(B\u001b[0m    \u001b[38:2::44:122:57m✔\u001b[39m claude.ai CARDEA                \u001b[38:2::102:102:102m45\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m    \u001b[38:2::44:122:57m✔\u001b[39m claude.ai Claude Docs           \u001b[38:2::102:102:102m9\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m    \u001b[38:2::44:122:57m✔\u001b[39m claude.ai Gmail                 \u001b[38:2::102:102:102m31\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m    \u001b[38:2::44:122:57m✔\u001b[39m claude.ai Google Calendar       \u001b[38:2::102:102:102m9\u001b[39m \u001b[38:2::102:102:102mtools\n\u001b[39m    \u001b[38:2::102:102:102m↓\u001b[39m \u001b[38:2::102:102:102m15\u001b[39m \u001b[38:2::102:102:102mmore\n\u001b[39m  \u001b[38:2::102:102:102mLearn\u001b[39m \u001b[38:2::102:102:102mmore:\u001b[39m \u001b[38:2::102:102:102m\u001b]8;id=c415zw;https://code.claude.com/docs/en/mcp\u001b\\https://code.claude.com/docs/en/mcp\n\n\u001b[39m\u001b]8;;\u001b\\  \u001b[38:2::102:102:102m↑/↓\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mnavigate\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102menter\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mview\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mclose\n\n\u001b[39m\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "View tools",
+    "Reconnect",
+    "Disable in this project",
+    "Back"
+   ],
+   "selected": 0,
+   "title": "beth-ponte"
+  },
+  "name": "real: /mcp submenu do servidor",
+  "screen": "\u001b[38:2::150:108:30m[Has\u001b[39m \u001b[38:2::150:108:30mwarnings]\u001b[39m User config (available in all your projects)\n\u001b[38:2::102:102:102mLocation:\u001b[39m \u001b[38:2::102:102:102mC:\\Users\\usuario\\.claude.json\u001b[39m\n       patterns\n     - Learning: Claude pauses and asks you to write small pieces of code for\n       hands-on practice\n\n     Usage: /output-style \u003cstyle\u003e\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0m/mcp\u001b[39m\u001b[K\n\n\u001b[49m────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mbeth-ponte\u001b(B\u001b[0m\n  \u001b[38:2::102:102:102mMCP\u001b[39m \u001b[38:2::102:102:102mserver\u001b[39m\n\n  \u001b(B\u001b[0;1mStatus:\u001b(B\u001b[0m           \u001b[38:2::44:122:57m✔\u001b[39m connected\n  \u001b(B\u001b[0;1mCommand:\u001b(B\u001b[0m          C:\\Users\\Public\\BethStudio\\bethstudio-tool.exe ponte-mcp\n  \u001b(B\u001b[0;1mConfig\u001b(B\u001b[0m \u001b(B\u001b[0;1mlocation:\u001b(B\u001b[0m  C:\\Users\\usuario\\.claude.json\n  \u001b(B\u001b[0;1mCapabilities:\u001b(B\u001b[0m     5 tools\n\n  \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::87:105:247mView\u001b[39m \u001b[38:2::87:105:247mtools\u001b[39m\n    Reconnect\n    Disable in this project\n    Back\n\n  \u001b[38:2::102:102:102m↑/↓\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mnavigate\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102menter\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mselect\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mgo\u001b[39m \u001b[38:2::102:102:102mback\u001b[39m\n\n\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "ponte_agentes",
+    "ponte_enviar",
+    "ponte_aguardar",
+    "ponte_estado",
+    "ponte_renomear"
+   ],
+   "selected": 0,
+   "title": "Tools for beth-ponte"
+  },
+  "name": "real: /mcp ferramentas do servidor",
+  "screen": "\u001b[38:2::150:108:30m[Has\u001b[39m \u001b[38:2::150:108:30mwarnings]\u001b[39m User config (available in all your projects)\n\u001b[38:2::102:102:102mLocation:\u001b[39m \u001b[38:2::102:102:102mC:\\Users\\usuario\\.claude.json\u001b[39m\n       patterns\n     - Learning: Claude pauses and asks you to write small pieces of code for\n       hands-on practice\n\n     Usage: /output-style \u003cstyle\u003e\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0m/mcp\u001b[39m\u001b[K\n\n\u001b[49m────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mTools for beth-ponte\u001b(B\u001b[0m\n  \u001b[38:2::102:102:102m5 tools\n\n  \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::87:105:247mponte_agentes\u001b[39m    \u001b[38:2::102:102:102mread-only\n\u001b[39m    ponte_enviar\n    ponte_aguardar   \u001b[38:2::102:102:102mread-only\n\u001b[39m    ponte_estado     \u001b[38:2::102:102:102mread-only\u001b[39m\n    ponte_renomear\n\n  \u001b[38:2::102:102:102m↑/↓ to navigate · enter to view · esc to go back\u001b[39m\n\n\n\n\n\n\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "Default (recommended)",
+    "Opus 5.5 ✔",
+    "Fable 5.2",
+    "Sonnet 5.5",
+    "Haiku 5.5",
+    "▸ More models"
+   ],
+   "numbered": true,
+   "selected": 1,
+   "title": "Select model"
+  },
+  "name": "real: /model numerado",
+  "screen": "\n\n\u001b[38:2::171:43:63m∷\u001b[39m \u001b(B\u001b[0m\u001b[3m\u001b[38:2::171:43:63mSessionStart:startup\u001b(B\u001b[0m \u001b(B\u001b[0m\u001b[3m\u001b[38:2::171:43:63mhook\u001b(B\u001b[0m \u001b(B\u001b[0m\u001b[3m\u001b[38:2::171:43:63mfailed\u001b(B\u001b[0m\n  \u001b[38:2::102:102:102m/usr/bin/bash:\u001b[39m \u001b[38:2::102:102:102mline\u001b[39m \u001b[38:2::102:102:102m1:\u001b[39m \u001b[38:2::102:102:102mC:/Users/usuario/AppData/Local/Swarmterm/swarmterm.exe:\n\u001b[39m  \u001b[38:2::102:102:102mNo\u001b[39m \u001b[38:2::102:102:102msuch\u001b[39m \u001b[38:2::102:102:102mfile\u001b[39m \u001b[38:2::102:102:102mor\u001b[39m \u001b[38:2::102:102:102mdirectory\n\n\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/mcp\u001b[39m \u001b[49m\n\u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m⎿\u001b[39m \u001b[38:2::102:102:102m \u001b[39mMCP dialog dismissed\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0m/model\u001b[39m\u001b[K\n\n────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mSelect model\n\u001b(B\u001b[0m  \u001b[38:2::102:102:102mYour pick is the default for new sessions. For other models, use --model.\n\n    1.  \u001b[39mDefault (recommended)  \u001b[38:2::102:102:102mOpus\u001b[39m \u001b[38:2::102:102:102m5.5\u001b[39m \u001b[38:2::102:102:102m· Best for everyday, complex tasks\u001b[39m\n  \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::102:102:102m2.  \u001b[38:2::44:122:57mOpus 5.5\u001b[39m \u001b[38:2::44:122:57m✔\u001b[39m             \u001b[38:2::102:102:102mFor\u001b[39m \u001b[38:2::102:102:102mcomplex\u001b[39m \u001b[38:2::102:102:102mwork and\u001b[39m \u001b[38:2::102:102:102meveryday tasks\n\u001b[39m    \u001b[38:2::102:102:102m3.  \u001b[38:2::215:119:87mFable 5.2\u001b[39m              \u001b[38:2::102:102:102mFor\u001b[39m \u001b[38:2::102:102:102myour toughest challenges\n\u001b[39m    \u001b[38:2::102:102:102m4.  \u001b[39mSonnet 5.5             \u001b[38:2::102:102:102mMost\u001b[39m \u001b[38:2::102:102:102mefficient for simpler\u001b[39m \u001b[38:2::102:102:102mtasks\n\u001b[39m    \u001b[38:2::102:102:102m5.  \u001b[39mHaiku 5.5              \u001b[38:2::102:102:102mFastest for quick answers\n\u001b[39m    \u001b[38:2::102:102:102m▸   \u001b[39mMore models\n\n  \u001b[38:2::215:119:87m◐\u001b[38:2::102:102:102m Medium effort (default) ←/→ to adjust\n\n\u001b[39m  \u001b[38:2::102:102:102m↑/↓\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mnavigate\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102ms\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102muse\u001b[39m \u001b[38:2::102:102:102mthis\u001b[39m \u001b[38:2::102:102:102msession\u001b[39m \u001b[38:2::102:102:102monly\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102menter\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102msave\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mcancel\n\n\u001b[39m\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "Auto-compact",
+    "Auto-compact window",
+    "Idle compaction",
+    "Continue automatically at usage limit",
+    "Switch models when a message is flagged",
+    "Show tips",
+    "Reduce motion",
+    "Show Clawd carrying files",
+    "Thinking mode",
+    "Prompt suggestions"
+   ],
+   "more_below": 36,
+   "selected": 0,
+   "title": "Settings  Status   Config   Usage   Stats"
+  },
+  "name": "real: /config com foco na busca",
+  "screen": "\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/model\u001b[39m \u001b[49m\n\u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m⎿\u001b[39m \u001b[38:2::102:102:102m \u001b[39mKept model as \u001b[38:2::87:105:247mOpus\u001b[39m \u001b[38:2::87:105:247m5.5\u001b[39m\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0m/config\u001b[39m\u001b[K\n\n────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mSettings\u001b(B\u001b[0m  Status  \u001b(B\u001b[0;1;7m Config \u001b(B\u001b[0m  Usage   Stats\n\n  \u001b[38:2::87:105:247m⌕\u001b[39m \u001b[38:2::102:102:102mSearch settings…\u001b[39m\n\n  \u001b[38:2::102:102:102m❯\u001b[39m Auto-compact                                on\n    Auto-compact window                         auto (400k tokens)\u001b[38:2::102:102:102m ›\u001b[39m\n    Idle compaction                             on\n    Continue automatically at usage limit       on\n    Switch models when a message is flagged     Switch automatically\u001b[38:2::102:102:102m ›\n\u001b[39m    Show tips                                   on\n    Reduce motion                               off\n    Show Clawd carrying files                   off\n    Thinking mode                               \u001b[38:2::102:102:102mon\n\u001b[39m    \u001b[38:2::102:102:102mThinking can't be turned off for Opus 5.5\n\u001b[39m    Prompt suggestions                          on\n    \u001b[38:2::102:102:102m↓ 36 more\n\n\u001b[39m  \u001b[38:2::102:102:102m↓ to navigate · ↑ to switch tabs · esc to go back\n\n\u001b[39m\n"
+ },
+ {
+  "menu": null,
+  "name": "real: sem menu: /resume sem sessões (só a busca)",
+  "screen": "\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/permissions\u001b[39m \u001b[49m\n\u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m⎿\u001b[39m \u001b[38:2::102:102:102m \u001b[39mPermissions dialog dismissed\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/memory\u001b[39m \u001b[49m\n\u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m⎿\u001b[39m \u001b[38:2::102:102:102m \u001b[39mClosed memory\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/theme\u001b[39m \u001b[49m\n\u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m⎿\u001b[39m \u001b[38:2::102:102:102m \u001b[39mTheme picker dismissed\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0m/resume\u001b[39m\u001b[K\n\n────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mResume session\n\n  \u001b(B\u001b[0m\u001b[38:2::102:102:102m⌕ type to search\n\u001b[39m    \u001b[38:2::102:102:102mproj\u001b[39m\n\n  \u001b[38:2::102:102:102mNo\u001b[39m \u001b[38:2::102:102:102msessions\u001b[39m \u001b[38:2::102:102:102min\u001b[39m \u001b[38:2::102:102:102mthis\u001b[39m \u001b[38:2::102:102:102mproject\u001b[39m \u001b[38:2::102:102:102myet\u001b[39m\n\n  \u001b[38:2::102:102:102mctrl+a\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mshow\u001b[39m \u001b[38:2::102:102:102mall\u001b[39m \u001b[38:2::102:102:102mprojects\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mctrl+b\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102monly\u001b[39m \u001b[38:2::102:102:102mshow\u001b[39m \u001b[38:2::102:102:102mcurrent\u001b[39m \u001b[38:2::102:102:102mbranch\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m\n  \u001b[38:2::102:102:102mclose\n\n\n\n\n\u001b[39m\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "Add a new rule…",
+    "Bash(\"scripts\\build-auto.bat\")",
+    "Bash(\"scripts\\build-plugin-release.bat\")",
+    "Bash(cp \"C:/app/build/mobi-go.dll\" \"C:/app/dist/\")",
+    "Bash(cp \"C:/app/build/mobi-go.plugin\"",
+    "Bash(cp \"C:/app/build/qt.conf\" \"C:/app/dist/\")",
+    "Bash(cp \"C:/sdk/bin/QtWebEngineProcess.exe\"",
+    "Bash(do echo:*)",
+    "Bash(dotnet build:*)"
+   ],
+   "more_below": 46,
+   "selected": 0,
+   "title": "Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace"
+  },
+  "name": "real: /permissions regras",
+  "screen": "\u001b[38:2::102:102:102m  ⎿  \u001b[39mSet Auto-compact to \u001b(B\u001b[0;1mon\u001b(B\u001b[0m\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0m/permissions\u001b[39m\u001b[K\n\n────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mPermissions\u001b(B\u001b[0m  Recently blocked  \u001b(B\u001b[0;1m\u001b[38:2::255:255:255m\u001b[48:2::87:105:247m Allow \u001b(B\u001b[0m  Ask   Deny   Auto mode   Workspace\n\n  Claude Code won't ask for these. Rules off in auto mode aren't listed.\n\n  \u001b[38:2::102:102:102m⌕\u001b[39m \u001b[38:2::102:102:102mtype to search\n\n  ❯\u001b[39m Add a new rule…\n    Bash(\"scripts\\build-auto.bat\")\n    Bash(\"scripts\\build-plugin-release.bat\")\n    Bash(cp \"C:/app/build/mobi-go.dll\" \"C:/app/dist/\")\n    Bash(cp \"C:/app/build/mobi-go.plugin\"\n      \"C:/app/dist/\")\n    Bash(cp \"C:/app/build/qt.conf\" \"C:/app/dist/\")\n    Bash(cp \"C:/sdk/bin/QtWebEngineProcess.exe\"\n      \"C:/app/dist/\")\n    Bash(do echo:*)\n    Bash(dotnet build:*)\n    \u001b[38:2::102:102:102m↓\u001b[39m \u001b[38:2::102:102:102m46\u001b[39m \u001b[38:2::102:102:102mmore\n\n\u001b[39m  \u001b[38:2::102:102:102m↓\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mnavigate\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102m←/→\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mswitch\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102m/\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102msearch\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mclose\n\n\u001b[39m\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "User instructions",
+    "Project instructions",
+    "Open auto-memory folder"
+   ],
+   "selected": 0,
+   "title": "Memory"
+  },
+  "name": "real: /memory com dois ❯",
+  "screen": "\u001b[38:2::102:102:102m  ⎿  \u001b[39mSet Auto-compact to \u001b(B\u001b[0;1mon\u001b(B\u001b[0m\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/permissions\u001b[39m\u001b[K\n\u001b[38:2::102:102:102m\u001b[49m  ⎿  \u001b[39mPermissions dialog dismissed\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0m/memory\u001b[39m\u001b[K\n\n────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mMemory\u001b(B\u001b[0m\n\n  \u001b[38:2::102:102:102m❯\u001b[39m Auto-memory  on\n\n  \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::87:105:247mUser instructions\u001b[39m      \u001b[38:2::102:102:102mSaved in ~/.claude/CLAUDE.md\n\u001b[39m    Project instructions   \u001b[38:2::102:102:102mChecked in at ./CLAUDE.md\u001b[39m\n    Open auto-memory folder\n\n  \u001b[38:2::102:102:102mLearn\u001b[39m \u001b[38:2::102:102:102mmore:\u001b[39m \u001b[38:2::102:102:102m\u001b]8;id=1qzeytb;https://code.claude.com/docs/en/memory\u001b\\https://code.claude.com/docs/en/memory\u001b[39m\u001b]8;;\u001b\\\n\n  \u001b[38:2::102:102:102m↑/↓\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mnavigate\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102menter\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mselect\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mclose\u001b[39m\n\n\n\n\n\n\n\n\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "Auto (match terminal)",
+    "Dark mode",
+    "✔ Light mode",
+    "Dark mode (colorblind-friendly)",
+    "Light mode (colorblind-friendly)",
+    "Dark mode (ANSI colors only)",
+    "Light mode (ANSI colors only)",
+    "New custom theme…"
+   ],
+   "selected": 2,
+   "title": "Theme"
+  },
+  "name": "real: /theme com ✔ só na atual",
+  "screen": "\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0m/theme\u001b[39m\u001b[K\n\n────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mTheme\n\u001b(B\u001b[0m  \u001b[38:2::102:102:102mChoose the text style that looks best with your terminal\n\n      Auto (match terminal)\n      Dark mode\n  \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::44:122:57m✔\u001b[39m \u001b[38:2::87:105:247mLight mode\n\u001b[39m      Dark mode (colorblind-friendly)\n      Light mode (colorblind-friendly)\n      Dark mode (ANSI colors only)\n      Light mode (ANSI colors only)\n      New custom theme…\n\n  \u001b[38:2::175:175:175m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\u001b[39m  \u001b(B\u001b[0;2m 1\u001b(B\u001b[0m  \u001b[38:2::167:29:93mfunction\u001b[39m \u001b[38:2::121:93:163mgreet\u001b[39m() {\n  \u001b[38:2::207:34:46m\u001b[48:2::255:220:220m 2 -\u001b[38:2::51:51:51m  console.log(\"Hello, \u001b[48:2::255:199:199mWorld\u001b[48:2::255:220:220m!\");                                         \n\u001b[39m\u001b[49m  \u001b[38:2::36:138:61m\u001b[48:2::220:255:220m 2 +\u001b[38:2::51:51:51m  \u001b[38:2::0:134:179mconsole\u001b[38:2::51:51:51m.\u001b[38:2::121:93:163mlog\u001b[38:2::51:51:51m(\u001b[38:2::24:54:145m\"Hello, \u001b[48:2::178:255:178mClaude\u001b[48:2::220:255:220m!\"\u001b[38:2::51:51:51m);                                        \n\u001b[39m\u001b[49m  \u001b(B\u001b[0;2m 3\u001b(B\u001b[0m  }\n  \u001b[38:2::175:175:175m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\u001b[39m  \u001b[38:2::102:102:102m Syntax\u001b[39m \u001b[38:2::102:102:102mtheme:\u001b[39m \u001b[38:2::102:102:102mGitHub\u001b[39m \u001b[38:2::102:102:102m(ctrl+t\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mdisable)\n\n\u001b[39m  \u001b[38:2::102:102:102m↑/↓\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mnavigate\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102menter\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mselect\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mcancel\n\n\u001b[39m\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "Azul",
+    "Verde",
+    "Vermelho",
+    "Type something else"
+   ],
+   "numbered": true,
+   "question": "Qual cor você prefere?",
+   "selected": 0,
+   "title": "Ask · Cor"
+  },
+  "name": "real: pergunta de seleção (AskUserQuestion)",
+  "screen": "     Usage: /output-style \u003cstyle\u003e\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/mcp\u001b[39m \u001b[49m\n\u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m⎿\u001b[39m \u001b[38:2::102:102:102m \u001b[39mMCP dialog dismissed\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0mUse a ferramenta AskUserQuestion para me perguntar qual cor eu prefiro \u001b[39m\u001b[K\n  \u001b[38:2::0:0:0m(opções: azul, verde, vermelho). Não faça mais nada.\u001b[39m\u001b[K\n\n\u001b[38:2::171:43:63m\u001b[49m∷\u001b[39m \u001b(B\u001b[0m\u001b[3m\u001b[38:2::171:43:63mUserPromptSubmit hook failed\n\u001b(B\u001b[0m  \u001b[38:2::102:102:102m/usr/bin/bash: line 1: C:/Users/usuario/AppData/Local/Swarmterm/swarmterm.exe:\n\u001b[39m  \u001b[38:2::102:102:102mNo such file or directory\n\n────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mAsk\u001b(B\u001b[0m\u001b[38:2::102:102:102m · \u001b[39mCor\n\n  Qual cor você prefere?\n  \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::102:102:102m1.\u001b[39m \u001b[38:2::87:105:247mAzul\n\u001b[39m       \u001b[38:2::102:102:102mA cor azul\n\u001b[39m    \u001b[38:2::102:102:102m2.\u001b[39m Verde\n       \u001b[38:2::102:102:102mA cor verde\n\u001b[39m    \u001b[38:2::102:102:102m3.\u001b[39m Vermelho\n       \u001b[38:2::102:102:102mA\u001b[39m \u001b[38:2::102:102:102mcor\u001b[39m \u001b[38:2::102:102:102mvermelha\n\u001b[39m    \u001b[38:2::102:102:102m4.\u001b[39m \u001b[38:2::102:102:102mType\u001b[39m \u001b[38:2::102:102:102msomething\u001b[39m \u001b[38:2::102:102:102melse\n\n\u001b[39m  \u001b[38:2::102:102:102m↑/↓\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mnavigate\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102menter\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mselect\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mcancel\n\n\u001b[39m\n"
+ },
+ {
+  "menu": {
+   "kind": "permission",
+   "labels": [
+    "Yes",
+    "Yes, and always allow access to R:\\bmt\\proj from this project",
+    "Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "No"
+   ],
+   "numbered": true,
+   "question": "Do you want to proceed?",
+   "selected": 0,
+   "title": "Bash command"
+  },
+  "name": "real: pedido de permissão do Bash",
+  "screen": "\n\u001b[38:2::102:102:102m✻\u001b[39m \u001b[38:2::102:102:102mCooked for 2s · done 12:15\n\n\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0mRode no Bash exatamente: mkdir pasta-teste-menu (só isso, sem explicar).\u001b[39m\u001b[K\n\n\u001b[38:2::171:43:63m\u001b[49m∷\u001b[39m \u001b(B\u001b[0m\u001b[3m\u001b[38:2::171:43:63mUserPromptSubmit hook failed\n\u001b(B\u001b[0m  \u001b[38:2::102:102:102m/usr/bin/bash: line 1: C:/Users/usuario/AppData/Local/Swarmterm/swarmterm.exe:\n\u001b[39m  \u001b[38:2::102:102:102mNo such file or directory\n\n●\u001b[39m \u001b(B\u001b[0;1mBash\u001b(B\u001b[0m(mkdir pasta-teste-menu)\n\u001b[38:2::102:102:102m  ⎿  Waiting…\u001b[39m\n\n\u001b[38:2::87:105:247m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m \u001b(B\u001b[0;1m\u001b[38:2::87:105:247mBash command\n\u001b(B\u001b[0m \u001b[38:2::102:102:102mCreate test folder\n\u001b[38:2::175:175:175m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\u001b[39m mkdir pasta-teste-menu\n\u001b[38:2::175:175:175m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\u001b[39m Do you want to proceed?\n \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::102:102:102m1.\u001b[39m \u001b[38:2::87:105:247mYes\n\u001b[39m   \u001b[38:2::102:102:102m2.\u001b[39m Yes, and always allow access to \u001b(B\u001b[0;1mR:\\bmt\\proj\u001b(B\u001b[0m from this project\n   \u001b[38:2::102:102:102m3.\u001b[39m Yes, and switch to auto mode\u001b[38:2::102:102:102m ·\u001b[39m \u001b[38:2::102:102:102mauto\u001b[39m \u001b[38:2::102:102:102mmode\u001b[39m \u001b[38:2::102:102:102mhandles\u001b[39m \u001b[38:2::102:102:102mthese\u001b[39m \u001b[38:2::102:102:102mprompts\u001b[39m \u001b[38:2::102:102:102mfor\u001b[39m \u001b[38:2::102:102:102myou\n\u001b[39m   \u001b[38:2::102:102:102m4.\u001b[39m No\n\n \u001b[38:2::102:102:102mtab\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mamend\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mctrl+x\u001b[39m \u001b[38:2::102:102:102mr\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mreport\u001b[39m \u001b[38:2::102:102:102munwanted\u001b[39m \u001b[38:2::102:102:102mprompt\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mcancel\n\n\u001b[39m\n"
+ },
+ {
+  "menu": null,
+  "name": "real: sem menu: caixa vazia",
+  "screen": "\n\u001b[38:2::102:102:102m✻\u001b[39m \u001b[38:2::102:102:102mCooked for 2s · done 12:15\n\n\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0mRode no Bash exatamente: mkdir pasta-teste-menu (só isso, sem explicar).\u001b[39m\u001b[K\n\n\u001b[38:2::171:43:63m\u001b[49m∷\u001b[39m \u001b(B\u001b[0m\u001b[3m\u001b[38:2::171:43:63mUserPromptSubmit hook failed\n\u001b(B\u001b[0m  \u001b[38:2::102:102:102m/usr/bin/bash: line 1: C:/Users/usuario/AppData/Local/Swarmterm/swarmterm.exe:\n\u001b[39m  \u001b[38:2::102:102:102mNo such file or directory\n\n\u001b[38:2::171:43:63m●\u001b[39m \u001b(B\u001b[0;1mBash\u001b(B\u001b[0m(mkdir pasta-teste-menu)\n\u001b[38:2::102:102:102m  ⎿  Interrupted · What should Claude do instead?\u001b[39m\n\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m❯ \n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b(B\u001b[0;2m\u001b[38:2::102:102:102mOpus 5.5\u001b(B\u001b[0m\u001b[38:2::102:102:102m \u001b[36mproj\u001b[38:2::102:102:102m \u001b[32mctx 18%\u001b[39m                 \u001b[38:2::44:122:57m✔ Update installed · Restart to update\n\u001b[39m  \u001b[38:2::102:102:102m⏸ manual mode on · ← 1 agent\n\n\n\n\n\n\n\n\n\n\u001b[39m\n"
+ },
+ {
+  "menu": null,
+  "name": "real: sem menu: lista do / embaixo da caixa",
+  "screen": "R:\\bmt\\proj\u003eclaude\n\u001b[38:2::215:119:87m ▐\u001b[48:2::0:0:0m▛███▛█\u001b[39m\u001b[49m   \u001b(B\u001b[0;1mClaude\u001b(B\u001b[0m \u001b(B\u001b[0;1mCode\u001b(B\u001b[0m \u001b[38:2::102:102:102mv2.1.345\n\u001b[38:2::215:119:87m▝▜\u001b[48:2::0:0:0m█████\u001b[49m█▀\u001b[39m  \u001b[38:2::102:102:102mOpus\u001b[39m \u001b[38:2::102:102:102m5.5\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mClaude\u001b[39m \u001b[38:2::102:102:102mUltra\u001b[39m\n\u001b[38:2::215:119:87m ▝▝\u001b[39m   \u001b[38:2::215:119:87m▝▝\u001b[39m   \u001b[38:2::102:102:102mR:\\bmt\\proj\u001b[39m\n\n\n\u001b[38:2::171:43:63m∷\u001b[39m \u001b(B\u001b[0m\u001b[3m\u001b[38:2::171:43:63mSessionStart:startup hook failed\n\u001b(B\u001b[0m  \u001b[38:2::102:102:102m/usr/bin/bash: line 1: C:/Users/usuario/AppData/Local/Swarmterm/swarmterm.exe:\n\u001b[39m  \u001b[38:2::102:102:102mNo such file or directory\n\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m❯ /\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38:2::87:105:247m❯ …ontend-design:frontend-design  (frontend-design) Guidance for\n\u001b[39m                                    \u001b[38:2::87:105:247mdistinctive, intentional visual design wh…\n\u001b[39m  \u001b[38:2::102:102:102m  /loop                           Repeat a prompt or command on an interval…\u001b[39m\n  \u001b[38:2::102:102:102m  /compactar                      Cerebro em disco (estado-- + conversa-- +…\u001b[39m\n  \u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m…erpowers:systematic-debugging\u001b[39m  \u001b[38:2::102:102:102m(superpowers)\u001b[39m \u001b[38:2::102:102:102mUse\u001b[39m \u001b[38:2::102:102:102mwhen\u001b[39m \u001b[38:2::102:102:102mencountering\u001b[39m \u001b[38:2::102:102:102many\u001b[39m \u001b[38:2::102:102:102mb…\n\u001b[39m  \u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m/ConversaLonga\u001b[39m                  \u001b[38:2::102:102:102mExecuta\u001b[39m \u001b[38:2::102:102:102ma\u001b[39m \u001b[38:2::102:102:102mregra\u001b[39m \u001b[38:2::102:102:102m(user)\u001b[39m\n  \u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m/access\u001b[39m                         \u001b[38:2::102:102:102mView\u001b[39m \u001b[38:2::102:102:102mthe\u001b[39m \u001b[38:2::102:102:102mverification\u001b[39m \u001b[38:2::102:102:102mprograms\u001b[39m \u001b[38:2::102:102:102myour\u001b[39m \u001b[38:2::102:102:102maccou…\n\u001b[39m  \u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m/add-dir\u001b[39m                        \u001b[38:2::102:102:102mAdd\u001b[39m \u001b[38:2::102:102:102ma\u001b[39m \u001b[38:2::102:102:102mworking\u001b[39m \u001b[38:2::102:102:102mdirectory\n\u001b[39m  \u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m/advisor\u001b[39m                        \u001b[38:2::102:102:102mLet\u001b[39m \u001b[38:2::102:102:102mClaude\u001b[39m \u001b[38:2::102:102:102mconsult\u001b[39m \u001b[38:2::102:102:102ma\u001b[39m \u001b[38:2::102:102:102mstronger\u001b[39m \u001b[38:2::102:102:102mmodel\u001b[39m \u001b[38:2::102:102:102mat\u001b[39m \u001b[38:2::102:102:102mke…\n\u001b[39m  \u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m/artifacts\u001b[39m                      \u001b[38:2::102:102:102mBrowse\u001b[39m \u001b[38:2::102:102:102myour\u001b[39m \u001b[38:2::102:102:102mpublished\u001b[39m \u001b[38:2::102:102:102mand\u001b[39m \u001b[38:2::102:102:102mshared\u001b[39m \u001b[38:2::102:102:102martifacts\n\u001b[39m  \u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m/auto-mode-setup\u001b[39m                \u001b[38:2::102:102:102mTeach\u001b[39m \u001b[38:2::102:102:102mauto\u001b[39m \u001b[38:2::102:102:102mmode\u001b[39m \u001b[38:2::102:102:102mabout\u001b[39m \u001b[38:2::102:102:102myour\u001b[39m \u001b[38:2::102:102:102menvironment\n\u001b[39m    \u001b[38:2::102:102:102m↓\u001b[39m \u001b[38:2::102:102:102m155\u001b[39m \u001b[38:2::102:102:102mmore\n\n\u001b[39m\n"
+ },
+ {
+  "menu": null,
+  "name": "real: sem menu: /effort (régua)",
+  "screen": "\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/memory\u001b[39m \u001b[49m\n\u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m⎿\u001b[39m \u001b[38:2::102:102:102m \u001b[39mClosed memory\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/theme\u001b[39m \u001b[49m\n\u001b[38:2::102:102:102m \u001b[39m \u001b[38:2::102:102:102m⎿\u001b[39m \u001b[38:2::102:102:102m \u001b[39mTheme picker dismissed\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/resume\u001b[39m\u001b[K\n\u001b[38:2::102:102:102m\u001b[49m  ⎿  \u001b[39mResume cancelled\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯ \u001b[38:2::0:0:0m/effort\u001b[39m\u001b[K\n\n────────────────────────────────────────────────────────────────────────────────\n  \u001b(B\u001b[0;1mEffort\n\n         Faster                             Smarter\n         \u001b(B\u001b[0m\u001b[38:2::102:102:102m──────────\u001b(B\u001b[0;1m▲\u001b(B\u001b[0m\u001b[38:2::102:102:102m───────────────────────────────\u001b[39m      \u001b(B\u001b[0;1mUltracode\u001b(B\u001b[0m  \u001b[38:2::102:102:102moff\u001b[39m\n         \u001b[38:2::102:102:102mlow\u001b[39m     \u001b(B\u001b[0;1m\u001b[38:2::44:122:57mmedium\u001b(B\u001b[0m     \u001b[38:2::102:102:102mhigh\u001b[39m     \u001b[38:2::102:102:102mxhigh\u001b[39m      \u001b[38:2::102:102:102mmax\u001b[39m      \u001b[38:2::102:102:102mtab to toggle\u001b[39m\n\n                        \u001b[38:2::102:102:102mThe default effort for this model\n\n\n\u001b[39m  \u001b[38:2::102:102:102m←/→ to adjust · s to use this session only · enter to save · esc to cancel\n\n\n\n\u001b[39m\n"
+ },
+ {
+  "menu": null,
+  "name": "real: sem menu: saída de /output-style",
+  "screen": "\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/effort\u001b[39m\u001b[K\n\u001b[38:2::102:102:102m\u001b[49m  ⎿  \u001b[39mCancelled\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/output-style\u001b[39m\u001b[K\n\u001b[38:2::102:102:102m\u001b[49m  ⎿  \u001b[39mOutput style: default\n\n     Available styles:\n     - default (current)\n     - Proactive: Claude executes immediately, minimizes interruptions, and\n       prefers action over planning\n     - Concise: Claude responds tersely, leading with results and skipping\n       preamble and narration\n     - Explanatory: Claude explains its implementation choices and codebase\n       patterns\n     - Learning: Claude pauses and asks you to write small pieces of code for\n       hands-on practice\n\n     Usage: /output-style \u003cstyle\u003e\n\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m❯ \n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b(B\u001b[0;2m\u001b[38:2::102:102:102mOpus\u001b(B\u001b[0m \u001b(B\u001b[0;2m\u001b[38:2::102:102:102m5.5\u001b(B\u001b[0m\u001b[38:2::102:102:102m \u001b[36mproj\n\u001b[39m  \u001b[38:2::150:108:30m⏵⏵\u001b[39m \u001b[38:2::150:108:30mauto\u001b[39m \u001b[38:2::150:108:30mmode\u001b[39m \u001b[38:2::150:108:30mon\u001b[38:2::102:102:102m (shift+tab\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mcycle)\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102m←\u001b[39m \u001b[38:2::102:102:102m1\u001b[39m \u001b[38:2::102:102:102magent\n\u001b[39m                                        \u001b[38:2::44:122:57m✔\u001b[39m \u001b[38:2::44:122:57mUpdate\u001b[39m \u001b[38:2::44:122:57minstalled\u001b[39m \u001b[38:2::44:122:57m·\u001b[39m \u001b[38:2::44:122:57mRestart\u001b[39m \u001b[38:2::44:122:57mto\u001b[39m \u001b[38:2::44:122:57mupdate\n\n\u001b[39m\n"
+ }
+]

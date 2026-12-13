@@ -77,3 +77,24 @@ test("demo: idioma e caminho da API", () => {
   assert.equal(apiPath("http://localhost/studio/api/phone/me?x=1"), "/api/phone/me");
   assert.equal(apiPath("http://localhost/icons/a.png"), null);
 });
+
+test("demo: /mcp no Claude abre o menu em botões; tocar abre o submenu e Esc fecha", () => {
+  const s = new DemoServer("pt", sync);
+  const { evs, emit } = socket(s);
+  s.message(emit, JSON.stringify({ op: "watch", pane_ids: [1] }));
+  evs.length = 0;
+  s.message(emit, JSON.stringify({ op: "paste", pane_id: 1, data: "/mcp" }));
+  s.message(emit, JSON.stringify({ op: "send", pane_id: 1, data: "\r" }));
+  const menu = evs.filter((e) => e.ev === "agent_menu").pop() as { menu: { title: string; options: { label: string }[] } | null };
+  assert.equal(menu.menu?.title, "MCP servers");
+  evs.length = 0;
+  s.message(emit, JSON.stringify({ op: "menu_pick", pane_id: 1, data: menu.menu?.options[0]?.label }));
+  assert.ok(evs.some((e) => e.ev === "menu_pick" && e.ok === true));
+  const sub = evs.filter((e) => e.ev === "agent_menu").pop() as { menu: { title: string } | null };
+  assert.equal(sub.menu?.title, "github");
+  evs.length = 0;
+  s.message(emit, JSON.stringify({ op: "send", pane_id: 1, data: "\x1b" }));
+  assert.equal((evs.filter((e) => e.ev === "agent_menu").pop() as { menu: unknown }).menu, null);
+  const cmds = s.api("GET", "/api/phone/commands?pane_id=1", undefined).body as { commands: { name: string }[] };
+  assert.ok(cmds.commands.some((c) => c.name === "/mcp"));
+});

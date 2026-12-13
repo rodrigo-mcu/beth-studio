@@ -186,6 +186,9 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		} else {
 			s.serveWS(w, r, false)
 		}
+	case "/api/phone/commands":
+		// a página do celular aberta no PC (teste local): mesma lista do botão "/"
+		s.serveAgentCommands(w, r)
 	case "/api/phone/cloudflare":
 		s.servePhoneCloudflare(w, r)
 	case "/api/admin-shell":
@@ -794,6 +797,40 @@ func (s *server) handle(c *client, req clientRequest, sendErr func(string)) {
 		if err := b.write(map[string]any{"op": req.Op, "pane_id": *req.PaneID, "data": *req.Data}); err != nil {
 			userErr(err)
 		}
+	case "menu_pick":
+		// Opção de um menu do agente tocada no celular (agent_menu.go).
+		if s.hub.readOnly {
+			sendErr("modo somente leitura: entrada desabilitada")
+			return
+		}
+		if req.PaneID == nil || *req.PaneID < 0 || (req.Data == nil && req.Kind == "") {
+			sendErr("pane_id e data são obrigatórios")
+			return
+		}
+		if s.hub.hib != nil && s.hub.hib.InputBlocked(*req.PaneID) {
+			sendErr(msgHibBlocked)
+			return
+		}
+		pane, kind, label := *req.PaneID, req.Kind, ""
+		if req.Data != nil {
+			label = *req.Data
+		}
+		go func() {
+			err := s.hub.menuPick(pane, kind, label, func(data string) error {
+				return b.write(map[string]any{"op": "send", "pane_id": pane, "data": data})
+			})
+			out := map[string]any{"ev": "menu_pick", "pane_id": pane, "ok": err == nil, "label": label}
+			if err != nil {
+				msg := err.Error()
+				if errors.Is(err, errBridgeDown) {
+					msg = msgConnecting
+				}
+				out["error"] = msg
+			}
+			if bb, e := json.Marshal(out); e == nil {
+				c.enqueue(bb)
+			}
+		}()
 	case "mouse":
 		// Clique/roda para um programa em tela cheia que ligou o mouse
 		// (patch 0204). O host codifica do jeito que o programa pediu.

@@ -4,6 +4,7 @@
 // WebSocket e ao fetch do navegador. Testado em tests/phoneDemo.test.ts.
 
 import { demoContent, type DemoChatTurn, type DemoContent, type DemoLang, type DemoPane } from "./content.ts";
+import type { AgentCommand, AgentMenu } from "../../lib/agentMenu.ts";
 
 export type Emit = (ev: Record<string, unknown>) => void;
 
@@ -38,6 +39,43 @@ const ROWS = 30;
 /** a conversa em balões é a do terminal do Claude */
 const CHAT_PANE = 1;
 
+/** /mcp e /model no terminal do Claude: o menu que vira botões (agent_menu.go). */
+const DEMO_MCP: AgentMenu = {
+  kind: "menu",
+  title: "MCP servers",
+  context: ["3 servers"],
+  options: [
+    { label: "✔ github", detail: "26 tools", group: "User MCPs" },
+    { label: "✔ postgres", detail: "4 tools", group: "User MCPs" },
+    { label: "✘ figma", detail: "failed", group: "Project MCPs" },
+  ],
+  selected: 0,
+  hint: "↑/↓ to navigate · enter to view · esc to close",
+};
+
+const DEMO_MODEL: AgentMenu = {
+  kind: "menu",
+  title: "Select model",
+  options: [
+    { label: "Default (recommended)", detail: "Best for everyday, complex tasks", num: 1 },
+    { label: "Opus ✔", detail: "For complex work", num: 2 },
+    { label: "Sonnet", detail: "Most efficient for simpler tasks", num: 3 },
+    { label: "Haiku", detail: "Fastest for quick answers", num: 4 },
+  ],
+  selected: 1,
+  numbered: true,
+  hint: "↑/↓ to navigate · enter to save · esc to cancel",
+};
+
+const DEMO_COMMANDS: AgentCommand[] = [
+  { name: "/mcp", desc: "MCP servers", source: "builtin", send: "now" },
+  { name: "/model", desc: "Switch model", source: "builtin", send: "now" },
+  { name: "/compact", desc: "Summarize the conversation to free context", source: "builtin", send: "box" },
+  { name: "/clear", desc: "Start a new conversation", source: "builtin", send: "box" },
+  { name: "/context", desc: "What fills the context", source: "builtin", send: "now" },
+  { name: "/review-pr", desc: "Review the open pull request", source: "project", send: "box", hint: "[number]" },
+];
+
 /** Tira teclas de controle (setas, Esc, Ctrl+...) do que chega do celular; Backspace apaga. */
 export function typedText(prev: string, data: string): { text: string; enter: boolean } {
   let text = prev;
@@ -64,6 +102,8 @@ export class DemoServer {
   private rev = 0;
   private nextPane = 10;
   private suggestion: string;
+  /** menu aberto no terminal do Claude */
+  private menu: AgentMenu | null = null;
   private readonly now: () => number;
   private readonly later: (fn: () => void, ms: number) => void;
 
@@ -122,7 +162,14 @@ export class DemoServer {
         break;
       case "send":
       case "paste":
+        if (pane === CHAT_PANE && this.menu && m.data === "\x1b") {
+          this.setMenu(null);
+          break;
+        }
         this.type(pane, typeof m.data === "string" ? m.data : "");
+        break;
+      case "menu_pick":
+        this.pickMenu(emit, typeof m.data === "string" ? m.data : "", typeof m.kind === "string" ? m.kind : "");
         break;
       case "shells":
         emit({ ev: "shells", shells: this.content.launchers.map((l) => ({ id: l.shell_id, label: l.name })) });
@@ -161,6 +208,8 @@ export class DemoServer {
         return { status: 200, body: this.poll(Number(b.pane), typeof b.session === "string" ? b.session : "", Number(b.since) || 0) };
       case "/api/phone/chat/close":
         return { status: 200, body: {} };
+      case "/api/phone/commands":
+        return { status: 200, body: { agent: "claude", commands: DEMO_COMMANDS } };
       case "/api/phone/text":
         return { status: 200, body: { text: typeof b.text === "string" ? b.text : "" } };
       case "/api/phone/launchers":
@@ -243,7 +292,35 @@ export class DemoServer {
     const ev = this.screenEvent(id);
     if (!ev) return;
     emit(ev);
-    if (id === CHAT_PANE) emit({ ev: "claude_input", pane_id: id, kind: this.suggestion ? "suggestion" : "empty", text: this.suggestion });
+    if (id === CHAT_PANE) {
+      emit({ ev: "claude_input", pane_id: id, kind: this.suggestion ? "suggestion" : "empty", text: this.suggestion });
+      emit({ ev: "agent_menu", pane_id: id, menu: this.menu });
+    }
+  }
+
+  private setMenu(menu: AgentMenu | null) {
+    this.menu = menu;
+    this.refresh(CHAT_PANE);
+  }
+
+  private pickMenu(emit: Emit, label: string, kind: string) {
+    const m = this.menu;
+    const reply = (ok: boolean, error?: string) => emit({ ev: "menu_pick", pane_id: CHAT_PANE, ok, label, ...(error ? { error } : {}) });
+    if (!m) return reply(false, "O menu não está mais na tela.");
+    if (kind) return reply(true);
+    const i = m.options.findIndex((o) => o.label === label);
+    if (i < 0) return reply(false, "O menu mudou. Confira as opções e toque de novo.");
+    if (m.title === "MCP servers") {
+      const name = label.replace(/^\S+\s+/, "");
+      this.setMenu({ kind: "menu", title: name, context: ["Status: ✔ connected"], options: ["View tools", "Reconnect", "Disable", "Back"].map((l) => ({ label: l })), selected: 0 });
+    } else if (label === "Back") {
+      this.setMenu({ ...DEMO_MCP, selected: 0 });
+    } else {
+      const s = this.panes.get(CHAT_PANE);
+      s?.lines.push("", `  ⎿  ${label.replace(/\s*✔$/, "")}`);
+      this.setMenu(null);
+    }
+    reply(true);
   }
 
   private refresh(id: number) {
@@ -309,6 +386,11 @@ export class DemoServer {
   private answer(s: PaneState, line: string) {
     const id = s.pane.pane_id;
     if (s.pane.agent_name) {
+      if (id === CHAT_PANE && (line === "/mcp" || line === "/model")) {
+        s.prompt = null;
+        this.menu = line === "/mcp" ? DEMO_MCP : DEMO_MODEL;
+        return;
+      }
       s.lines.push("", `● ${this.content.reply(line)}`);
       s.prompt = null;
       if (id === CHAT_PANE) {

@@ -128,6 +128,8 @@ type client struct {
 	device string
 	// input: último claude_input mandado a este celular, por terminal (claude_input.go; sob h.mu)
 	input map[int]string
+	// menu: último agent_menu mandado a este celular, por terminal (agent_menu.go; sob h.mu)
+	menu map[int]string
 	// remote: chave da sessão do Studio remoto ("" = Studio no PC ou celular)
 	remote string
 	// why: por que a conexão caiu (só o primeiro motivo conta)
@@ -551,6 +553,7 @@ func (h *hub) setWatch(c *client, ids []int, bg ...int) {
 		next[id] = true
 		if !c.watch[id] {
 			delete(c.input, id) // volta a olhar: manda a caixa de novo
+			delete(c.menu, id)
 			if s, ok := h.screens[id]; ok {
 				replay = append(replay, s)
 			}

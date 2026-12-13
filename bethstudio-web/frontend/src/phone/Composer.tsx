@@ -25,6 +25,9 @@ import { runWithRetry } from "./retry";
 import { clearTake, loadTake, saveTake } from "./takeStore";
 import { AGENT_NAMES, QUICK_KEYS, modelCommands, type AgentKind } from "./text";
 import { ACTION_LABEL, nativeVoiceStatus, webVoiceStatus, type VoiceAction, type VoiceStatus } from "./voiceStatus";
+import type { AgentCommand, AgentMenu } from "@/lib/agentMenu";
+import { MenuCard } from "./MenuCard";
+import { CommandSheet } from "./CommandSheet";
 
 /** O que o PC deixa o celular saber da voz (phone_gate.go, phoneVoiceView). */
 interface PhoneVoice {
@@ -82,6 +85,8 @@ interface ComposerProps {
   agentKind?: AgentKind | null;
   /** caixa de entrada do Claude no PC (claude_input.go); undefined = não mostrar */
   pcInput?: PcInput | null;
+  /** menu de escolha do agente na tela do PC (agent_menu.go): vira botões no lugar das teclas */
+  menu?: AgentMenu | null;
 }
 
 /** Espera a caixa do PC sair do estado "rascunho" (depois de apagar). */
@@ -97,8 +102,9 @@ function waitPcCleared(get: () => PcInput | null | undefined, ms: number): Promi
   });
 }
 
-export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind, pcInput }: ComposerProps) {
+export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind, pcInput, menu }: ComposerProps) {
   const [models, setModels] = useState(false);
+  const [cmds, setCmds] = useState(false);
   const [draft, setDraftState] = useState<Draft>(() => drafts.get(paneId) ?? EMPTY);
   const [attachments, setAttachmentsState] = useState<Attachment[]>(() => attachmentsByPane.get(paneId) ?? []);
   const attachRef = useRef(attachments);
@@ -591,16 +597,44 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     if (nv) nativeVoiceAction(a, nv.id);
   };
 
+  // Botão "/": o que abre uma lista vai na hora; o que aceita argumento (ou apaga/encerra)
+  // vai para o campo, na frente do que já estiver escrito, para completar e enviar.
+  const pickCommand = (c: AgentCommand) => {
+    setCmds(false);
+    if (readOnly) return;
+    if (c.send === "now" && !draft.text.trim()) {
+      command(c.name);
+      return;
+    }
+    const rest = draft.text.trim();
+    setDraft({ text: rest ? `${c.name} ${rest}` : `${c.name} `, voice: draft.voice, raw: null, fromPc: draft.fromPc });
+    setNote(null);
+    window.setTimeout(() => {
+      const f = fieldRef.current;
+      if (!f) return;
+      f.focus();
+      f.setSelectionRange(f.value.length, f.value.length);
+    }, 0);
+  };
+
   const hasText = draft.text.trim().length > 0 || attachments.length > 0;
-  const pcOffer = phase === "idle" && !readOnly ? pcInputOffer(pcInput, draft.text) : null;
+  const menuShown = !!menu && !readOnly && phase === "idle";
+  const slash = agentKind === "claude";
+  const pcOffer = phase === "idle" && !readOnly && !menu ? pcInputOffer(pcInput, draft.text) : null;
   const pcShown = pcOffer && JSON.stringify(pcOffer) !== pcDone ? pcOffer : null;
   const pcView = pcShown ? pcInputPreview(pcShown.text, pcOpen) : null;
   const showPrefix = draft.voice && hasText && voice?.settings.prefix_enabled !== false && voice?.settings.prefix_text.trim();
 
   return (
     <div className="p-dock">
-      {phase === "idle" && !hasText && !readOnly && (
-        <div className={agentKind ? "p-keys p-keys--model" : "p-keys"} role="toolbar" aria-label="Teclas rápidas">
+      {menuShown && menu && <MenuCard conn={conn} paneId={paneId} menu={menu} fontSize={fontSize} />}
+      {phase === "idle" && !hasText && !readOnly && !menuShown && (
+        <div className={agentKind ? (slash ? "p-keys p-keys--model p-keys--slash" : "p-keys p-keys--model") : "p-keys"} role="toolbar" aria-label="Teclas rápidas">
+          {slash && (
+            <button type="button" className="p-key" aria-label="Comandos do Claude Code" aria-expanded={cmds} onClick={() => setCmds((o) => !o)}>
+              /
+            </button>
+          )}
           {QUICK_KEYS.map((k) => (
             <button key={k.label} type="button" className="p-key" aria-label={k.aria} onClick={() => key(k.data)}>
               {k.label}
@@ -613,6 +647,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
           )}
         </div>
       )}
+      {cmds && slash && <CommandSheet conn={conn} paneId={paneId} agent={agentKind ?? ""} onPick={pickCommand} onClose={() => setCmds(false)} />}
       {models && agentKind && (
         <>
           <div className="p-scrim" onClick={() => setModels(false)} />

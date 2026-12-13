@@ -712,6 +712,271 @@ button:disabled {
   background: var(--line);
 }
 
+/* Claude: "/" antes do 1 (Composer.tsx) */
+.p-keys--slash {
+  grid-template-columns: repeat(6, minmax(0, 1fr)) repeat(3, minmax(0, 1.4fr));
+}
+
+/* --- menu do agente como botões (MenuCard.tsx, agent_menu.go) ----------- */
+
+.p-amenu {
+  margin: 8px 10px 0;
+  padding: 10px 10px 6px;
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.p-amenu--perm {
+  border-color: var(--wait);
+  background: linear-gradient(var(--wait-soft), var(--wait-soft)), var(--surface-2);
+}
+
+.p-amenu__head {
+  padding: 0 4px 6px;
+}
+
+.p-amenu__title {
+  font-weight: 700;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.p-amenu__sub {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.p-amenu__ctx {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-s);
+  background: var(--term-bg);
+  color: var(--term-ink);
+  font-family: var(--term-font);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.p-amenu__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 46vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.p-amenu__group {
+  padding: 6px 4px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.p-amenu__opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 15px;
+  text-align: left;
+}
+
+.p-amenu__opt:active {
+  background: var(--line);
+}
+
+.p-amenu__opt--cur {
+  border: 2px solid var(--brand);
+  padding: 7px 11px;
+}
+
+.p-amenu__opt:disabled {
+  opacity: 0.6;
+}
+
+.p-amenu__num {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--surface-2);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.p-amenu__opt--cur .p-amenu__num {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+
+.p-amenu__txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.p-amenu__label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.p-amenu__detail {
+  font-size: 0.85em;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.p-amenu__more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  border-radius: var(--radius-s);
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.p-amenu__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.p-amenu__hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.p-amenu__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 0 12px;
+}
+
+/* --- lista do botão "/" (CommandSheet.tsx) ------------------------------ */
+
+.p-cmds {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  max-height: 62vh;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  box-shadow: 0 12px 32px rgba(3, 8, 20, 0.35);
+  overflow: hidden;
+}
+
+.p-cmds__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.p-cmds__search input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 16px;
+  outline: none;
+}
+
+.p-cmds__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+
+.p-cmds__item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  text-align: left;
+}
+
+.p-cmds__item:active {
+  background: var(--surface-2);
+}
+
+.p-cmds__name {
+  font-family: var(--term-font);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.p-cmds__hint {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.p-cmds__desc {
+  grid-column: 1;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.p-cmds__src {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  padding: 1px 8px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.p-cmds__empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
 /* --- composer ---------------------------------------------------------- */
 
 .p-dock {

@@ -187,6 +187,8 @@ export type ServerEvent =
   | { ev: "pane_agents"; agents: Record<string, string>; admin?: number[] }
   | { ev: "term_drag"; pane: number; x: number; y: number; end: boolean; attach?: boolean }
   | import("./agents").AgentEvent
-  | import("./pcInput").ClaudeInputEvent;
+  | import("./pcInput").ClaudeInputEvent
+  | import("./agentMenu").AgentMenuEvent
+  | import("./agentMenu").MenuPickEvent;
 
 export type SocketState = "connecting" | "open" | "closed";

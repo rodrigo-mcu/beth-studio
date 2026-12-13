@@ -88,6 +88,7 @@ func (h *hub) sendClaudeInput(raw []byte, cs []*client) {
 	if len(phones) == 0 {
 		return
 	}
+	h.sendAgentMenu(raw, phones) // menus de escolha como botões (agent_menu.go)
 	pane, ok := screenPaneID(raw)
 	if !ok {
 		return

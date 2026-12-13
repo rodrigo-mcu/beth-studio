@@ -17,6 +17,7 @@ import {
   type ViewPrefs,
 } from "@/lib/phoneChat";
 import { loadPcInputPref, savePcInputPref, type PcInput } from "@/lib/pcInput";
+import type { AgentMenu } from "@/lib/agentMenu";
 import { ChatBubbles } from "./ChatBubbles";
 import { Composer } from "./Composer";
 import { ThemePicker } from "./theme";
@@ -72,6 +73,13 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
   useEffect(() => {
     setPcInput(null);
     return conn.onPcInput(info.pane_id, setPcInput);
+  }, [conn, info.pane_id]);
+
+  // Menu de escolha na tela do agente (agent_menu.go): botões acima do campo.
+  const [agentMenu, setAgentMenu] = useState<AgentMenu | null>(null);
+  useEffect(() => {
+    setAgentMenu(null);
+    return conn.onAgentMenu(info.pane_id, setAgentMenu);
   }, [conn, info.pane_id]);
 
   const setView = (p: ViewPrefs) => {
@@ -280,6 +288,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
         fontSize={fieldPx(prefs, view)}
         agentKind={agentKind}
         pcInput={pcPref && agentKind === "claude" ? pcInput : undefined}
+        menu={offset === 0 ? agentMenu : null}
       />
     </>
   );

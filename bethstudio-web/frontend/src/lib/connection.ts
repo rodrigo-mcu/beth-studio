@@ -1,4 +1,5 @@
 import type { PcInput } from "./pcInput";
+import type { AgentMenu, MenuPickEvent } from "./agentMenu";
 import type { PaneInfo, ScreenEvent, ServerEvent, SettingsEvent, ShellInfo, SocketState, SpawnedEvent, StatusEvent } from "./types";
 import { resumeNeedsReconnect, socketIsStale } from "../phone/retry";
 import { applyAgent, Pending, requestIdFromError, SPAWN_TIMEOUT_MS, type AgentState } from "./agents";
@@ -89,6 +90,9 @@ export class Connection {
   private lastScreens = new Map<number, ScreenEvent>();
   // caixa de entrada do Claude por terminal (só o celular recebe: claude_input.go)
   private pcInputListeners = new Map<number, Set<(v: PcInput) => void>>();
+  // menu do agente na tela e resultado da escolha (só o celular recebe: agent_menu.go)
+  private menuListeners = new Map<number, Set<(m: AgentMenu | null) => void>>();
+  private menuPickListeners = new Map<number, Set<(r: MenuPickEvent) => void>>();
   private snapshot: ConnectionSnapshot = {
     socket: "connecting",
     status: null,
@@ -281,6 +285,12 @@ export class Connection {
           this.screenListeners.get(s.pane_id)?.forEach((fn) => fn(s));
           break;
         }
+        case "agent_menu":
+          this.menuListeners.get(ev.pane_id)?.forEach((fn) => fn(ev.menu ?? null));
+          break;
+        case "menu_pick":
+          this.menuPickListeners.get(ev.pane_id)?.forEach((fn) => fn(ev));
+          break;
         case "claude_input": {
           const v: PcInput = { kind: ev.kind, text: ev.text ?? "" };
           this.pcInputListeners.get(ev.pane_id)?.forEach((fn) => fn(v));
@@ -585,6 +595,28 @@ export class Connection {
     };
   }
 
+  /** Menu de escolha do agente na tela do terminal (null = sem menu). Sem guardar o último, como onPcInput. */
+  onAgentMenu(paneId: number, fn: (m: AgentMenu | null) => void) {
+    return listen(this.menuListeners, paneId, fn);
+  }
+
+  /** Resultado de menuPick / menuScroll. */
+  onMenuPick(paneId: number, fn: (r: MenuPickEvent) => void) {
+    return listen(this.menuPickListeners, paneId, fn);
+  }
+
+  /** Escolhe a opção pelo rótulo: o PC leva o cursor até ela, confere na tela e manda Enter. */
+  menuPick(paneId: number, label: string) {
+    this.offsets.set(paneId, 0);
+    return this.raw({ op: "menu_pick", pane_id: paneId, data: label });
+  }
+
+  /** Rola a lista do menu (mais opções abaixo ou acima). */
+  menuScroll(paneId: number, down: boolean) {
+    this.offsets.set(paneId, 0);
+    return this.raw({ op: "menu_pick", pane_id: paneId, kind: down ? "more_down" : "more_up" });
+  }
+
   /** Patch 0204: o programa do pane pediu para copiar (OSC 52). */
   onClipboard(paneId: number, fn: ClipboardListener) {
     let set = this.clipboardListeners.get(paneId);
@@ -708,4 +740,16 @@ export class Connection {
     this.offsets.set(paneId, 0);
     return this.raw({ op: "paste", pane_id: paneId, data });
   }
+}
+
+function listen<T>(map: Map<number, Set<(v: T) => void>>, paneId: number, fn: (v: T) => void) {
+  let set = map.get(paneId);
+  if (!set) {
+    set = new Set();
+    map.set(paneId, set);
+  }
+  set.add(fn);
+  return () => {
+    set.delete(fn);
+  };
 }
