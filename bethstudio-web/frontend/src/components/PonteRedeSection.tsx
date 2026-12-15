@@ -15,10 +15,14 @@ import {
   type RedePeer,
   type RedeView,
 } from "@/lib/ponteRede";
+import { redePeerLine } from "@/lib/ponteView";
 import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
+import { AdvancedBox, StatusCard } from "./settings/StatusCard";
 
-// Configurações › Ponte de agentes › Ponte entre PCs (ponte_rede_api.go).
-// Opcional, desligada por padrão. Desenho:
+// Configurações › Ponte entre PCs (ponte_rede_api.go), página própria desde
+// 2026-12-15: estado e Ligar/Desligar no topo, com os PCs pareados; passo a
+// passo só sem PC pareado; nome, porta e rede em "Avançado". Opcional,
+// desligada por padrão. Desenho:
 // docs/superpowers/specs/2026-12-15-ponte-entre-pcs-design.md.
 
 const input = "h-7 bt-field bg-bg-term px-2 text-[12px] text-text-1";
@@ -33,10 +37,17 @@ export function PonteRedeSection({ conn, onMessage }: { conn: Connection; onMess
   const [found, setFound] = useState<RedeFound[] | null>(null);
   const [fw, setFw] = useState("");
 
+  // A ponte entre PCs anda por cima da ponte de agentes: com ela desligada,
+  // a porta não abre (ponteRedeCfgFromSettings). Ligar aqui liga as duas.
+  const [baseOn, setBaseOn] = useState(true);
   const load = useCallback(() => {
     conn
       .api<RedeView>("/api/ponte/rede")
       .then((r) => setV(r))
+      .catch(() => undefined);
+    conn
+      .api<{ enabled: boolean }>("/api/ponte")
+      .then((r) => setBaseOn(!!r.enabled))
       .catch(() => undefined);
   }, [conn]);
 
@@ -60,8 +71,16 @@ export function PonteRedeSection({ conn, onMessage }: { conn: Connection; onMess
   };
 
   const toggle = async (on: boolean) => {
+    if (on && !baseOn) {
+      try {
+        await conn.api("/api/ponte/enable", { enabled: true });
+      } catch (e) {
+        onMessage(`Não consegui ligar a ponte de agentes: ${(e as Error).message}`);
+        return;
+      }
+    }
     const r = await post<RedeView>("/ligar", { on }, "ligar");
-    if (r) onMessage(on ? "Ponte entre PCs ligada" : "Ponte entre PCs desligada (a porta foi fechada)");
+    if (r) onMessage(on ? (baseOn ? "Ponte entre PCs ligada" : "Ponte de agentes e ponte entre PCs ligadas") : "Ponte entre PCs desligada (a porta foi fechada)");
   };
 
   const saveNamePort = async () => {
@@ -96,120 +115,175 @@ export function PonteRedeSection({ conn, onMessage }: { conn: Connection; onMess
     if (r) setFw(r.message);
   };
 
-  return (
-    <div className="space-y-2">
-      <SettingsSectionLabel>Ponte entre PCs (rede local)</SettingsSectionLabel>
-      <SettingsHint className="mb-2">
-        Liga os agentes deste PC aos de outro PC da mesma rede (por exemplo, o MOBI-SERVER do Rodrigo avisa o MOBI-SERVER do Brian: “estou mexendo em X,
-        cuidado com conflito”). Os dois PCs pareiam por código, cada um digitando o código do outro. Cada dono escolhe quais terminais o outro PC vê: nenhum
-        até você liberar. O que chega de outro PC é aviso ou pergunta, nunca autorização.
-      </SettingsHint>
-      <SettingsGroup>
-        <SettingsRow label="Ponte entre PCs" hint={v.on ? undefined : "A porta só abre com esta opção ligada."}>
-          <SettingsSwitch on={v.on} onChange={(on) => void toggle(on)} label="Ponte entre PCs" disabled={busy === "ligar"} />
-        </SettingsRow>
-        {v.on && (
-          <>
-            <SettingsRow
-              label="Este PC"
-              hint={
-                v.listening ? (
-                  <span>
-                    Aparece como <strong>{v.name}</strong>. Endereço{v.addrs.length > 1 ? "s" : ""}: <code>{v.addrs.join(", ") || `porta ${v.port}`}</code>
-                  </span>
-                ) : (
-                  <span className="text-status-warn">{v.err || "A porta ainda não abriu."}</span>
-                )
-              }
-            >
-              <input className={cn(input, "w-36")} placeholder={v.name} value={name} onChange={(e) => setName(e.target.value)} aria-label="Nome deste PC" />
-              <input className={cn(input, "w-20")} placeholder={String(v.port)} value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} aria-label="Porta" />
-              <SettingsBtn onClick={() => void saveNamePort()} disabled={!name.trim() && !port.trim()}>
-                Salvar
-              </SettingsBtn>
-            </SettingsRow>
-            <SettingsRow
-              label={v.platform === "darwin" ? "Rede local do macOS" : "Firewall do Windows"}
-              hint={
-                fw ||
-                (v.platform === "darwin"
-                  ? "Na primeira vez, o macOS pergunta se o Beth Studio pode encontrar dispositivos na rede local: responda Permitir (Ajustes do Sistema › Privacidade e Segurança › Rede Local)."
-                  : "Cria a regra de entrada só para a rede local (pede permissão de administrador). Sem ela, o outro PC não alcança este.")
-              }
-            >
-              {v.platform !== "darwin" && (
-                <SettingsBtn onClick={() => void firewall()} disabled={busy === "firewall"}>
-                  Liberar no firewall
-                </SettingsBtn>
-              )}
-            </SettingsRow>
-          </>
-        )}
-      </SettingsGroup>
+  const paired = v.peers.filter((p) => p.state === "pareado");
+  const isWin = v.platform === "windows";
+  const netLabel = v.platform === "darwin" ? "Rede local do macOS" : isWin ? "Firewall do Windows" : "Firewall";
+  const netHint =
+    fw ||
+    (v.platform === "darwin"
+      ? "Na primeira vez, o macOS pergunta se o Beth Studio pode encontrar dispositivos na rede local: responda Permitir."
+      : isWin
+        ? "Cria a regra de entrada só para a rede local (pede permissão de administrador). Sem ela, o outro PC não alcança este."
+        : "Se houver firewall, libere a porta da ponte só para a rede local.");
+  const netButton = (
+    <SettingsBtn onClick={() => void firewall()} disabled={busy === "firewall"}>
+      {isWin ? "Liberar no firewall" : "Como liberar"}
+    </SettingsBtn>
+  );
 
-      {v.on && v.listening && (
-        <>
-          <SettingsGroup>
-            <SettingsRow
-              label="Parear com outro PC"
-              hint="1. Um PC mostra o código e o outro digita. 2. Depois, o segundo mostra um código e o primeiro digita. O código vale 10 minutos."
-            />
-            <SettingsRow
-              label="Mostrar o código deste PC"
-              hint={
-                v.offer ? (
-                  <span>
-                    Digite no outro PC: <strong className="font-mono text-[14px] tracking-wider text-text-1">{v.offer}</strong> ({redeUntil(v.offer_exp)}).
-                    Endereço deste PC: <code>{v.addrs[0] ?? ""}</code>
-                  </span>
-                ) : (
-                  "Para o outro PC digitar."
-                )
-              }
-            >
-              <SettingsBtn onClick={showCode} disabled={busy === "codigo"}>
-                {v.offer ? "Outro código" : "Mostrar código"}
-              </SettingsBtn>
-            </SettingsRow>
-            <SettingsRow label="Digitar o código do outro PC" hint="Escolha o PC (Procurar) ou digite o endereço que aparece nele (IP:porta).">
-              <SettingsBtn onClick={() => void search()} disabled={busy === "procurar"}>
-                {busy === "procurar" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Procurar na rede"}
-              </SettingsBtn>
-            </SettingsRow>
-            {found && (
-              <div className="px-3 pb-2 text-[12px] text-text-2">
-                {found.length === 0 ? (
-                  "Nenhum Studio com a ponte entre PCs ligada respondeu. Digite o endereço que aparece no outro PC."
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {found.map((f) => (
-                      <button key={f.id} type="button" className="bt-settings-btn" onClick={() => setAddr(f.addr)} title={f.addr}>
-                        {f.name} {f.paired ? "(já pareado)" : ""}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
-              <input className={cn(input, "w-44")} placeholder="192.168.0.10:47931" value={addr} onChange={(e) => setAddr(e.target.value)} aria-label="Endereço do outro PC" />
-              <input
-                className={cn(input, "w-28 font-mono uppercase")}
-                placeholder="ABCD-EFGH"
-                value={code}
-                onChange={(e) => setCode(redeCode(e.target.value))}
-                aria-label="Código do outro PC"
-              />
-              <SettingsBtn tone="accent" onClick={() => void pair()} disabled={!addr.trim() || !redeCodeOK(code) || busy === "parear"}>
-                Parear
-              </SettingsBtn>
+  const pairBox = (
+    <SettingsGroup>
+      <SettingsRow
+        label="Mostrar o código deste PC"
+        hint={
+          v.offer ? (
+            <span>
+              Digite no outro PC: <strong className="font-mono text-[14px] tracking-wider text-text-1">{v.offer}</strong> ({redeUntil(v.offer_exp)}). Endereço
+              deste PC: <code>{v.addrs[0] ?? ""}</code>
+            </span>
+          ) : (
+            "Um PC mostra o código e o outro digita; depois, o contrário. Vale 10 minutos."
+          )
+        }
+      >
+        <SettingsBtn onClick={showCode} disabled={busy === "codigo"}>
+          {v.offer ? "Outro código" : "Mostrar código"}
+        </SettingsBtn>
+      </SettingsRow>
+      <SettingsRow label="Digitar o código do outro PC" hint="Escolha o PC (Procurar) ou digite o endereço que aparece nele (IP:porta).">
+        <SettingsBtn onClick={() => void search()} disabled={busy === "procurar"}>
+          {busy === "procurar" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Procurar na rede"}
+        </SettingsBtn>
+      </SettingsRow>
+      {found && (
+        <div className="px-3 pb-2 text-[12px] text-text-2">
+          {found.length === 0 ? (
+            "Nenhum Studio com a ponte entre PCs ligada respondeu. Digite o endereço que aparece no outro PC."
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {found.map((f) => (
+                <button key={f.id} type="button" className="bt-settings-btn" onClick={() => setAddr(f.addr)} title={f.addr}>
+                  {f.name} {f.paired ? "(já pareado)" : ""}
+                </button>
+              ))}
             </div>
-          </SettingsGroup>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
+        <input className={cn(input, "w-44")} placeholder="192.168.0.10:47931" value={addr} onChange={(e) => setAddr(e.target.value)} aria-label="Endereço do outro PC" />
+        <input
+          className={cn(input, "w-28 font-mono uppercase")}
+          placeholder="ABCD-EFGH"
+          value={code}
+          onChange={(e) => setCode(redeCode(e.target.value))}
+          aria-label="Código do outro PC"
+        />
+        <SettingsBtn tone="accent" onClick={() => void pair()} disabled={!addr.trim() || !redeCodeOK(code) || busy === "parear"}>
+          Parear
+        </SettingsBtn>
+      </div>
+    </SettingsGroup>
+  );
 
-          {v.peers.map((p) => (
-            <PeerCard key={p.id} conn={conn} peer={p} local={v.local} onMessage={onMessage} onDone={load} />
-          ))}
-        </>
+  const title = !v.on ? "Ponte entre PCs desligada" : v.listening ? "Ponte entre PCs ligada" : "Ponte entre PCs ligada, mas a porta não abriu";
+  const detail = !v.on ? (
+    <span>
+      Liga os agentes deste PC aos de outro PC da mesma rede. Pareamento por código; o outro PC não vê nenhum terminal até você liberar.
+      {!baseOn && " Usa a ponte de agentes, que está desligada: Ligar liga as duas."}
+    </span>
+  ) : v.listening ? (
+    <span>
+      Este PC aparece como <strong>{v.name}</strong> · <code>{v.addrs[0] ?? `porta ${v.port}`}</code>
+      {paired.length === 0 ? " · nenhum PC pareado" : ""}
+    </span>
+  ) : (
+    <span className="text-status-warn">{v.err || "A porta ainda não abriu."}</span>
+  );
+
+  return (
+    <div className="space-y-5 text-[13px]">
+      <StatusCard
+        tone={!v.on ? "off" : v.listening ? "ok" : "warn"}
+        title={title}
+        detail={detail}
+        action={
+          <SettingsBtn tone={v.on ? undefined : "accent"} onClick={() => void toggle(!v.on)} disabled={busy === "ligar"}>
+            {v.on ? "Desligar" : "Ligar"}
+          </SettingsBtn>
+        }
+      >
+        {v.on && v.peers.length > 0 && (
+          <ul className="space-y-1 pl-5 text-[12px]">
+            {v.peers.map((p) => {
+              const l = redePeerLine(p);
+              return (
+                <li key={p.id} className="flex items-center gap-2">
+                  <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", l.online ? "bg-status-ok" : "bg-text-3")} />
+                  <strong className="text-text-1">{p.name}</strong>
+                  <span className="text-text-2">{l.text}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </StatusCard>
+
+      {v.on && v.listening && paired.length === 0 && (
+        <div className="space-y-2">
+          <SettingsSectionLabel>Falta configurar</SettingsSectionLabel>
+          <ol className="list-decimal space-y-3 pl-5 text-[12px] text-text-2">
+            <li>
+              Libere a rede neste PC e no outro.
+              <SettingsGroup className="mt-2">
+                <SettingsRow label={netLabel} hint={netHint}>
+                  {netButton}
+                </SettingsRow>
+              </SettingsGroup>
+            </li>
+            <li>
+              Pareie com o outro PC (ele também precisa estar com a ponte entre PCs ligada).
+              <div className="mt-2">{pairBox}</div>
+            </li>
+            <li>No cartão do PC pareado, libere os terminais que ele pode ver.</li>
+          </ol>
+        </div>
+      )}
+
+      {v.on &&
+        v.peers.map((p) => <PeerCard key={p.id} conn={conn} peer={p} local={v.local} onMessage={onMessage} onDone={load} />)}
+
+      {v.on && (
+        <AdvancedBox>
+          {v.listening && paired.length > 0 && (
+            <div className="space-y-2">
+              <SettingsSectionLabel>Parear com mais um PC</SettingsSectionLabel>
+              {pairBox}
+            </div>
+          )}
+          <div className="space-y-2">
+            <SettingsSectionLabel>Este PC</SettingsSectionLabel>
+            <SettingsGroup>
+              <SettingsRow label="Nome e porta" hint={`Aparece como ${v.name || "…"} na porta ${v.port}. Mude só se houver conflito.`}>
+                <input className={cn(input, "w-36")} placeholder={v.name} value={name} onChange={(e) => setName(e.target.value)} aria-label="Nome deste PC" />
+                <input className={cn(input, "w-20")} placeholder={String(v.port)} value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} aria-label="Porta" />
+                <SettingsBtn onClick={() => void saveNamePort()} disabled={!name.trim() && !port.trim()}>
+                  Salvar
+                </SettingsBtn>
+              </SettingsRow>
+              {v.addrs.length > 1 && <SettingsRow label="Endereços" hint={<code>{v.addrs.join(", ")}</code>} />}
+              {!(v.listening && paired.length === 0) && (
+                <SettingsRow label={netLabel} hint={netHint}>
+                  {netButton}
+                </SettingsRow>
+              )}
+            </SettingsGroup>
+          </div>
+          <SettingsHint>
+            O que chega de outro PC é aviso ou pergunta do agente de outra pessoa, nunca autorização. Desenho: pareamento mútuo por código, conexão cifrada (TLS
+            com certificado de cada PC) e permissões por terminal.
+          </SettingsHint>
+        </AdvancedBox>
       )}
     </div>
   );

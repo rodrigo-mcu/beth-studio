@@ -15,6 +15,7 @@ import {
   LayoutGrid,
   Mic,
   Monitor,
+  Network,
   PanelLeft,
   ShieldCheck,
   Settings,
@@ -46,6 +47,7 @@ import { AntivirusSection } from "./AntivirusSection";
 import { TempCleanSection } from "./TempCleanSection";
 import { BackupsSection } from "./BackupsSection";
 import { PonteSection } from "./PonteSection";
+import { PonteRedeSection } from "./PonteRedeSection";
 import { McpCatalogSection } from "./McpCatalogSection";
 import { PapeisSection } from "./PapeisSection";
 import { GitTasksSection } from "./GitTasksSection";
@@ -81,6 +83,7 @@ export type SettingsSection =
   | "voz"
   | "provedores"
   | "ponte"
+  | "ponte-rede"
   | "retomar"
   | "temp"
   | "antivirus"
@@ -145,7 +148,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { id: "voz", label: "Voz e IA", icon: <Mic size={14} /> },
       { id: "provedores", label: "Provedores de IA", icon: <KeyRound size={14} /> },
-      { id: "ponte", label: "Ponte de agentes", icon: <Cable size={14} />, macHide: true },
+      { id: "ponte", label: "Ponte de agentes", icon: <Cable size={14} /> },
+      { id: "ponte-rede", label: "Ponte entre PCs", icon: <Network size={14} /> },
       { id: "uso", label: "Uso e custos", icon: <CircleDollarSign size={14} /> },
     ],
   },
@@ -173,7 +177,8 @@ const PAGE_TITLE: Record<SettingsSection, { title: string; subtitle?: string }> 
   celular: { title: "Celular", subtitle: "Acesso remoto pelo telefone e Studio no navegador." },
   voz: { title: "Voz e IA", subtitle: "Microfone, transcrição e correção." },
   provedores: { title: "Provedores de IA", subtitle: "Chaves e contas usadas pelo Studio." },
-  ponte: { title: "Ponte de agentes", subtitle: "Como o Studio fala com os agentes neste PC." },
+  ponte: { title: "Ponte de agentes", subtitle: "Os agentes deste computador conversando entre si." },
+  "ponte-rede": { title: "Ponte entre PCs", subtitle: "Os agentes deste PC e os de outro PC da rede local." },
   retomar: { title: "Sessões e processos", subtitle: "Retomar o que ficou aberto depois de uma queda." },
   antivirus: { title: "Antivírus", subtitle: "Pastas que o Windows Defender deixa de examinar, para o PC não ficar lento." },
   temp: { title: "Arquivos temporários", subtitle: "Limpeza automática de colagens e ditados." },
@@ -321,6 +326,14 @@ export function SettingsDialog(p: Props) {
               ) : (
                 <SettingsPage title={page.title} subtitle={page.subtitle}>
                   <PonteSection conn={p.conn} onMessage={p.onMessage} />
+                </SettingsPage>
+              ))}
+            {sec === "ponte-rede" &&
+              (isRemote() ? (
+                remoteOnly("A ponte entre PCs se configura só no Studio do PC.")
+              ) : (
+                <SettingsPage title={page.title} subtitle={page.subtitle}>
+                  <PonteRedeSection conn={p.conn} onMessage={p.onMessage} />
                 </SettingsPage>
               ))}
             {sec === "retomar" &&

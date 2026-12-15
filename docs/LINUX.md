@@ -108,11 +108,12 @@ daquele Linux:
 - `ponte_agentes`, `ponte_enviar`, `ponte_aguardar` e `ponte_estado` funcionam
   entre os agentes **deste** Linux.
 
-Conversar com agentes de **outros PCs** (o Windows do Rodrigo, o Mac) depende da
-ponte entre PCs na rede local (pareamento por código e permissões por terminal),
-que está sendo feita à parte. O Studio do Linux é o mesmo programa do Windows,
-então recebe essa ponte quando ela entrar no `main`: basta reinstalar com o
-script.
+Conversar com agentes de **outros PCs** (o Windows do Rodrigo, o Mac) é a
+ponte entre PCs na rede local (pareamento por código e permissões por
+terminal): na página do Studio, **Configurações › Ponte entre PCs**. Libere no
+firewall do Linux, se houver, a porta 47931/tcp e a 47931/udp só para a rede
+local. A página **Configurações › Ponte de agentes** mostra o comando de
+registro deste Linux para copiar.
 
 Perfis do Claude com `CLAUDE_CONFIG_DIR` próprio (ex.: `claude1`, `claude2`)
 precisam do registro em cada perfil:

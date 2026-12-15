@@ -5,7 +5,8 @@ import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { PONTE_CMD_OFF, ponteCmdPath, type PonteCmdView } from "@/lib/ponteCmd";
 import { SideBadge, stateAfter, type SideState } from "./SideStatus";
-import { PonteRedeSection } from "./PonteRedeSection";
+import { AdvancedBox, StatusCard } from "./settings/StatusCard";
+import { ponteCountsText, ponteHeadline, ponteLocalSides, ponteNeedsSetup, type PonteSide } from "@/lib/ponteView";
 import {
   isPonteDiagView,
   ponteDiagFixAll,
@@ -28,14 +29,16 @@ import {
   SettingsSwitch,
 } from "./settings/SettingsUI";
 
-// Configurações > Ponte de agentes (ponte.go / ponte_mcp.go). Tem que ser
-// simples: ligar, registrar nos dois lados com um clique e usar.
+// Configurações > Ponte de agentes (ponte.go / ponte_mcp.go / ponte_mac.go):
+// os agentes deste computador. No topo o estado e Ligar/Desligar; o passo a
+// passo só quando falta registrar; o resto em "Avançado". A ponte entre PCs
+// tem página própria (PonteRedeSection).
 
 interface PonteAgent {
   id: string;
   name: string;
   /** rede = agente de outro PC (ponte entre PCs) */
-  side: "windows" | "wsl" | "rede";
+  side: PonteSide;
   /** agente de outro PC: o nome daquele PC */
   pc?: string;
   cwd: string;
@@ -62,7 +65,11 @@ interface PonteView {
   agents: PonteAgent[];
   tool_path: string;
   distros: string[];
-  commands: { windows: string; wsl: string; windows_push: string; wsl_push: string };
+  commands: { windows: string; wsl: string; windows_push: string; wsl_push: string; mac?: string; linux?: string };
+  /** windows | darwin | linux: a tela mostra só os lados que existem aqui */
+  platform?: string;
+  /** o servidor MCP de dentro do .app (ponte_mac.go) */
+  mac_tool_path?: string;
   /** agentes do WSL pelo servidor Linux (ponte_wsl_listen.go) */
   wsl_linux?: boolean;
   wsl_linux_path?: string;
@@ -194,16 +201,21 @@ function SideCard(p: {
   );
 }
 
+type LocalSide = "windows" | "wsl" | "mac";
+
+const SIDE_TITLE: Record<LocalSide, string> = { windows: "Claude no Windows", wsl: "Claude no WSL", mac: "Claude neste Mac" };
+const SIDE_WHERE: Record<LocalSide, string> = { windows: "no PowerShell ou no Prompt de Comando", wsl: "no terminal do WSL", mac: "no Terminal" };
+
 export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
   const [view, setView] = useState<PonteView | null>(null);
   const [err, setErr] = useState("");
   const [distro, setDistro] = useState("");
-  const [busy, setBusy] = useState<"windows" | "wsl" | null>(null);
-  const [res, setRes] = useState<{ windows: SetupResult | null; wsl: SetupResult | null }>({ windows: null, wsl: null });
+  const [busy, setBusy] = useState<LocalSide | null>(null);
+  const [res, setRes] = useState<Partial<Record<LocalSide, SetupResult | null>>>({});
   // estado sempre visível de cada cartão (registro e "ouvir sozinho"), conferido ao abrir
   const [st, setSt] = useState<Record<string, SideState>>({});
   const setState = (k: string, s: SideState) => setSt((m) => ({ ...m, [k]: s }));
-  // registro estragado por lado ("windows" | "wsl")
+  // registro estragado por lado ("windows" | "wsl" | "mac")
   const [prob, setProb] = useState<Record<string, string>>({});
   const afterReg = (target: string, action: string, r: SetupResult) => {
     if (action === "check" && r.problem) {
@@ -252,7 +264,7 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
       .catch((e) => onMessage(`Não consegui mudar o aviso: ${(e as Error).message}`));
   };
 
-  const run = (target: "windows" | "wsl", action: "add" | "check" | "remove") => {
+  const run = (target: LocalSide, action: "add" | "check" | "remove") => {
     setBusy(target);
     setRes((r) => ({ ...r, [target]: null }));
     void conn
@@ -268,9 +280,9 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
       .finally(() => setBusy(null));
   };
 
-  const [busyHook, setBusyHook] = useState<"windows" | "wsl" | null>(null);
-  const [resHook, setResHook] = useState<{ windows: SetupResult | null; wsl: SetupResult | null }>({ windows: null, wsl: null });
-  const runHook = (target: "windows" | "wsl", action: "hook-add" | "hook-check" | "hook-remove") => {
+  const [busyHook, setBusyHook] = useState<LocalSide | null>(null);
+  const [resHook, setResHook] = useState<Partial<Record<LocalSide, SetupResult | null>>>({});
+  const runHook = (target: LocalSide, action: "hook-add" | "hook-check" | "hook-remove") => {
     setBusyHook(target);
     setResHook((r) => ({ ...r, [target]: null }));
     void conn
@@ -289,10 +301,11 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
   // Ao abrir (e ao trocar a distro): confere sozinho, sem mostrar a saída. No
   // WSL só se a distro já estiver rodando: abrir as Configurações não liga o WSL.
   const enabled = view?.enabled ?? false;
+  const platform = view?.platform || "windows";
   useEffect(() => {
     if (!enabled) return;
     let gone = false;
-    const check = (key: string, target: "windows" | "wsl", action: string) => {
+    const check = (key: string, target: LocalSide, action: string) => {
       setState(key, "checking");
       conn
         .api<SetupResult>("/api/ponte/setup", { target, distro, action })
@@ -305,6 +318,14 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
           if (!gone) setState(key, "error");
         });
     };
+    if (platform === "darwin") {
+      check("reg:mac", "mac", "check");
+      check("hook:mac", "mac", "hook-check");
+      return () => {
+        gone = true;
+      };
+    }
+    if (platform !== "windows") return;
     check("reg:windows", "windows", "check");
     check("hook:windows", "windows", "hook-check");
     if (distro) {
@@ -325,7 +346,7 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
     return () => {
       gone = true;
     };
-  }, [conn, enabled, distro]);
+  }, [conn, enabled, distro, platform]);
 
   if (!view) {
     return <SettingsHint>{err ? `Não consegui carregar: ${err}` : "Carregando…"}</SettingsHint>;
@@ -333,170 +354,108 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
 
   const online = view.agents.filter((a) => a.online !== false);
   const absent = view.agents.filter((a) => a.online === false);
-  const wslCount = online.filter((a) => a.side === "wsl").length;
-  const redeCount = online.filter((a) => a.side === "rede").length;
-  const winCount = online.length - wslCount - redeCount;
+  const sides = ponteLocalSides(platform, view.distros);
+  const needs = ponteNeedsSetup(st, sides);
+  const counts = ponteCountsText(view.agents);
+
+  const distroPicker =
+    view.distros.length > 1 ? (
+      <select className="h-7 bt-field bg-bg-term px-2 text-[12px] text-text-1" value={distro} onChange={(e) => setDistro(e.target.value)}>
+        {view.distros.map((d) => (
+          <option key={d} value={d}>
+            {d}
+          </option>
+        ))}
+      </select>
+    ) : view.distros.length === 1 ? (
+      <span className="text-[12px] text-text-3">{view.distros[0]}</span>
+    ) : null;
+
+  const regCards = (
+    <div className="space-y-2">
+      {platform === "windows" && !view.tool_path && (
+        <p className="text-[12px] text-status-warn">Não achei o bethstudio-tool.exe ao lado do Studio: o registro automático não vai funcionar nesta instalação.</p>
+      )}
+      {platform === "darwin" && !view.mac_tool_path && (
+        <p className="text-[12px] text-status-warn">Não achei o bethstudio-tool dentro do Beth Studio.app: gere o app de novo (pack-bethstudio-macos.sh).</p>
+      )}
+      {sides.map((s) => (
+        <SideCard
+          key={s}
+          title={SIDE_TITLE[s]}
+          state={st["reg:" + s] ?? null}
+          where={SIDE_WHERE[s]}
+          cmd={view.commands[s] ?? ""}
+          busy={busy === s}
+          result={res[s] ?? null}
+          problem={prob[s]}
+          onRun={(a) => run(s, a)}
+          onMessage={onMessage}
+        >
+          {s === "wsl" ? distroPicker : null}
+        </SideCard>
+      ))}
+      {platform === "windows" && view.distros.length === 0 && <SettingsHint>Nenhuma distro do WSL encontrada neste computador.</SettingsHint>}
+    </div>
+  );
+
+  const example =
+    platform === "darwin"
+      ? "“fala com o agente mac-api: …” (o nome que aparece na lista)"
+      : platform === "linux"
+        ? "“fala com o agente wsl-api: …” (o nome que aparece na lista)"
+        : "no Windows: “fala com o agente no WSL: …”; no WSL: “pergunta ao agente do Windows: …”";
 
   return (
     <div className="space-y-5 text-[13px]">
-      <div>
-        <SettingsSectionLabel>Ponte de agentes (Windows ↔ WSL)</SettingsSectionLabel>
-        <SettingsHint className="mb-2">
-          Deixa o Claude Code do Windows conversar com o Claude Code do WSL (e vice-versa) neste computador, pelo Beth Studio, sem nenhum programa a mais. Você
-          diz a um deles, por exemplo, <em>“fala com o agente no WSL e pergunta se o build passou”</em>, e ele manda a mensagem e espera a resposta.
-        </SettingsHint>
-        <SettingsGroup>
-          <SettingsRow label="Ligar a ponte">
-            <SettingsSwitch on={view.enabled} onChange={toggle} label="Ligar a ponte" />
-          </SettingsRow>
-          {view.enabled && (
-            <SettingsRow
-              label="Avisar quando um agente leu e não respondeu"
-              hint="Um aviso na aba Início quando um agente leu uma mensagem de outro há mais de 10 minutos, não respondeu e está parado esperando você. Assim você sabe que alguém precisa de você."
-            >
-              <SettingsSwitch on={!!view.aviso_sem_resposta} onChange={toggleAviso} label="Avisar quando um agente leu e não respondeu" />
-            </SettingsRow>
-          )}
-        </SettingsGroup>
-      </div>
+      <StatusCard
+        tone={view.enabled ? "ok" : "off"}
+        title={ponteHeadline(view.enabled, online.length)}
+        detail={
+          view.enabled
+            ? counts || "Abra o Claude (com a ponte registrada) num terminal."
+            : "Deixa os agentes deste computador (Claude Code, Codex, Cursor…) conversarem entre si pelo Studio."
+        }
+        action={
+          <SettingsBtn tone={view.enabled ? undefined : "accent"} onClick={() => toggle(!view.enabled)}>
+            {view.enabled ? "Desligar" : "Ligar"}
+          </SettingsBtn>
+        }
+      />
 
       {view.enabled && (
         <>
-          <PonteDiagCard conn={conn} onMessage={onMessage} onFixed={load} />
+          {platform === "windows" && <PonteDiagCard conn={conn} onMessage={onMessage} onFixed={load} />}
 
-          <div className="space-y-2">
-            <SettingsSectionLabel>1. Registre a ponte no Claude de cada lado (uma vez só)</SettingsSectionLabel>
-            {!view.tool_path && (
-              <p className="text-[12px] text-status-warn">Não achei o bethstudio-tool.exe ao lado do Studio: o registro automático não vai funcionar nesta instalação.</p>
-            )}
-            <SideCard
-              title="Claude no Windows"
-              state={st["reg:windows"] ?? null}
-              where="no PowerShell ou no Prompt de Comando"
-              cmd={view.commands.windows}
-              busy={busy === "windows"}
-              result={res.windows}
-              problem={prob.windows}
-              onRun={(a) => run("windows", a)}
-              onMessage={onMessage}
-            />
-            {view.distros.length === 0 ? (
-              <SettingsHint>Nenhuma distro do WSL encontrada neste computador.</SettingsHint>
-            ) : (
-              <SideCard
-                title="Claude no WSL"
-                state={st["reg:wsl"] ?? null}
-                where="no terminal do WSL"
-                cmd={view.commands.wsl}
-                busy={busy === "wsl"}
-                result={res.wsl}
-                problem={prob.wsl}
-                onRun={(a) => run("wsl", a)}
-                onMessage={onMessage}
-              >
-                {view.distros.length > 1 && (
-                  <select className="h-7 bt-field bg-bg-term px-2 text-[12px] text-text-1" value={distro} onChange={(e) => setDistro(e.target.value)}>
-                    {view.distros.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {view.distros.length === 1 && <span className="text-[12px] text-text-3">{view.distros[0]}</span>}
-              </SideCard>
-            )}
-          </div>
-
-          {view.distros.length > 0 && view.wsl_linux_path && (
-            <WSLLinuxCard conn={conn} view={view} distro={distro || view.distros[0]} onDone={load} />
+          {needs && (
+            <div className="space-y-2">
+              <SettingsSectionLabel>Falta configurar</SettingsSectionLabel>
+              <ol className="list-decimal space-y-2 pl-5 text-[12px] text-text-2">
+                <li>
+                  Registre a ponte no Claude {sides.length > 1 ? "de cada lado" : "deste computador"} (uma vez só):
+                  <div className="mt-2">{regCards}</div>
+                </li>
+                <li>Feche e abra de novo as sessões do Claude: as abertas antes do registro não veem a ponte.</li>
+              </ol>
+            </div>
           )}
 
-          <div>
-            <SettingsSectionLabel>2. Abra o Claude nos dois lados</SettingsSectionLabel>
-            <SettingsHint>
-              Uma sessão do Claude que já estava aberta antes do registro não vê a ponte: feche e abra de novo (ou abra uma nova). A primeira vez, o Claude pode pedir
-              permissão para usar as ferramentas <code>ponte_…</code>.
-            </SettingsHint>
-          </div>
-
-          <div className="space-y-2">
-            <SettingsSectionLabel>Ouvir sozinho (recomendado)</SettingsSectionLabel>
-            <SettingsHint className="mb-2">
-              Sem isto, o agente do outro lado só recebe uma mensagem enquanto está esperando. Ligando aqui, o Claude <strong>acorda sozinho</strong> quando chega
-              mensagem, mesmo parado, lê pela ponte e responde. O Studio acrescenta dois avisos (<code>SessionStart</code> e <code>Stop</code>) no arquivo de
-              configurações do Claude desse lado, guarda uma cópia do original e você desfaz com “Desligar”. Vale para sessões abertas a partir de agora.
-            </SettingsHint>
-            <ListenCard title="Claude no Windows" state={st["hook:windows"] ?? null} busy={busyHook === "windows"} result={resHook.windows} onRun={(a) => runHook("windows", a)} />
-            {view.distros.length > 0 && (
-              <ListenCard title="Claude no WSL" state={st["hook:wsl"] ?? null} busy={busyHook === "wsl"} result={resHook.wsl} onRun={(a) => runHook("wsl", a)}>
-                {view.distros.length > 1 && (
-                  <select className="h-7 bt-field bg-bg-term px-2 text-[12px] text-text-1" value={distro} onChange={(e) => setDistro(e.target.value)}>
-                    {view.distros.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {view.distros.length === 1 && <span className="text-[12px] text-text-3">{view.distros[0]}</span>}
-              </ListenCard>
-            )}
-          </div>
-
-          <div>
-            <SettingsSectionLabel>3. Use</SettingsSectionLabel>
-            <ul className="list-disc space-y-1 pl-5 text-[12px] text-text-2">
-              <li>
-                No Windows: <em>“fala com o agente no WSL: …”</em>. No WSL: <em>“pergunta ao agente do Windows: …”</em>.
-              </li>
-              <li>
-                Com o <strong>Ouvir sozinho</strong> ligado nos dois lados, o outro agente acorda sozinho. Sem ele, diga ao outro lado:{" "}
-                <em>“fica ouvindo a ponte”</em> (ele usa <code>ponte_aguardar</code>).
-              </li>
-              <li>O que chega pela ponte vem de outro agente, não de você: ele não conta como sua autorização para apagar, fazer commit, push ou deploy.</li>
-            </ul>
-          </div>
-
-          <PonteCmdSettings conn={conn} onMessage={onMessage} />
-
-          <PonteRedeSection conn={conn} onMessage={onMessage} />
-
-          {view.tools && view.tools.length > 0 && (
+          {platform === "linux" && (
             <div className="space-y-2">
-              <SettingsSectionLabel>Outros agentes (Codex, Grok, Cursor, Muse Code, OpenCode)</SettingsSectionLabel>
-              <SettingsHint className="mb-2">
-                A mesma ponte serve a outras ferramentas: elas ganham as ferramentas <code>ponte_…</code> e, ao abrir uma sessão, um aviso com o nome delas na
-                ponte e quantas mensagens estão guardadas. Quem está fora da ponte recebe quando voltar (até 7 dias). “Registrar” mexe só nos arquivos listados,
-                guarda uma cópia do original e “Remover” tira só a entrada da ponte. Sem MCP, qualquer agente usa a ponte pelo terminal com o trecho abaixo.
+              <SettingsSectionLabel>Registro no Claude Code</SettingsSectionLabel>
+              <SettingsHint>
+                No Linux o registro é feito pelo instalador (<code>install-bethstudio-linux.sh --ponte</code>) ou à mão, no terminal:
               </SettingsHint>
-              {view.tools.map((t) => (
-                <ToolCard key={t.id} conn={conn} tool={t} distros={view.distros} distro={distro} manual={view.manual?.[t.id]} onMessage={onMessage} />
-              ))}
-              {view.snippets && (
-                <details className="text-[12px] text-text-2">
-                  <summary className="cursor-pointer text-text-1">Pelo terminal: trecho para o AGENTS.md do projeto</summary>
-                  <div className="mt-2 space-y-2">
-                    <p>No Windows:</p>
-                    <CommandBox cmd={view.snippets.windows} onMessage={onMessage} />
-                    {view.distros.length > 0 && (
-                      <>
-                        <p>No WSL:</p>
-                        <CommandBox cmd={view.snippets.wsl} onMessage={onMessage} />
-                      </>
-                    )}
-                  </div>
-                </details>
-              )}
+              {view.commands.linux && <CommandBox cmd={view.commands.linux} onMessage={onMessage} />}
             </div>
           )}
 
           <div>
             <SettingsSectionLabel>
-              Na ponte agora <span className="font-normal text-text-3">({winCount} Windows · {wslCount} WSL{redeCount > 0 ? ` · ${redeCount} de outro PC` : ""})</span>
+              Na ponte agora <span className="font-normal text-text-3">({online.length})</span>
             </SettingsSectionLabel>
             {online.length === 0 ? (
-              <SettingsHint>Ninguém ainda. Abra o Claude (com a ponte registrada) em um terminal.</SettingsHint>
+              <SettingsHint>Ninguém ainda. Abra o Claude (com a ponte registrada) num terminal.</SettingsHint>
             ) : (
               <SettingsGroup>
                 {online.map((a) => (
@@ -504,32 +463,113 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
                 ))}
               </SettingsGroup>
             )}
+            {absent.length > 0 && (
+              <details className="mt-2 text-[12px] text-text-2">
+                <summary className="cursor-pointer text-text-1">Fora da ponte ({absent.length}): recebem quando voltarem</summary>
+                <SettingsGroup className="mt-2">
+                  {absent.map((a) => (
+                    <AgentRow key={a.id} a={a} />
+                  ))}
+                </SettingsGroup>
+              </details>
+            )}
           </div>
 
-          {absent.length > 0 && (
-            <div>
-              <SettingsSectionLabel>
-                Fora da ponte <span className="font-normal text-text-3">(recebem quando voltarem)</span>
-              </SettingsSectionLabel>
-              <SettingsGroup>
-                {absent.map((a) => (
-                  <AgentRow key={a.id} a={a} />
+          <div>
+            <SettingsSectionLabel>Como usar</SettingsSectionLabel>
+            <ul className="list-disc space-y-1 pl-5 text-[12px] text-text-2">
+              <li>Diga ao agente: {example}. Ele manda e espera a resposta.</li>
+              <li>O que chega pela ponte vem de outro agente, não de você: não autoriza apagar, commit, push nem deploy.</li>
+              <li>Agentes de outro PC da rede: Configurações › Ponte entre PCs.</li>
+            </ul>
+          </div>
+
+          <AdvancedBox>
+            {!needs && sides.length > 0 && (
+              <div className="space-y-2">
+                <SettingsSectionLabel>Registro no Claude Code</SettingsSectionLabel>
+                {regCards}
+              </div>
+            )}
+
+            {sides.length > 0 && (
+              <div className="space-y-2">
+                <SettingsSectionLabel>Ouvir sozinho (recomendado)</SettingsSectionLabel>
+                <SettingsHint>
+                  O Claude parado acorda sozinho quando chega mensagem, lê e responde. O Studio põe dois avisos (<code>SessionStart</code> e <code>Stop</code>) no
+                  arquivo de configurações do Claude, guarda uma cópia e “Desligar” desfaz. Vale para sessões abertas depois. Sem isto, diga ao outro agente “fica
+                  ouvindo a ponte”.
+                </SettingsHint>
+                {sides.map((s) => (
+                  <ListenCard
+                    key={s}
+                    title={SIDE_TITLE[s]}
+                    state={st["hook:" + s] ?? null}
+                    busy={busyHook === s}
+                    result={resHook[s] ?? null}
+                    onRun={(a) => runHook(s, a)}
+                  >
+                    {s === "wsl" ? distroPicker : null}
+                  </ListenCard>
                 ))}
+              </div>
+            )}
+
+            {platform === "windows" && view.distros.length > 0 && view.wsl_linux_path && (
+              <WSLLinuxCard conn={conn} view={view} distro={distro || view.distros[0]} onDone={load} />
+            )}
+
+            <div>
+              <SettingsSectionLabel>Avisos</SettingsSectionLabel>
+              <SettingsGroup>
+                <SettingsRow
+                  label="Avisar quando um agente leu e não respondeu"
+                  hint="Aviso na aba Início quando um agente leu uma mensagem há mais de 10 minutos, não respondeu e está esperando você."
+                >
+                  <SettingsSwitch on={!!view.aviso_sem_resposta} onChange={toggleAviso} label="Avisar quando um agente leu e não respondeu" />
+                </SettingsRow>
               </SettingsGroup>
             </div>
-          )}
 
-          <details className="text-[12px] text-text-2">
-            <summary className="cursor-pointer text-text-1">Opcional: a mensagem chegar sozinha, sem o outro lado ficar ouvindo (experimental)</summary>
-            <div className="mt-2 space-y-2">
-              <p>
-                O Claude Code tem um recurso em prévia (“channels”) que entrega a mensagem direto na sessão, mesmo parada. Para usar, abra o Claude com o comando abaixo.
-                Ele mostra um aviso a cada início (escolha “I am using this for local development”) e precisa de login no claude.ai ou chave da API. Sem isso, tudo
-                funciona igual, só que o outro lado precisa estar ouvindo.
-              </p>
+            <PonteCmdSettings conn={conn} onMessage={onMessage} />
+
+            {platform === "windows" && view.tools && view.tools.length > 0 && (
+              <div className="space-y-2">
+                <SettingsSectionLabel>Outros agentes (Codex, Grok, Cursor, Muse Code, OpenCode)</SettingsSectionLabel>
+                <SettingsHint>
+                  Ganham as ferramentas <code>ponte_…</code> e, ao abrir, um aviso com o nome na ponte e as mensagens guardadas. “Registrar” mexe só nos arquivos
+                  listados e guarda uma cópia; “Remover” tira só a entrada da ponte.
+                </SettingsHint>
+                {view.tools.map((t) => (
+                  <ToolCard key={t.id} conn={conn} tool={t} distros={view.distros} distro={distro} manual={view.manual?.[t.id]} onMessage={onMessage} />
+                ))}
+                {view.snippets && (
+                  <details className="text-[12px] text-text-2">
+                    <summary className="cursor-pointer text-text-1">Sem MCP, pelo terminal: trecho para o AGENTS.md do projeto</summary>
+                    <div className="mt-2 space-y-2">
+                      <p>No Windows:</p>
+                      <CommandBox cmd={view.snippets.windows} onMessage={onMessage} />
+                      {view.distros.length > 0 && (
+                        <>
+                          <p>No WSL:</p>
+                          <CommandBox cmd={view.snippets.wsl} onMessage={onMessage} />
+                        </>
+                      )}
+                    </div>
+                  </details>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <SettingsSectionLabel>Mensagem chegar sozinha (experimental)</SettingsSectionLabel>
+              <SettingsHint>
+                O recurso “channels” do Claude Code (prévia) entrega a mensagem direto na sessão. Abra o Claude com o comando abaixo; a cada início ele mostra um
+                aviso (escolha “I am using this for local development”) e precisa de login no claude.ai ou chave da API.
+              </SettingsHint>
               <CommandBox cmd={view.commands.windows_push} onMessage={onMessage} />
             </div>
-          </details>
+          </AdvancedBox>
         </>
       )}
     </div>
@@ -553,7 +593,7 @@ function AgentRow({ a }: { a: PonteAgent }) {
     <SettingsRow
       label={
         <span className={cn("flex items-center gap-2", off && "opacity-70")}>
-          <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase", a.side === "wsl" ? "bg-status-ok/15 text-status-ok" : "bg-accent-soft text-accent-text")}>
+          <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase", a.side === "wsl" || a.side === "mac" ? "bg-status-ok/15 text-status-ok" : "bg-accent-soft text-accent-text")}>
             {a.side === "rede" ? "outro PC" : a.side}
           </span>
           <span className="font-mono">{a.name}</span>
@@ -672,7 +712,11 @@ function PonteDiagCard({ conn, onMessage, onFixed }: { conn: Connection; onMessa
         </p>
       ))}
       {problems.length > 0 && (
-        <ul className="space-y-1.5">
+        <details open={problems.length <= 3} className="text-[12px]">
+          <summary className="cursor-pointer text-text-1">
+            {problems.length === 1 ? "1 agente para ver" : `${problems.length} agentes para ver`}
+          </summary>
+        <ul className="mt-2 space-y-1.5">
           {problems.map((it) => {
             const label = ponteDiagFixLabel(it);
             const key = `${it.side}|${it.distro ?? ""}|${it.tool}|${it.fix}`;
@@ -694,6 +738,7 @@ function PonteDiagCard({ conn, onMessage, onFixed }: { conn: Connection; onMessa
             );
           })}
         </ul>
+        </details>
       )}
       <p className="text-[11px] text-text-3">
         Também no terminal: <code>bethstudio-tool.exe ponte diagnostico</code> (no WSL: <code>~/.local/bin/bethstudio-ponte ponte diagnostico</code>).
