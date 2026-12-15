@@ -5,7 +5,7 @@ import type { PaneInfo } from "@/lib/types";
 import type { AgentState } from "@/lib/agents";
 import type { HibView } from "@/lib/hibernate";
 import { actOnProc, memText, runningFor, type AgentProc } from "@/lib/agentProcs";
-import { actOnHog, coresText, hogWhere, memLeakText, stormText, type CpuHog } from "@/lib/cpuHogs";
+import { actOnHog, coresText, hogWhere, memLeakText, orphanText, stormText, type CpuHog } from "@/lib/cpuHogs";
 import type { RestoreBannerInfo } from "@/lib/restoreBanner";
 import { fmtUptime, fmtWhen, type StartView } from "@/lib/startPage";
 import { STATE_LABEL, STATE_TONE, disksMissing, disksText, limiterText, memText as wslMemText, riskText, type WslPanelView } from "@/lib/wslPanel";
@@ -554,11 +554,18 @@ function HeavyProcs({
       )}
       {hogs.length > 0 && (
         <div>
-          <div className="mb-0.5 text-[12px] text-text-3">CPU alta, fuga de memória e muitas cópias</div>
+          <div className="mb-0.5 text-[12px] text-text-3">CPU alta, fuga de memória, muitas cópias e órfãos</div>
           <ul className="flex flex-col gap-1">
             {hogs.map((h) => {
               const self = h.name.startsWith("bethstudio");
-              const canKill = !self && (h.kind === "storm" || h.side === "windows" || h.kind === "mem");
+              const canKill = !self && (h.kind === "storm" || h.kind === "orphans" || h.side === "windows" || h.kind === "mem");
+              const killLabel = h.kind === "storm" ? "Encerrar todas" : h.kind === "orphans" ? "Encerrar os órfãos" : "Encerrar";
+              const killTitle =
+                h.kind === "storm"
+                  ? "Encerra todas as cópias deste programa (pede confirmação)"
+                  : h.kind === "orphans"
+                    ? "Encerra só as cópias órfãs deste comando (pede confirmação)"
+                    : "Encerra só este processo (pede confirmação)";
               return (
                 <li key={h.id} className="flex flex-wrap items-center gap-2">
                   <span className="min-w-0 flex-1 text-[12px]">
@@ -566,13 +573,15 @@ function HeavyProcs({
                     <span className="text-text-2">
                       {h.kind === "storm"
                         ? `· muitas cópias · ${stormText(h)}`
-                        : h.kind === "mem"
+                        : h.kind === "orphans"
+                          ? `· órfãos acumulando · ${orphanText(h)}`
+                          : h.kind === "mem"
                           ? `· memória · ${hogWhere(h)} · ${memLeakText(h)}`
                           : `· ${hogWhere(h)} · ${coresText(h.cpu)} ${runningFor(h.since)} · ${memText(h.mem)}`}
                     </span>
                   </span>
                   {canKill &&
-                    killBtn(`h:${h.id}`, h.kind === "storm" ? "Encerrar todas" : "Encerrar", h.kind === "storm" ? "Encerra todas as cópias deste programa (pede confirmação)" : "Encerra só este processo (pede confirmação)", () =>
+                    killBtn(`h:${h.id}`, killLabel, killTitle, () =>
                       actOnHog(conn, h.id, "kill"),
                     )}
                 </li>

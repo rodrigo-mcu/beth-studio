@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Gauge } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { memText, runningFor } from "@/lib/agentProcs";
-import { actOnHog, coresText, hogWhere, memLeakText, stormText, type CpuHog, type HogAction } from "@/lib/cpuHogs";
+import { actOnHog, coresText, hogWhere, memLeakText, orphanText, stormText, type CpuHog, type HogAction } from "@/lib/cpuHogs";
 
 const BTN = "shrink-0 rounded bg-bg-hover px-2 py-0.5 text-[12px] text-text-1 hover:bg-border disabled:opacity-50";
 const BTN_KILL =
@@ -18,6 +18,8 @@ export function CpuHogsBell({ conn, items }: { conn: Connection; items: CpuHog[]
   const [open, setOpen] = useState(false);
   const [working, setWorking] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // "Encerrar os órfãos" pede um segundo clique ("Confirmar")
+  const [confirm, setConfirm] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ top: number; right: number } | null>(null);
@@ -99,6 +101,11 @@ export function CpuHogsBell({ conn, items }: { conn: Connection; items: CpuHog[]
                             {" "}
                             · <b className="text-status-err">muitas cópias</b> · {stormText(h)}
                           </>
+                        ) : h.kind === "orphans" ? (
+                          <>
+                            {" "}
+                            · <b className="text-status-err">órfãos acumulando</b> · {orphanText(h)}
+                          </>
                         ) : h.kind === "mem" ? (
                           <>
                             {" "}
@@ -123,7 +130,24 @@ export function CpuHogsBell({ conn, items }: { conn: Connection; items: CpuHog[]
                         Encerrar todas
                       </button>
                     )}
-                    {h.kind !== "storm" && (h.side === "windows" || h.kind === "mem") && !h.name.startsWith("bethstudio") && (
+                    {h.kind === "orphans" && !h.name.startsWith("bethstudio") && (
+                      <button
+                        className={BTN_KILL}
+                        disabled={working === h.id}
+                        title="Encerra só as cópias órfãs deste comando (as que têm quem as abriu vivo ficam)"
+                        onClick={() => {
+                          if (confirm !== h.id) {
+                            setConfirm(h.id);
+                            return;
+                          }
+                          setConfirm(null);
+                          act(h, "kill");
+                        }}
+                      >
+                        {confirm === h.id ? `Confirmar: encerrar ${h.count ?? 0}` : "Encerrar os órfãos"}
+                      </button>
+                    )}
+                    {h.kind !== "storm" && h.kind !== "orphans" && (h.side === "windows" || h.kind === "mem") && !h.name.startsWith("bethstudio") && (
                       <button
                         className={BTN_KILL}
                         disabled={working === h.id}

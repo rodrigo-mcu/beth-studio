@@ -39,19 +39,23 @@ type CPUHog struct {
 	Title   string  `json:"title,omitempty"`
 	Started int64   `json:"started"`
 	// Kind "mem": fuga de memória (mem_leak.go); "storm": muitas cópias do
-	// mesmo programa (proc_storm.go); vazio = CPU.
+	// mesmo programa (proc_storm.go); "orphans": órfãos do mesmo comando
+	// acumulando (proc_orphans.go; Mem = soma); vazio = CPU.
 	Kind   string `json:"kind,omitempty"`
 	Growth uint64 `json:"growth,omitempty"` // bytes a mais em memLeakWindow
 	Owner  string `json:"owner,omitempty"`  // terminal ou agente dono
 	Count  int    `json:"count,omitempty"`  // "storm": cópias vivas
 	New    int    `json:"new,omitempty"`    // "storm": abertas em stormWindow
+	Label  string `json:"label,omitempty"`  // "orphans": comando resumido
 }
 
-// alertHogs junta os avisos de segurança (enxurradas, depois fugas de
-// memória) na frente dos de CPU.
+// alertHogs junta os avisos de segurança (enxurradas e órfãos acumulando,
+// depois fugas de memória) na frente dos de CPU.
 func alertHogs(storms, leaks, cpu []CPUHog) []CPUHog {
-	out := make([]CPUHog, 0, len(storms)+len(leaks)+len(cpu))
+	orphans := orphanPiles.list()
+	out := make([]CPUHog, 0, len(storms)+len(orphans)+len(leaks)+len(cpu))
 	out = append(out, storms...)
+	out = append(out, orphans...)
 	out = append(out, leaks...)
 	return append(out, cpu...)
 }
@@ -431,6 +435,20 @@ func (s *server) serveCPUHogs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
 	}
+	if strings.HasPrefix(body.ID, "orphans|") { // órfãos acumulando (proc_orphans.go)
+		action := strings.TrimPrefix(sub, "/")
+		if action != "kill" && action != "snooze" && action != "ignore" {
+			http.NotFound(w, r)
+			return
+		}
+		if err := orphanAction(body.ID, action, "a pedido do usuário"); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		s.hub.publishCPUHogs(withTitles(cpuHogs.list(), s.hub.paneTitles()))
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
 	if strings.HasPrefix(body.ID, "mem|") { // fuga de memória (mem_leak.go)
 		it, ok := memLeaks.find(body.ID)
 		switch {
@@ -678,6 +696,15 @@ func (w *procCountWatch) check(win []apNode, now time.Time, titles map[int]strin
 		}
 		if len(top) > 0 {
 			msg += " Quem mais abriu: " + strings.Join(top, "; ") + "."
+		}
+		// o mesmo comando acumulando (órfãos primeiro): os 85 powershell.exe
+		// órfãos de 15/12 caíam em "Windows e outros programas" e não apareciam
+		if piles := cmdPiles(win, 3); len(piles) > 0 {
+			var ps []string
+			for _, p := range piles {
+				ps = append(ps, cmdPileText(p))
+			}
+			msg += " Quem mais acumula: " + strings.Join(ps, "; ") + "."
 		}
 		return title, msg, true
 	}

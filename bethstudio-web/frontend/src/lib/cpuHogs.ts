@@ -19,8 +19,11 @@ export interface CpuHog {
   pane?: number;
   title?: string;
   started: number;
-  /** "mem": fuga de memória (mem_leak.go); "storm": muitas cópias do mesmo programa (proc_storm.go) */
-  kind?: "mem" | "storm";
+  /**
+   * "mem": fuga de memória (mem_leak.go); "storm": muitas cópias do mesmo programa (proc_storm.go);
+   * "orphans": órfãos do mesmo comando acumulando (proc_orphans.go; mem = soma)
+   */
+  kind?: "mem" | "storm" | "orphans";
   /** bytes a mais nos últimos 10 min */
   growth?: number;
   /** terminal ou agente dono */
@@ -29,6 +32,8 @@ export interface CpuHog {
   count?: number;
   /** "storm": abertas nos últimos 2 min */
   new?: number;
+  /** "orphans": comando resumido ("powershell wsl-clip-image.ps1") */
+  label?: string;
 }
 
 const gb = (b: number) => `${(b / 2 ** 30).toFixed(1).replace(".", ",")} GB`;
@@ -42,6 +47,11 @@ export function memLeakText(h: CpuHog): string {
 export function stormText(h: CpuHog): string {
   const opened = h.new ? `${h.new} abertas` : "abertas";
   return `${h.count ?? 0} cópias de ${h.name} (${hogWhere(h)}), ${opened} nos últimos 2 min`;
+}
+
+/** "86 cópias órfãs de powershell wsl-clip-image.ps1 (quem abriu já saiu), 6,0 GB" */
+export function orphanText(h: CpuHog): string {
+  return `${h.count ?? 0} cópias órfãs de ${h.label || h.name} (quem abriu já saiu), ${gb(h.mem)}`;
 }
 
 export interface CpuHogsEvent {

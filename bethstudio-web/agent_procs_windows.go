@@ -283,6 +283,7 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 	}
 	h.memLeakScan(win, winByPID, werr == nil, linux, titles, now)
 	h.stormScan(win, winByPID, werr == nil, linux, titles, now)
+	h.orphanScan(win, werr == nil, now) // órfãos do mesmo comando acumulando (proc_orphans.go)
 
 	cfg := settings.agentProcs()
 	if cfg.Off || now.Sub(*lastMonitor) < apEvery-time.Second {

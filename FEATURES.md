@@ -380,6 +380,11 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   agent leftovers whose parent already exited. A single terminal with 40 or
   more processes gets its own notice (an agent opening programs to test and
   not closing them).
+  **Atualizado 2026-12-15:** the notice also says what piles up by program +
+  command line ("Quem mais acumula: powershell wsl-clip-image.ps1 ×87 (6,1 GB,
+  86 órfãos)"), orphans first, not only by terminal or agent. 85 orphaned
+  `powershell.exe` had fallen under "Windows e outros programas", which the
+  notice does not list.
 - 🟢 **Fuga de memória: aviso, Encerrar pelo celular e freio de emergência** (Atualizado 2026-11-29).
   Every 15 s the Studio follows each process's memory (private bytes on
   Windows, RSS in WSL). One that grew 2 GB in 10 min, or passed 8 GB, shows
@@ -411,6 +416,20 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   starts a short worker for each vmbus/hv_sock channel that `wsl.exe` opens
   and closes (about 288 per minute with a healthy WSL), so "64 cópias de
   (udev-worker)" was a false alarm.
+- 🟢 **Processos órfãos acumulando** (2026-12-15). In the same 15 s reading
+  (no extra scan), the Studio groups the Windows processes whose parent
+  already exited by program + command line. 5 or more orphan copies of the
+  same command show in the tab-bar gauge, in Início → processos pesados and
+  on the phone page (red banner), as "N cópias órfãs de powershell
+  wsl-clip-image.ps1 (quem abriu já saiu), 6,0 GB", with **Encerrar os
+  órfãos** (asks for a second click; ends only the orphan copies of that
+  command, checking each start time, never the Studio or Windows system
+  processes), **Ignorar** and **Lembrar em 1 h**, plus a tray notice (again
+  after 6 h, or when 10 more pile up). Unlike "Muitas cópias", it does not
+  depend on the last 2 min. On 2026-12-15 a WSL service had left 85
+  orphaned `powershell.exe` (~6 GB, one per WSL crash) and the PC reached
+  827 processes with no notice pointing at them. Windows only: in Linux
+  every orphan is adopted by init, like the services.
 - 🟡 **Painel do WSL2 nas Configurações** (2026-12-15). Configurações → **WSL2**
   (Windows only, only on the PC) shows each installed distro as **Desligado**,
   **Iniciando…**, **Ligado** or **Travado** (listed by `wsl -l --running` but

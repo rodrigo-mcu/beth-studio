@@ -221,8 +221,17 @@ func (s *server) servePhoneAuthed(w http.ResponseWriter, r *http.Request, device
 		var body struct {
 			ID string `json:"id"`
 		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil || !(strings.HasPrefix(body.ID, "mem|") || strings.HasPrefix(body.ID, "storm|")) {
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil || !(strings.HasPrefix(body.ID, "mem|") || strings.HasPrefix(body.ID, "storm|") || strings.HasPrefix(body.ID, "orphans|")) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "pedido inválido"})
+			return
+		}
+		if strings.HasPrefix(body.ID, "orphans|") { // órfãos acumulando (proc_orphans.go)
+			if err := orphanAction(body.ID, "kill", "pelo celular ("+device+")"); err != nil {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			s.hub.publishCPUHogs(withTitles(cpuHogs.list(), s.hub.paneTitles()))
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 			return
 		}
 		if strings.HasPrefix(body.ID, "storm|") { // muitas cópias do mesmo programa (proc_storm.go)
