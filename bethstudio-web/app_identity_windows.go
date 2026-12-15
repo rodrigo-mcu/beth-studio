@@ -197,32 +197,28 @@ func comInit() func() {
 }
 
 // stampShortcutAppID põe o AppUserModelID no atalho lnk, se ele abre o Studio
-// (isTarget) e ainda não tem esse ID. true = gravou.
+// (isTarget) e ainda não tem esse ID. true = gravou. Primeiro só lê: o atalho
+// já certo não é aberto para escrita.
 func stampShortcutAppID(lnk, id string, isTarget func(string) bool) (bool, error) {
 	defer comInit()()
+	target, have, err := shortcutInfo(lnk)
+	if err != nil {
+		return false, err
+	}
+	if (isTarget != nil && !isTarget(target)) || have == id {
+		return false, nil
+	}
 	link, pf, err := openShortcut(lnk, 2)
 	if err != nil {
 		return false, err
 	}
 	defer comRelease(link)
 	defer comRelease(pf)
-	// IShellLinkW::GetPath (3)
-	buf := make([]uint16, windows.MAX_LONG_PATH)
-	var fd windows.Win32finddata
-	if hr := comCall(link, 3, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&fd)), 0x4 /* SLGP_RAWPATH */); hr != 0 {
-		return false, syscall.Errno(hr)
-	}
-	if isTarget != nil && !isTarget(windows.UTF16ToString(buf)) {
-		return false, nil
-	}
 	ps, err := comQI(link, &iidPropertyStore)
 	if err != nil {
 		return false, err
 	}
 	defer comRelease(ps)
-	if have, err := readAppID(ps); err == nil && have == id {
-		return false, nil
-	}
 	id16, err := windows.UTF16PtrFromString(id)
 	if err != nil {
 		return false, err
@@ -238,6 +234,32 @@ func stampShortcutAppID(lnk, id string, isTarget func(string) bool) (bool, error
 		return false, syscall.Errno(hr)
 	}
 	return true, nil
+}
+
+// shortcutInfo abre o atalho só para leitura: o alvo e o AppUserModelID ("" = nenhum).
+func shortcutInfo(lnk string) (target, id string, err error) {
+	link, pf, err := openShortcut(lnk, 0)
+	if err != nil {
+		return "", "", err
+	}
+	defer comRelease(link)
+	defer comRelease(pf)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	// pfd = NULL: o Win32finddata do x/sys é 4 bytes menor que o WIN32_FIND_DATAW e
+	// o GetPath escrevia por cima da pilha (no CI virou "Incorrect function").
+	if hr := comCall(link, 3, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0, 0x4 /* SLGP_RAWPATH */); hr != 0 {
+		return "", "", syscall.Errno(hr)
+	}
+	ps, err := comQI(link, &iidPropertyStore)
+	if err != nil {
+		return "", "", err
+	}
+	defer comRelease(ps)
+	id, err = readAppID(ps)
+	if err != nil {
+		id = "" // sem a propriedade: trata como sem ID
+	}
+	return windows.UTF16ToString(buf), id, nil
 }
 
 // readAppID: IPropertyStore::GetValue(PKEY_AppUserModel_ID) ("" = nenhum).
@@ -256,16 +278,6 @@ func readAppID(ps uintptr) (string, error) {
 // shortcutAppID lê o AppUserModelID do atalho ("" = nenhum). Testes.
 func shortcutAppID(lnk string) (string, error) {
 	defer comInit()()
-	link, pf, err := openShortcut(lnk, 0)
-	if err != nil {
-		return "", err
-	}
-	defer comRelease(link)
-	defer comRelease(pf)
-	ps, err := comQI(link, &iidPropertyStore)
-	if err != nil {
-		return "", err
-	}
-	defer comRelease(ps)
-	return readAppID(ps)
+	_, id, err := shortcutInfo(lnk)
+	return id, err
 }
