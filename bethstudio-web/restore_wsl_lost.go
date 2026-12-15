@@ -23,6 +23,10 @@ type wslLostState struct {
 	prevWSL  map[int]bool // terminais WSL da última lista
 	checking bool         // conferindo se o WSL caiu
 	pending  []paneSpec   // receita dos terminais perdidos, esperando a resposta
+	// late: os que sumiram enquanto o Studio conferia o WSL. Numa queda os terminais
+	// fecham em várias listas seguidas (em 2026-12-15, 35 em 0,2 s) e só os da primeira
+	// entravam na receita guardada.
+	late     []paneSpec
 	distro   string
 	lastList []byte
 	host     string
@@ -57,38 +61,35 @@ func (c *restoreCoordinator) wslWatch(list []byte, host string) bool {
 	c.mu.Lock()
 	w := &c.wsl
 	w.lastList, w.host = append([]byte(nil), list...), host
-	if w.checking || w.pending != nil {
-		w.prevWSL = cur
-		c.mu.Unlock()
-		return true
-	}
 	var gone []int
 	for id := range w.prevWSL {
 		if !cur[id] {
 			gone = append(gone, id)
 		}
 	}
+	if w.checking || w.pending != nil {
+		// a receita ainda não foi regravada: os que somem agora também vão para a receita guardada
+		late := c.lostSpecs(gone)
+		if w.checking {
+			w.late = append(w.late, late...)
+		} else {
+			w.pending = append(w.pending, late...)
+		}
+		w.prevWSL = cur
+		c.mu.Unlock()
+		return true
+	}
 	w.prevWSL = cur
 	if len(gone) == 0 {
 		c.mu.Unlock()
 		return false
 	}
-	file, ok := c.d.loadSpecs()
-	var lost []paneSpec
-	if ok {
-		for _, s := range file.Specs {
-			for _, id := range gone {
-				if s.PaneID == id && s.Kind == "wsl" {
-					lost = append(lost, s)
-				}
-			}
-		}
-	}
+	lost := c.lostSpecs(gone)
 	if len(lost) == 0 {
 		c.mu.Unlock()
 		return false
 	}
-	w.checking = true
+	w.checking, w.late = true, nil
 	c.mu.Unlock()
 	c.wg.Add(1)
 	go func() {
@@ -96,6 +97,8 @@ func (c *restoreCoordinator) wslWatch(list []byte, host string) bool {
 		distro, crashed := c.d.wslCrashed(lost)
 		c.mu.Lock()
 		w.checking = false
+		lost = append(lost, w.late...)
+		w.late = nil
 		if !crashed {
 			list, host := w.lastList, w.host
 			c.mu.Unlock()
@@ -117,6 +120,27 @@ func (c *restoreCoordinator) wslWatch(list []byte, host string) bool {
 		}
 	}()
 	return true
+}
+
+// lostSpecs: as receitas WSL dos terminais que sumiram (receita gravada antes da queda).
+// Chamado com c.mu.
+func (c *restoreCoordinator) lostSpecs(gone []int) []paneSpec {
+	if len(gone) == 0 {
+		return nil
+	}
+	file, ok := c.d.loadSpecs()
+	if !ok {
+		return nil
+	}
+	var lost []paneSpec
+	for _, s := range file.Specs {
+		for _, id := range gone {
+			if s.PaneID == id && s.Kind == "wsl" {
+				lost = append(lost, s)
+			}
+		}
+	}
+	return lost
 }
 
 // reopenWSL: recria os terminais WSL perdidos (resposta "reabrir").

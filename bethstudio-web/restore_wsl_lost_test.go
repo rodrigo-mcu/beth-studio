@@ -85,3 +85,39 @@ func TestWSLCrashDiscard(t *testing.T) {
 		t.Fatal("nada a reabrir depois de descartar")
 	}
 }
+
+// 2026-12-15: os 35 terminais WSL fecharam em 0,2 s, em várias listas da ponte. Só os
+// da primeira lista entravam na receita guardada; os que sumiam enquanto o Studio
+// conferia o WSL se perdiam.
+func TestWSLCrashKeepsPanesGoneWhileChecking(t *testing.T) {
+	h := newCoordHarness()
+	h.setFile("200@2", 0,
+		paneSpec{PaneID: 1, Kind: "pwsh", Cwd: `C:\a`},
+		paneSpec{PaneID: 2, Kind: "wsl", Cwd: "/mnt/k/a"},
+		paneSpec{PaneID: 3, Kind: "wsl", Cwd: "/mnt/k/b"},
+	)
+	h.built = append([]paneSpec(nil), h.file.Specs...)
+	release := make(chan struct{})
+	var lostN int
+	d := h.deps()
+	d.wslCrashed = func(lost []paneSpec) (string, bool) { <-release; return "Debian", true }
+	d.askReopen = func(distro string, n int) { lostN = n }
+	c := newRestoreCoordinator(d)
+	c.saveDelay, c.emptySaveDelay, c.minRewrite = 0, 0, 0
+	c.onList([]byte(listWSL3))
+	c.waitIdle()
+	c.onList([]byte(`{"ev":"list","panes":[{"pane_id":1,"kind":"pwsh"},{"pane_id":3,"kind":"wsl"}]}`))
+	c.onList([]byte(listWSLGone)) // o 3 sai enquanto o Studio confere o WSL
+	close(release)
+	c.waitIdle()
+	if lostN != 2 {
+		t.Fatalf("a faixa devia contar os 2 terminais WSL perdidos, contou %d", lostN)
+	}
+	if !c.reopenWSL() {
+		t.Fatal("reabrir devia começar a restauração")
+	}
+	c.waitIdle()
+	if len(h.started) != 1 || len(h.started[0].Specs) != 2 {
+		t.Fatalf("devia recriar os 2 terminais WSL: %+v", h.started)
+	}
+}

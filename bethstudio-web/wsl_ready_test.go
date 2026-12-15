@@ -291,3 +291,33 @@ func TestEnsureLimitDependsOnUptime(t *testing.T) {
 		}
 	}
 }
+
+// 2026-12-15: o WSL travou sem sumir da lista: `wsl -l --running` ainda mostrava a
+// Debian, mas nada rodava nela (E_UNEXPECTED). Crashed dizia "não caiu", a receita
+// perdeu os 35 terminais WSL e a faixa "Reabrir" não apareceu.
+func TestWSLCrashedWhenDistroListedButNotAnswering(t *testing.T) {
+	run := func(_ context.Context, _ time.Duration, name string, args ...string) ([]byte, error) {
+		key := name + " " + strings.Join(args, " ")
+		if strings.HasPrefix(key, "wsl.exe -l --running -q") {
+			return []byte("Debian\r\n"), nil
+		}
+		return nil, errors.New("Wsl/Service/E_UNEXPECTED")
+	}
+	if !newWSLGate(run).Crashed(context.Background(), "Debian") {
+		t.Fatal("a distro listada que não responde caiu (ou travou)")
+	}
+}
+
+// A distro no ar há muito tempo e respondendo: não caiu (as abas foram fechadas de propósito).
+func TestWSLNotCrashedWhenAnswering(t *testing.T) {
+	run := func(_ context.Context, _ time.Duration, name string, args ...string) ([]byte, error) {
+		key := name + " " + strings.Join(args, " ")
+		if strings.HasPrefix(key, "wsl.exe -l --running -q") {
+			return []byte("Debian\r\n"), nil
+		}
+		return []byte("43255.09 1836.91\n"), nil
+	}
+	if newWSLGate(run).Crashed(context.Background(), "Debian") {
+		t.Fatal("a distro respondendo e no ar há horas não caiu")
+	}
+}
