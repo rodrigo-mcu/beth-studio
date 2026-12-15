@@ -247,6 +247,8 @@ cat > "$bundle/Contents/Info.plist" <<EOF
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>O Beth Studio usa o microfone para ditado e voz nos agentes.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>O Beth Studio usa a rede local para a ponte de agentes entre PCs (só quando você liga essa opção).</string>
 </dict>
 </plist>
 EOF

@@ -50,6 +50,12 @@ type PonteSettings struct {
 	// da ponte, não respondeu e está esperando o usuário (ponte_destino.go).
 	// Desligado por padrão.
 	AvisoSemResposta bool `json:"aviso_sem_resposta,omitempty"`
+	// Ponte entre PCs na rede local (ponte_rede.go), desligada por padrão:
+	// a porta (RedePort, padrão 47931) só escuta com Enabled e Rede ligados.
+	// RedeNome: como este PC aparece para os outros ("Rodrigo (Windows)").
+	Rede     bool   `json:"rede,omitempty"`
+	RedePort int    `json:"rede_porta,omitempty"`
+	RedeNome string `json:"rede_nome,omitempty"`
 }
 
 func (st *settingsStore) ponte() PonteSettings {
@@ -92,6 +98,9 @@ type ponteMsg struct {
 	// Dup: na resposta do envio, o mesmo uid já tinha sido enviado (reenvio
 	// idempotente: nada foi duplicado).
 	Dup bool `json:"dup,omitempty"`
+	// FromPC: a mensagem veio de outro PC pela ponte entre PCs
+	// (ponte_rede.go): o nome daquele PC ("Brian (Mac)").
+	FromPC string `json:"from_pc,omitempty"`
 }
 
 type ponteAgent struct {
@@ -128,6 +137,10 @@ type ponteAgent struct {
 	// "windows" = o bethstudio-tool.exe; no lado wsl, pelo interop).
 	Ver int    `json:"ver,omitempty"`
 	Bin string `json:"bin,omitempty"`
+	// PC: agente de outro PC (lado "rede", ponte_rede.go): o nome daquele PC.
+	// peer = o id do Studio de lá; rkey = o id do agente lá.
+	PC         string `json:"pc,omitempty"`
+	peer, rkey string
 	// ppid: o processo que abriu o servidor (Codex, Grok...): diagnóstico
 	ppid int
 	// transient: entrou pelo CLI (`ponte ler`, `ponte enviar`): só enquanto
@@ -187,11 +200,20 @@ type ponteHub struct {
 	// dest: o estado do terminal de um agente pela sessão do Claude
 	// (ponte_destino.go); nil = sem Studio supervisionando (CLI, testes)
 	dest func(sid string) (ponteDestView, bool)
+
+	// Ponte entre PCs (ponte_rede.go): os agentes de outros PCs liberados
+	// para este (lado "rede"), fora de agents/known; redeGate diz se um agente
+	// daqui pode falar com aquele PC ("" = pode; senão o motivo); redeKick
+	// acorda o laço que leva as mensagens.
+	rede     map[string]*ponteAgent
+	redeGate func(fromID, peer string) string
+	redeKick chan struct{}
 }
 
 func newPonteHub() *ponteHub {
 	return &ponteHub{agents: map[string]*ponteAgent{}, gone: map[string]ponteGone{}, now: time.Now,
-		known: map[string]*ponteKnown{}, box: map[string][]ponteBoxMsg{}, track: map[int64]*ponteTrack{}, ttl: ponteBoxTTL}
+		known: map[string]*ponteKnown{}, box: map[string][]ponteBoxMsg{}, track: map[int64]*ponteTrack{}, ttl: ponteBoxTTL,
+		rede: map[string]*ponteAgent{}, redeKick: make(chan struct{}, 1)}
 }
 
 // ponteFixFolderName: o servidor Linux antigo montava o nome com o caminho
@@ -551,6 +573,9 @@ func (h *ponteHub) list() []ponteAgent {
 			out = append(out, *v)
 		}
 	}
+	for _, a := range h.rede {
+		out = append(out, *h.viewLocked(a))
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Online != out[j].Online {
 			return out[i].Online
@@ -610,11 +635,27 @@ func (h *ponteHub) resolveLocked(target, fromID string) []*ponteAgent {
 			cands = append(cands, k.agent())
 		}
 	}
+	for _, a := range h.rede {
+		cands = append(cands, a)
+	}
 	for _, a := range cands {
 		if a.ID == fromID {
 			continue
 		}
 		n := normKey(a.Name)
+		if a.peer != "" {
+			// agente de outro PC: só pelo id, pelo nome exato ou pela chave do
+			// nome inteiro ("brian/mobi-server"), nunca pela busca solta
+			switch {
+			case a.ID == raw:
+				byID = append(byID, a)
+			case strings.EqualFold(a.Name, raw):
+				exact = append(exact, a)
+			case t != "" && n == t:
+				key = append(key, a)
+			}
+			continue
+		}
 		f := normKey(ponteFolderBase(a.Cwd))
 		switch {
 		case validSessionID(sid) && len(sid) >= 8 && (a.ID == raw || a.ID == "cc-"+sid || a.Session == sid):
@@ -797,6 +838,9 @@ func (h *ponteHub) sendUIDInner(fromID string, pid int, target, text, uid string
 				n = append(n, ponteLabel(k.agent())+" [fora da ponte]")
 			}
 		}
+		for _, a := range h.rede {
+			n = append(n, a.Name+" (outro PC: "+a.PC+")")
+		}
 		sort.Strings(n)
 		return n
 	}
@@ -822,13 +866,29 @@ func (h *ponteHub) sendUIDInner(fromID string, pid int, target, text, uid string
 			"\nNada foi enviado. Se a pessoa já disse qual é, use esse nome exato; senão pergunte a ela qual.", names: n}
 	}
 	dst := to[0]
+	if dst.peer != "" && h.redeGate != nil {
+		if why := h.redeGate(fromID, dst.peer); why != "" {
+			h.mu.Unlock()
+			return ponteMsg{}, &ponteSendErr{msg: why}
+		}
+	}
+	return h.storeLocked(fromID, from.Name, from.Side, "", dst, text, uid)
+}
+
+// storeLocked: guarda a mensagem na caixa do destino, com recibo, e grava no
+// disco antes de devolver. Chamada com h.mu travado; devolve com ela solta.
+// fromPC != "": veio de outro PC (ponte_rede.go).
+func (h *ponteHub) storeLocked(fromID, fromName, fromSide, fromPC string, dst *ponteAgent, text, uid string) (ponteMsg, error) {
 	if err := h.roomLocked(dst.ID, dst.Name, len(text)); err != nil {
 		h.mu.Unlock()
 		return ponteMsg{}, err
 	}
 	h.seq++
-	m := ponteMsg{ID: h.seq, From: from.Name, FromSide: from.Side, To: dst.Name, Text: text, At: h.now().UnixMilli()}
+	m := ponteMsg{ID: h.seq, From: fromName, FromSide: fromSide, FromPC: fromPC, To: dst.Name, Text: text, At: h.now().UnixMilli()}
 	live := h.agents[dst.ID]
+	if live == nil && dst.peer != "" && dst.Online {
+		live = dst // agente de outro PC, ligado lá agora
+	}
 	// Toda mensagem entre agentes tem recibo (estado para o remetente e aviso
 	// de atraso). A quem está ligado: "enviada", sem avisos de entregue/lida.
 	t := &ponteTrack{ID: m.ID, FromID: fromID, ToID: dst.ID, ToName: dst.Name, At: m.At, UID: uid}
@@ -858,6 +918,12 @@ func (h *ponteHub) sendUIDInner(fromID string, pid int, target, text, uid string
 	if a := h.agents[dst.ID]; a != nil { // agora pode ser oferecida
 		select {
 		case a.wake <- struct{}{}:
+		default:
+		}
+	}
+	if dst.peer != "" && h.redeKick != nil {
+		select {
+		case h.redeKick <- struct{}{}:
 		default:
 		}
 	}
@@ -1900,6 +1966,11 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 			resp["error"] = err.Error()
 		}
 		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+	// ponte entre PCs na rede local (ponte_rede_api.go)
+	if path == "/rede" || strings.HasPrefix(path, "/rede/") {
+		s.servePonteRede(w, r, strings.TrimPrefix(path, "/rede"))
 		return
 	}
 	// abrir e comandar agentes: as opções e o "Pedir revisão" da tela (ponte_comanda_wire.go)

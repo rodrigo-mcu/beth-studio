@@ -64,6 +64,7 @@ type ponteMsg struct {
 	State    string `json:"state,omitempty"`
 	ToSeen   int64  `json:"to_seen,omitempty"`
 	Dup      bool   `json:"dup,omitempty"`
+	FromPC   string `json:"from_pc,omitempty"`
 }
 
 type ponteAgent struct {
@@ -81,6 +82,7 @@ type ponteAgent struct {
 	Stored  int      `json:"stored,omitempty"`
 	Ver     int      `json:"ver,omitempty"`
 	Bin     string   `json:"bin,omitempty"`
+	PC      string   `json:"pc,omitempty"`
 }
 
 type ponteDiscovery struct {

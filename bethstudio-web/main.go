@@ -248,6 +248,15 @@ func main() {
 		eventsLog.note("studio", "PONTE caixa: %v", err)
 	}
 	go runPonteStore(ctx, ponte)
+	// Ponte entre PCs na rede local (ponte_rede.go): opcional, desligada por
+	// padrão; a porta só escuta com a opção ligada.
+	ponteRedeSvc = newPonteRede(ponte, filepath.Join(dataDir(), ponteRedeFileName))
+	ponteRedeSvc.cfg = ponteRedeCfgFromSettings
+	ponteRedeSvc.logf = func(format string, args ...any) { eventsLog.note("studio", format, args...) }
+	ponteRedeSvc.notice = noteNotice
+	ponteRedeSvc.terms = ponteRedeTerms
+	ponteRedeSvc.paneOf = ponteRedePaneOf
+	go ponteRedeSvc.run(ctx)
 	go web.(*server).runPonteWSL(ctx) // ponte dos agentes do WSL pela placa do WSL
 	go runPonteNames(ctx)             // nome atual das sessões (/rename) na ponte
 	go func() {

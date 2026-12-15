@@ -5,6 +5,7 @@ import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { PONTE_CMD_OFF, ponteCmdPath, type PonteCmdView } from "@/lib/ponteCmd";
 import { SideBadge, stateAfter, type SideState } from "./SideStatus";
+import { PonteRedeSection } from "./PonteRedeSection";
 import {
   isPonteDiagView,
   ponteDiagFixAll,
@@ -33,7 +34,10 @@ import {
 interface PonteAgent {
   id: string;
   name: string;
-  side: "windows" | "wsl";
+  /** rede = agente de outro PC (ponte entre PCs) */
+  side: "windows" | "wsl" | "rede";
+  /** agente de outro PC: o nome daquele PC */
+  pc?: string;
   cwd: string;
   /** ferramenta: claude, codex, cursor, grok, muse, opencode, terminal... */
   tool?: string;
@@ -330,7 +334,8 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
   const online = view.agents.filter((a) => a.online !== false);
   const absent = view.agents.filter((a) => a.online === false);
   const wslCount = online.filter((a) => a.side === "wsl").length;
-  const winCount = online.length - wslCount;
+  const redeCount = online.filter((a) => a.side === "rede").length;
+  const winCount = online.length - wslCount - redeCount;
 
   return (
     <div className="space-y-5 text-[13px]">
@@ -455,6 +460,8 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
 
           <PonteCmdSettings conn={conn} onMessage={onMessage} />
 
+          <PonteRedeSection conn={conn} onMessage={onMessage} />
+
           {view.tools && view.tools.length > 0 && (
             <div className="space-y-2">
               <SettingsSectionLabel>Outros agentes (Codex, Grok, Cursor, Muse Code, OpenCode)</SettingsSectionLabel>
@@ -486,7 +493,7 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
 
           <div>
             <SettingsSectionLabel>
-              Na ponte agora <span className="font-normal text-text-3">({winCount} Windows · {wslCount} WSL)</span>
+              Na ponte agora <span className="font-normal text-text-3">({winCount} Windows · {wslCount} WSL{redeCount > 0 ? ` · ${redeCount} de outro PC` : ""})</span>
             </SettingsSectionLabel>
             {online.length === 0 ? (
               <SettingsHint>Ninguém ainda. Abra o Claude (com a ponte registrada) em um terminal.</SettingsHint>
@@ -547,7 +554,7 @@ function AgentRow({ a }: { a: PonteAgent }) {
       label={
         <span className={cn("flex items-center gap-2", off && "opacity-70")}>
           <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase", a.side === "wsl" ? "bg-status-ok/15 text-status-ok" : "bg-accent-soft text-accent-text")}>
-            {a.side}
+            {a.side === "rede" ? "outro PC" : a.side}
           </span>
           <span className="font-mono">{a.name}</span>
           {extra && <span className="text-[11px] text-text-3">{extra}</span>}

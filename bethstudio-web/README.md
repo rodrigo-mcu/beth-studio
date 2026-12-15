@@ -144,6 +144,19 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   estado fica em `pausa-combinada.json` (gravação durável). Rotas
   `/api/pausa/*` só no PC. Desenho:
   `docs/superpowers/specs/2026-12-02-pausa-combinada-design.md`.
+- **Ponte entre PCs na rede local** (`ponte_rede*.go`, opcional, desligada
+  por padrão). Pareamento mútuo por código (cada lado digita o código do
+  outro; HMAC do código sobre as impressões digitais dos dois certificados),
+  HTTPS com TLS 1.3 e certificado dos dois lados (cada Studio só aceita o que
+  pareou), porta TCP 47931 (configurável) e descoberta por broadcast UDP na
+  47931; tudo só escuta com a opção ligada. Os agentes que o outro PC libera
+  entram na ponte daqui como `prefixo/NOME` (lado `rede`); a mensagem para
+  eles fica na caixa (gravada) até o outro Studio aceitar e o estado
+  (entregue, lida) é perguntado lá. Permissões por PC pareado: por terminal,
+  nome ou agente; padrão nenhum. Estado em `%APPDATA%\bethstudio\ponte-rede.json`
+  (0600, com a chave privada do Studio). `BETHSTUDIO_PONTE_REDE_HOST=127.0.0.1`
+  (só testes) escuta só no loopback. Desenho:
+  `docs/superpowers/specs/2026-12-15-ponte-entre-pcs-design.md`.
 - **Ponte de agentes: caixa de entrada e outras ferramentas**
   (`ponte_caixa.go`, `ponte_cli.go`, `ponte_tools.go`, `ponte_agents_cfg.go`).
   Toda mensagem passa

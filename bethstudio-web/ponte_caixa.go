@@ -102,6 +102,11 @@ type ponteTrack struct {
 	Late bool `json:"late,omitempty"`
 	// Done: quando chegou a um estado final (lida, venceu); fica ponteTrackKeep
 	Done int64 `json:"done,omitempty"`
+	// Why: no estado "recusada", o motivo (ponte entre PCs: o outro PC recusou)
+	Why string `json:"why,omitempty"`
+	// RDest: o estado do terminal do destino em outro PC, quando o dono de lá
+	// libera (ponte_rede.go)
+	RDest *ponteDestView `json:"rdest,omitempty"`
 	// pending: aceita e ainda não gravada no disco (não é oferecida nem vale
 	// para o reenvio com o mesmo uid até gravar)
 	pending bool
@@ -659,6 +664,10 @@ func (h *ponteHub) estado(fromID string) []ponteTrackView {
 				v.ReadAt = t.Done
 			}
 			v.ReplyAt = h.replyAtLocked(t)
+			if t.RDest != nil && v.ReplyAt == 0 && (t.State == "lida" || t.State == "entregue") {
+				c := *t.RDest
+				v.Dest = &c
+			}
 			out = append(out, v)
 			toIDs[t.ID] = t.ToID
 		}
@@ -840,6 +849,8 @@ func (h *ponteHub) noticeLocked(t *ponteTrack, state string) {
 		text = fmt.Sprintf("sua mensagem #%d para %s (enviada às %s) foi lida às %s.", t.ID, t.ToName, ponteClock(t.At), ponteClock(now))
 	case "venceu":
 		text = fmt.Sprintf("sua mensagem #%d para %s (guardada às %s) venceu sem ser entregue (prazo de %s) e foi apagada.", t.ID, t.ToName, ponteClock(t.At), ponteTTLText(h.ttl))
+	case "recusada":
+		text = fmt.Sprintf("sua mensagem #%d para %s (enviada às %s) não foi entregue: %s.", t.ID, t.ToName, ponteClock(t.At), t.Why)
 	case "atrasada":
 		text = fmt.Sprintf("sua mensagem #%d para %s (enviada às %s) ainda não foi entregue: %s não confirmou o recebimento. Ela continua guardada e será entregue quando %s voltar à ponte; você recebe outro aviso quando for entregue.",
 			t.ID, t.ToName, ponteClock(t.At), t.ToName, t.ToName)
@@ -849,11 +860,12 @@ func (h *ponteHub) noticeLocked(t *ponteTrack, state string) {
 	if state != "atrasada" {
 		t.State = state
 	}
-	if state == "lida" || state == "venceu" {
+	if state == "lida" || state == "venceu" || state == "recusada" {
 		t.Done = now
 	}
 	h.dirtyLocked()
-	if t.FromID == "" || (t.Quiet && state != "atrasada") {
+	if t.FromID == "" || (t.Quiet && state != "atrasada" && state != "recusada") || h.rede[t.FromID] != nil {
+		// remetente de outro PC: o Studio de lá pergunta o estado (ponte_rede.go)
 		return
 	}
 	if t.Notice != 0 {
