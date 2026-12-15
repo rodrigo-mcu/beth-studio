@@ -33,6 +33,8 @@ import { GeneralAppearance } from "./GeneralAppearance";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { WslInitSettings } from "./WslInitSettings";
 import { WslMemorySettings } from "./WslMemorySettings";
+import { WslPanelSection } from "./WslPanelSection";
+import { PenguinIcon } from "./PenguinIcon";
 import { VoiceSettingsDialog } from "./VoiceSettingsDialog";
 import { AIUsageSection } from "./AIUsage";
 import { DbAssistSettings } from "./DbAssistSettings";
@@ -73,6 +75,7 @@ export type SettingsSection =
   | "aparencia"
   | "atalhos"
   | "terminais"
+  | "wsl"
   | "celular"
   | "voz"
   | "provedores"
@@ -130,6 +133,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: "Terminais",
     items: [
       { id: "terminais", label: "Terminais", icon: <TerminalSquare size={14} /> },
+      { id: "wsl", label: "WSL2", icon: <PenguinIcon size={14} />, macHide: true },
       { id: "retomar", label: "Sessões e processos", icon: <History size={14} /> },
       { id: "temp", label: "Arquivos temporários", icon: <Eraser size={14} /> },
       { id: "antivirus", label: "Antivírus", icon: <ShieldCheck size={14} />, macHide: true },
@@ -164,6 +168,7 @@ const PAGE_TITLE: Record<SettingsSection, { title: string; subtitle?: string }> 
   aparencia: { title: "Aparência", subtitle: "Tema da interface, material da barra e padrões dos terminais." },
   atalhos: { title: "Atalhos", subtitle: "Teclas do Studio neste computador." },
   terminais: { title: "Terminais", subtitle: "Tamanho, colar imagem, avisos e desempenho." },
+  wsl: { title: "WSL2", subtitle: "Estado de cada distro; iniciar, parar, desligar e reiniciar o WSL." },
   celular: { title: "Celular", subtitle: "Acesso remoto pelo telefone e Studio no navegador." },
   voz: { title: "Voz e IA", subtitle: "Microfone, transcrição e correção." },
   provedores: { title: "Provedores de IA", subtitle: "Chaves e contas usadas pelo Studio." },
@@ -282,6 +287,14 @@ export function SettingsDialog(p: Props) {
                 <GeneralAppearance {...common} sections={["notify"]} />
               </SettingsPage>
             )}
+            {sec === "wsl" &&
+              (isRemote() ? (
+                remoteOnly("O WSL se controla só no Studio do PC.")
+              ) : (
+                <SettingsPage title={page.title} subtitle={page.subtitle}>
+                  <WslPanelSection conn={p.conn} onMessage={p.onMessage} />
+                </SettingsPage>
+              ))}
             {sec === "celular" &&
               (isRemote() ? (
                 remoteOnly("O celular e o acesso remoto se configuram só no Studio do PC.")

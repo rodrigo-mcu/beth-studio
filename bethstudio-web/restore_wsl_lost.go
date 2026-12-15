@@ -34,12 +34,24 @@ type wslLostState struct {
 	// quedaFile: a cópia em disco da receita guardada (quedas-wsl/), para o comando
 	// `restaurar` e a página de início acharem mesmo depois de "não reabrir"
 	quedaFile string
+	// plannedMode: o que fazer com a queda pedida (painel do WSL, wsl_panel.go)
+	plannedMode wslPlanMode
 }
 
 // planWSLRestart: a próxima queda do WSL (nos próximos 2 min) foi pedida.
 func (c *restoreCoordinator) planWSLRestart() {
 	c.mu.Lock()
 	c.wsl.planned = c.d.now()
+	c.wsl.plannedMode = wslPlanReopen
+	c.mu.Unlock()
+}
+
+// planWSLStop: a próxima queda (nos próximos 2 min) foi pedida no painel do WSL:
+// reabrir sozinho, guardar e perguntar, ou descartar os terminais.
+func (c *restoreCoordinator) planWSLStop(mode wslPlanMode) {
+	c.mu.Lock()
+	c.wsl.planned = c.d.now()
+	c.wsl.plannedMode = mode
 	c.mu.Unlock()
 }
 
@@ -114,11 +126,23 @@ func (c *restoreCoordinator) wslWatch(list []byte, host string) bool {
 		}
 		w.pending, w.distro = lost, distro
 		planned := !w.planned.IsZero() && c.d.now().Sub(w.planned) < 2*time.Minute
-		w.planned = time.Time{}
+		mode := w.plannedMode
+		w.planned, w.plannedMode = time.Time{}, wslPlanReopen
 		c.mu.Unlock()
 		c.saveQuedaNow()
 		log.Printf("restore: o WSL %s caiu; %d terminais fecharam", distro, len(lost))
 		lifeLog("o WSL " + distro + " caiu; " + strconv.Itoa(len(lost)) + " terminais WSL fecharam; a receita deles foi guardada")
+		if planned && mode == wslPlanDiscard {
+			c.discardWSL() // "não reabrir" no painel do WSL
+			return
+		}
+		if planned && mode == wslPlanAsk {
+			// parou de propósito: não religa sozinho (nem com "reabrir sozinho" ligado)
+			if c.d.askReopen != nil {
+				c.d.askReopen(distro, len(lost))
+			}
+			return
+		}
 		if planned || (c.d.wslAuto != nil && c.d.wslAuto()) {
 			c.reopenWSL()
 			return

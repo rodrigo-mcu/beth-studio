@@ -327,6 +327,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		}).ServeHTTP(w, r)
 	case "/api/wsl/memory":
 		s.serveWSLMemory(w, r)
+	case "/api/wsl/panel", "/api/wsl/panel/action", "/api/wsl/panel/log", "/api/wsl/panel/limits":
+		s.serveWSLPanel(w, r) // Configurações → WSL2 (wsl_panel.go)
 	case "/api/wsl-init":
 		wslInitHandler(settings, listWSLDistros, s.hub.readOnly).ServeHTTP(w, r)
 	case "/api/content":

@@ -36,6 +36,10 @@ var stormSkip = map[string]bool{
 	"runtimebroker": true, "bethstudio-tool": true, "bethstudio-web": true, "bethstudio-host": true,
 	"sh": true, "bash": true, "zsh": true, // shells: os comandos de dentro é que contam
 	"kworker": true, "systemd": true,
+	// o systemd-udevd cria workers curtos a cada canal vmbus/hv_sock que o wsl.exe
+	// abre e fecha (~288 eventos por minuto com o WSL saudável): "64 cópias de
+	// (udev-worker)" era falso alarme (2026-12-15)
+	"(udev-worker)": true, "udev-worker": true, "systemd-udevd": true,
 }
 
 // stormTestLike: teste de Go ou programa rodando da pasta temporária.

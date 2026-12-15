@@ -77,7 +77,7 @@ func TestFindStormsTestBinaryLowerThreshold(t *testing.T) {
 func TestFindStormsSkipNames(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	var nodes []apNode
-	for _, name := range []string{"conhost", "msedgewebview2", "bash", "svchost", "bethstudio-tool"} {
+	for _, name := range []string{"conhost", "msedgewebview2", "bash", "svchost", "bethstudio-tool", "(udev-worker)"} {
 		for i := 0; i < 60; i++ {
 			nodes = append(nodes, apNode{PID: 5000 + len(nodes), PPID: 1, Name: name, Start: now.Unix() - 5})
 		}

@@ -406,6 +406,38 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   reported or stopped: they are children of the restored terminals (restoring
   37 terminals resumed 25 Claude sessions at once and raised a false alarm).
   The brake for tests from the temp folder stays on.
+  **Atualizado 2026-12-15:** `(udev-worker)` in WSL is left out: systemd-udevd
+  starts a short worker for each vmbus/hv_sock channel that `wsl.exe` opens
+  and closes (about 288 per minute with a healthy WSL), so "64 cópias de
+  (udev-worker)" was a false alarm.
+- 🟡 **Painel do WSL2 nas Configurações** (2026-12-15). Configurações → **WSL2**
+  (Windows only, only on the PC) shows each installed distro as **Desligado**,
+  **Iniciando…**, **Ligado** or **Travado** (listed by `wsl -l --running` but
+  not answering, e.g. `Wsl/Service/E_UNEXPECTED`; before, that looked like
+  "ligado"). For a running distro: uptime, memory used/free, swap, the disks
+  mounted under `/mnt` (not the Windows drives, WSLg or autofs placeholders)
+  and the ZFS pools with their health, the `limite-memoria` service (running
+  or not, its limits and its last kills), how many WSL terminals are open in
+  the Studio and the configured start command. A **Risco de travar** box
+  appears when this WSL boot's log has the signs that come before the hang:
+  `hv_vmbus: ... contiguous failed` (fragmented memory), `No buffer space
+  available` (hv_sock ENOBUFS) or the OOM killer (read from the journal with
+  `sudo -n`, or from `dmesg` without it; refreshed every minute). Reading the
+  state never starts a stopped distro. Actions, only when you click them and
+  confirm: **Iniciar** (starts the distro and runs the start command, e.g.
+  `init-wsl2`, in a visible terminal, warning that Windows may ask for UAC),
+  **Parar a distro** (`wsl --terminate`), **Desligar o WSL**
+  (`wsl --shutdown`, then `--shutdown --force` if WSL is hung) and
+  **Reiniciar o WSL** (shutdown and start). The confirmation says how many
+  WSL terminals will close and offers to reopen them through the Studio
+  restore (same folders, names and agent sessions): after a restart they
+  reopen on their own after the start command; after a stop the restore
+  banner asks (never restarts WSL by itself); unticked, they are not
+  reopened. One action at a time. Shortcuts: open `.wslconfig` in the editor,
+  edit the `limite-memoria` limits (writes `/etc/limite-memoria.conf` as root,
+  copy in `.bak-studio`, restarts the service) and view its log. Each action
+  goes to `host-life.log` and `events.log` with who asked. The phone does not
+  show this panel yet.
 - 🟡 **Memória do WSL nas Configurações** (Atualizado 2026-11-29). Configurações →
   Terminais → **Memória do WSL** reads and writes `memory=` in the `[wsl2]`
   section of `%USERPROFILE%\.wslconfig` (copy in `.wslconfig.bak-studio`),

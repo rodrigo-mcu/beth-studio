@@ -25,6 +25,10 @@ var remoteOnlyOnPC = map[string]bool{
 	"/api/phone/totp":                   true,
 	"/api/admin-shell":                  true,
 	"/api/wsl/memory":                   true,
+	"/api/wsl/panel":                    true, // painel do WSL: liga, para e desliga o WSL do PC
+	"/api/wsl/panel/action":             true,
+	"/api/wsl/panel/log":                 true,
+	"/api/wsl/panel/limits":              true,
 	"/api/phone/devices":                true,
 	"/api/phone/devices/pairing":        true,
 	"/api/phone/devices/pairing/cancel": true,
