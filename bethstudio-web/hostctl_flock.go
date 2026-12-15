@@ -1,8 +1,8 @@
-//go:build darwin
+//go:build darwin || linux
 
 package main
 
-// hostctl_darwin.go — the same supervisor contract as Windows, without a
+// hostctl_flock.go (macOS e Linux) — the same supervisor contract as Windows, without a
 // named mutex. The host (patch 0206) holds `host.lock` with flock for as
 // long as it lives and exits when `host.quit` appears. The Studio starts
 // `bethstudio-host` next to itself, waits for the socket, and only asks it

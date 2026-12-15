@@ -1606,7 +1606,26 @@ xterm screen. Remote access from the phone is not wired on the PC yet.
   builds the Studio (React + Go/WKWebView), packs `Beth Studio.app` with
   host and CLI, writes `dist/macos/BethStudio-macOS.dmg`, and with
   `--install` copies the app into `/Applications`.
-- ⚪ Linux builds of the Studio window.
+- 🟢 **Linux em modo servidor** (2026-12-15). `./install-bethstudio-linux.sh`
+  compiles host, CLI and Studio on the Linux machine itself (no sudo) and
+  installs them in `~/bethstudio/bin` with a **user** systemd service
+  (`bethstudio.service`). The Studio runs **without window or tray**
+  (`--server`, the default on Linux): it starts and watches
+  `bethstudio-host` as on Windows and Mac, keeps the page only on
+  `127.0.0.1:47830`, and the page opens in the browser of another PC through
+  an SSH tunnel (`ssh -N -L 47830:127.0.0.1:47830 user@host`). The page token
+  is kept in `~/.config/bethstudio/studio-token` (0600), so the address in
+  `studio-url` stays valid after a restart; it never goes to the log.
+  Stopping the service stops only the Studio: the host and the terminals keep
+  running (`KillMode=process`). With `--ponte` the script turns on the
+  agent bridge and registers `beth-ponte` in Claude Code
+  (`bethstudio-web ponte-mcp`), so agents in the terminals of that Linux talk
+  to each other through the bridge. Data in `~/.config/bethstudio`, logs in
+  `~/.local/state/bethstudio-web` and `journalctl --user -u bethstudio`. Not
+  on Linux: a window, the tray, native dialogs (pick folder, save as), the
+  serial ports, WSL, the CPU and RAM limits, and the processes left by agents.
+  Guide: `docs/LINUX.md`.
+- ⚪ A Studio window on Linux (webkit2gtk); Linux runs as a server (above).
 
 ---
 

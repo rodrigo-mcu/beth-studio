@@ -73,6 +73,30 @@ jobs:
       - name: cargo test -p wtinator --lib
         run: cargo test -p wtinator --lib
 
+  studio-linux:
+    name: Studio no Linux (modo servidor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: bethstudio-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bethstudio-web/go.mod
+          cache-dependency-path: bethstudio-web/go.sum
+      - name: Build, vet and Linux tests
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -o /dev/null .
+          go vet -unsafeptr=false .
+          # Só os testes do Linux: os demais ainda supõem caminhos do Windows.
+          go test -count=1 -run 'TestParseProcStat|TestLinuxSamplerReadsProc|TestLinuxDataDirFollowsHost|TestPonteSideOnLinux|TestServerTokenIsKept|TestServerURLFile|TestSupervisor' .
+      - name: Install script syntax
+        working-directory: .
+        run: bash -n install-bethstudio-linux.sh
+
   studio:
     name: Studio (Go + React) tests
     runs-on: windows-latest

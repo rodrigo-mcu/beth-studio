@@ -21,6 +21,9 @@ func dataDir() string {
 			base = filepath.Join(home, "Library", "Application Support")
 		}
 	}
+	if runtime.GOOS == "linux" {
+		base = linuxConfigBase(os.Getenv)
+	}
 	if base == "" {
 		if up := os.Getenv("USERPROFILE"); up != "" {
 			base = filepath.Join(up, "AppData", "Roaming")
@@ -34,4 +37,20 @@ func dataDir() string {
 		}
 	}
 	return d
+}
+
+// linuxConfigBase: a pasta-mãe dos dados no Linux, a mesma do host
+// (wtinator::session::session_dir): $XDG_CONFIG_HOME, senão ~/.config.
+func linuxConfigBase(getenv func(string) string) string {
+	if v := strings.TrimSpace(getenv("XDG_CONFIG_HOME")); v != "" {
+		return v
+	}
+	home := getenv("HOME")
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config")
 }

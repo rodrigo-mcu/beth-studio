@@ -371,6 +371,11 @@ func ponteDetectSide(flagSide, cwd string) string {
 	if strings.HasPrefix(l, `\\wsl$\`) || strings.HasPrefix(l, `\\wsl.localhost\`) {
 		return "wsl"
 	}
+	// Programa Linux (o do WSL sem WSL_DISTRO_NAME, ou o Studio do Linux): o lado
+	// Linux da ponte, com o /proc para saber se o Claude vive.
+	if runtime.GOOS == "linux" {
+		return "wsl"
+	}
 	return "windows"
 }
 

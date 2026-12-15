@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -58,8 +59,15 @@ func main() {
 		editorEdit  = flag.Bool("editor-edit", false, "com --editor: já abre editando")
 		termPane    = flag.Int("term", -1, "abre só a janela destacada do terminal <pane> (aberta pelo Studio)")
 		afterPID    = flag.Int("after-pid", 0, "espera este processo (o Studio anterior) terminar antes de abrir: Reiniciar Beth Studio")
+		serverFlag  = flag.Bool("server", false, "modo servidor: sem janela e sem bandeja, com o supervisor do host; a página abre pelo navegador (padrão no Linux)")
 	)
 	flag.Parse()
+	// Modo servidor (studio_server.go): no Linux é o padrão, porque lá não há janela.
+	// --no-window sem --server continua sendo o modo dos testes (sem supervisor).
+	serverMode := *serverFlag || (runtime.GOOS == "linux" && !*noWindow)
+	if serverMode {
+		*noWindow, *supervise = true, true
+	}
 	// Um AppUserModelID fixo para o Studio e as janelas que ele abre (terminal destacado,
 	// editor, SFTP), antes de qualquer janela: os avisos do Windows saem como "Beth Studio"
 	// mesmo com o exe renomeado (app_identity_windows.go). Banco de dados e Gerenciador
@@ -109,11 +117,18 @@ func main() {
 	if !*noWindow && !claimSingleStudio() {
 		return
 	}
+	if serverMode && !claimSingleStudio() {
+		log.Printf("bethstudio-web: já há um Beth Studio rodando com estes dados (%s)", dataDir())
+		return
+	}
 
 	exe := resolveExe(*exeFlag)
 	token := randomToken()
+	if serverMode {
+		token = serverToken(dataDir()) // o mesmo endereço depois de reiniciar o serviço
+	}
 
-	ln, err := listenUI(dataDir(), "", *port, !*noWindow, true) // ui_origin.go: a mesma porta de antes
+	ln, err := listenUI(dataDir(), "", *port, !*noWindow || serverMode, true) // ui_origin.go: a mesma porta de antes
 	if err != nil {
 		fatal("não foi possível abrir a porta local: %v", err)
 	}
@@ -262,11 +277,21 @@ func main() {
 	startStaleCopiesClean() // stale_copies.go: *.running / *.exe.old da instalação
 	defer ponteUnpublish()
 	defer func() { _ = ponte.flush() }()
-	fmt.Fprintln(os.Stdout, url)
+	if serverMode {
+		// O token não vai para o journal: o endereço completo fica num arquivo só do usuário.
+		if p, err := writeServerURL(dataDir(), url); err != nil {
+			log.Printf("bethstudio-web: não foi possível gravar o endereço da página: %v", err)
+		} else {
+			log.Printf("bethstudio-web: modo servidor; endereço da página (com o token) em %s", p)
+		}
+		defer removeServerURL(dataDir())
+	} else {
+		fmt.Fprintln(os.Stdout, url)
+	}
 
 	if *noWindow {
 		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, os.Interrupt)
+		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 		<-sig
 	} else {
 		w, h := 1440, 900
