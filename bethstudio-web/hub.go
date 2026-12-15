@@ -64,6 +64,9 @@ type hub struct {
 	resumeMsg  []byte
 	// retomadas pendentes, duráveis (agent_resume_queue.go); nil sem supervisor
 	resumeQ *resumeQueue
+	// troca de conta do Claude ao retomar (account_copy.go)
+	acct     *acctWatch
+	acctOnce sync.Once
 	// paneAgentMap: agente de cada terminal pela última leitura dos processos (agent_ident.go)
 	paneAgentMap map[int]string
 	paneAgentAt  time.Time

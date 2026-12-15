@@ -168,11 +168,15 @@ func claudeMenuDetect(sgr string) *agentMenu {
 		last = &m.Options[len(m.Options)-1]
 	}
 	m.dropNotes(notes)
-	if m.Selected < 0 || len(m.Options) < 2 || (footer == "" && !m.Numbered) {
+	if m.Selected < 0 || len(m.Options) < 2 {
+		return nil
+	}
+	m.Title, m.Question, m.Context = claudeMenuHeader(lines, plain, top)
+	// sem rodapé nem números só a tela de conta (account_copy.go), que vem sem rodapé
+	if footer == "" && !m.Numbered && !claudeAccountMenu(m) {
 		return nil
 	}
 	m.Hint = footer
-	m.Title, m.Question, m.Context = claudeMenuHeader(lines, plain, top)
 	m.Kind = "menu"
 	if claudeMenuPerm.MatchString(m.Question) || claudeMenuPerm.MatchString(m.Title) {
 		m.Kind = "permission"

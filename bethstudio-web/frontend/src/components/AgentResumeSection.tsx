@@ -199,7 +199,13 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
   }, [conn]);
   useEffect(load, [load]);
 
-  const save = (mode: ResumeMode, cmd: string, wslAuto = view?.settings.wsl_auto ?? false, bigSessionMB = view?.settings.big_session_mb) => {
+  const save = (
+    mode: ResumeMode,
+    cmd: string,
+    wslAuto = view?.settings.wsl_auto ?? false,
+    bigSessionMB = view?.settings.big_session_mb,
+    accountCopy = view?.settings.account_copy ?? false,
+  ) => {
     setErr(null);
     conn
       .api<{ settings: AgentResumeView["settings"] }>("/api/agent-resume/settings", {
@@ -207,6 +213,7 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
         command: cmd,
         wsl_auto: wslAuto,
         big_session_mb: bigSessionMB,
+        account_copy: accountCopy,
       })
       .then((r) => {
         setView((v) => (v ? { ...v, settings: r.settings } : v));
@@ -333,6 +340,16 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
               on={!!view?.settings.wsl_auto}
               onChange={(on) => save(mode, command, on)}
               label="Se o WSL cair, reabrir sozinho"
+            />
+          </SettingsRow>
+          <SettingsRow
+            label="Ao retomar, aceitar copiar a conversa para a conta logada"
+            hint="Depois de trocar a conta do Claude Code, retomar uma conversa da conta antiga pergunta se ela vai para a conta logada, e a retomada fica parada até alguém responder. Ligado, nos terminais que o Studio acabou de retomar (até 2 minutos depois), ele escolhe Copy to … and continue e depois Continue, conferindo o cursor na tela antes de cada Enter. A conversa e os arquivos que o Claude leu passam a ser vistos pela conta logada. Se o cursor não chegar à opção, nada é confirmado e o Studio avisa."
+          >
+            <SettingsSwitch
+              on={!!view?.settings.account_copy}
+              onChange={(on) => save(mode, command, view?.settings.wsl_auto ?? false, view?.settings.big_session_mb, on)}
+              label="Ao retomar, aceitar copiar a conversa para a conta logada"
             />
           </SettingsRow>
         </SettingsGroup>

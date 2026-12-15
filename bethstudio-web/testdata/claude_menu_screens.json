@@ -235,5 +235,87 @@
   "menu": null,
   "name": "real: sem menu: saída de /output-style",
   "screen": "\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/effort\u001b[39m\u001b[K\n\u001b[38:2::102:102:102m\u001b[49m  ⎿  \u001b[39mCancelled\n\n\u001b[38:2::102:102:102m\u001b[48:2::240:240:240m❯\u001b[39m \u001b[38:2::0:0:0m/output-style\u001b[39m\u001b[K\n\u001b[38:2::102:102:102m\u001b[49m  ⎿  \u001b[39mOutput style: default\n\n     Available styles:\n     - default (current)\n     - Proactive: Claude executes immediately, minimizes interruptions, and\n       prefers action over planning\n     - Concise: Claude responds tersely, leading with results and skipping\n       preamble and narration\n     - Explanatory: Claude explains its implementation choices and codebase\n       patterns\n     - Learning: Claude pauses and asks you to write small pieces of code for\n       hands-on practice\n\n     Usage: /output-style \u003cstyle\u003e\n\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m❯ \n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b(B\u001b[0;2m\u001b[38:2::102:102:102mOpus\u001b(B\u001b[0m \u001b(B\u001b[0;2m\u001b[38:2::102:102:102m5.5\u001b(B\u001b[0m\u001b[38:2::102:102:102m \u001b[36mproj\n\u001b[39m  \u001b[38:2::150:108:30m⏵⏵\u001b[39m \u001b[38:2::150:108:30mauto\u001b[39m \u001b[38:2::150:108:30mmode\u001b[39m \u001b[38:2::150:108:30mon\u001b[38:2::102:102:102m (shift+tab\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mcycle)\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102m←\u001b[39m \u001b[38:2::102:102:102m1\u001b[39m \u001b[38:2::102:102:102magent\n\u001b[39m                                        \u001b[38:2::44:122:57m✔\u001b[39m \u001b[38:2::44:122:57mUpdate\u001b[39m \u001b[38:2::44:122:57minstalled\u001b[39m \u001b[38:2::44:122:57m·\u001b[39m \u001b[38:2::44:122:57mRestart\u001b[39m \u001b[38:2::44:122:57mto\u001b[39m \u001b[38:2::44:122:57mupdate\n\n\u001b[39m\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "Exit Claude Code",
+    "Change login",
+    "Copy to claude3@mcu.com.br and continue"
+   ],
+   "selected": 0,
+   "title": "This session belongs to another account"
+  },
+  "name": "conta 1: outra conta, cursor em Exit (texto do Claude Code de 15/12/2026, escapes no estilo das telas reais)",
+  "screen": "PS C:\\Users\\usuario\\proj> claude --resume 0f3c2a8e-1b7d-4c55-9a51-2f0e6d4b9c11\n\n\u001b[38:2::150:108:30m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m \u001b(B\u001b[0;1mThis session belongs to another account\n\u001b(B\u001b[0m\n Started as    \u001b[38:2::102:102:102manother\u001b[39m \u001b[38:2::102:102:102maccount\n\u001b[39m Logged in as  claude3@mcu.com.br\n\n \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::87:105:247mExit\u001b[39m \u001b[38:2::87:105:247mClaude\u001b[39m \u001b[38:2::87:105:247mCode\n\u001b[39m   Change login\n   Copy to claude3@mcu.com.br and continue\n\n\n\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "Exit Claude Code",
+    "Change login",
+    "Copy to claude3@mcu.com.br and continue"
+   ],
+   "selected": 1,
+   "title": "This session belongs to another account"
+  },
+  "name": "conta 1: outra conta, cursor em Change login (texto do Claude Code de 15/12/2026, escapes no estilo das telas reais)",
+  "screen": "PS C:\\Users\\usuario\\proj> claude --resume 0f3c2a8e-1b7d-4c55-9a51-2f0e6d4b9c11\n\n\u001b[38:2::150:108:30m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m \u001b(B\u001b[0;1mThis session belongs to another account\n\u001b(B\u001b[0m\n Started as    \u001b[38:2::102:102:102manother\u001b[39m \u001b[38:2::102:102:102maccount\n\u001b[39m Logged in as  claude3@mcu.com.br\n\n   Exit Claude Code\n \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::87:105:247mChange\u001b[39m \u001b[38:2::87:105:247mlogin\n\u001b[39m   Copy to claude3@mcu.com.br and continue\n\n\n\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "Exit Claude Code",
+    "Change login",
+    "Copy to claude3@mcu.com.br and continue"
+   ],
+   "selected": 2,
+   "title": "This session belongs to another account"
+  },
+  "name": "conta 1: outra conta, cursor em Copy (texto do Claude Code de 15/12/2026, escapes no estilo das telas reais)",
+  "screen": "PS C:\\Users\\usuario\\proj> claude --resume 0f3c2a8e-1b7d-4c55-9a51-2f0e6d4b9c11\n\n\u001b[38:2::150:108:30m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m \u001b(B\u001b[0;1mThis session belongs to another account\n\u001b(B\u001b[0m\n Started as    \u001b[38:2::102:102:102manother\u001b[39m \u001b[38:2::102:102:102maccount\n\u001b[39m Logged in as  claude3@mcu.com.br\n\n   Exit Claude Code\n   Change login\n \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::87:105:247mCopy\u001b[39m \u001b[38:2::87:105:247mto\u001b[39m \u001b[38:2::87:105:247mclaude3@mcu.com.br\u001b[39m \u001b[38:2::87:105:247mand\u001b[39m \u001b[38:2::87:105:247mcontinue\n\u001b[39m\n\n\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "Exit Claude Code",
+    "Change login",
+    "Copy to claude3@mcu.com.br and continue"
+   ],
+   "selected": 1,
+   "title": "This session belongs to another account"
+  },
+  "name": "conta 1: outra conta com rodapé, cursor em Change login (texto do Claude Code de 15/12/2026, escapes no estilo das telas reais)",
+  "screen": "PS C:\\Users\\usuario\\proj> claude --resume 0f3c2a8e-1b7d-4c55-9a51-2f0e6d4b9c11\n\n\u001b[38:2::150:108:30m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m \u001b(B\u001b[0;1mThis session belongs to another account\n\u001b(B\u001b[0m\n Started as    \u001b[38:2::102:102:102manother\u001b[39m \u001b[38:2::102:102:102maccount\n\u001b[39m Logged in as  claude3@mcu.com.br\n\n   Exit Claude Code\n \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::87:105:247mChange\u001b[39m \u001b[38:2::87:105:247mlogin\n\u001b[39m   Copy to claude3@mcu.com.br and continue\n\n \u001b[38:2::102:102:102m↑/↓\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mnavigate\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102menter\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mselect\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mcancel\n\u001b[39m\n\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "Continue",
+    "Go Back"
+   ],
+   "selected": 0,
+   "title": "Copy this session to claude3@mcu.com.br?"
+  },
+  "name": "conta 2: copiar para a conta, cursor em Continue (texto do Claude Code de 15/12/2026, escapes no estilo das telas reais)",
+  "screen": "PS C:\\Users\\usuario\\proj> claude --resume 0f3c2a8e-1b7d-4c55-9a51-2f0e6d4b9c11\n\n\u001b[38:2::150:108:30m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m \u001b(B\u001b[0;1mCopy this session to claude3@mcu.com.br?\n\u001b(B\u001b[0m\n Continuing this conversation in a new account shares its history, including\n the files that Claude read, with that account.\n\n \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::87:105:247mContinue\n\u001b[39m   Go Back\n\n \u001b[38:2::102:102:102menter\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mconfirm\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mcancel\n\u001b[39m\n\n"
+ },
+ {
+  "menu": {
+   "kind": "menu",
+   "labels": [
+    "Continue",
+    "Go Back"
+   ],
+   "selected": 1,
+   "title": "Copy this session to claude3@mcu.com.br?"
+  },
+  "name": "conta 2: copiar para a conta, cursor em Go Back (texto do Claude Code de 15/12/2026, escapes no estilo das telas reais)",
+  "screen": "PS C:\\Users\\usuario\\proj> claude --resume 0f3c2a8e-1b7d-4c55-9a51-2f0e6d4b9c11\n\n\u001b[38:2::150:108:30m────────────────────────────────────────────────────────────────────────────────\n\u001b[39m \u001b(B\u001b[0;1mCopy this session to claude3@mcu.com.br?\n\u001b(B\u001b[0m\n Continuing this conversation in a new account shares its history, including\n the files that Claude read, with that account.\n\n   Continue\n \u001b[38:2::87:105:247m❯\u001b[39m \u001b[38:2::87:105:247mGo\u001b[39m \u001b[38:2::87:105:247mBack\n\u001b[39m\n \u001b[38:2::102:102:102menter\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mconfirm\u001b[39m \u001b[38:2::102:102:102m·\u001b[39m \u001b[38:2::102:102:102mesc\u001b[39m \u001b[38:2::102:102:102mto\u001b[39m \u001b[38:2::102:102:102mcancel\n\u001b[39m\n\n"
  }
 ]

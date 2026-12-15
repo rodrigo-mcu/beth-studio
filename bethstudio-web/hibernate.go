@@ -618,6 +618,8 @@ type hibDeps struct {
 	readScreens func(panes []int) map[int]string
 	// sendLine digita o texto e, um instante depois, Enter.
 	sendLine func(pane int, text string) error
+	// woke: o comando de retomar foi digitado ao acordar (account_copy.go); pode ser nil
+	woke func(pane int)
 	save     func(b []byte) error
 	load     func() ([]byte, bool)
 	logf     func(format string, args ...any)
@@ -1117,6 +1119,9 @@ func (c *hibCoord) wakeLocked(pane int, e *hibEntry, meta hibPaneMeta, why strin
 		return
 	}
 	c.d.logf("HIBERNA acorda pane=%d motivo=%s digitou", pane, why)
+	if c.d.woke != nil {
+		c.d.woke(pane)
+	}
 }
 
 // --- ações da janela ------------------------------------------------------

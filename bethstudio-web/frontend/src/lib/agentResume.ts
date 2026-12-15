@@ -50,6 +50,8 @@ export interface AgentResumeSettings {
   wsl_auto?: boolean;
   /** acima disso (MB) o .jsonl da sessão do Claude deixa o indicador amarelo e oferece o handoff */
   big_session_mb?: number;
+  /** ao retomar, aceitar copiar a conversa para a conta logada (tela de troca de conta do Claude) */
+  account_copy?: boolean;
 }
 
 export interface AgentResumeView {

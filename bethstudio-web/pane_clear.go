@@ -241,6 +241,7 @@ func (h *hub) restartAgent(pane int, force, interrupt bool) restartResult {
 		return restartResult{Error: err.Error()}
 	}
 	lifeLog(fmt.Sprintf("reiniciar sessão: sessão %s do %s no terminal #%d (estava com %s)", a.Session, a.Agent, pane, why))
+	h.watchAccountCopy(pane, "reiniciar")
 	return restartResult{OK: true, Session: a.Session, Note: note}
 }
 

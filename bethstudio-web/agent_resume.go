@@ -319,6 +319,9 @@ type AgentResumeSettings struct {
 	// indicador do terminal amarelo e oferece "Nova sessão com handoff"
 	// (session_handoff.go). 0 = padrão (200).
 	BigSessionMB int `json:"big_session_mb,omitempty"`
+	// AccountCopy: ao retomar, aceitar copiar a conversa para a conta logada
+	// (account_copy.go). Desligado por padrão.
+	AccountCopy bool `json:"account_copy,omitempty"`
 }
 
 const defaultResumeCommand = "claude --resume {id}"
@@ -681,6 +684,7 @@ func (h *hub) resumeIn(o resumeOffer, tmpl string) (err error) {
 	}
 	stormQuiet.touch(time.Now())
 	lifeLog(fmt.Sprintf("retomar: sessão %s do %s no terminal #%d (era #%d)", o.SessionID, o.Agent, o.PaneID, o.OldPane))
+	h.watchAccountCopy(o.PaneID, "retomar")
 	return nil
 }
 
@@ -755,10 +759,18 @@ func (s *server) serveAgentResume(w http.ResponseWriter, r *http.Request) {
 	}
 	switch path {
 	case "/settings":
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<10))
 		var body AgentResumeSettings
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil {
+		if err != nil || json.Unmarshal(raw, &body) != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
 			return
+		}
+		// página antiga (sem account_copy no pedido) não desliga a opção
+		var has struct {
+			AccountCopy *bool `json:"account_copy"`
+		}
+		if json.Unmarshal(raw, &has) == nil && has.AccountCopy == nil {
+			body.AccountCopy = settings.agentResume().AccountCopy
 		}
 		if err := validResumeCommand(body.Command); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
