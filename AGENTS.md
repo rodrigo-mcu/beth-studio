@@ -127,6 +127,37 @@ asked for it.
   guessing why a terminal disappeared. A stop with
   `requester UNKNOWN` came from outside BethStudio.
 
+## Reopening terminals (2026-12-15)
+
+To reopen terminals that closed (the WSL fell, the host restarted, a list was
+kept), or to put saved tabs or terminal names back, use the command, never
+the Studio's HTTP API:
+
+```cmd
+bethstudio-tool.exe restaurar listar
+bethstudio-tool.exe restaurar terminais --queda --lote 4 --quem "agente X"
+bethstudio-tool.exe restaurar terminais --arquivo C:\caminho\receita.json --simular
+bethstudio-tool.exe restaurar abas --layout <id do listar>
+bethstudio-tool.exe restaurar nomes --queda
+```
+
+(`bethstudio-tool.exe restaurar ajuda` shows everything.) It talks to the
+running Studio through a local named pipe that only the same Windows user can
+open, and every request is logged with the caller's PID. From WSL, run the
+same `.exe` through interop.
+
+- **Never take the session token from the WebView2 profile, history, cookies
+  or the page URL** to call `/api/...`. On 2026-12-15 an agent did that to
+  reopen ~35 terminals; Rodrigo does not want it. If the command cannot do
+  what is needed, stop and ask.
+- Do not reopen terminals in Rodrigo's Studio unless he asked for it. Try
+  `--simular` first.
+- Never stop, restart or shut down the real WSL (`wsl --shutdown`,
+  `wsl --terminate`, `wsl -t`) to test anything: it closes every WSL terminal
+  of the user. Simulate WSL states with a fake runner in tests.
+- Do not edit `web-settings.json` or `pane-specs.json` by hand while the
+  Studio runs: it rewrites them. Use `restaurar nomes` for names.
+
 ## Architecture: one host (patch 0167)
 
 One `bethstudio-host.exe` owns every PTY; Beth Studio and its single tray

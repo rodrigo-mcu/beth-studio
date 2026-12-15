@@ -34,7 +34,11 @@ type paneSpec struct {
 	Distro  string    `json:"distro,omitempty"`
 	Cwd     string    `json:"cwd,omitempty"` // WSL: pasta Linux; outros: pasta do Windows
 	Title   string    `json:"title,omitempty"`
-	Tool    *toolSpec `json:"tool,omitempty"`
+	// Name: o nome dado ao terminal no Studio; Tab: o nome da aba onde ele estava
+	// (restore_identity.go). O terminal recriado volta com eles.
+	Name string    `json:"name,omitempty"`
+	Tab  string    `json:"tab,omitempty"`
+	Tool *toolSpec `json:"tool,omitempty"`
 	Order   int       `json:"order"`
 	// Só em terminal pendente (restore_pending.go): quem ele era antes de a receita deslocar o
 	// id. Sem isso, um segundo reinício perde a folha do layout, o nome de aba e a aparência.
@@ -54,6 +58,9 @@ type specsFile struct {
 	// KeepLayout: restauração de terminais guardados com o host já em uso
 	// (restore_saved.go): o layout dos terminais abertos não é remapeado.
 	KeepLayout bool `json:"keep_layout,omitempty"`
+	// Retomar: retomar as sessões dos agentes sozinho, mesmo com "Retomar
+	// sessões" em perguntar (pedido pelo comando `restaurar --retomar`).
+	Retomar bool `json:"retomar,omitempty"`
 }
 
 var (

@@ -154,6 +154,9 @@ func showStudioWindow() {
 	}
 }
 
+// wslAlertOpen: clicar no aviso "o WSL caiu" mostra o Studio, onde a faixa tem o Reabrir.
+func wslAlertOpen() { showStudioWindow() }
+
 // quitStudio fecha o Studio de verdade (os terminais e o host continuam).
 func quitStudio() {
 	quitRequested.Store(true)
@@ -247,6 +250,12 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 			showStudioWindow()
 		case wmRButtonUpT:
 			showTrayMenu()
+		case ninBalloonUserClick:
+			if f, _ := trayBalloonClick.Swap((func())(nil)).(func()); f != nil {
+				f()
+			}
+		case ninBalloonTimeout, ninBalloonHide:
+			trayBalloonClick.Store((func())(nil))
 		}
 		return 0
 	case msg == wmTimerTray:
@@ -540,11 +549,25 @@ func paintAmberDot(pixels []byte, w, h int) {
 	}
 }
 
+// trayBalloonClick: o que fazer quando a pessoa clica no último aviso (nil = nada).
+var trayBalloonClick atomic.Value // func()
+
+// Mensagens do aviso no lParam do ícone (Shell_NotifyIcon).
+const (
+	ninBalloonHide      = 0x403
+	ninBalloonTimeout   = 0x404
+	ninBalloonUserClick = 0x405
+)
+
 // trayBalloon mostra um aviso do Windows saindo do ícone da bandeja.
-func trayBalloon(title, text string) {
+func trayBalloon(title, text string) { trayBalloonAct(title, text, nil) }
+
+// trayBalloonAct: o aviso com uma ação ao clicar nele (a queda do WSL abre o Studio na faixa).
+func trayBalloonAct(title, text string, onClick func()) {
 	if !trayActive.Load() || trayHwnd == 0 {
 		return
 	}
+	trayBalloonClick.Store(onClick)
 	const nifInfo, niifInfo = 0x10, 0x1
 	var nid notifyIconData
 	nid.CbSize = uint32(unsafe.Sizeof(nid))

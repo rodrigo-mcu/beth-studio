@@ -36,6 +36,8 @@ type coordDeps struct {
 	// WSL que caiu com o host no ar (restore_wsl_lost.go). Opcionais.
 	wslCrashed func(lost []paneSpec) (distro string, crashed bool)
 	askReopen  func(distro string, n int)
+	// saveQueda grava a receita dos terminais da queda e devolve o caminho
+	saveQueda func(distro string, f specsFile) string
 	wslAuto    func() bool
 	// Receita de outro host que não vai ser restaurada sozinha (restore_saved.go). Opcionais.
 	archiveSpecs func(specsFile) error
@@ -481,13 +483,30 @@ func specKey(s paneSpec) string {
 }
 
 // missingSpecs: os da receita que ainda não têm um terminal igual (contando repetidos).
+// Primeiro o mesmo terminal (mesmo número e mesma receita): com dois terminais na
+// mesma pasta, o que ainda está aberto não pode "contar" pelo outro (o que faltava
+// voltava com a identidade do que ficou, sem o nome dele).
 func missingSpecs(want, have []paneSpec) []paneSpec {
 	count := map[string]int{}
+	byPane := map[int]string{}
 	for _, h := range have {
 		count[specKey(h)]++
+		byPane[h.PaneID] = specKey(h)
+	}
+	same := make([]bool, len(want))
+	for i, w := range want {
+		k := specKey(w)
+		if byPane[w.PaneID] == k && count[k] > 0 {
+			count[k]--
+			same[i] = true
+			delete(byPane, w.PaneID)
+		}
 	}
 	var out []paneSpec
-	for _, w := range want {
+	for i, w := range want {
+		if same[i] {
+			continue
+		}
 		k := specKey(w)
 		if count[k] > 0 {
 			count[k]--

@@ -225,7 +225,9 @@ func newHubRestore(h *hub) *restoreCoordinator {
 				return &specFallback{winShell: defaultWindowsShell(), prev: previousSpecs(host), agents: agentsByPane(recs)}
 			}
 			// de novo: o programa raiz pode ter sido visto depois desta lista chegar
-			specs := buildSpecsWith(enrichNow(list), settings.spawnedMap(), settings.snapshot().Layout, fb)
+			snap := settings.snapshot()
+			specs := buildSpecsWith(enrichNow(list), settings.spawnedMap(), snap.Layout, fb)
+			specs = attachPaneNames(specs, settings.paneNamesCopy(), snap.Layout)
 			return attachAgentSessions(specs, recs)
 		},
 		freeze: settings.setFrozen,
@@ -279,16 +281,10 @@ func newHubRestore(h *hub) *restoreCoordinator {
 			return distro, g.Crashed(ctx, distro)
 		},
 		askReopen: func(distro string, n int) {
-			ev := map[string]any{"stage": "ask_reopen", "distro": distro, "total": n, "done": 0}
-			// a última leitura de antes da queda: estava quase sem memória?
-			if v, ok := wslMemNow.Load(distro); ok {
-				if m := v.(linuxMemInfo); m.Total > 0 && m.Avail*100 < m.Total*15 {
-					ev["low_mem"] = true
-					ev["message"] = fmt.Sprintf("Antes de cair, o WSL tinha só %s livres de %s.", gbText(m.Avail), gbText(m.Total))
-				}
-			}
-			h.setRestore(ev)
+			h.askReopenBanner(distro, n)
+			h.wslDownAlert(distro, n) // aviso do Windows e do celular (wsl_alert.go)
 		},
+		saveQueda: func(distro string, f specsFile) string { return saveQuedaFile(dataDir(), distro, f, time.Now()) },
 		wslAuto: func() bool { return settings.agentResume().WSLAuto },
 	}
 	c = newRestoreCoordinator(d)
@@ -335,6 +331,21 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 	if !file.KeepLayout { // terminais guardados num host já em uso: o layout dos abertos fica como está
 		settings.remapPanesFrom(base, res.Map, settings.hostID())
 	}
+	// o nome, a aparência e o lugar na aba do terminal antigo passam para o novo (restore_identity.go);
+	// na restauração do host inteiro o remapeamento acima já fez isso, e só o nome da receita completa
+	if file.KeepLayout {
+		if got := settings.carryIdentity(file.HostID, settings.hostID(), res.Map, specNameMap(file.Specs), false); got != (identityCarry{}) {
+			lifeLog(fmt.Sprintf("restauração: %d nomes, %d aparências e %d lugares em abas passados aos terminais recriados", got.Names, got.Looks, got.Leaves))
+		}
+	} else {
+		fill := map[int]int{}
+		for old, nid := range res.Map {
+			if specNameMap(file.Specs)[old] != "" {
+				fill[old] = nid
+			}
+		}
+		settings.fillSpecNames(fill, specNameMap(file.Specs))
+	}
 	settings.parkPending(res.Pending) // a folha do pendente vai para um grupo fechado, onde o reconcile não a apaga
 	// o terminal novo do init ganha o nome de aba do comando (depois do remapeamento, que refaz os nomes)
 	for _, p := range res.InitPanes {
@@ -350,7 +361,12 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 	if len(res.Pending) > 0 {
 		h.startPendingRetry()
 	}
-	h.afterRestoreResume(file.Specs, res.Map)
+	h.afterRestoreResume(file.Specs, res.Map, file.Retomar)
+	// o WSL caiu e a pergunta ainda não foi respondida: a faixa volta a perguntar
+	// (uma restauração no meio do caminho trocou o evento da faixa)
+	if distro, n := c.pendingWSL(); n > 0 {
+		h.askReopenBanner(distro, n)
+	}
 }
 
 // pendingIdentity dá a cada pendente o host antigo, o nome de aba e a aparência que ele
@@ -360,6 +376,12 @@ func pendingIdentity(pending []restorePending, base *remapBase, file specsFile) 
 	for i := range pending {
 		p := &pending[i]
 		p.OldHost = file.HostID
+		// numa receita guardada só herda o que é comprovadamente do host dela (o WSL que
+		// caiu no mesmo host: os números não se repetem num host)
+		if n := base.names[strconv.Itoa(p.PaneID)]; n != nil && file.KeepLayout && file.HostID != "" && n.HostID == file.HostID {
+			c := *n
+			p.Name = &c
+		}
 		if !file.KeepLayout {
 			if n := base.names[strconv.Itoa(p.PaneID)]; n != nil {
 				c := *n
@@ -448,4 +470,17 @@ func (h *hub) startPendingRetry() {
 			cancel()
 		}
 	}()
+}
+
+// askReopenBanner: a faixa pergunta se reabre os terminais WSL que fecharam.
+func (h *hub) askReopenBanner(distro string, n int) {
+	ev := map[string]any{"stage": "ask_reopen", "distro": distro, "total": n, "done": 0}
+	// a última leitura de antes da queda: estava quase sem memória?
+	if v, ok := wslMemNow.Load(distro); ok {
+		if m := v.(linuxMemInfo); m.Total > 0 && m.Avail*100 < m.Total*15 {
+			ev["low_mem"] = true
+			ev["message"] = fmt.Sprintf("Antes de cair, o WSL tinha só %s livres de %s.", gbText(m.Avail), gbText(m.Total))
+		}
+	}
+	h.setRestore(ev)
 }

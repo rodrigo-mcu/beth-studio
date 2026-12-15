@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-12-13.
+Atualizado: 2026-12-15.
 
 ---
 
@@ -424,6 +424,46 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   the agents' sessions. Closing tabs on purpose does not count (WSL stays
   up). Configurações → Sessões e processos → **Se o WSL cair, reabrir
   sozinho** skips the question. Not yet tested with a real WSL crash.
+  (Atualizado 2026-12-15) A frozen distro (still listed by `wsl -l --running`
+  but not answering) counts as fallen, and every terminal that closes in the
+  burst enters the question. Besides the banner (no **Fechar**, it stays until
+  someone answers, and it comes back if another restore ran in between), a
+  **Windows notification** from the tray icon says "O WSL Debian caiu: N
+  terminais fecharam" and, when clicked, brings the Studio (even hidden in the
+  tray) to the banner with **Reabrir**. A paired **phone** shows the same
+  warning with **Reabrir** / **Agora não** while its page is open (there is no
+  push to a closed phone app). The recipe of the closed terminals is kept in
+  `%APPDATA%\bethstudio\quedas-wsl\` (last 20) and shows up in the start page
+  lists and in `bethstudio-tool restaurar listar`, even after "não reabrir".
+- 🟢 **Avisos do Windows com o nome "Beth Studio"** (2026-12-15). The Studio
+  (and the windows it opens: detached terminal, editor, SFTP) declares a fixed
+  AppUserModelID (`BethStudio.Studio`), registered under
+  `HKCU\Software\Classes\AppUserModelId` with the name "Beth Studio" and its
+  icon, and the Beth Studio shortcuts (Start menu, desktop, pinned on the
+  taskbar) get the same ID. Before, after an install that kept the host
+  running, the notifications showed the renamed file
+  ("bethstudio-web.1796946176.running").
+- 🟢 **Terminais recriados voltam com o nome** (2026-12-15). The recipe
+  (`pane-specs.json`) keeps the name given to each terminal and the name of
+  its tab. Every recreation with the host already in use (WSL reopen, the
+  saved-list banner, the start page, `bethstudio-tool restaurar`) moves the
+  old terminal's name, own appearance and place in its tab to the new one;
+  the full-host restore also fills names from the recipe.
+  `bethstudio-tool restaurar nomes` reapplies names to terminals that were
+  already recreated (matched by agent session, or by folder + distro + title).
+- 🟢 **`bethstudio-tool restaurar`: reabrir terminais por comando, sem token** (2026-12-15).
+  For agents and scripts: `listar` shows the pending WSL crash, the saved
+  lists (with what is missing in the host) and the saved tab layouts;
+  `terminais --queda | --lista ID | --arquivo RECEITA.json` recreates what is
+  missing through the Studio's own restore (WSL start, init, folders, agent
+  resume as configured; `--retomar` resumes on its own), optionally in batches
+  (`--lote N`, `--pausa S`, `--mem-min P`: between batches it waits for the
+  resumes and checks the WSL free memory, and stops if it stays low);
+  `abas --layout ID` puts saved tabs back (the Studio page builds them, as in
+  the start page); `nomes` reapplies names; `--simular` only shows. It talks
+  to the running Studio through a local named pipe that only the same Windows
+  user can open (no token, no network port); every request goes to
+  `events.log` / `host-life.log` with the caller's PID and program.
 - 🟢 **Lista de terminais que sobrevive a uma queda de energia** (2026-12-01).
   `web-settings.json`, `pane-specs.json`, the notes, the database connections,
   queries and history, the SSH hosts and known keys, the serial profiles, the saved

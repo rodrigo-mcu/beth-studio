@@ -31,6 +31,9 @@ type wslLostState struct {
 	lastList []byte
 	host     string
 	planned  time.Time // reinício do WSL pedido pelo Studio (memória): reabre sem perguntar
+	// quedaFile: a cópia em disco da receita guardada (quedas-wsl/), para o comando
+	// `restaurar` e a página de início acharem mesmo depois de "não reabrir"
+	quedaFile string
 }
 
 // planWSLRestart: a próxima queda do WSL (nos próximos 2 min) foi pedida.
@@ -76,7 +79,11 @@ func (c *restoreCoordinator) wslWatch(list []byte, host string) bool {
 			w.pending = append(w.pending, late...)
 		}
 		w.prevWSL = cur
+		grew := !w.checking && len(late) > 0
 		c.mu.Unlock()
+		if grew {
+			c.saveQuedaNow()
+		}
 		return true
 	}
 	w.prevWSL = cur
@@ -109,6 +116,7 @@ func (c *restoreCoordinator) wslWatch(list []byte, host string) bool {
 		planned := !w.planned.IsZero() && c.d.now().Sub(w.planned) < 2*time.Minute
 		w.planned = time.Time{}
 		c.mu.Unlock()
+		c.saveQuedaNow()
 		log.Printf("restore: o WSL %s caiu; %d terminais fecharam", distro, len(lost))
 		lifeLog("o WSL " + distro + " caiu; " + strconv.Itoa(len(lost)) + " terminais WSL fecharam; a receita deles foi guardada")
 		if planned || (c.d.wslAuto != nil && c.d.wslAuto()) {
@@ -144,10 +152,14 @@ func (c *restoreCoordinator) lostSpecs(gone []int) []paneSpec {
 }
 
 // reopenWSL: recria os terminais WSL perdidos (resposta "reabrir").
-func (c *restoreCoordinator) reopenWSL() bool {
+func (c *restoreCoordinator) reopenWSL() bool { return c.reopenWSLOpt(false) }
+
+// reopenWSLOpt: reopenWSL com "retomar as sessões sozinho" (comando `restaurar --retomar`).
+func (c *restoreCoordinator) reopenWSLOpt(retomar bool) bool {
 	c.mu.Lock()
 	lost := c.wsl.pending
 	c.wsl.pending = nil
+	c.wsl.quedaFile = ""
 	if len(lost) == 0 || c.running {
 		c.mu.Unlock()
 		return false
@@ -156,7 +168,9 @@ func (c *restoreCoordinator) reopenWSL() bool {
 	host := c.wsl.host
 	c.wsl.prevWSL = nil // a próxima lista recomeça a conta (os ids antigos já foram tratados)
 	c.mu.Unlock()
-	file := specsFile{Version: specsVersion, SavedAt: c.d.now().Format(time.RFC3339), HostID: host, Specs: lost}
+	// KeepLayout: o host continua em uso; só os terminais WSL voltam (com o nome e o
+	// lugar na aba de cada um: restore_identity.go) e os outros ficam como estão
+	file := specsFile{Version: specsVersion, SavedAt: c.d.now().Format(time.RFC3339), HostID: host, Specs: lost, KeepLayout: true, Retomar: retomar}
 	c.d.freeze(true)
 	if c.d.saveMarker != nil {
 		_ = c.d.saveMarker(file)
@@ -174,10 +188,59 @@ func (c *restoreCoordinator) reopenWSL() bool {
 func (c *restoreCoordinator) discardWSL() {
 	c.mu.Lock()
 	c.wsl.pending = nil
+	c.wsl.quedaFile = ""
 	list, host := c.wsl.lastList, c.wsl.host
 	c.mu.Unlock()
 	lifeLog("terminais WSL perdidos descartados pelo usuário")
 	if list != nil {
 		c.scheduleSave(list, host, countPanes(list))
 	}
+}
+
+// saveQuedaNow grava (ou regrava) a receita dos terminais perdidos em quedas-wsl/.
+func (c *restoreCoordinator) saveQuedaNow() {
+	if c.d.saveQueda == nil {
+		return
+	}
+	c.mu.Lock()
+	w := &c.wsl
+	if len(w.pending) == 0 {
+		c.mu.Unlock()
+		return
+	}
+	file := specsFile{Version: specsVersion, SavedAt: c.d.now().Format(time.RFC3339), HostID: w.host, Specs: append([]paneSpec(nil), w.pending...)}
+	distro, prev := w.distro, w.quedaFile
+	c.mu.Unlock()
+	if prev != "" {
+		if err := saveSpecs(prev, file); err == nil {
+			return
+		}
+	}
+	p := c.d.saveQueda(distro, file)
+	c.mu.Lock()
+	w.quedaFile = p
+	c.mu.Unlock()
+}
+
+// pendingWSL: a queda do WSL ainda sem resposta (distro e quantos terminais).
+func (c *restoreCoordinator) pendingWSL() (string, int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.wsl.distro, len(c.wsl.pending)
+}
+
+// wslPendingCopy: os terminais da queda sem resposta (o comando `restaurar`).
+func (c *restoreCoordinator) wslPendingCopy() (distro, host string, specs []paneSpec) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.wsl.distro, c.wsl.host, append([]paneSpec(nil), c.wsl.pending...)
+}
+
+// takeWSLPending: o comando `restaurar` vai recriar a queda em lotes; a pergunta sai.
+func (c *restoreCoordinator) takeWSLPending() {
+	c.mu.Lock()
+	c.wsl.pending = nil
+	c.wsl.prevWSL = nil
+	c.wsl.quedaFile = ""
+	c.mu.Unlock()
 }

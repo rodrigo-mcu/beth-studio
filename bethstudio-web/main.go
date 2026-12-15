@@ -60,6 +60,11 @@ func main() {
 		afterPID    = flag.Int("after-pid", 0, "espera este processo (o Studio anterior) terminar antes de abrir: Reiniciar Beth Studio")
 	)
 	flag.Parse()
+	// Um AppUserModelID fixo para o Studio e as janelas que ele abre (terminal destacado,
+	// editor, SFTP), antes de qualquer janela: os avisos do Windows saem como "Beth Studio"
+	// mesmo com o exe renomeado (app_identity_windows.go). Banco de dados e Gerenciador
+	// de tarefas trocam pelo ID próprio deles.
+	setStudioAppID()
 
 	if id := strings.TrimSpace(*sftpHost); id != "" {
 		runSFTPMode(id, *noWindow, *devtools, *port, *winSize, *devOrig)
@@ -85,6 +90,16 @@ func main() {
 	attachParentConsole()
 	logClose := setupLog()
 	defer logClose()
+	// Nome e ícone fixos nos avisos do Windows, mesmo com o exe renomeado (app_identity_windows.go)
+	if !*noWindow {
+		go func() {
+			if n, err := registerStudioAppID(dataDir()); err != nil {
+				log.Printf("identidade do app: %v", err)
+			} else if n > 0 {
+				log.Printf("identidade do app: %d atalhos com o ID %s", n, studioAppID)
+			}
+		}()
+	}
 
 	// Reiniciar Beth Studio (studio_restart_windows.go): o anterior ainda está saindo.
 	if *afterPID > 0 {
@@ -150,6 +165,11 @@ func main() {
 		// Restauracao dos terminais depois de uma queda (restore*.go) e gate do WSL.
 		hub.wslGate = newWSLGate(execRunner)
 		hub.restore = newHubRestore(hub)
+		// Comando `bethstudio-tool restaurar` pelo canal local do usuário (restore_ctl.go).
+		if err := ctlListen(ctx, hub.ctlServeConn); err != nil {
+			log.Printf("restaurar: canal local não abriu: %v", err)
+			eventsLog.note("studio", "COMANDO_LOCAL canal_nao_abriu motivo=%s", oneLine(err.Error()))
+		}
 		// Reiniciar com pausa combinada (pausa.go): estado persistido e respostas pela ponte.
 		hub.pausa = newHubPausa(hub)
 		go hub.runPausa(ctx)

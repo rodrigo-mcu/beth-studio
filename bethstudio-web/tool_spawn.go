@@ -58,6 +58,10 @@ func toolHelperMain(args []string) (code int, handled bool) {
 	if len(args) >= 1 && args[0] == agentFaseFlag {
 		return agentFaseMain(args[1:], os.Stdin), true
 	}
+	// Reabrir terminais e abas pelo canal local, sem token (restore_ctl.go).
+	if len(args) >= 1 && args[0] == restaurarFlag {
+		return restaurarMain(args[1:], os.Stdout, os.Stderr), true
+	}
 	// "PowerShell (administrador)" (admin_shell_windows.go).
 	if len(args) >= 1 && args[0] == adminShellFlag {
 		return adminShellClientMain(args[1:]), true

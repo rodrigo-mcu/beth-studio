@@ -1,6 +1,6 @@
 import type { PcInput } from "./pcInput";
 import type { AgentMenu, MenuPickEvent } from "./agentMenu";
-import type { PaneInfo, ScreenEvent, ServerEvent, SettingsEvent, ShellInfo, SocketState, SpawnedEvent, StatusEvent } from "./types";
+import type { PaneInfo, ScreenEvent, ServerEvent, SettingsEvent, ShellInfo, SocketState, SpawnedEvent, StartTabsEvent, StatusEvent } from "./types";
 import { resumeNeedsReconnect, socketIsStale } from "../phone/retry";
 import { applyAgent, Pending, requestIdFromError, SPAWN_TIMEOUT_MS, type AgentState } from "./agents";
 import { apiBase } from "./remote";
@@ -121,6 +121,7 @@ export class Connection {
   private errorListeners = new Set<(msg: string) => void>();
   private termDragListeners = new Set<(e: TermDragEvent) => void>();
   private uiOpenListeners = new Set<(what: string) => void>();
+  private startTabsListeners = new Set<(ev: StartTabsEvent) => void>();
   /** CPU e memória de cada terminal (pane_usage, a cada 15 s); fora do snapshot para não redesenhar o App inteiro */
   private paneUsageMap: Record<string, PaneUsage> = {};
   private paneUsageListeners = new Set<() => void>();
@@ -134,6 +135,14 @@ export class Connection {
     this.paneUsageListeners.add(fn);
     return () => {
       this.paneUsageListeners.delete(fn);
+    };
+  }
+
+  /** O comando `restaurar abas` pede para pôr de volta abas salvas (restore_ctl.go). */
+  onStartTabs(fn: (ev: StartTabsEvent) => void) {
+    this.startTabsListeners.add(fn);
+    return () => {
+      this.startTabsListeners.delete(fn);
     };
   }
 
@@ -390,6 +399,9 @@ export class Connection {
             break;
           }
           this.uiOpenListeners.forEach((fn) => fn(ev.what));
+          break;
+        case "start_tabs":
+          this.startTabsListeners.forEach((fn) => fn(ev));
           break;
         case "term_drag":
           this.termDragListeners.forEach((fn) => fn({ pane: ev.pane, x: ev.x, y: ev.y, end: ev.end, attach: ev.attach }));

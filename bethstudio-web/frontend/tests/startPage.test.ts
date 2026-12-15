@@ -16,6 +16,7 @@ import {
   restoreSummary,
   restoreTabs,
   addRestoredTabs,
+  applyStartTabsRequest,
   inTabs,
   uniqueTabName,
   startTabName,
@@ -221,4 +222,18 @@ test("uniqueTabName põe sufixo sem diferenciar maiúscula", () => {
   assert.equal(uniqueTabName("ERP", ["ERP", "ERP (2)"]), "ERP (3)");
   assert.equal(uniqueTabName("", ["ERP"]), "");
   assert.equal(uniqueTabName("A", ["B"]), "A");
+});
+
+test("applyStartTabsRequest (comando restaurar abas): todas as abas sem lista, só as pedidas com lista, erros claros", () => {
+  const v: StartView = { layouts: [seven], lists: [], stats: { host_id: "h", restoring: false, restore_log: [] } };
+  const cur = L.addTab(L.emptyLayout(), "ATUAL", 50);
+  const all = applyStartTabsRequest(cur, v, seven.id, [], new Set([6, 7, 8, 50]));
+  assert.equal(all.tabs, 3);
+  assert.ok(all.layout);
+  const one = applyStartTabsRequest(cur, v, seven.id, ["a"], new Set([6, 7, 8, 50]));
+  assert.equal(one.tabs, 1);
+  assert.match(applyStartTabsRequest(cur, v, "nao-existe", [], new Set()).error ?? "", /não está mais na lista/);
+  assert.match(applyStartTabsRequest(cur, v, seven.id, [], new Set()).error ?? "", /nenhum terminal/);
+  const busy = all.layout!;
+  assert.match(applyStartTabsRequest(busy, v, seven.id, [], new Set([6, 7, 8, 50])).error ?? "", /já estão em abas/);
 });

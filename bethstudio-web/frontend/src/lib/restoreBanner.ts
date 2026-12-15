@@ -207,3 +207,10 @@ export async function actOnPending(conn: Connection, paneId: number, action: Pen
   const r = await conn.api<{ ok: boolean; opened?: boolean }>("/api/restore/pending", { pane_id: paneId, action });
   return { opened: !!r.opened };
 }
+
+/** Celular: o aviso da queda do WSL (null = não há pergunta aberta). */
+export function wslDownPhoneText(r: RestoreEvent | null): string | null {
+  if (!r || r.stage !== "ask_reopen") return null;
+  const n = r.total;
+  return `O WSL ${r.distro ?? ""} caiu no PC: ${n} ${plural(n, "terminal fechou", "terminais fecharam")}. Reabrir nas mesmas pastas e retomar as sessões?`;
+}

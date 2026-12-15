@@ -313,7 +313,7 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.servePapeis(w, r)
 	case "/api/restore/pending":
 		restorePendingHandler(s.hub, s.hub.readOnly, s.hub.pendingDeps).ServeHTTP(w, r)
-	case "/api/start", "/api/start/recreate":
+	case "/api/start", "/api/start/recreate", "/api/start/tabs-done":
 		s.serveStart(w, r)
 	case "/api/restore/answer":
 		restoreAnswerHandler(s.hub, s.hub.readOnly).ServeHTTP(w, r)

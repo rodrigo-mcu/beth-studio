@@ -344,3 +344,29 @@ export function restoreSummary(tabs: number, panes: number, recreate: number): s
   if (recreate > 0) out += ` (${s(recreate, "será recriado", "serão recriados")} antes)`;
   return out;
 }
+
+/**
+ * Pedido do comando `bethstudio-tool restaurar abas` (restore_ctl.go): soma as abas
+ * escolhidas da organização salva às de agora, como "Página de início / restaurar abas".
+ */
+export function applyStartTabsRequest(
+  current: L.Layout,
+  view: StartView,
+  layoutId: string,
+  tabs: string[],
+  alive: Set<number>,
+): { layout?: L.Layout; tabs: number; panes: number; skipped: number; error?: string } {
+  const cand = view.layouts.find((l) => l.id === layoutId);
+  if (!cand) return { tabs: 0, panes: 0, skipped: 0, error: "essa organização de abas não está mais na lista" };
+  const pick = new Set(tabs.length > 0 ? tabs : cand.tabs.map((t) => t.id));
+  const a = addRestoredTabs(current, cand, pick, alive);
+  if (a.tabs === 0) {
+    return {
+      tabs: 0,
+      panes: 0,
+      skipped: a.skipped,
+      error: a.skipped > 0 ? "os terminais dessas abas já estão em abas abertas" : "nenhum terminal dessas abas está no host",
+    };
+  }
+  return a;
+}

@@ -46,7 +46,7 @@ import { GitShipDialog } from "@/components/GitShipDialog";
 import { useGitTasksEnabled } from "@/lib/useGitTasks";
 import { EmptyTabBoard } from "@/components/EmptyTabBoard";
 import { StartPage } from "@/components/StartPage";
-import { layoutIsEmpty } from "@/lib/startPage";
+import { applyStartTabsRequest, layoutIsEmpty, type StartView } from "@/lib/startPage";
 import { SplitShellMenu } from "@/components/SplitShellMenu";
 import { FilePreviewPanel } from "@/components/FilePreviewPanel";
 import { GitDiffPanel } from "@/components/GitDiffPanel";
@@ -327,6 +327,28 @@ export function App() {
   // Toda mudanca de organizacao: terminal que foi para uma aba sai dos
   // grupos fechados (e grupo vazio some).
   const commit = useCallback((l: L.Layout, delay?: number) => rawCommit(L.pruneClosed(l), delay), [rawCommit]);
+  // `bethstudio-tool restaurar abas` (restore_ctl.go): monta as abas como a página de início e responde
+  const panesRef = useRef(snap.panes);
+  panesRef.current = snap.panes;
+  useEffect(
+    () =>
+      conn.onStartTabs((ev) => {
+        const done = (r: { tabs: number; panes: number; skipped: number; error?: string }) =>
+          void conn.api("/api/start/tabs-done", { req: ev.req, tabs: r.tabs, panes: r.panes, skipped: r.skipped, error: r.error ?? "" }).catch(() => undefined);
+        const cur = getLayout();
+        if (!cur) return done({ tabs: 0, panes: 0, skipped: 0, error: "a organização das abas ainda não carregou" });
+        void conn
+          .api<StartView>("/api/start")
+          .then((v) => {
+            const alive = new Set((panesRef.current ?? []).map((p) => p.pane_id));
+            const r = applyStartTabsRequest(getLayout() ?? cur, v, ev.layout, ev.tabs, alive);
+            if (r.layout) commit(r.layout);
+            done(r);
+          })
+          .catch((e: unknown) => done({ tabs: 0, panes: 0, skipped: 0, error: e instanceof Error ? e.message : String(e) }));
+      }),
+    [conn, getLayout, commit],
+  );
   const [focus, setFocus] = useState<Record<string, number>>({}); // aba -> pane em foco
   const [menu, setMenu] = useState<{
     pane: number;

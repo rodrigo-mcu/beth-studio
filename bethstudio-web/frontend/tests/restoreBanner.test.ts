@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actOnPending, answerRestoreInit, RESTORE_STEPS, restoreBanner, type RestoreEvent } from "../src/lib/restoreBanner.ts";
+import { actOnPending, answerRestoreInit, RESTORE_STEPS, restoreBanner, wslDownPhoneText, type RestoreEvent } from "../src/lib/restoreBanner.ts";
 
 const ev = (p: Partial<RestoreEvent>): RestoreEvent => ({ ev: "restore", stage: "spawn", total: 22, done: 0, ...p });
 
@@ -199,4 +199,20 @@ test("resumo: terminais guardados porque o WSL não subiu contam à parte", () =
   );
   assert.equal(b!.text, "5 de 39 restaurados, 2 aguardando o WSL, 1 aguardando a pasta.");
   assert.equal(b!.pending!.length, 3);
+});
+
+test("celular: aviso da queda do WSL só com a pergunta aberta", () => {
+  const ask: RestoreEvent = { ev: "restore", stage: "ask_reopen", total: 35, done: 0, distro: "Debian" };
+  assert.equal(wslDownPhoneText(ask), "O WSL Debian caiu no PC: 35 terminais fecharam. Reabrir nas mesmas pastas e retomar as sessões?");
+  assert.match(wslDownPhoneText({ ...ask, total: 1 }) ?? "", /1 terminal fechou/);
+  assert.equal(wslDownPhoneText({ ...ask, stage: "finished" }), null);
+  assert.equal(wslDownPhoneText(null), null);
+});
+
+test("a faixa da queda do WSL não tem Fechar nem some sozinha", () => {
+  const ask: RestoreEvent = { ev: "restore", stage: "ask_reopen", total: 3, done: 0, distro: "Debian" };
+  // muito tempo depois continua lá (só o resumo "finished" some sozinho)
+  const info = restoreBanner(ask, Date.now() + 24 * 3600_000, 0);
+  assert.ok(info?.reopen);
+  assert.equal(info?.busy, false);
 });

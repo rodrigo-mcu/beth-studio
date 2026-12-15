@@ -305,6 +305,9 @@ func (st *settingsStore) reloadIfChangedLocked() {
 	}
 }
 
+// hostIDLocked: hostID com st.mu já pego (hostID não usa o lock; só lê arquivos).
+func (st *settingsStore) hostIDLocked() string { return st.hostID() }
+
 // hostID identifies the running host: pid + host.pid mtime (pids repeat).
 func (st *settingsStore) hostID() string {
 	p := filepath.Join(st.dir, "host.pid")

@@ -685,8 +685,13 @@ func (h *hub) resumeIn(o resumeOffer, tmpl string) (err error) {
 }
 
 // afterRestoreResume: chamado no fim da restauração.
-func (h *hub) afterRestoreResume(specs []paneSpec, m map[int]int) {
+// force: o comando `restaurar --retomar` pediu para retomar sozinho, mesmo com
+// "Retomar sessões" em perguntar ou desligado.
+func (h *hub) afterRestoreResume(specs []paneSpec, m map[int]int, force bool) {
 	cfg := settings.agentResume()
+	if force {
+		cfg.Mode = "auto"
+	}
 	// pausa combinada em andamento: ela retoma (em lotes) as sessões dos agentes que
 	// pausou, mesmo com "Não oferecer"; o resto segue a regra de sempre
 	pausing := h.pausa != nil && h.pausa.resumingNow()

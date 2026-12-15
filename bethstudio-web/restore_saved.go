@@ -103,6 +103,11 @@ func (c *restoreCoordinator) recreateChosen(host string, specs []paneSpec) bool 
 
 // startKept recria terminais com o host já em uso (KeepLayout): o layout dos abertos fica.
 func (c *restoreCoordinator) startKept(host string, specs []paneSpec, who, life string) bool {
+	return c.startKeptOpt(host, specs, false, who, life)
+}
+
+// startKeptOpt: startKept com "retomar as sessões sozinho" (comando `restaurar --retomar`).
+func (c *restoreCoordinator) startKeptOpt(host string, specs []paneSpec, retomar bool, who, life string) bool {
 	c.mu.Lock()
 	if len(specs) == 0 || c.running {
 		c.mu.Unlock()
@@ -114,7 +119,7 @@ func (c *restoreCoordinator) startKept(host string, specs []paneSpec, who, life 
 		c.timer = nil
 	}
 	c.mu.Unlock()
-	file := specsFile{Version: specsVersion, SavedAt: c.d.now().Format(time.RFC3339), HostID: host, Specs: specs, KeepLayout: true}
+	file := specsFile{Version: specsVersion, SavedAt: c.d.now().Format(time.RFC3339), HostID: host, Specs: specs, KeepLayout: true, Retomar: retomar}
 	c.d.freeze(true)
 	if c.d.saveMarker != nil {
 		_ = c.d.saveMarker(file)

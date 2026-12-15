@@ -263,6 +263,35 @@ func (s *server) servePhoneAuthed(w http.ResponseWriter, r *http.Request, device
 		memLeaks.drop(body.ID)
 		s.hub.publishCPUHogs(withTitles(cpuHogs.list(), s.hub.paneTitles()))
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	case r.URL.Path == "/api/phone/restore/answer" && r.Method == http.MethodPost:
+		// o WSL caiu (wsl_alert.go): Reabrir ou "Agora não" pelo celular
+		var body struct {
+			Distro string `json:"distro"`
+			Action string `json:"action"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil || (body.Action != "reopen" && body.Action != "discard") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "pedido inválido"})
+			return
+		}
+		if s.hub.readOnly || s.hub.restore == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "a restauração não está disponível"})
+			return
+		}
+		if distro, n := s.hub.restore.pendingWSL(); n == 0 || (body.Distro != "" && !strings.EqualFold(distro, body.Distro)) {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "não há queda do WSL esperando resposta"})
+			return
+		}
+		lifeLog("queda do WSL: resposta " + body.Action + " pelo celular (" + device + ")")
+		if body.Action == "reopen" {
+			if !s.hub.restore.reopenWSL() {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "já há uma restauração em andamento"})
+				return
+			}
+		} else {
+			s.hub.restore.discardWSL()
+			s.hub.setRestore(map[string]any{"stage": "finished", "total": 0, "done": 0})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case r.URL.Path == "/api/phone/names":
 		// Nomes que a pessoa deu às abas no Studio (pane id -> nome).
 		names := settings.snapshot().PaneNames

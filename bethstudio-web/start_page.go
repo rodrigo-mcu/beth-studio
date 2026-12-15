@@ -80,6 +80,7 @@ type startSpec struct {
 	Title  string `json:"title,omitempty"`
 	Tool   string `json:"tool,omitempty"`
 	Agent  bool   `json:"agent,omitempty"` // tinha sessão de agente para retomar
+	Name   string `json:"name,omitempty"`  // nome dado ao terminal no Studio
 }
 
 type startList struct {
@@ -414,6 +415,13 @@ func listSources(dir string) []listSource {
 		}
 	}
 	add("marker", "Restauração que não terminou", filepath.Join(dir, "restore-pending-recipe.json"))
+	// terminais que fecharam numa queda do WSL (wsl_alert.go), a mais nova primeiro
+	for i, n := range quedaFiles(dir) {
+		if i >= 3 {
+			break
+		}
+		add("queda:"+n, quedaLabel(n), filepath.Join(dir, quedasDir, n))
+	}
 	if ents, err := os.ReadDir(dir); err == nil {
 		for _, e := range ents {
 			n := e.Name()
@@ -448,7 +456,7 @@ func listSources(dir string) []listSource {
 }
 
 func toStartSpec(s paneSpec) startSpec {
-	out := startSpec{Pane: s.PaneID, Kind: s.Kind, Distro: s.Distro, Cwd: s.Cwd, Title: s.Title, Agent: s.Resume != nil}
+	out := startSpec{Pane: s.PaneID, Kind: s.Kind, Distro: s.Distro, Cwd: s.Cwd, Title: s.Title, Agent: s.Resume != nil, Name: s.Name}
 	if s.Tool != nil {
 		out.Tool = s.Tool.Kind
 	}
@@ -619,6 +627,18 @@ func (s *server) serveStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "started": len(chosen)})
+	case "/api/start/tabs-done":
+		// a página montou (ou não) as abas pedidas pelo comando `restaurar abas` (restore_ctl.go)
+		if r.Method != http.MethodPost {
+			http.Error(w, "método não permitido", http.StatusMethodNotAllowed)
+			return
+		}
+		var a ctlTabAck
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&a); err != nil || a.Req <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON inválido"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": ctlTabsDone(a)})
 	default:
 		http.NotFound(w, r)
 	}

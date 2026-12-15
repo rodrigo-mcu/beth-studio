@@ -9,6 +9,7 @@ import { AgentChat } from "./AgentChat";
 import { cleanTitle, touchRecent, type Recent } from "./text";
 import { prefetchIds, rememberScreen } from "./screenCache";
 import { MemAlert } from "./MemAlert";
+import { WslDownAlert } from "./WslDownAlert";
 import { appStart, backToNativeList } from "@/lib/phoneNative";
 
 const RECENT_KEY = "bethphone.recent";
@@ -167,6 +168,7 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
   const banner = (
     <>
       {connBanner}
+      <WslDownAlert conn={conn} restore={snap.restore} />
       {memAlert}
     </>
   );

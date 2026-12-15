@@ -177,6 +177,7 @@ export type ServerEvent =
   | { ev: "term_windows"; panes: number[] }
   | import("./hostBanner").HostEvent
   | { ev: "ui_open"; what: "tasks" | "reload" | "cpulimit" | "pausa" }
+  | StartTabsEvent
   | import("./restoreBanner").RestoreEvent
   | import("./agentResume").AgentResumeEvent
   | import("./agentProcs").AgentProcsEvent
@@ -192,3 +193,11 @@ export type ServerEvent =
   | import("./agentMenu").MenuPickEvent;
 
 export type SocketState = "connecting" | "open" | "closed";
+
+/** O comando `bethstudio-tool restaurar abas` pede à página para pôr de volta abas salvas. */
+export interface StartTabsEvent {
+  ev: "start_tabs";
+  req: number;
+  layout: string;
+  tabs: string[];
+}

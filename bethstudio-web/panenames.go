@@ -123,3 +123,15 @@ func (st *settingsStore) paneNamesViewLocked(host string) map[string]string {
 	}
 	return out
 }
+
+// paneNamesCopy: cópia dos nomes por terminal (restore_identity.go).
+func (st *settingsStore) paneNamesCopy() map[string]*PaneName {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	out := make(map[string]*PaneName, len(st.s.PaneNames))
+	for k, n := range st.s.PaneNames {
+		c := *n
+		out[k] = &c
+	}
+	return out
+}
