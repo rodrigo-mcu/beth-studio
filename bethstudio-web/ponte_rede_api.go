@@ -149,7 +149,15 @@ func (s *server) servePonteRede(w http.ResponseWriter, r *http.Request, sub stri
 		writeJSON(w, http.StatusOK, rd.view())
 	case "/firewall":
 		if runtime.GOOS != "windows" {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "No Mac não há regra para criar: na primeira vez, o macOS pergunta se o Beth Studio pode encontrar dispositivos na rede local; responda Permitir (Ajustes do Sistema › Privacidade e Segurança › Rede Local). Com o firewall do macOS ligado, aceite também as conexões de entrada."})
+			_, port := rd.listening()
+			if port == 0 {
+				port = ponteRedePortDefault
+			}
+			app, fw := "", ""
+			if runtime.GOOS == "darwin" {
+				app, fw = macAppBundle(), macFirewallState(r.Context())
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": ponteRedeFirewallText(runtime.GOOS, fw, app, port)})
 			return
 		}
 		exe, err := os.Executable()

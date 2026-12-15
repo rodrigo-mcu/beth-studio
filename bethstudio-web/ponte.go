@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -238,8 +239,11 @@ func ponteDefaultish(name, side string) bool {
 }
 
 func normSide(s string) string {
-	if strings.EqualFold(strings.TrimSpace(s), "wsl") {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "wsl":
 		return "wsl"
+	case ponteMacSide, "macos":
+		return ponteMacSide // os agentes do Mac (ponte_mac.go)
 	}
 	return "windows"
 }
@@ -667,7 +671,8 @@ func (h *ponteHub) resolveLocked(target, fromID string) []*ponteAgent {
 		case a.aliasMatchLocked(raw, t):
 			alias = append(alias, a)
 		case a.Online && ((t == "wsl" || t == "wsl2" || t == "linux") && a.Side == "wsl" ||
-			(t == "windows" || t == "win") && a.Side == "windows"):
+			(t == "windows" || t == "win") && a.Side == "windows" ||
+			(t == "mac" || t == "macos") && a.Side == ponteMacSide):
 			side = append(side, a)
 		case len(n) >= 3 && len(t) > len(n) && strings.Contains(t, n): // o nome está dentro do que foi dito
 			nameIn = append(nameIn, a)
@@ -1710,6 +1715,9 @@ func ponteSetupHook(ctx context.Context, target, distro, action string) (bool, s
 // ponteSetup: action add | remove | check, em "windows" ou "wsl" (distro).
 // hook-add | hook-remove | hook-check tratam o "ouvir sozinho".
 func ponteSetup(ctx context.Context, target, distro, action string) (bool, string, error) {
+	if target == ponteMacSide {
+		return ponteSetupMac(ctx, action) // ponte_mac.go (registro e "ouvir sozinho")
+	}
 	if strings.HasPrefix(action, "hook-") {
 		return ponteSetupHook(ctx, target, distro, action)
 	}
@@ -1825,6 +1833,10 @@ type ponteView struct {
 	Tools    []ponteToolInfo              `json:"tools"`
 	Manual   map[string]map[string]string `json:"manual"`
 	Snippets map[string]string            `json:"snippets"`
+	// Platform: windows | darwin | linux (a tela mostra os lados que existem aqui)
+	Platform string `json:"platform"`
+	// MacToolPath: o servidor MCP de dentro do .app (só no Mac)
+	MacToolPath string `json:"mac_tool_path,omitempty"`
 }
 
 func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey string) {
@@ -1847,10 +1859,12 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		for _, t := range ponteOtherTools {
 			manual[t.ID] = map[string]string{"windows": ponteToolManual(t.ID, "windows", tool), "wsl": ponteToolManual(t.ID, "wsl", tool)}
 		}
+		macTool := ponteMacTool()
 		writeJSON(w, http.StatusOK, ponteView{
+			Platform: runtime.GOOS, MacToolPath: macTool,
 			WSLLinux: settings.ponte().WSLLinux, WSLLinuxPath: ponteLinuxPath(), WSLURL: wurl, WSLError: werr,
 			Enabled: settings.ponte().Enabled, AvisoSemResposta: settings.ponte().AvisoSemResposta, Agents: ponte.list(), ToolPath: tool, Distros: distros,
-			Commands: map[string]string{"windows": win, "wsl": wsl, "windows_push": winPush, "wsl_push": wslPush},
+			Commands: map[string]string{"windows": win, "wsl": wsl, "windows_push": winPush, "wsl_push": wslPush, "mac": ponteMacCommand(macTool), "linux": ponteLinuxSelfCommand()},
 			Tools:    ponteOtherTools, Manual: manual, Snippets: map[string]string{"windows": ponteToolSnippet("windows", tool), "wsl": ponteToolSnippet("wsl", tool)},
 		})
 		return
@@ -1869,6 +1883,10 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 			return
 		}
 		ponteSync(body.Enabled)
+		// a ponte entre PCs depende desta: abre ou fecha a porta já, sem esperar o laço
+		if ponteRedeSvc != nil {
+			ponteRedeSvc.apply(ponteRedeCfgFromSettings())
+		}
 		writeJSON(w, http.StatusOK, map[string]bool{"enabled": body.Enabled})
 		return
 	case "/aviso-sem-resposta":
@@ -1947,7 +1965,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		// Claude Code: antes do `claude mcp get`, confere o que está gravado no
 		// ~/.claude.json (ponte_registro.go). Estragado: avisa e não roda o get
 		// (ele tentaria abrir o servidor estragado).
-		if body.Tool == "" && body.Action == "check" && (body.Target == "windows" || body.Target == "wsl") {
+		if body.Tool == "" && body.Action == "check" && (body.Target == "windows" || body.Target == "wsl" || body.Target == ponteMacSide) {
 			problem, found, perr := ponteRegProblemFor(r.Context(), body.Target, body.Distro)
 			ponteRegRecord(body.Target, body.Distro, problem, found, perr)
 			if perr == nil && found && problem != "" {

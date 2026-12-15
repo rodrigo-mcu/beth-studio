@@ -203,6 +203,13 @@ func windowsParentPID(pid int) int { return 0 }
 
 func ponteDataDir() string { return dataDir() }
 
+// windowsHomeDir: a pasta do usuário do lado local (no Windows, a do Windows;
+// no Mac, a do próprio Mac): onde ficam ~/.claude/projects e as sessões.
+func windowsHomeDir() string {
+	h, _ := os.UserHomeDir()
+	return h
+}
+
 func listFontFamilies() []FontFamily {
 	out, err := exec.Command("fc-list", ":family").Output()
 	if err != nil {

@@ -54,6 +54,9 @@ const ponteLinuxBinName = "bethstudio-ponte"
 
 // ponteCmdIsOurs: o comando de um registro (MCP ou hook) é nosso: o
 // bethstudio-tool.exe do Windows ou o programa Linux da ponte.
+// ponteMacSide: o lado dos agentes do próprio Mac (ponte_mac.go).
+const ponteMacSide = "mac"
+
 func ponteCmdIsOurs(cmd string) bool {
 	l := strings.ToLower(strings.ReplaceAll(cmd, `\`, "/"))
 	if strings.Contains(l, "bethstudio-tool") {

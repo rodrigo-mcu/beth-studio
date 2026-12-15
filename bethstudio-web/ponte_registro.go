@@ -274,6 +274,9 @@ func ponteRegProblemFor(ctx context.Context, target, distro string) (problem str
 	case "windows":
 		path = ponteClaudeJSONPathWindows()
 		exists = ponteWindowsPathExists
+	case ponteMacSide: // ponte_mac.go: o ~/.claude.json do próprio Mac
+		path = ponteClaudeJSONPathWindows()
+		exists = ponteWindowsPathExists
 	case "wsl":
 		home, herr := ponteWSLHomeUNC(ctx, distro)
 		if herr != nil {
