@@ -178,6 +178,9 @@ func main() {
 		// Hibernar agentes parados (hibernate.go): opcional, desligado por padrão.
 		hub.hib = newHubHibernate(hub)
 		go hub.runHibernate(ctx)
+		// Ponte: o estado do terminal de quem leu e não respondeu (ponte_destino.go).
+		ponte.setDest(hub.ponteDest)
+		go hub.runPonteUnanswered(ctx) // opcional, desligado por padrão
 		// Automações agendadas (automations.go): opcional, desligadas por padrão.
 		hub.autos = newHubAutomations(hub)
 		// Ponte que abre e comanda agentes (ponte_comanda.go): opcional, desligada por padrão.

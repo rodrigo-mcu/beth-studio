@@ -68,6 +68,7 @@ type mqPane struct {
 	key       string
 	specKey   string
 	phase     string
+	phaseAt   time.Time // desde quando a fase é esta (o primeiro relato com ela)
 	readyN    int
 	awaitBusy bool
 	sentAt    time.Time
@@ -252,6 +253,9 @@ func (c *mqCoord) Report(list []mqPaneReport) {
 				changed = true
 			}
 		}
+		if st.phase != r.Phase || st.phaseAt.IsZero() {
+			st.phaseAt = now
+		}
 		st.phase = r.Phase
 		switch r.Phase {
 		case "running":
@@ -292,6 +296,18 @@ func (c *mqCoord) PhaseOf(pane int, maxAge time.Duration) (string, bool) {
 		return "", false
 	}
 	return st.phase, true
+}
+
+// PhaseSince: como PhaseOf, e desde quando a janela relata essa fase (o
+// primeiro relato com ela; a janela relata a cada 1,5 s).
+func (c *mqCoord) PhaseSince(pane int, maxAge time.Duration) (string, time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := c.panes[pane]
+	if st == nil || c.d.now().Sub(st.seen) > maxAge {
+		return "", time.Time{}, false
+	}
+	return st.phase, st.phaseAt, true
 }
 
 func (c *mqCoord) otherPaneUsesSpec(pane int, spec string) bool {

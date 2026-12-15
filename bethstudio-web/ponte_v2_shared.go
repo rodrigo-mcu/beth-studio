@@ -19,6 +19,35 @@ import (
 	"time"
 )
 
+// ponteTrackView: o estado de uma mensagem para o remetente (/estado). Vai nos
+// dois programas (o Studio responde, o servidor MCP e o CLI mostram).
+type ponteTrackView struct {
+	ID    int64  `json:"id"`
+	To    string `json:"to"`
+	At    int64  `json:"at"`
+	State string `json:"state"`
+	Late  bool   `json:"late,omitempty"`
+	// ReadAt: quando o destino leu (só no estado "lida").
+	ReadAt int64 `json:"read_at,omitempty"`
+	// ReplyAt: a primeira mensagem do destino ao remetente depois desta
+	// (0 = ainda não respondeu).
+	ReplyAt int64 `json:"reply_at,omitempty"`
+	// Dest: o terminal do destino agora, quando a mensagem foi entregue ou lida
+	// e ainda não teve resposta (nil = o Studio não sabe).
+	Dest *ponteDestView `json:"dest,omitempty"`
+}
+
+// ponteDestView: o que o Studio sabe do terminal de um agente (a mesma fase da
+// aba Início, da fila de mensagens e da hibernação).
+type ponteDestView struct {
+	// State: esperando (pergunta ou permissão aberta) | pronto (no prompt, à
+	// espera do usuário) | trabalhando | hibernado | saiu (o agente fechou;
+	// o terminal ficou) | fechado (o terminal não existe mais)
+	State string `json:"state"`
+	Since int64  `json:"since,omitempty"` // unix ms (0 = não sabe desde quando)
+	Pane  int    `json:"pane,omitempty"`
+}
+
 // ponteLinuxBinName: o programa Linux da ponte instalado no WSL, em
 // ~/.local/bin (caminho fixo, no disco do Linux).
 const ponteLinuxBinName = "bethstudio-ponte"

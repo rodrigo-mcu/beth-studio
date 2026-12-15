@@ -53,6 +53,8 @@ interface PonteTool {
 
 interface PonteView {
   enabled: boolean;
+  /** aviso na aba Início: mensagem lida, sem resposta, destino esperando você (ponte_destino.go) */
+  aviso_sem_resposta?: boolean;
   agents: PonteAgent[];
   tool_path: string;
   distros: string[];
@@ -236,6 +238,16 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
       .catch((e) => onMessage(`Não consegui mudar a ponte: ${(e as Error).message}`));
   };
 
+  const toggleAviso = (on: boolean) => {
+    void conn
+      .api("/api/ponte/aviso-sem-resposta", { on })
+      .then(() => {
+        onMessage(on ? "Aviso de mensagem sem resposta ligado" : "Aviso de mensagem sem resposta desligado");
+        load();
+      })
+      .catch((e) => onMessage(`Não consegui mudar o aviso: ${(e as Error).message}`));
+  };
+
   const run = (target: "windows" | "wsl", action: "add" | "check" | "remove") => {
     setBusy(target);
     setRes((r) => ({ ...r, [target]: null }));
@@ -332,6 +344,14 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
           <SettingsRow label="Ligar a ponte">
             <SettingsSwitch on={view.enabled} onChange={toggle} label="Ligar a ponte" />
           </SettingsRow>
+          {view.enabled && (
+            <SettingsRow
+              label="Avisar quando um agente leu e não respondeu"
+              hint="Um aviso na aba Início quando um agente leu uma mensagem de outro há mais de 10 minutos, não respondeu e está parado esperando você. Assim você sabe que alguém precisa de você."
+            >
+              <SettingsSwitch on={!!view.aviso_sem_resposta} onChange={toggleAviso} label="Avisar quando um agente leu e não respondeu" />
+            </SettingsRow>
+          )}
         </SettingsGroup>
       </div>
 

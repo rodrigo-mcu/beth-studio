@@ -800,6 +800,18 @@ func (c *hibCoord) InputBlocked(pane int) bool {
 	return false
 }
 
+// EntryOf: o estado de hibernação do terminal (saindo, hibernado, voltando...) e
+// desde quando, se é deste host e da sessão `sid` ("" = qualquer).
+func (c *hibCoord) EntryOf(pane int, sid string) (state string, at int64, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.f.Entries[pane]
+	if e == nil || e.Host != c.d.hostID() || (sid != "" && e.Session != "" && e.Session != sid) {
+		return "", 0, false
+	}
+	return e.State, e.At, true
+}
+
 func (c *hibCoord) setStateLocked(e *hibEntry, st, note string) {
 	e.State, e.Note, e.At = st, note, c.d.now().UnixMilli()
 }

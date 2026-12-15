@@ -46,6 +46,10 @@ type PonteSettings struct {
 	Comandar         bool `json:"comandar,omitempty"`
 	ComandarQualquer bool `json:"comandar_qualquer,omitempty"`
 	ComandarEncadear bool `json:"comandar_encadear,omitempty"`
+	// AvisoSemResposta: aviso na aba Início quando um agente leu uma mensagem
+	// da ponte, não respondeu e está esperando o usuário (ponte_destino.go).
+	// Desligado por padrão.
+	AvisoSemResposta bool `json:"aviso_sem_resposta,omitempty"`
 }
 
 func (st *settingsStore) ponte() PonteSettings {
@@ -180,6 +184,9 @@ type ponteHub struct {
 	store   *ponteStore // nil = sem arquivo (testes)
 	// logf: events.log (conflito de sessão); nil = nada
 	logf func(format string, args ...any)
+	// dest: o estado do terminal de um agente pela sessão do Claude
+	// (ponte_destino.go); nil = sem Studio supervisionando (CLI, testes)
+	dest func(sid string) (ponteDestView, bool)
 }
 
 func newPonteHub() *ponteHub {
@@ -1736,6 +1743,8 @@ func ponteCleanBashNoise(s string) string {
 
 type ponteView struct {
 	Enabled bool `json:"enabled"`
+	// AvisoSemResposta: a opção do aviso "leu e não respondeu" (ponte_destino.go)
+	AvisoSemResposta bool `json:"aviso_sem_resposta"`
 	// ponte dos agentes do WSL pelo Linux (ponte_wsl_listen.go)
 	WSLLinux     bool              `json:"wsl_linux"`
 	WSLLinuxPath string            `json:"wsl_linux_path,omitempty"`
@@ -1774,7 +1783,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		}
 		writeJSON(w, http.StatusOK, ponteView{
 			WSLLinux: settings.ponte().WSLLinux, WSLLinuxPath: ponteLinuxPath(), WSLURL: wurl, WSLError: werr,
-			Enabled: settings.ponte().Enabled, Agents: ponte.list(), ToolPath: tool, Distros: distros,
+			Enabled: settings.ponte().Enabled, AvisoSemResposta: settings.ponte().AvisoSemResposta, Agents: ponte.list(), ToolPath: tool, Distros: distros,
 			Commands: map[string]string{"windows": win, "wsl": wsl, "windows_push": winPush, "wsl_push": wslPush},
 			Tools:    ponteOtherTools, Manual: manual, Snippets: map[string]string{"windows": ponteToolSnippet("windows", tool), "wsl": ponteToolSnippet("wsl", tool)},
 		})
@@ -1795,6 +1804,29 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		}
 		ponteSync(body.Enabled)
 		writeJSON(w, http.StatusOK, map[string]bool{"enabled": body.Enabled})
+		return
+	case "/aviso-sem-resposta":
+		// POST {on}: aviso na aba Início de mensagem lida, sem resposta, com o
+		// destino esperando o usuário (ponte_destino.go)
+		if s.hub != nil && s.hub.readOnly {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "modo somente leitura"})
+			return
+		}
+		var body struct {
+			On bool `json:"on"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
+			return
+		}
+		cur := settings.ponte()
+		cur.AvisoSemResposta = body.On
+		if err := settings.setPonte(cur); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		eventsLog.note("studio", "PONTE opcao aviso_sem_resposta=%v", body.On)
+		writeJSON(w, http.StatusOK, map[string]bool{"on": body.On})
 		return
 	case "/wsl-linux":
 		// POST {action: "firewall"|"check"|"on"|"off", distro}

@@ -83,14 +83,6 @@ type ponteAgent struct {
 	Bin     string   `json:"bin,omitempty"`
 }
 
-type ponteTrackView struct {
-	ID    int64  `json:"id"`
-	To    string `json:"to"`
-	At    int64  `json:"at"`
-	State string `json:"state"`
-	Late  bool   `json:"late,omitempty"`
-}
-
 type ponteDiscovery struct {
 	URL   string `json:"url"`
 	Token string `json:"token"`

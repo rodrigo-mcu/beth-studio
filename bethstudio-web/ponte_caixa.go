@@ -107,15 +107,6 @@ type ponteTrack struct {
 	pending bool
 }
 
-// ponteTrackView: o estado de uma mensagem para o remetente (/estado).
-type ponteTrackView struct {
-	ID    int64  `json:"id"`
-	To    string `json:"to"`
-	At    int64  `json:"at"`
-	State string `json:"state"`
-	Late  bool   `json:"late,omitempty"`
-}
-
 // ---------------------------------------------------------------------------
 // identidade
 // ---------------------------------------------------------------------------
@@ -653,24 +644,153 @@ func (h *ponteHub) trackByUIDLocked(fromID, uid string) *ponteTrack {
 	return nil
 }
 
-// estado: as últimas mensagens de `fromID` e o estado de cada uma.
+// estado: as últimas mensagens de `fromID` e o estado de cada uma. A que foi
+// entregue ou lida e ainda não teve resposta leva o estado do terminal do
+// destino (esperando o usuário, trabalhando, hibernado...), para o remetente
+// não ficar só com "lida".
 func (h *ponteHub) estado(fromID string) []ponteTrackView {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	var out []ponteTrackView
+	toIDs := map[int64]string{}
 	for _, t := range h.track {
 		if t.FromID == fromID && fromID != "" {
-			out = append(out, ponteTrackView{ID: t.ID, To: t.ToName, At: t.At, State: t.State, Late: t.Late})
+			v := ponteTrackView{ID: t.ID, To: t.ToName, At: t.At, State: t.State, Late: t.Late}
+			if t.State == "lida" {
+				v.ReadAt = t.Done
+			}
+			v.ReplyAt = h.replyAtLocked(t)
+			out = append(out, v)
+			toIDs[t.ID] = t.ToID
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 	if len(out) > ponteEstadoMax {
 		out = out[:ponteEstadoMax]
 	}
+	// a sessão de cada destino sem resposta (o terminal é procurado fora da trava)
+	sids := map[int]string{}
+	for i, v := range out {
+		if v.ReplyAt == 0 && (v.State == "lida" || v.State == "entregue") {
+			if sid := h.sessionOfLocked(toIDs[v.ID]); sid != "" {
+				sids[i] = sid
+			}
+		}
+	}
+	dest := h.dest
+	h.mu.Unlock()
+	if dest != nil {
+		seen := map[string]*ponteDestView{}
+		for i, sid := range sids {
+			d, ok := seen[sid]
+			if !ok {
+				if v, found := dest(sid); found {
+					d = &v
+				}
+				seen[sid] = d
+			}
+			if d != nil {
+				c := *d
+				out[i].Dest = &c
+			}
+		}
+	}
 	if out == nil {
 		out = []ponteTrackView{}
 	}
 	return out
+}
+
+// ponteUnanswered: uma mensagem lida há algum tempo e sem resposta, com o
+// terminal do destino (para o aviso da aba Início).
+type ponteUnanswered struct {
+	ID     int64
+	From   string
+	To     string
+	ReadAt int64
+	Dest   ponteDestView
+}
+
+// unanswered: as mensagens entre agentes lidas há mais de `after`, ainda sem
+// resposta, cujo destino o Studio sabe onde está.
+func (h *ponteHub) unanswered(after time.Duration) []ponteUnanswered {
+	h.mu.Lock()
+	cut := h.now().Add(-after).UnixMilli()
+	old := h.now().Add(-24 * time.Hour).UnixMilli()
+	type cand struct {
+		u   ponteUnanswered
+		sid string
+	}
+	var cands []cand
+	for _, t := range h.track {
+		if t.State != "lida" || t.Done == 0 || t.Done > cut || t.Done < old || t.FromID == "" {
+			continue
+		}
+		if h.replyAtLocked(t) != 0 {
+			continue
+		}
+		sid := h.sessionOfLocked(t.ToID)
+		if sid == "" {
+			continue
+		}
+		from := t.FromID
+		if a := h.agents[t.FromID]; a != nil {
+			from = a.Name
+		} else if k := h.known[t.FromID]; k != nil {
+			from = k.Name
+		}
+		cands = append(cands, cand{ponteUnanswered{ID: t.ID, From: from, To: t.ToName, ReadAt: t.Done}, sid})
+	}
+	dest := h.dest
+	h.mu.Unlock()
+	if dest == nil {
+		return nil
+	}
+	var out []ponteUnanswered
+	for _, c := range cands {
+		if d, ok := dest(c.sid); ok {
+			c.u.Dest = d
+			out = append(out, c.u)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// replyAtLocked: quando o destino de `t` mandou a primeira mensagem ao
+// remetente depois dela (0 = ainda não).
+func (h *ponteHub) replyAtLocked(t *ponteTrack) int64 {
+	if t.ToID == "" || t.FromID == "" {
+		return 0
+	}
+	var at int64
+	for _, r := range h.track {
+		if r.FromID == t.ToID && r.ToID == t.FromID && r.ID > t.ID && (at == 0 || r.At < at) {
+			at = r.At
+		}
+	}
+	return at
+}
+
+// sessionOfLocked: a sessão do Claude do agente `id` ("" = não é Claude ou
+// não se sabe).
+func (h *ponteHub) sessionOfLocked(id string) string {
+	if a := h.agents[id]; a != nil && a.Session != "" {
+		return a.Session
+	}
+	if k := h.known[id]; k != nil && k.Session != "" {
+		return k.Session
+	}
+	if strings.HasPrefix(id, "cc-") {
+		return strings.TrimPrefix(id, "cc-")
+	}
+	return ""
+}
+
+// setDest: liga o estado dos terminais (o Studio que supervisiona o host).
+func (h *ponteHub) setDest(f func(sid string) (ponteDestView, bool)) {
+	h.mu.Lock()
+	h.dest = f
+	h.mu.Unlock()
 }
 
 // lateLocked: mensagem ainda não entregue depois de h.late: um aviso ao
