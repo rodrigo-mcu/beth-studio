@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import {
   ChevronLeft,
   ChevronRight,
+  Home,
   LayoutGrid,
   MoreHorizontal,
   PanelLeftClose,
@@ -92,6 +93,11 @@ interface Props {
    * aba, o do terminal em foco primeiro. Só sugestão: nada muda sem clique.
    */
   tabSessionNames?: (tabId: string) => SessionNameSuggestion[];
+  /**
+   * Aba Início (estatísticas e o que está rodando). Só aparece depois de aberta
+   * (atalho, "Nova aba" ou o menu da aba); não é guardada no layout.
+   */
+  home?: { open: boolean; active: boolean; onActivate: () => void; onClose: () => void; onOpen: () => void };
 }
 
 /** Abas do web (so' do web: nao mudam nada no Beth Studio). */
@@ -128,6 +134,7 @@ export function TabBar({
   hideActions,
   tabTerminal,
   tabSessionNames,
+  home,
 }: Props) {
   const drag = useDrag();
   const [editing, setEditing] = useState<string | null>(null);
@@ -264,8 +271,41 @@ export function TabBar({
             : "flex items-center overflow-x-auto pl-5 pr-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         }
       >
+        {home?.open && (
+          <div
+            onClick={home.onActivate}
+            data-tab-active={home.active ? "" : undefined}
+            className={
+              orig
+                ? cn(
+                    "group flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-t-md border border-b-0 px-3 text-[12.5px]",
+                    home.active ? "border-border bg-bg-panel text-text-1" : "border-transparent text-text-2 hover:bg-bg-hover hover:text-text-1",
+                  )
+                : cn("bt-tab group flex shrink-0 cursor-pointer items-center gap-1.5 text-[12.5px]", home.active && "bt-tab-active")
+            }
+            title="Início: o PC, o WSL, terminais, agentes, avisos e uso de IA"
+          >
+            <Home size={14} />
+            <span className="truncate">Início</span>
+            {!orig && <span className="min-w-2 flex-1" />}
+            <button
+              className={
+                orig
+                  ? cn("shrink-0 rounded p-0.5 hover:bg-bg-card", home.active ? "text-text-2" : "text-transparent group-hover:text-text-2")
+                  : "bt-tab-close"
+              }
+              title="Fechar a aba Início (abre de novo pelo atalho ou por Nova aba)"
+              onClick={(e) => {
+                e.stopPropagation();
+                home.onClose();
+              }}
+            >
+              <X size={orig ? 12 : 14} />
+            </button>
+          </div>
+        )}
         {layout.tabs.map((t, i) => {
-          const active = t.id === layout.active;
+          const active = t.id === layout.active && !home?.active;
           const n = countLeaves(t.root);
           return (
             <div
@@ -560,6 +600,18 @@ export function TabBar({
               </>
             );
           })()}
+          {home && !home.open && (
+            <>
+              <MenuRule />
+              <MenuItem
+                icon={<Home size={14} />}
+                symbol="house"
+                label="Abrir a aba Início"
+                title="Estatísticas do PC e do WSL, terminais, agentes, avisos e uso de IA"
+                onClick={() => { home.onOpen(); setMenu(null); }}
+              />
+            </>
+          )}
           {onReopenClosed && (
             <>
               <MenuRule />

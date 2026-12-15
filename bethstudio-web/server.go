@@ -270,6 +270,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveSysmon(w, r)
 	case "/api/sysmon/lite":
 		serveSysLite(w, r)
+	case "/api/home":
+		s.serveHome(w, r)
 	case "/api/sysmon/window":
 		s.serveSysmonWindow(w, r)
 	case "/api/about":

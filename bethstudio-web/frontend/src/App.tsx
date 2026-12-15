@@ -46,6 +46,8 @@ import { GitShipDialog } from "@/components/GitShipDialog";
 import { useGitTasksEnabled } from "@/lib/useGitTasks";
 import { EmptyTabBoard } from "@/components/EmptyTabBoard";
 import { StartPage } from "@/components/StartPage";
+import { HomeTab } from "@/components/HomeTab";
+import { homeOnStart } from "@/lib/home";
 import { applyStartTabsRequest, layoutIsEmpty, type StartView } from "@/lib/startPage";
 import { SplitShellMenu } from "@/components/SplitShellMenu";
 import { FilePreviewPanel } from "@/components/FilePreviewPanel";
@@ -365,6 +367,17 @@ export function App() {
   const [palette, setPalette] = useState(false);
   const [termGrid, setTermGrid] = useState(false);
   const [taskManager, setTaskManager] = useState(false);
+  // Aba Início (HomeTab): aberta pelo atalho, por "Nova aba" ou pelo menu da aba; fora do layout.
+  // Abrir junto com o Studio é opção (Configurações → Atalhos), desligada por padrão.
+  const [homeOpen, setHomeOpen] = useState(() => homeOnStart());
+  const [homeActive, setHomeActive] = useState(() => homeOnStart());
+  const homeActiveRef = useRef(homeActive);
+  homeActiveRef.current = homeActive;
+  const openHome = () => {
+    setHomeOpen(true);
+    setHomeActive(true);
+    setStartOpen(false);
+  };
   // "Reiniciar com pausa combinada" (bandeja ou Configurações; volta sozinha se o Studio reabriu no meio)
   const [pausaOpen, setPausaOpen] = useState(false);
   const openDatabase = () => {
@@ -768,6 +781,7 @@ export function App() {
     };
     const a = {
       open(pane: number) {
+        setHomeActive(false);
         // Em janela destacada: so' traz a janela para a frente.
         if (conn.getSnapshot().termWindows.includes(pane)) {
           void conn.api("/api/term/focus", { pane_id: pane }).catch(() => undefined);
@@ -968,7 +982,15 @@ export function App() {
   }, [noTerminalsInTabs]);
   // Caixa de não lidos (opcional; Configurações › Avisos de agente). "Na tela" = aba ativa com
   // o palco visível, mais os terminais em janela própria.
-  const stageHidden = startOpen || (!activeTab?.root && noTerminalsInTabs && !startHidden);
+  const stageHidden = homeActive || startOpen || (!activeTab?.root && noTerminalsInTabs && !startHidden);
+  // outra aba escolhida (clique, atalho, terminal aberto pela lateral): a aba Início sai da frente
+  const layoutActive = layout?.active;
+  const prevLayoutActive = useRef(layoutActive);
+  useEffect(() => {
+    const prev = prevLayoutActive.current;
+    prevLayoutActive.current = layoutActive;
+    if (prev !== undefined && prev !== layoutActive) setHomeActive(false);
+  }, [layoutActive]);
   const inboxOnScreen = useMemo(() => {
     const set = layout ? onScreenPanes(layout, stageHidden) : new Set<number>();
     for (const p of snap.termWindows) set.add(p);
@@ -1082,6 +1104,13 @@ export function App() {
         setChatMode(cp, toggleMode(effectiveMode(chatStRef.current, cp)));
         return;
       }
+      // aba Início: também com o foco no terminal (o xterm usa um textarea)
+      if (hit("home")) {
+        e.preventDefault();
+        e.stopPropagation();
+        openHome();
+        return;
+      }
       if (typing) return;
       if (hit("settings")) {
         e.preventDefault();
@@ -1096,6 +1125,12 @@ export function App() {
       }
       if (hit("close_tab")) {
         e.preventDefault();
+        // com a aba Início na frente, fecha ela (não a aba escondida atrás)
+        if (homeActiveRef.current) {
+          setHomeOpen(false);
+          setHomeActive(false);
+          return;
+        }
         commit(L.closeTab(layout, layout.active));
         return;
       }
@@ -1868,7 +1903,20 @@ export function App() {
           {layout && act && (
             <TabBar
               layout={layout}
-              onActivate={(id) => commit(L.setActive(layout, id))}
+              onActivate={(id) => {
+                setHomeActive(false);
+                commit(L.setActive(layout, id));
+              }}
+              home={{
+                open: homeOpen,
+                active: homeActive,
+                onActivate: () => setHomeActive(true),
+                onClose: () => {
+                  setHomeOpen(false);
+                  setHomeActive(false);
+                },
+                onOpen: openHome,
+              }}
               onAdd={() => commit(L.addTab(layout, ""))}
               tabTitle={(t, i) => L.tabDisplayName(t, i, (p) => {
                 const info = paneById.get(p);
@@ -1947,6 +1995,34 @@ export function App() {
             )}
             {!layout || !act ? (
               <div className="flex flex-1 items-center justify-center text-text-2">Carregando…</div>
+            ) : homeActive && !startOpen ? (
+              <HomeTab
+                conn={conn}
+                panes={snap.panes}
+                agents={snap.agents}
+                hib={hib}
+                agentProcs={snap.agentProcs}
+                cpuHogs={snap.cpuHogs}
+                restoreInfo={restoreInfo}
+                restoreFinishedAt={snap.restoreFinishedAt}
+                restoreHidden={restoreDismissed}
+                onShowRestore={() => setRestoreDismissed(false)}
+                readOnly={readOnly}
+                onOpenPane={(pane) => {
+                  setHomeActive(false);
+                  act.open(pane);
+                }}
+                onOpenStart={() => {
+                  setHomeActive(false);
+                  setStartOpen(true);
+                }}
+                onOpenSettings={(sec) => openSettings(sec)}
+                onTaskManager={() => setTaskManager(true)}
+                onClose={() => {
+                  setHomeOpen(false);
+                  setHomeActive(false);
+                }}
+              />
             ) : startOpen || (!activeTab?.root && noTerminalsInTabs && !startHidden) ? (
               <StartPage
                 conn={conn}
@@ -2290,6 +2366,7 @@ export function App() {
           readOnly={readOnly}
           onEmptyTab={() => commit(L.addTab(layout, ""))}
           onStartPage={() => setStartOpen(true)}
+          onHome={openHome}
           onCreated={(pane, name, opts) =>
             setPendingSpawn({
               pane,

@@ -73,6 +73,7 @@ export function shortcutCatalog(): ShortcutDef[] {
     { id: "prev_tab", label: "Aba anterior", def: () => (mac ? "meta+alt+ArrowLeft" : "ctrl+shift+Tab") },
     { id: "settings", label: "Abrir configurações", def: () => mod(",") },
     { id: "chat_toggle", label: "Alternar terminal e chat do agente", def: () => chatShortcutDefault(mac) },
+    { id: "home", label: "Abrir a aba Início", def: () => mod("shift+h") },
   ];
 }
 

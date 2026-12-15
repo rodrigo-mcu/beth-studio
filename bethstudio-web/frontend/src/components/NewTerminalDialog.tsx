@@ -66,6 +66,8 @@ interface Props {
   onEmptyTab: () => void;
   /** abre a página de início (restaurar abas) mesmo com abas abertas */
   onStartPage?: () => void;
+  /** abre a aba Início (estatísticas e o que está rodando) */
+  onHome?: () => void;
   onCreated: (pane: number, tabName: string, opts?: SpawnCreatedOpts) => void;
   onOpenTools: (kind: ToolKind) => void;
   /** "Tarefa isolada…" (só com a opção ligada em Configurações) */
@@ -74,7 +76,7 @@ interface Props {
 }
 
 /** "Novo terminal": escolhe o shell e cria o terminal no host (patch 0176). */
-export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab, onStartPage, onCreated, onOpenTools, onOpenGitTasks, onClose }: Props) {
+export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab, onStartPage, onHome, onCreated, onOpenTools, onOpenGitTasks, onClose }: Props) {
   const [shell, setShell] = useState<ShellInfo | null>(null);
   const [cwd, setCwd] = useState("");
   const [cwdTouched, setCwdTouched] = useState(false);
@@ -216,6 +218,17 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
                 title="Restaura abas de antes e abre terminais soltos, sem fechar as abas de agora"
               >
                 Página de início / restaurar abas
+              </SettingsBtn>
+            )}
+            {onHome && (
+              <SettingsBtn
+                onClick={() => {
+                  onHome();
+                  onClose();
+                }}
+                title="Aba Início: o PC, o WSL, terminais, agentes, avisos e uso de IA"
+              >
+                Início
               </SettingsBtn>
             )}
             <div className="flex-1" />

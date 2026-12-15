@@ -11,9 +11,13 @@ func runTrayWhenFree(ctx context.Context, h *hub, sup *supervisor, ctl hostCtl) 
 
 func stopTray() {}
 
-func trayBalloon(title, text string) { _, _ = title, text }
+// Sem bandeja, o aviso ainda vai para a aba Início (home_page.go).
+func trayBalloon(title, text string) { noteNotice(title, text) }
 
-func trayBalloonAct(title, text string, onClick func()) { _, _, _ = title, text, onClick }
+func trayBalloonAct(title, text string, onClick func()) {
+	_ = onClick
+	noteNotice(title, text)
+}
 
 // wslAlertOpen: fora do Windows não há aviso da bandeja para clicar.
 func wslAlertOpen() {}

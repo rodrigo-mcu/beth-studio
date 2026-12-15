@@ -221,6 +221,19 @@ func (h *hub) add() *client {
 	return c
 }
 
+// phoneCount: páginas do celular conectadas agora (aba Início).
+func (h *hub) phoneCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for c := range h.clients {
+		if c.phone {
+			n++
+		}
+	}
+	return n
+}
+
 // remoteCount: Studios remotos conectados agora (aviso no Studio do PC).
 func (h *hub) remoteCount() int {
 	h.mu.Lock()

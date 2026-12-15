@@ -29,6 +29,7 @@ import type { UIColors } from "@/lib/uiTheme";
 import type { NotifyPrefs } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 import { KIND_LABEL, moveItem, visibleKindOrder } from "@/lib/kinds";
+import { homeOnStart, setHomeOnStart } from "@/lib/home";
 import { GeneralAppearance } from "./GeneralAppearance";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { WslInitSettings } from "./WslInitSettings";
@@ -256,6 +257,7 @@ export function SettingsDialog(p: Props) {
             {sec === "atalhos" && (
               <SettingsPage title={page.title} subtitle={page.subtitle}>
                 <ShortcutsSection conn={p.conn} saved={p.settings?.shortcuts} onMessage={p.onMessage} />
+                <HomeOnStartRow />
               </SettingsPage>
             )}
             {sec === "terminais" && (
@@ -708,6 +710,31 @@ function EditorMode({ sidebar, save }: { sidebar: SidebarPrefs; save: (p: Partia
           sub="abre no painel da direita, ao lado do terminal (padrão no Mac)"
         />
       </div>
+    </div>
+  );
+}
+
+/** Aba Início junto com o Studio: opção deste computador, desligada por padrão. */
+function HomeOnStartRow() {
+  const [on, setOn] = useState(() => homeOnStart());
+  return (
+    <div>
+      <SettingsSectionLabel>Aba Início</SettingsSectionLabel>
+      <SettingsGroup>
+        <SettingsRow
+          label="Abrir a aba Início ao iniciar o Studio"
+          hint="A aba mostra o PC, o WSL, terminais e agentes, avisos e uso de IA. Sem isto ela abre pelo atalho acima, por Nova aba ou pelo menu de uma aba."
+        >
+          <SettingsSwitch
+            on={on}
+            label="Abrir a aba Início ao iniciar"
+            onChange={(v) => {
+              setHomeOnStart(v);
+              setOn(v);
+            }}
+          />
+        </SettingsRow>
+      </SettingsGroup>
     </div>
   );
 }

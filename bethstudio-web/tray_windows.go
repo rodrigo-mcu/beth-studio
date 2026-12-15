@@ -564,6 +564,7 @@ func trayBalloon(title, text string) { trayBalloonAct(title, text, nil) }
 
 // trayBalloonAct: o aviso com uma ação ao clicar nele (a queda do WSL abre o Studio na faixa).
 func trayBalloonAct(title, text string, onClick func()) {
+	noteNotice(title, text) // a aba Início lista os avisos recentes (home_page.go)
 	if !trayActive.Load() || trayHwnd == 0 {
 		return
 	}

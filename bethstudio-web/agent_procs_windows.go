@@ -247,6 +247,7 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 			trayBalloon(title, text)
 			lifeLog("memória: " + text)
 		}
+		homeNoteScan(win, winByPID, st, now) // aba Início: sem leitura nova
 	}
 	// memória por agente (Windows e WSL) e a memória de dentro do WSL
 	titles := h.paneTitles()
