@@ -384,25 +384,44 @@ async fn client_thread_async(
     };
 
     let mut stream = reconnectable.take_stream().unwrap();
+    // Beth Studio (patch 0221): requests are encoded here and written only as
+    // far as the socket takes them; the rest waits while we keep reading.
+    // Writing a whole request with `encode_async` stopped reading until the
+    // server took it: if the server was itself blocked writing to us (both
+    // socket buffers full) neither side moved again. Seen 2026-12-15 with the
+    // `cli bridge`: 6 minutes without a screen.
+    let mut outbox: Vec<u8> = Vec::new();
 
     loop {
-        let rx_msg = rx.recv();
-        let wait_for_read = stream
-            .wait_for_readable()
-            .map(|_| Ok(ReaderMessage::Readable));
+        let event = {
+            let rx_msg = rx.recv();
+            let wait_for_read = stream
+                .wait_for_readable()
+                .map(|_| Ok(ReaderMessage::Readable));
+            let incoming = smol::future::or(rx_msg, wait_for_read);
+            if outbox.is_empty() {
+                incoming.await.map(Some)
+            } else {
+                let wait_for_write = stream.wait_for_writable().map(|_| Ok(None));
+                smol::future::or(incoming.map(|r| r.map(Some)), wait_for_write).await
+            }
+        };
 
-        match smol::future::or(rx_msg, wait_for_read).await {
-            Ok(ReaderMessage::SendPdu { pdu, promise }) => {
+        match event {
+            // the socket can take more of what waits in `outbox`
+            Ok(None) => {
+                write_some(&mut stream, &mut outbox).await?;
+            }
+            Ok(Some(ReaderMessage::SendPdu { pdu, promise })) => {
                 let serial = next_serial;
                 next_serial += 1;
                 promises.map.insert(serial, promise);
 
-                pdu.encode_async(&mut stream, serial)
-                    .await
+                pdu.encode(&mut outbox, serial)
                     .context("encoding a PDU to send to the server")?;
-                stream.flush().await.context("flushing PDU to server")?;
+                write_some(&mut stream, &mut outbox).await?;
             }
-            Ok(ReaderMessage::Readable) => {
+            Ok(Some(ReaderMessage::Readable)) => {
                 match Pdu::decode_async(&mut stream, Some(next_serial)).await {
                     Ok(decoded) => {
                         log::debug!(
@@ -441,6 +460,34 @@ async fn client_thread_async(
             }
         }
     }
+}
+
+/// Patch 0221: write what the socket takes now, without waiting for room;
+/// what is left stays in `outbox` for the next `wait_for_writable`.
+async fn write_some(
+    stream: &mut Box<dyn AsyncReadAndWrite>,
+    outbox: &mut Vec<u8>,
+) -> anyhow::Result<()> {
+    while !outbox.is_empty() {
+        match smol::future::poll_once(stream.write(&outbox[..])).await {
+            Some(Ok(0)) => anyhow::bail!("the server closed the connection while we wrote to it"),
+            Some(Ok(n)) => {
+                outbox.drain(..n);
+            }
+            Some(Err(err)) if err.kind() == std::io::ErrorKind::WouldBlock => break,
+            Some(Err(err)) => return Err(err).context("writing a PDU to the server"),
+            // would block: the rest goes when the socket is writable
+            None => break,
+        }
+    }
+    if outbox.is_empty() {
+        if let Some(Err(err)) = smol::future::poll_once(stream.flush()).await {
+            if err.kind() != std::io::ErrorKind::WouldBlock {
+                return Err(err).context("flushing PDU to server");
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn unix_connect_with_retry(
@@ -528,6 +575,8 @@ pub fn unix_connect_with_retry(
 #[async_trait(?Send)]
 pub trait AsyncReadAndWrite: Unpin + AsyncRead + AsyncWrite + std::fmt::Debug + Send {
     async fn wait_for_readable(&self) -> anyhow::Result<()>;
+    /// Beth Studio (patch 0221)
+    async fn wait_for_writable(&self) -> anyhow::Result<()>;
 }
 
 #[async_trait(?Send)]
@@ -541,6 +590,10 @@ where
 {
     async fn wait_for_readable(&self) -> anyhow::Result<()> {
         Ok(self.readable().await?)
+    }
+
+    async fn wait_for_writable(&self) -> anyhow::Result<()> {
+        Ok(self.writable().await?)
     }
 }
 

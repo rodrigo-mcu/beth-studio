@@ -683,363 +683,376 @@ impl Bridge {
         let mut tab_of: HashMap<PaneId, (mux::tab::TabId, usize)> = HashMap::new();
 
         let (opened_tx, opened_rx) = smol::channel::unbounded::<()>();
+        // Patch 0220: when the last full sweep of the visible panes ran.
+        let mut last_sweep: Option<std::time::Instant> = None;
 
-        loop {
+        'main: loop {
             let poll = if echo.pending.is_empty() { POLL } else { POLL_ECHO };
-            let next = smol::future::or(async { Some(rx.recv().await.ok().flatten()) }, async {
+            let mut next = smol::future::or(async { Some(rx.recv().await.ok().flatten()) }, async {
                 smol::Timer::after(poll).await;
                 None
             })
             .await;
 
-            match next {
-                // stdin closed
-                Some(None) => {
-                    echo.expire();
-                    echo.report_now();
-                    return Ok(());
-                }
-                Some(Some((received, line))) => {
-                    let line = line.trim();
-                    if line.is_empty() {
-                        continue;
+            // Patch 0220: every line already waiting is handled before the
+            // next screen read, so a burst of keys does not wait one sweep
+            // per key.
+            loop {
+                match next {
+                    // stdin closed
+                    Some(None) => {
+                        echo.expire();
+                        echo.report_now();
+                        return Ok(());
                     }
-                    match serde_json::from_str::<Request>(line) {
-                        Err(err) => emit_error(&format!("bad request: {err}")),
-                        Ok(Request::List) => {
-                            last_list = None;
-                            list_due = std::time::Instant::now();
-                            for (pane_id, (reason, detail)) in &waiting {
-                                emit(&Event::Agent {
-                                    pane_id: *pane_id,
-                                    waiting: true,
-                                    reason,
-                                    detail,
-                                });
-                            }
+                    Some(Some((received, line))) => {
+                        let line = line.trim();
+                        if line.is_empty() {
+                            continue 'main;
                         }
-                        Ok(Request::Watch {
-                            pane_id,
-                            pane_ids,
-                            background_ids,
-                        }) => {
-                            watched = pane_ids.into_iter().chain(pane_id).collect();
-                            background = background_ids
-                                .into_iter()
-                                .filter(|id| watched.contains(id))
-                                .collect();
-                            // Force a fresh screen for every watched pane.
-                            last_screen.clear();
-                            image_b64_cache.clear();
-                            // Patch 0204: ask the host for render changes once,
-                            // so the mouse state of an idle pane arrives too.
-                            for &id in &watched {
-                                let _busy =
-                                    busy::async_section(Op::GetPaneRenderChanges, Some(id), 0);
-                                let _ = client
-                                    .get_pane_render_changes(codec::GetPaneRenderChanges { pane_id: id })
-                                    .await;
-                            }
-                        }
-                        Ok(Request::Shells) => {
-                            let shells: Vec<ShellInfo> = wtinator::shells::default_shells()
-                                .into_iter()
-                                .map(|s| ShellInfo {
-                                    id: s.id,
-                                    label: s.label,
-                                })
-                                .collect();
-                            emit(&Event::Shells { shells: &shells });
-                        }
-                        Ok(Request::SpawnTool {
-                            kind,
-                            id,
-                            window_id,
-                            request_id,
-                        }) => {
-                            // Patch 0217: opening may take many seconds; the
-                            // keys of the other panes do not wait for it.
-                            let client = client.clone();
-                            let opened = opened_tx.clone();
-                            executor
-                                .spawn(async move {
-                                    let result = {
-                                        let _busy = busy::async_section(Op::Spawn, None, 0);
-                                        spawn_tool(&client, &kind, &id, window_id).await
-                                    };
-                                    report_spawn(
-                                        &format!("spawn_tool {kind}"),
-                                        &request_id.unwrap_or_default(),
-                                        result,
-                                    );
-                                    let _ = opened.try_send(());
-                                })
-                                .detach();
-                        }
-                        Ok(Request::Spawn {
-                            shell_id,
-                            window_id,
-                            cwd,
-                            distro,
-                            request_id,
-                        }) => {
-                            let client = client.clone();
-                            let opened = opened_tx.clone();
-                            executor
-                                .spawn(async move {
-                                    let result = {
-                                        let _busy = busy::async_section(Op::Spawn, None, 0);
-                                        spawn_shell(&client, &shell_id, window_id, cwd, distro)
-                                            .await
-                                    };
-                                    report_spawn(
-                                        &format!("spawn {shell_id}"),
-                                        &request_id.unwrap_or_default(),
-                                        result,
-                                    );
-                                    let _ = opened.try_send(());
-                                })
-                                .detach();
-                        }
-                        Ok(Request::Separate { pane_id }) => {
-                            match tab_of.get(&pane_id) {
-                                None => emit_error(&format!("separate: unknown pane {pane_id}")),
-                                Some((_, 1)) => emit_error(&format!(
-                                    "separate: pane {pane_id} is already alone in its Beth Studio tab"
-                                )),
-                                Some(_) => {
-                                    let _busy =
-                                        busy::async_section(Op::BridgeMove, Some(pane_id), 0);
-                                    let window_id = super::list::collect_items(&client)
-                                        .await
-                                        .ok()
-                                        .and_then(|items| {
-                                            items
-                                                .into_iter()
-                                                .find(|i| i.pane_id == pane_id)
-                                                .map(|i| i.window_id)
-                                        });
-                                    match client
-                                        .move_pane_to_new_tab(codec::MovePaneToNewTab {
-                                            pane_id,
-                                            window_id,
-                                            workspace_for_new_window: None,
-                                        })
-                                        .await
-                                    {
-                                        Ok(r) => emit(&Event::Separated {
-                                            pane_id,
-                                            tab_id: r.tab_id,
-                                            window_id: r.window_id,
-                                        }),
-                                        Err(err) => emit_error(&format!(
-                                            "separate pane {pane_id}: {err:#}"
-                                        )),
-                                    }
-                                    last_list = None;
-                                    list_due = std::time::Instant::now();
+                        match serde_json::from_str::<Request>(line) {
+                            Err(err) => emit_error(&format!("bad request: {err}")),
+                            Ok(Request::List) => {
+                                last_list = None;
+                                list_due = std::time::Instant::now();
+                                for (pane_id, (reason, detail)) in &waiting {
+                                    emit(&Event::Agent {
+                                        pane_id: *pane_id,
+                                        waiting: true,
+                                        reason,
+                                        detail,
+                                    });
                                 }
                             }
-                        }
-                        Ok(Request::Mouse {
-                            pane_id,
-                            kind,
-                            button,
-                            x,
-                            y,
-                            shift,
-                            ctrl,
-                            alt,
-                        }) => {
-                            // Scrolled back, the cells shown are history, not
-                            // the program's screen: drop the event.
-                            let scrolled = anchors.contains_key(&pane_id)
-                                || pending_scroll.contains_key(&pane_id);
-                            match mouse_event_of(&kind, &button, x, y, shift, ctrl, alt) {
-                                Ok(_) if scrolled => {}
-                                Ok(event) => {
-                                    let _busy = busy::async_section(
-                                        Op::SendMouseEvent,
-                                        Some(pane_id),
-                                        0,
-                                    );
-                                    if let Err(err) = client
-                                        .mouse_event(codec::SendMouseEvent { pane_id, event })
-                                        .await
-                                    {
-                                        emit_error(&format!("mouse to pane {pane_id}: {err:#}"));
-                                    }
-                                }
-                                Err(err) => emit_error(&format!("{err:#}")),
-                            }
-                        }
-                        Ok(Request::Kill { pane_id }) => {
-                            let _busy = busy::async_section(Op::KillPane, Some(pane_id), 0);
-                            if let Err(err) =
-                                client.kill_pane(codec::KillPane { pane_id }).await
-                            {
-                                emit_error(&format!("kill pane {pane_id}: {err:#}"));
-                            }
-                            // The pane disappears from the next list; watch
-                            // reports `pane_gone` (patch 0179).
-                            last_list = None;
-                            list_due = std::time::Instant::now();
-                        }
-                        Ok(Request::ClearScrollback {
-                            pane_id,
-                            viewport,
-                            request_id,
-                        }) => {
-                            let request_id = request_id.unwrap_or_default();
-                            let erase_mode = if viewport {
-                                config::keyassignment::ScrollbackEraseMode::ScrollbackAndViewport
-                            } else {
-                                config::keyassignment::ScrollbackEraseMode::ScrollbackOnly
-                            };
-                            let _busy =
-                                busy::async_section(Op::EraseScrollback, Some(pane_id), 0);
-                            match client
-                                .erase_scrollback(codec::EraseScrollbackRequest {
-                                    pane_id,
-                                    erase_mode,
-                                })
-                                .await
-                            {
-                                Ok(_) => emit(&Event::Cleared {
-                                    request_id: &request_id,
-                                    pane_id,
-                                }),
-                                Err(err) => emit_error(&format!(
-                                    "clear_scrollback pane {pane_id} (request {request_id}): {err:#}"
-                                )),
-                            }
-                            last_screen.remove(&pane_id);
-                        }
-                        Ok(Request::Resize {
-                            pane_id,
-                            cols,
-                            rows,
-                        }) => match tab_of.get(&pane_id) {
-                            None => emit_error(&format!("resize: unknown pane {pane_id}")),
-                            // Resizing one pane of a host split re-lays the
-                            // host tree and can squeeze its neighbours (see
-                            // patches 0163/0172): refuse.
-                            Some((_, n)) if *n > 1 => emit_error(&format!(
-                                "resize: pane {pane_id} shares its Beth Studio tab with {} other pane(s)",
-                                n - 1
-                            )),
-                            Some((tab_id, _)) => {
-                                let cols = cols.clamp(10, 500);
-                                let rows = rows.clamp(4, 300);
-                                let _busy =
-                                    busy::async_section(Op::Resize, Some(pane_id), 0);
-                                if let Err(err) = resize_pane(&client, pane_id, *tab_id, cols, rows).await
-                                {
-                                    emit_error(&format!("resize pane {pane_id}: {err:#}"));
-                                }
-                                last_screen.remove(&pane_id);
-                            }
-                        },
-                        Ok(Request::Scroll { pane_id, offset }) => {
-                            if offset == 0 {
-                                pending_scroll.remove(&pane_id);
-                                anchors.remove(&pane_id);
-                            } else {
-                                pending_scroll.insert(pane_id, offset);
-                            }
-                            last_screen.remove(&pane_id);
-                        }
-                        Ok(Request::Scrollback {
-                            pane_id,
-                            request_id,
-                        }) => {
-                            let request_id = request_id.unwrap_or_default();
-                            let _busy =
-                                busy::async_section(Op::BridgeScrollback, Some(pane_id), 0);
-                            match scrollback_text(&client, pane_id).await {
-                                Ok(text) => emit(&Event::Scrollback {
-                                    request_id: &request_id,
-                                    pane_id,
-                                    text: &text,
-                                }),
-                                Err(err) => emit_error(&format!(
-                                    "scrollback pane {pane_id} (request {request_id}): {err:#}"
-                                )),
-                            }
-                        }
-                        Ok(Request::Palette {
-                            pane_id,
-                            background,
-                            foreground,
-                            cursor,
-                            ansi,
-                        }) => {
-                            let _busy =
-                                busy::async_section(Op::SetPalette, Some(pane_id), 0);
-                            if let Err(err) = apply_agent_palette(
-                                &client,
+                            Ok(Request::Watch {
                                 pane_id,
-                                &background,
-                                &foreground,
-                                &cursor,
-                                &ansi,
-                            )
-                            .await
-                            {
-                                emit_error(&format!("palette pane {pane_id}: {err:#}"));
+                                pane_ids,
+                                background_ids,
+                            }) => {
+                                watched = pane_ids.into_iter().chain(pane_id).collect();
+                                background = background_ids
+                                    .into_iter()
+                                    .filter(|id| watched.contains(id))
+                                    .collect();
+                                // Force a fresh screen for every watched pane.
+                                last_screen.clear();
+                                image_b64_cache.clear();
+                                // Patch 0204: ask the host for render changes once,
+                                // so the mouse state of an idle pane arrives too.
+                                for &id in &watched {
+                                    let _busy =
+                                        busy::async_section(Op::GetPaneRenderChanges, Some(id), 0);
+                                    let _ = client
+                                        .get_pane_render_changes(codec::GetPaneRenderChanges { pane_id: id })
+                                        .await;
+                                }
                             }
-                        }
-                        Ok(Request::Send { pane_id, data }) => {
-                            if pending_scroll.remove(&pane_id).is_some()
-                                || anchors.remove(&pane_id).is_some()
-                            {
+                            Ok(Request::Shells) => {
+                                let shells: Vec<ShellInfo> = wtinator::shells::default_shells()
+                                    .into_iter()
+                                    .map(|s| ShellInfo {
+                                        id: s.id,
+                                        label: s.label,
+                                    })
+                                    .collect();
+                                emit(&Event::Shells { shells: &shells });
+                            }
+                            Ok(Request::SpawnTool {
+                                kind,
+                                id,
+                                window_id,
+                                request_id,
+                            }) => {
+                                // Patch 0217: opening may take many seconds; the
+                                // keys of the other panes do not wait for it.
+                                let client = client.clone();
+                                let opened = opened_tx.clone();
+                                executor
+                                    .spawn(async move {
+                                        let result = {
+                                            let _busy = busy::async_section(Op::Spawn, None, 0);
+                                            spawn_tool(&client, &kind, &id, window_id).await
+                                        };
+                                        report_spawn(
+                                            &format!("spawn_tool {kind}"),
+                                            &request_id.unwrap_or_default(),
+                                            result,
+                                        );
+                                        let _ = opened.try_send(());
+                                    })
+                                    .detach();
+                            }
+                            Ok(Request::Spawn {
+                                shell_id,
+                                window_id,
+                                cwd,
+                                distro,
+                                request_id,
+                            }) => {
+                                let client = client.clone();
+                                let opened = opened_tx.clone();
+                                executor
+                                    .spawn(async move {
+                                        let result = {
+                                            let _busy = busy::async_section(Op::Spawn, None, 0);
+                                            spawn_shell(&client, &shell_id, window_id, cwd, distro)
+                                                .await
+                                        };
+                                        report_spawn(
+                                            &format!("spawn {shell_id}"),
+                                            &request_id.unwrap_or_default(),
+                                            result,
+                                        );
+                                        let _ = opened.try_send(());
+                                    })
+                                    .detach();
+                            }
+                            Ok(Request::Separate { pane_id }) => {
+                                match tab_of.get(&pane_id) {
+                                    None => emit_error(&format!("separate: unknown pane {pane_id}")),
+                                    Some((_, 1)) => emit_error(&format!(
+                                        "separate: pane {pane_id} is already alone in its Beth Studio tab"
+                                    )),
+                                    Some(_) => {
+                                        let _busy =
+                                            busy::async_section(Op::BridgeMove, Some(pane_id), 0);
+                                        let window_id = super::list::collect_items(&client)
+                                            .await
+                                            .ok()
+                                            .and_then(|items| {
+                                                items
+                                                    .into_iter()
+                                                    .find(|i| i.pane_id == pane_id)
+                                                    .map(|i| i.window_id)
+                                            });
+                                        match client
+                                            .move_pane_to_new_tab(codec::MovePaneToNewTab {
+                                                pane_id,
+                                                window_id,
+                                                workspace_for_new_window: None,
+                                            })
+                                            .await
+                                        {
+                                            Ok(r) => emit(&Event::Separated {
+                                                pane_id,
+                                                tab_id: r.tab_id,
+                                                window_id: r.window_id,
+                                            }),
+                                            Err(err) => emit_error(&format!(
+                                                "separate pane {pane_id}: {err:#}"
+                                            )),
+                                        }
+                                        last_list = None;
+                                        list_due = std::time::Instant::now();
+                                    }
+                                }
+                            }
+                            Ok(Request::Mouse {
+                                pane_id,
+                                kind,
+                                button,
+                                x,
+                                y,
+                                shift,
+                                ctrl,
+                                alt,
+                            }) => {
+                                // Scrolled back, the cells shown are history, not
+                                // the program's screen: drop the event.
+                                let scrolled = anchors.contains_key(&pane_id)
+                                    || pending_scroll.contains_key(&pane_id);
+                                match mouse_event_of(&kind, &button, x, y, shift, ctrl, alt) {
+                                    Ok(_) if scrolled => {}
+                                    Ok(event) => {
+                                        let _busy = busy::async_section(
+                                            Op::SendMouseEvent,
+                                            Some(pane_id),
+                                            0,
+                                        );
+                                        if let Err(err) = client
+                                            .mouse_event(codec::SendMouseEvent { pane_id, event })
+                                            .await
+                                        {
+                                            emit_error(&format!("mouse to pane {pane_id}: {err:#}"));
+                                        }
+                                    }
+                                    Err(err) => emit_error(&format!("{err:#}")),
+                                }
+                            }
+                            Ok(Request::Kill { pane_id }) => {
+                                let _busy = busy::async_section(Op::KillPane, Some(pane_id), 0);
+                                if let Err(err) =
+                                    client.kill_pane(codec::KillPane { pane_id }).await
+                                {
+                                    emit_error(&format!("kill pane {pane_id}: {err:#}"));
+                                }
+                                // The pane disappears from the next list; watch
+                                // reports `pane_gone` (patch 0179).
+                                last_list = None;
+                                list_due = std::time::Instant::now();
+                            }
+                            Ok(Request::ClearScrollback {
+                                pane_id,
+                                viewport,
+                                request_id,
+                            }) => {
+                                let request_id = request_id.unwrap_or_default();
+                                let erase_mode = if viewport {
+                                    config::keyassignment::ScrollbackEraseMode::ScrollbackAndViewport
+                                } else {
+                                    config::keyassignment::ScrollbackEraseMode::ScrollbackOnly
+                                };
+                                let _busy =
+                                    busy::async_section(Op::EraseScrollback, Some(pane_id), 0);
+                                match client
+                                    .erase_scrollback(codec::EraseScrollbackRequest {
+                                        pane_id,
+                                        erase_mode,
+                                    })
+                                    .await
+                                {
+                                    Ok(_) => emit(&Event::Cleared {
+                                        request_id: &request_id,
+                                        pane_id,
+                                    }),
+                                    Err(err) => emit_error(&format!(
+                                        "clear_scrollback pane {pane_id} (request {request_id}): {err:#}"
+                                    )),
+                                }
                                 last_screen.remove(&pane_id);
                             }
-                            // The user answered: like focusing the pane in the GUI.
-                            if waiting.remove(&pane_id).is_some() {
-                                emit(&Event::Agent {
-                                    pane_id,
-                                    waiting: false,
-                                    reason: "input",
-                                    detail: "",
-                                });
+                            Ok(Request::Resize {
+                                pane_id,
+                                cols,
+                                rows,
+                            }) => match tab_of.get(&pane_id) {
+                                None => emit_error(&format!("resize: unknown pane {pane_id}")),
+                                // Resizing one pane of a host split re-lays the
+                                // host tree and can squeeze its neighbours (see
+                                // patches 0163/0172): refuse.
+                                Some((_, n)) if *n > 1 => emit_error(&format!(
+                                    "resize: pane {pane_id} shares its Beth Studio tab with {} other pane(s)",
+                                    n - 1
+                                )),
+                                Some((tab_id, _)) => {
+                                    let cols = cols.clamp(10, 500);
+                                    let rows = rows.clamp(4, 300);
+                                    let _busy =
+                                        busy::async_section(Op::Resize, Some(pane_id), 0);
+                                    if let Err(err) = resize_pane(&client, pane_id, *tab_id, cols, rows).await
+                                    {
+                                        emit_error(&format!("resize pane {pane_id}: {err:#}"));
+                                    }
+                                    last_screen.remove(&pane_id);
+                                }
+                            },
+                            Ok(Request::Scroll { pane_id, offset }) => {
+                                if offset == 0 {
+                                    pending_scroll.remove(&pane_id);
+                                    anchors.remove(&pane_id);
+                                } else {
+                                    pending_scroll.insert(pane_id, offset);
+                                }
+                                last_screen.remove(&pane_id);
                             }
-                            if watched.contains(&pane_id) {
-                                echo.key_sent(pane_id);
-                                bridge_trace::key_sent(pane_id, received);
+                            Ok(Request::Scrollback {
+                                pane_id,
+                                request_id,
+                            }) => {
+                                let request_id = request_id.unwrap_or_default();
+                                let _busy =
+                                    busy::async_section(Op::BridgeScrollback, Some(pane_id), 0);
+                                match scrollback_text(&client, pane_id).await {
+                                    Ok(text) => emit(&Event::Scrollback {
+                                        request_id: &request_id,
+                                        pane_id,
+                                        text: &text,
+                                    }),
+                                    Err(err) => emit_error(&format!(
+                                        "scrollback pane {pane_id} (request {request_id}): {err:#}"
+                                    )),
+                                }
                             }
-                            let busy =
-                                busy::async_section(Op::WriteToPane, Some(pane_id), data.len());
-                            if let Err(err) = client
-                                .write_to_pane(codec::WriteToPane {
+                            Ok(Request::Palette {
+                                pane_id,
+                                background,
+                                foreground,
+                                cursor,
+                                ansi,
+                            }) => {
+                                let _busy =
+                                    busy::async_section(Op::SetPalette, Some(pane_id), 0);
+                                if let Err(err) = apply_agent_palette(
+                                    &client,
                                     pane_id,
-                                    data: data.into_bytes(),
-                                })
+                                    &background,
+                                    &foreground,
+                                    &cursor,
+                                    &ansi,
+                                )
                                 .await
-                            {
-                                emit_error(&format!("send to pane {pane_id}: {err:#}"));
+                                {
+                                    emit_error(&format!("palette pane {pane_id}: {err:#}"));
+                                }
                             }
-                            drop(busy);
-                            bridge_trace::key_answered(pane_id);
-                        }
-                        Ok(Request::Paste { pane_id, data }) => {
-                            if pending_scroll.remove(&pane_id).is_some()
-                                || anchors.remove(&pane_id).is_some()
-                            {
-                                last_screen.remove(&pane_id);
+                            Ok(Request::Send { pane_id, data }) => {
+                                if pending_scroll.remove(&pane_id).is_some()
+                                    || anchors.remove(&pane_id).is_some()
+                                {
+                                    last_screen.remove(&pane_id);
+                                }
+                                // The user answered: like focusing the pane in the GUI.
+                                if waiting.remove(&pane_id).is_some() {
+                                    emit(&Event::Agent {
+                                        pane_id,
+                                        waiting: false,
+                                        reason: "input",
+                                        detail: "",
+                                    });
+                                }
+                                if watched.contains(&pane_id) {
+                                    echo.key_sent(pane_id);
+                                    bridge_trace::key_sent(pane_id, received);
+                                }
+                                let busy =
+                                    busy::async_section(Op::WriteToPane, Some(pane_id), data.len());
+                                if let Err(err) = host_deadline(
+                                    "send",
+                                    client.write_to_pane(codec::WriteToPane {
+                                        pane_id,
+                                        data: data.into_bytes(),
+                                    }),
+                                )
+                                .await?
+                                {
+                                    emit_error(&format!("send to pane {pane_id}: {err:#}"));
+                                }
+                                drop(busy);
+                                bridge_trace::key_answered(pane_id);
                             }
-                            let _busy =
-                                busy::async_section(Op::SendPaste, Some(pane_id), data.len());
-                            if let Err(err) =
-                                client.send_paste(codec::SendPaste { pane_id, data }).await
-                            {
-                                emit_error(&format!("paste to pane {pane_id}: {err:#}"));
+                            Ok(Request::Paste { pane_id, data }) => {
+                                if pending_scroll.remove(&pane_id).is_some()
+                                    || anchors.remove(&pane_id).is_some()
+                                {
+                                    last_screen.remove(&pane_id);
+                                }
+                                let _busy =
+                                    busy::async_section(Op::SendPaste, Some(pane_id), data.len());
+                                if let Err(err) =
+                                    client.send_paste(codec::SendPaste { pane_id, data }).await
+                                {
+                                    emit_error(&format!("paste to pane {pane_id}: {err:#}"));
+                                }
                             }
                         }
                     }
+                    // poll tick
+                    None => {}
                 }
-                // poll tick
-                None => {}
+                match rx.try_recv() {
+                    Ok(more) => next = Some(more),
+                    Err(_) => break,
+                }
             }
 
             // Patch 0217: a terminal was opened (or not): show it right away.
@@ -1078,7 +1091,7 @@ impl Bridge {
             if std::time::Instant::now() >= list_due {
                 list_due = std::time::Instant::now() + LIST_EVERY;
                 let busy = busy::async_section(Op::ListPanes, None, 0);
-                let listed = super::list::collect_items(&client).await;
+                let listed = host_deadline("list", super::list::collect_items(&client)).await?;
                 drop(busy);
                 match listed {
                     Ok(items) => {
@@ -1144,12 +1157,22 @@ impl Bridge {
             } else {
                 None
             };
-            let targets: Vec<PaneId> = watched
-                .iter()
-                .copied()
-                .filter(|id| !background.contains(id))
-                .chain(bg_pick)
-                .collect();
+            // Patch 0220: a full sweep of the visible panes at most every POLL.
+            // In between (the loop wakes every POLL_ECHO while a key waits for
+            // its echo, and on every request line) only the panes that need it
+            // now: a key without its echo yet, or a screen to re-send (watch,
+            // scroll, resize). Typing in one pane no longer reads every busy
+            // pane on the screen after each key.
+            let now = std::time::Instant::now();
+            let full = last_sweep.map_or(true, |at| now.duration_since(at) >= POLL);
+            if full {
+                last_sweep = Some(now);
+            }
+            let targets = sweep_targets(&watched, &background, full, bg_pick, |id| {
+                echo.pending.contains_key(&id)
+                    || !last_screen.contains_key(&id)
+                    || pending_scroll.contains_key(&id)
+            });
             for pane_id in targets {
                 let want = pending_scroll.remove(&pane_id);
                 let pin = anchors.get(&pane_id).copied();
@@ -1157,7 +1180,11 @@ impl Bridge {
                 let rpc_start = std::time::Instant::now();
                 let busy = busy::async_section(Op::BridgeScreen, Some(pane_id), 0);
                 let result =
-                    screen_of(&client, pane_id, want, pin, prior_fp, &mut image_b64_cache).await;
+                    host_deadline(
+                        "screen",
+                        screen_of(&client, pane_id, want, pin, prior_fp, &mut image_b64_cache),
+                    )
+                    .await?;
                 drop(busy);
                 echo.rpc_max_ms = echo
                     .rpc_max_ms
@@ -1221,6 +1248,52 @@ impl Bridge {
     }
 }
 
+/// Patch 0220: no answer from the host for this long ends the bridge (exit
+/// code 1); the Studio starts a new one. Seen 2026-12-15: the mux client
+/// thread was writing a request while the host was writing to it, both socket
+/// buffers full, and neither read again: the bridge waited for a screen for
+/// 6 minutes (`PEDIDO PARADO op=tela`, host `LENTO etapa=escreve_no_cliente
+/// ms=365850`) and the Studio showed nothing new. A new connection ends it.
+const HOST_DEADLINE: Duration = Duration::from_secs(15);
+
+async fn host_deadline<T>(
+    what: &str,
+    fut: impl std::future::Future<Output = T>,
+) -> anyhow::Result<T> {
+    smol::future::or(async { Ok(fut.await) }, async {
+        smol::Timer::after(HOST_DEADLINE).await;
+        Err(anyhow::anyhow!(
+            "the host did not answer {what} in {}s; restarting the bridge",
+            HOST_DEADLINE.as_secs()
+        ))
+    })
+    .await
+    .map_err(|err| {
+        emit_error(&format!("{err:#}"));
+        err
+    })
+}
+
+/// Patch 0220: the panes read in this pass. Urgent visible panes (a key
+/// waiting for its echo, a screen to re-send) always, and first; the other
+/// visible panes only on a full sweep; the background pick (patch 0208) on
+/// its own clock.
+fn sweep_targets(
+    watched: &BTreeSet<PaneId>,
+    background: &BTreeSet<PaneId>,
+    full: bool,
+    bg_pick: Option<PaneId>,
+    urgent: impl Fn(PaneId) -> bool,
+) -> Vec<PaneId> {
+    let visible = || watched.iter().copied().filter(|id| !background.contains(id));
+    let mut out: Vec<PaneId> = visible().filter(|id| urgent(*id)).collect();
+    if full {
+        out.extend(visible().filter(|id| !urgent(*id)));
+    }
+    out.extend(bg_pick);
+    out
+}
+
 /// Patch 0208: the background pane after `cursor`, wrapping around.
 fn next_background(background: &BTreeSet<PaneId>, cursor: Option<PaneId>) -> Option<PaneId> {
     use std::ops::Bound::{Excluded, Unbounded};
@@ -1237,6 +1310,22 @@ fn next_background(background: &BTreeSet<PaneId>, cursor: Option<PaneId>) -> Opt
 #[cfg(test)]
 mod background_poll_tests {
     use super::*;
+
+    #[test]
+    fn typed_pane_first_and_alone_between_sweeps() {
+        let watched: BTreeSet<PaneId> = [1, 2, 3, 4, 9].iter().copied().collect();
+        let background: BTreeSet<PaneId> = [9].iter().copied().collect();
+        let typed = |id: PaneId| id == 3;
+        assert_eq!(sweep_targets(&watched, &background, false, None, typed), vec![3]);
+        assert_eq!(
+            sweep_targets(&watched, &background, true, Some(9), typed),
+            vec![3, 1, 2, 4, 9]
+        );
+        assert_eq!(
+            sweep_targets(&watched, &background, false, Some(9), |_| false),
+            vec![9]
+        );
+    }
 
     #[test]
     fn round_robin_wraps_and_survives_removed_cursor() {
