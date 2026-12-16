@@ -324,7 +324,7 @@ export function GeneralAppearance({
             </SettingsRow>
             <SettingsRow
               label="Medidor de limites"
-              hint="Na barra lateral: uso das janelas de 5 horas e da semana das contas Claude e Codex, com a hora de renovar. Avisa em 80% e 95% (usa os avisos acima). Lê só dados locais, sem login."
+              hint={`Na barra lateral: uso das janelas de 5 horas e da semana das contas Claude e Codex, com a hora de renovar. Avisa em 80% e 95% (usa os avisos acima). Lê só dados locais, sem login.${aiAccountsOn ? " Escondido enquanto as Contas de IA estão na lateral." : ""}`}
             >
               <SettingsSwitch on={limitMeterOn} onChange={saveLimitMeter} label="Medidor de limites" />
             </SettingsRow>

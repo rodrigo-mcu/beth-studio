@@ -34,3 +34,11 @@ export function useLimitMeter(): boolean {
   }, []);
   return v;
 }
+
+/**
+ * O Medidor de limites da barra lateral aparece só quando ligado e com as
+ * Contas de IA fora da lateral: as duas juntas mostrariam a mesma cota duas vezes.
+ */
+export function limitMeterInSidebar(limitMeterOn: boolean, aiAccountsOn: boolean): boolean {
+  return limitMeterOn && !aiAccountsOn;
+}

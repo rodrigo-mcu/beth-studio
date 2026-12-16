@@ -20,7 +20,7 @@ import { claudePaneOfTab, renameAgentSession, renameNotice, renameTooltip, sessi
 import { buildStudioActions } from "@/components/StudioActions";
 import { SysMeter } from "@/components/SysMeter";
 import { LimitMeter } from "@/components/LimitMeter";
-import { useLimitMeter } from "@/lib/usageLimitsPref";
+import { limitMeterInSidebar, useLimitMeter } from "@/lib/usageLimitsPref";
 import { AiAccountsPanel, AiAccountsRail } from "@/components/AiAccounts";
 import { useAiAccountsPref } from "@/lib/aiAccountsPref";
 import { HostBanner } from "@/components/HostBanner";
@@ -440,8 +440,9 @@ export function App() {
     agentCmd?: string;
   } | null>(null);
   const [notifyPrefs, setNotifyPrefs] = useNotifyPrefs();
-  const limitMeter = useLimitMeter();
   const aiAccounts = useAiAccountsPref();
+  // com as Contas de IA na lateral o medidor antigo some (mesma cota duas vezes)
+  const limitMeter = limitMeterInSidebar(useLimitMeter(), aiAccounts);
   useAgentAlerts(snap.agents, snap.panes, notifyPrefs);
   const [uiPreview, setUIPreview] = useState<UIColors | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
