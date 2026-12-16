@@ -73,6 +73,9 @@ type paneAgentUse struct {
 	SessionBytes  int64 `json:"session_bytes,omitempty"`
 	Compacts      int   `json:"compacts,omitempty"`
 	CompactsKnown bool  `json:"compacts_known,omitempty"`
+	// LostName: o nome que a sessão tinha e a sessão atual não mostra (a cópia
+	// para outra conta cria outra sessão sem o nome; session_names.go).
+	LostName string `json:"lost_name,omitempty"`
 
 	cmd      string // linha de comando (não vai para a interface)
 	sessName string // Claude no Windows: "name" do registro do processo
@@ -337,6 +340,31 @@ func (t *paneUsageTracker) withTitles(titles map[int]sessionTitle) map[int]PaneU
 	return out
 }
 
+// withLostNames: observa o nome da sessão de cada Claude (session_names.go) e marca
+// os terminais cuja sessão perdeu o nome.
+func (t *paneUsageTracker) withLostNames(store *sessionNameStore) map[int]PaneUsage {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	seen := map[int]paneNameSeen{}
+	for pn, u := range t.last {
+		if a := u.Agent; a != nil && a.Agent == "claude" && a.Session != "" {
+			seen[pn] = paneNameSeen{Session: a.Session, Title: a.Title, Source: a.TitleSource}
+		}
+	}
+	lost := store.Observe(seen)
+	out := make(map[int]PaneUsage, len(t.last))
+	for pn, u := range t.last {
+		if u.Agent != nil && (u.Agent.LostName != "" || lost[pn] != "") {
+			a := *u.Agent
+			a.LostName = lost[pn]
+			u.Agent = &a
+		}
+		out[pn] = u
+	}
+	t.last = out
+	return out
+}
+
 // titleRequests: o que procurar para cada terminal com agente. A pasta do
 // agente, ou a do terminal quando o processo não diz (Codex e Cursor no
 // Windows).
@@ -448,6 +476,7 @@ func (h *hub) feedPaneUsage(sides []paneSide, now time.Time) {
 		func(pane int, a apNode, _ string) (string, string) { return sessionForPane(recs, pane, a) })
 	if reqs := titleRequests(m, paneCwd); len(reqs) > 0 {
 		m = paneUsage.withTitles(agentTitles.resolve(reqs, now))
+		m = paneUsage.withLostNames(sessionNames)
 	}
 	m = feedSessionSizes(m, now)
 	h.publishPaneUsage(m)

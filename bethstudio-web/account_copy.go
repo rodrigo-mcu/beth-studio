@@ -27,8 +27,17 @@ package main
 // A escolha é a do celular (agent_menu.go): setas uma a uma, releitura da tela até o
 // cursor estar na opção, só então Enter. Se o cursor não chegar, nada é confirmado e o
 // Studio avisa (bandeja e events.log). Terminal que o Studio não retomou nunca é tocado.
+//
+// O nome da sessão (session_names.go): a cópia cria outra sessão, com o nome
+// automático "<primeira mensagem> (Branch)". Quando o Studio lembra o nome da sessão
+// retomada, o terminal fica em observação por accountRenameWindow (mesmo com a opção
+// desligada: aí a pessoa responde às telas). Depois de uma tela de conta, com a caixa
+// de entrada vazia e o Claude parado por accountRenameSettle, se o título do terminal
+// não mostra o nome, o Studio digita `/rename <nome>` (typeRename: confere a caixa
+// antes do Enter). Ocupado: espera; nunca digita por cima de texto.
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -44,6 +53,9 @@ const (
 	accountCopyIdle = 15 * time.Second
 	// tentativas por tela antes de desistir e avisar
 	accountCopyTries = 2
+	// observação para reaplicar o nome depois da cópia, e o tempo parado antes do /rename
+	accountRenameWindow = 10 * time.Minute
+	accountRenameSettle = 4 * time.Second
 )
 
 var (
@@ -120,14 +132,21 @@ type acctDeps struct {
 	step, wait, poll time.Duration
 	// spawn: roda o laço (nil = goroutine; os testes chamam Tick à mão)
 	spawn func(func())
+	// nameOf: o nome lembrado da sessão (nil = não reaplica nome)
+	nameOf func(sid string) string
+	// title: o título do terminal agora (nil = não confere antes do /rename)
+	title func(pane int) string
 }
 
 type acctPane struct {
 	source    string
 	until     time.Time
+	pickUntil time.Time // até quando o Studio responde às telas
 	idleSince time.Time // caixa de entrada à vista desde
 	done1     bool      // a tela 1 já foi respondida
 	fails     map[int]int
+	name      string // nome da sessão a reaplicar depois da cópia ("" = nenhum)
+	copySeen  bool   // uma tela de conta apareceu (a sessão foi ou vai ser copiada)
 }
 
 type acctWatch struct {
@@ -141,13 +160,25 @@ func newAcctWatch(d acctDeps) *acctWatch {
 	return &acctWatch{d: d, panes: map[int]*acctPane{}}
 }
 
-// Watch: o Studio acabou de digitar o comando de retomar neste terminal.
-func (w *acctWatch) Watch(pane int, source string) {
-	if w == nil || !w.d.enabled() {
+// Watch: o Studio acabou de digitar o comando de retomar a sessão sid neste terminal.
+func (w *acctWatch) Watch(pane int, source, sid string) {
+	if w == nil {
 		return
 	}
+	name := ""
+	if w.d.nameOf != nil && sid != "" {
+		name = w.d.nameOf(sid)
+	}
+	if !w.d.enabled() && name == "" {
+		return
+	}
+	now := w.d.now()
+	until := now.Add(accountCopyWindow)
+	if name != "" {
+		until = now.Add(accountRenameWindow)
+	}
 	w.mu.Lock()
-	w.panes[pane] = &acctPane{source: source, until: w.d.now().Add(accountCopyWindow), fails: map[int]int{}}
+	w.panes[pane] = &acctPane{source: source, until: until, pickUntil: now.Add(accountCopyWindow), fails: map[int]int{}, name: name}
 	start := !w.running
 	w.running = true
 	w.mu.Unlock()
@@ -178,7 +209,7 @@ func (w *acctWatch) Tick() bool {
 	on := w.d.enabled()
 	var ids []int
 	for id, p := range w.panes {
-		if !on || now.After(p.until) {
+		if (!on && p.name == "") || now.After(p.until) {
 			delete(w.panes, id)
 			continue
 		}
@@ -221,7 +252,13 @@ func (w *acctWatch) handle(pane int, sgr string, now time.Time) {
 		if _, _, ok := hibClaudeInput(plainText(sgr)); ok && m == nil {
 			if p.idleSince.IsZero() {
 				p.idleSince = now
-			} else if now.Sub(p.idleSince) >= accountCopyIdle {
+			}
+			switch {
+			case p.copySeen && p.name != "":
+				if now.Sub(p.idleSince) >= accountRenameSettle {
+					w.rename(pane, p)
+				}
+			case now.Sub(p.idleSince) >= accountCopyIdle:
 				w.drop(pane) // a retomada terminou sem perguntar a conta
 			}
 		} else {
@@ -230,6 +267,10 @@ func (w *acctWatch) handle(pane int, sgr string, now time.Time) {
 		return
 	}
 	p.idleSince = time.Time{}
+	p.copySeen = true
+	if !w.d.enabled() || now.After(p.pickUntil) {
+		return // opção desligada: a pessoa responde; o nome volta depois
+	}
 
 	// uma escolha por vez no terminal (o celular usa a mesma trava)
 	mu, _ := menuLocks.LoadOrStore(pane, &sync.Mutex{})
@@ -276,7 +317,42 @@ func (w *acctWatch) handle(pane int, sgr string, now time.Time) {
 		return
 	}
 	w.d.life(fmt.Sprintf("conta: terminal #%d, conversa copiada para %s; escolhido \"%s\" (%s)", pane, step.Account, step.Label, p.source))
+	if p.name == "" {
+		w.drop(pane)
+	}
+}
+
+// rename: depois da cópia, devolve à sessão nova o nome da antiga (/rename), só com o
+// Claude parado e a caixa vazia (typeRename). Ocupado: tenta de novo na próxima leitura.
+func (w *acctWatch) rename(pane int, p *acctPane) {
+	mu, _ := menuLocks.LoadOrStore(pane, &sync.Mutex{})
+	lock := mu.(*sync.Mutex)
+	if !lock.TryLock() {
+		return
+	}
+	defer lock.Unlock()
+	if w.d.title != nil && sameSessionName(w.d.title(pane), p.name) {
+		w.d.logf("NOME reaplicar pane=%d origem=%s resultado=ja_tem", pane, p.source)
+		w.drop(pane)
+		return
+	}
+	err := typeRename(
+		func() (string, bool) { s, ok := w.d.read([]int{pane})[pane]; return s, ok },
+		func(k string) error { return w.d.keys(pane, k) },
+		w.d.sleep, w.d.poll, p.name)
+	if errors.Is(err, errRenameBusy) {
+		p.idleSince = time.Time{}
+		return
+	}
 	w.drop(pane)
+	if err != nil {
+		w.d.logf("NOME reaplicar pane=%d origem=%s resultado=falhou motivo=%s", pane, p.source, redactText(err.Error()))
+		w.d.warn("Nome da sessão não reaplicado",
+			fmt.Sprintf("O terminal #%d perdeu o nome da sessão na cópia para a outra conta e o Studio não conseguiu reaplicar (%s). Clique no ícone do Claude na aba para tentar de novo.", pane, err.Error()))
+		return
+	}
+	w.d.logf("NOME reaplicar pane=%d origem=%s resultado=ok", pane, p.source)
+	w.d.life(fmt.Sprintf("nome: terminal #%d, a sessão copiada voltou a se chamar \"%s\" (/rename)", pane, p.name))
 }
 
 // --- ligação ao hub --------------------------------------------------------------
@@ -295,17 +371,23 @@ func (h *hub) acctWatcher() *acctWatch {
 			step:    60 * time.Millisecond,
 			wait:    3 * time.Second,
 			poll:    150 * time.Millisecond,
+			nameOf:  sessionNames.Name,
+			title: func(pane int) string {
+				p, _ := h.paneLite(pane)
+				return p.Title
+			},
 		})
 	})
 	return h.acct
 }
 
-// watchAccountCopy: chamado logo depois que o Studio digita o comando de retomar.
-func (h *hub) watchAccountCopy(pane int, source string) {
+// watchAccountCopy: chamado logo depois que o Studio digita o comando de retomar a
+// sessão sid.
+func (h *hub) watchAccountCopy(pane int, source, sid string) {
 	if h == nil || h.readOnly {
 		return
 	}
-	h.acctWatcher().Watch(pane, source)
+	h.acctWatcher().Watch(pane, source, sid)
 }
 
 // paneScreensFresh: como paneScreensSGR, sem a cópia guardada de até 5 s (a escolha

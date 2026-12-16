@@ -16,6 +16,7 @@ import { TerminalView } from "@/components/TerminalView";
 import { IconButton } from "@/components/IconButton";
 import { TabBar } from "@/components/TabBar";
 import { sessionNameSuggestions } from "@/lib/tabSessionName";
+import { claudePaneOfTab, renameAgentSession, renameNotice, renameTooltip, sessionNameForTab } from "@/lib/sessionRename";
 import { buildStudioActions } from "@/components/StudioActions";
 import { SysMeter } from "@/components/SysMeter";
 import { LimitMeter } from "@/components/LimitMeter";
@@ -746,6 +747,29 @@ export function App() {
               : "Só dá para reiniciar PowerShell, pwsh, cmd, WSL, Git Bash e MobaXterm",
         };
       };
+  // Clique no ícone do Claude da aba: o Studio digita /rename <nome da aba> na sessão
+  // (só com o Claude parado e a caixa vazia; session_names.go) e guarda o nome para a
+  // retomada.
+  const tabClaudePane = (t: L.WebTab) => claudePaneOfTab(L.tabPanes(t), tabFocusedPane(t.id), (p) => conn.paneUsage(p));
+  const renameClaudeFromTab = (t: L.WebTab, label: string) => {
+    const pane = tabClaudePane(t);
+    if (pane === null) {
+      setNotice("Não achei o Claude nesta aba (a leitura é a cada 15 s)");
+      return;
+    }
+    const name = sessionNameForTab(t.name, storedName(pane), conn.paneUsage(pane)?.agent?.lost_name, label);
+    if (!name) {
+      setNotice("Dê um nome à aba primeiro (duplo clique no nome)");
+      return;
+    }
+    void renameAgentSession(conn, pane, name)
+      .then((r) => setNotice(renameNotice(r)))
+      .catch((e: Error) => setNotice(e.message));
+  };
+  const claudeIconTitle = (t: L.WebTab) => {
+    const pane = tabClaudePane(t);
+    return renameTooltip(pane === null ? undefined : conn.paneUsage(pane)?.agent?.lost_name);
+  };
   // Nome da sessão do agente de cada terminal da aba (pane_usage), para
   // sugerir no "Renomear" e no menu da aba. Só sugere.
   const tabSessionNames = (tabId: string) => {
@@ -1995,6 +2019,8 @@ export function App() {
               onNewTab={() => setNewTab(true)}
               tabTerminal={tabTerminal}
               tabSessionNames={readOnly ? undefined : tabSessionNames}
+              onClaudeIcon={readOnly ? undefined : renameClaudeFromTab}
+              claudeIconTitle={claudeIconTitle}
             />
           )}
           <ConfigNoticeBanner conn={conn} onOpen={() => openSettings("copias")} />

@@ -268,6 +268,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.servePaneClear(w, r)
 	case "/api/pane/agent-handoff":
 		s.serveAgentHandoff(w, r)
+	case "/api/pane/agent-rename":
+		s.serveAgentRename(w, r)
 	case "/api/pane/scrollback", "/api/pane/scrollback/save":
 		s.servePaneScrollback(w, r)
 	case "/api/pane/screenshot/save":

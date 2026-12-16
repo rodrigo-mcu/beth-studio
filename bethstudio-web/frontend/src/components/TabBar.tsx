@@ -93,6 +93,10 @@ interface Props {
    * aba, o do terminal em foco primeiro. Só sugestão: nada muda sem clique.
    */
   tabSessionNames?: (tabId: string) => SessionNameSuggestion[];
+  /** clique no ícone do Claude da aba: dá à sessão do Claude o nome da aba (ausente = só ícone) */
+  onClaudeIcon?: (t: WebTab, label: string) => void;
+  /** dica do ícone do Claude da aba */
+  claudeIconTitle?: (t: WebTab) => string;
   /**
    * Aba Início (estatísticas e o que está rodando). Só aparece depois de aberta
    * (atalho, "Nova aba" ou o menu da aba); não é guardada no layout.
@@ -134,6 +138,8 @@ export function TabBar({
   hideActions,
   tabTerminal,
   tabSessionNames,
+  onClaudeIcon,
+  claudeIconTitle,
   home,
 }: Props) {
   const drag = useDrag();
@@ -363,7 +369,22 @@ export function TabBar({
                 const name = tabLabel(t.name, id, tabTitle(t, i));
                 return (
                   <>
-                    {id?.tool ? <ToolIcon tool={id.tool as React.ComponentProps<typeof ToolIcon>["tool"]} size={14} /> : null}
+                    {id?.tool === "claude" && onClaudeIcon ? (
+                      <span
+                        role="button"
+                        className="inline-flex shrink-0 cursor-pointer"
+                        title={claudeIconTitle?.(t)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onClaudeIcon(t, name);
+                        }}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                      >
+                        <ToolIcon tool="claude" size={14} />
+                      </span>
+                    ) : id?.tool ? (
+                      <ToolIcon tool={id.tool as React.ComponentProps<typeof ToolIcon>["tool"]} size={14} />
+                    ) : null}
                     {editing === t.id ? (
                       <RenameBox
                         initial={t.name || name}

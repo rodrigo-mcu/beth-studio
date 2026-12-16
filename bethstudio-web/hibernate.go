@@ -619,7 +619,7 @@ type hibDeps struct {
 	// sendLine digita o texto e, um instante depois, Enter.
 	sendLine func(pane int, text string) error
 	// woke: o comando de retomar foi digitado ao acordar (account_copy.go); pode ser nil
-	woke func(pane int)
+	woke func(pane int, sid string)
 	save     func(b []byte) error
 	load     func() ([]byte, bool)
 	logf     func(format string, args ...any)
@@ -1124,7 +1124,7 @@ func (c *hibCoord) wakeLocked(pane int, e *hibEntry, meta hibPaneMeta, why strin
 		fail("não montei o comando de retomar: "+err.Error(), "comando")
 		return
 	}
-	cmd = resumeCdPrefix(meta.Kind, e.SessionCwd, meta.Cwd) + cmd
+	cmd = resumeCdPrefix(meta.Kind, e.SessionCwd, meta.Cwd) + withSessionName(cmd, meta.Kind, e.Session)
 	c.setStateLocked(e, hibStWaking, "")
 	if err := c.d.sendLine(pane, cmd); err != nil {
 		fail("não consegui digitar no terminal: "+err.Error(), "digitar")
@@ -1132,7 +1132,7 @@ func (c *hibCoord) wakeLocked(pane int, e *hibEntry, meta hibPaneMeta, why strin
 	}
 	c.d.logf("HIBERNA acorda pane=%d motivo=%s digitou", pane, why)
 	if c.d.woke != nil {
-		c.d.woke(pane)
+		c.d.woke(pane, e.Session)
 	}
 }
 

@@ -185,6 +185,9 @@ func (h *hub) restartAgent(pane int, force, interrupt bool) restartResult {
 	if err != nil {
 		return restartResult{Error: err.Error()}
 	}
+	if a.Agent == "claude" {
+		cmd = withSessionName(cmd, lite.Kind, a.Session)
+	}
 	why := fmt.Sprintf("CPU %.0f%%, %d MB", a.CPU, a.Mem>>20)
 	if force {
 		if err := agentKill(a); err != nil {
@@ -241,7 +244,7 @@ func (h *hub) restartAgent(pane int, force, interrupt bool) restartResult {
 		return restartResult{Error: err.Error()}
 	}
 	lifeLog(fmt.Sprintf("reiniciar sessão: sessão %s do %s no terminal #%d (estava com %s)", a.Session, a.Agent, pane, why))
-	h.watchAccountCopy(pane, "reiniciar")
+	h.watchAccountCopy(pane, "reiniciar", a.Session)
 	return restartResult{OK: true, Session: a.Session, Note: note}
 }
 

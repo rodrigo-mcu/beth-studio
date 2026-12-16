@@ -113,11 +113,15 @@ func claudeTitleFrom(b []byte) sessionTitle {
 			}
 		}
 	}
+	// "<texto> (Branch)": o nome que o Claude dá sozinho a uma cópia para outra conta
+	// ou a um /branch (session_names.go); não é nome dado pela pessoa
 	switch {
-	case custom != "":
+	case custom != "" && !autoBranchTitle(custom):
 		return sessionTitle{custom, "user"}
-	case agentName != "":
+	case agentName != "" && !autoBranchTitle(agentName):
 		return sessionTitle{agentName, "user"}
+	case custom != "":
+		return sessionTitle{custom, "ai"}
 	case ai != "":
 		return sessionTitle{ai, "ai"}
 	case summary != "":
@@ -529,7 +533,7 @@ func (s *agentTitleState) resolveOne(r agentTitleReq) sessionTitle {
 	case "claude":
 		t := s.claudeTitle(homes, r.Session)
 		if t.Source != "user" {
-			if f := cleanTitle(r.Fallback); f != "" {
+			if f := cleanTitle(r.Fallback); f != "" && !autoBranchTitle(f) {
 				return sessionTitle{f, "user"}
 			}
 		}

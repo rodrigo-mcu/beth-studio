@@ -674,6 +674,9 @@ func (h *hub) resumeIn(o resumeOffer, tmpl string) (err error) {
 	if err != nil {
 		return err
 	}
+	if o.Agent == "claude" {
+		cmd = withSessionName(cmd, o.Kind, o.SessionID)
+	}
 	cmd = resumeCdPrefix(o.Kind, o.SessionCwd, o.Cwd) + cmd
 	if err := h.bridge.write(map[string]any{"op": "send", "pane_id": o.PaneID, "data": cmd}); err != nil {
 		return err
@@ -684,7 +687,7 @@ func (h *hub) resumeIn(o resumeOffer, tmpl string) (err error) {
 	}
 	stormQuiet.touch(time.Now())
 	lifeLog(fmt.Sprintf("retomar: sessão %s do %s no terminal #%d (era #%d)", o.SessionID, o.Agent, o.PaneID, o.OldPane))
-	h.watchAccountCopy(o.PaneID, "retomar")
+	h.watchAccountCopy(o.PaneID, "retomar", o.SessionID)
 	return nil
 }
 

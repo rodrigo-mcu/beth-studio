@@ -72,6 +72,10 @@ type acctTerm struct {
 	frozen   bool
 	keys     []string
 	wrong    []string // Enter fora da opção certa
+	// box: na conversa aberta, uma caixa de entrada que mostra o que foi digitado
+	box     bool
+	typed   string
+	renamed []string // nomes confirmados com /rename + Enter
 }
 
 func (f *acctTerm) screen() string {
@@ -85,12 +89,26 @@ func (f *acctTerm) screen() string {
 	case 2:
 		return f.two[f.sel]
 	}
+	if f.box {
+		return boxScreen(f.typed)
+	}
 	return f.idle
 }
 
 func (f *acctTerm) key(k string) {
 	f.keys = append(f.keys, k)
 	f.reads = 0
+	if f.stage == 3 {
+		if k == "\r" {
+			if n, ok := strings.CutPrefix(f.typed, "/rename "); ok {
+				f.renamed = append(f.renamed, n)
+			}
+			f.typed = ""
+		} else {
+			f.typed += k
+		}
+		return
+	}
 	n := 3
 	if f.stage == 2 {
 		n = 2
@@ -179,7 +197,7 @@ func TestAccountCopySequence(t *testing.T) {
 	for start, keys := range want {
 		f := &acctTerm{one: one, two: two, idle: idle, stage: 1, sel: start, lag: 2}
 		h := newAcctHarness(map[int]*acctTerm{7: f})
-		h.w.Watch(7, "retomar")
+		h.w.Watch(7, "retomar", "")
 		h.ticks(4)
 		if f.stage != 3 || len(f.wrong) > 0 {
 			t.Fatalf("cursor em %d: tela %d, Enter errado %v, teclas %q", start, f.stage, f.wrong, f.keys)
@@ -201,7 +219,7 @@ func TestAccountCopySequence(t *testing.T) {
 	// a tela 2 já com o cursor em "Continue": só Enter
 	f := &acctTerm{one: one, two: two, idle: idle, stage: 2, sel: 0}
 	h := newAcctHarness(map[int]*acctTerm{3: f})
-	h.w.Watch(3, "acordar")
+	h.w.Watch(3, "acordar", "")
 	h.ticks(2)
 	if f.stage != 3 || !reflect.DeepEqual(f.keys, []string{"\r"}) {
 		t.Fatalf("tela 2 em Continue: %d %q", f.stage, f.keys)
@@ -215,14 +233,14 @@ func TestAccountCopyOnlyResumedPanes(t *testing.T) {
 
 	off := newAcctHarness(map[int]*acctTerm{1: mk()})
 	off.on = false
-	off.w.Watch(1, "retomar")
+	off.w.Watch(1, "retomar", "")
 	off.ticks(3)
 	if len(off.terms[1].keys) != 0 || len(off.reads) != 0 {
 		t.Fatalf("desligada: %q %v", off.terms[1].keys, off.reads)
 	}
 
 	other := newAcctHarness(map[int]*acctTerm{1: mk(), 2: mk()})
-	other.w.Watch(1, "retomar")
+	other.w.Watch(1, "retomar", "")
 	other.ticks(4)
 	if len(other.terms[2].keys) != 0 {
 		t.Fatalf("mexeu no terminal que não foi retomado: %q", other.terms[2].keys)
@@ -237,7 +255,7 @@ func TestAccountCopyOnlyResumedPanes(t *testing.T) {
 	}
 
 	late := newAcctHarness(map[int]*acctTerm{1: mk()})
-	late.w.Watch(1, "retomar")
+	late.w.Watch(1, "retomar", "")
 	late.now = late.now.Add(accountCopyWindow + time.Second)
 	late.ticks(2)
 	if len(late.terms[1].keys) != 0 || len(late.w.panes) != 0 {
@@ -246,7 +264,7 @@ func TestAccountCopyOnlyResumedPanes(t *testing.T) {
 
 	// desligar no meio da janela também para
 	mid := newAcctHarness(map[int]*acctTerm{1: mk()})
-	mid.w.Watch(1, "retomar")
+	mid.w.Watch(1, "retomar", "")
 	mid.on = false
 	mid.ticks(2)
 	if len(mid.terms[1].keys) != 0 {
@@ -259,7 +277,7 @@ func TestAccountCopyStuckWarns(t *testing.T) {
 	one, two, idle := accountFixtures(t)
 	f := &acctTerm{one: one, two: two, idle: idle, stage: 1, sel: 0, frozen: true}
 	h := newAcctHarness(map[int]*acctTerm{9: f})
-	h.w.Watch(9, "retomar")
+	h.w.Watch(9, "retomar", "")
 	h.ticks(5)
 	for _, k := range f.keys {
 		if k == "\r" {
@@ -280,7 +298,7 @@ func TestAccountCopyIdleStops(t *testing.T) {
 	one, two, idle := accountFixtures(t)
 	f := &acctTerm{one: one, two: two, idle: idle, stage: 3}
 	h := newAcctHarness(map[int]*acctTerm{4: f})
-	h.w.Watch(4, "retomar")
+	h.w.Watch(4, "retomar", "")
 	h.ticks(int(accountCopyIdle/accountCopyPoll) + 2)
 	if len(h.w.panes) != 0 || len(f.keys) != 0 {
 		t.Fatalf("%d em observação, teclas %q", len(h.w.panes), f.keys)

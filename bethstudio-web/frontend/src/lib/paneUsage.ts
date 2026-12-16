@@ -37,6 +37,8 @@ export interface PaneAgentUse {
   /** compactações no .jsonl; vale só com compacts_known */
   compacts?: number;
   compacts_known?: boolean;
+  /** nome que a sessão tinha e a atual não mostra (cópia para outra conta; session_names.go) */
+  lost_name?: string;
 }
 
 export interface PaneUsage {
