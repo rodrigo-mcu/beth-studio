@@ -137,6 +137,8 @@ type client struct {
 	remote string
 	// why: por que a conexão caiu (só o primeiro motivo conta)
 	why atomic.Value
+	// echo: a última tela de eco na fila (medição da digitação, typing_meter.go)
+	echo atomic.Pointer[echoMark]
 }
 
 // because guarda o primeiro motivo da queda.
@@ -549,7 +551,14 @@ func (h *hub) fromBridge(line []byte) (ev bridgeEvent) {
 		targets = h.clientsLocked()
 	}
 	h.mu.Unlock()
+	echo := false
+	if ev.Ev == "screen" && ev.PaneID != nil {
+		echo = typing.screen(*ev.PaneID, len(msg), time.Now()) // typing_meter.go
+	}
 	for _, c := range targets {
+		if echo {
+			c.markEcho(msg, time.Now())
+		}
 		c.enqueue(msg)
 	}
 	if ev.Ev == "screen" {

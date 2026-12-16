@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AlertTriangle, Lock, PanelLeftOpen, X } from "lucide-react";
+import { onScreenThrottled } from "@/lib/typingPriority";
 import { WorktreePanel } from "@/components/WorktreePanel";
 
 import { shortCwd } from "@/lib/panes";
@@ -65,6 +66,7 @@ import { AppTitle } from "@/components/AppTitle";
 import { TooltipLayer } from "@/components/TooltipLayer";
 import { dragMacWindow, isMacOS, isMacTitlebar, isWinAcrylicHost, useWindowState, winCommand, zoomMacWindow } from "@/lib/windowFrame";
 import { isRemote, openRemoteTab } from "@/lib/remote";
+import { applyTypingMeter, readTypingMeterPref } from "@/lib/typingMeter";
 import { RemoteConnectedBadge } from "@/components/RemoteStudioSection";
 import { returnFocus, withTabFocus } from "@/lib/termFocus";
 import { sameShellId, splitAround, splitSpawn, type SplitZone } from "@/lib/splitSpawn";
@@ -561,7 +563,7 @@ export function App() {
   useEffect(() => {
     let t = 0;
     const stops = agentPaneIds.map((id) =>
-      conn.onScreen(id, (s) => {
+      onScreenThrottled(conn, id, (s) => {
         const text = s.text ?? "";
         const tail = text.length > 2400 ? text.slice(-2400) : text;
         if (agentTailRef.current[id] === tail) return;
@@ -579,6 +581,12 @@ export function App() {
     };
   }, [agentPaneIds, conn]);
   void agentScreenRev; // redesenha a Sidebar quando a fase rodando muda na tela
+
+  // Medição da digitação (Configurações › Terminais › Desempenho), se ligada.
+  useEffect(() => {
+    if (isRemote() || !readTypingMeterPref()) return;
+    applyTypingMeter(true, (b) => conn.api("/api/typing-meter", b));
+  }, []);
 
   // Escondido na bandeja ou minimizado por mais de 3 s: para de observar (a
   // ponte deixa de consultar as telas a cada 30 ms). Voltou: observa de novo.

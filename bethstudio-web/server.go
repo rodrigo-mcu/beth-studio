@@ -268,6 +268,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.servePaneScreenshotSave(w, r)
 	case "/api/sysmon":
 		s.serveSysmon(w, r)
+	case "/api/typing-meter":
+		serveTypingMeter(w, r) // typing_meter.go
 	case "/api/sysmon/lite":
 		serveSysLite(w, r)
 	case "/api/home":
@@ -439,6 +441,8 @@ type clientRequest struct {
 	Shift  bool   `json:"shift"`
 	Ctrl   bool   `json:"ctrl"`
 	Alt    bool   `json:"alt"`
+	// readAt: quando a mensagem saiu do WebSocket (medição da digitação)
+	readAt time.Time
 }
 
 var (
@@ -508,6 +512,7 @@ func (s *server) serveWSWith(w http.ResponseWriter, r *http.Request, setup func(
 					c.close()
 					return
 				}
+				c.echoWritten(m) // typing_meter.go
 			case <-t.C:
 				if c.remote != "" && !remote.touchKey(c.remote) {
 					c.because("sessao_remota_encerrada")
@@ -536,6 +541,7 @@ func (s *server) readLoop(conn net.Conn, rd *bufio.Reader, c *client, write func
 	for {
 		_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
 		m, err := wsReadMessage(rd)
+		readAt := time.Now()
 		if err != nil {
 			var ne net.Error
 			switch {
@@ -564,6 +570,7 @@ func (s *server) readLoop(conn net.Conn, rd *bufio.Reader, c *client, write func
 			sendErr("requisição inválida")
 			continue
 		}
+		req.readAt = readAt
 		s.handle(c, req, sendErr)
 	}
 }
@@ -800,6 +807,8 @@ func (s *server) handle(c *client, req clientRequest, sendErr func(string)) {
 		}
 		if err := b.write(map[string]any{"op": req.Op, "pane_id": *req.PaneID, "data": *req.Data}); err != nil {
 			userErr(err)
+		} else if req.Op == "send" && !req.readAt.IsZero() {
+			typing.keyWritten(*req.PaneID, req.readAt, time.Now()) // typing_meter.go
 		}
 	case "menu_pick":
 		// Opção de um menu do agente tocada no celular (agent_menu.go).

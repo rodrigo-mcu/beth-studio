@@ -16,6 +16,8 @@ import type { RamLimit } from "./ramLimit";
 import { withAgentNames } from "./agentNames";
 import { reportDiag } from "./diagReport";
 import { isUserTyping } from "./quotaResume";
+import { typingMeter } from "./typingMeter";
+import { noteTyping } from "./typingPriority";
 
 // Conexao WebSocket com o backend Go. Um unico socket por pagina; as telas
 // (screen) vao direto para os assinantes de cada pane, sem passar pelo
@@ -277,6 +279,7 @@ export class Connection {
       for (const [pane_id, offset] of this.offsets) if (offset > 0) this.raw({ op: "scroll", pane_id, offset });
     };
     ws.onmessage = (m) => {
+      const rxAt = typingMeter.on ? performance.now() : 0;
       // a primeira resposta depois da pergunta de 20 em 20 s: demorou?
       if (this.probeAt && this.lastRx < this.probeAt && Date.now() - this.probeAt >= 1000 && document.visibilityState === "visible")
         reportDiag({ kind: "ws_lento", start: this.probeAt, ms: Date.now() - this.probeAt });
@@ -290,6 +293,7 @@ export class Connection {
       switch (ev.ev) {
         case "screen": {
           const s = ev;
+          if (rxAt) typingMeter.screen(s.pane_id, (m.data as string).length, rxAt, s);
           this.lastScreens.set(s.pane_id, s);
           this.screenListeners.get(s.pane_id)?.forEach((fn) => fn(s));
           break;
@@ -742,7 +746,12 @@ export class Connection {
     if (!data) return false;
     if (isUserTyping(data)) this.typed.set(paneId, Date.now());
     this.offsets.set(paneId, 0);
-    return this.raw({ op: "send", pane_id: paneId, data });
+    const ok = this.raw({ op: "send", pane_id: paneId, data });
+    if (ok) {
+      noteTyping();
+      typingMeter.sent(paneId);
+    }
+    return ok;
   }
 
   /** Texto colado (o host aplica bracketed paste se o programa pediu). */

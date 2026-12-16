@@ -4,6 +4,7 @@
 // Design: docs/superpowers/specs/2026-12-09-continuar-apos-limite-design.md
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { onScreenThrottled } from "./typingPriority";
 import type { Connection } from "./connection";
 import type { AgentState } from "./agents";
 import type { PaneInfo } from "./types";
@@ -209,7 +210,7 @@ export function useQuotaResume(
 
     const lastKey: Record<number, string> = {};
     const stops = agentPaneIds.map((id) =>
-      conn.onScreen(id, (s) => {
+      onScreenThrottled(conn, id, (s) => {
         screenAt.current.set(id, Date.now());
         const text = s.text ?? "";
         const tail = text.length > 6000 ? text.slice(-6000) : text;

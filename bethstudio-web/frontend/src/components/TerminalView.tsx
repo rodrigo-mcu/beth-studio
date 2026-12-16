@@ -51,6 +51,8 @@ import { PasteDialog } from "./PasteDialog";
 import { ImagePastePreview, type PendingPasteImage } from "./ImagePastePreview";
 import { ScrollBar } from "./ScrollBar";
 import { createScreenWriter } from "@/lib/screen";
+import { typingMeter } from "@/lib/typingMeter";
+import { othersWait, TYPING_HERE_MS, typingElsewhere } from "@/lib/typingPriority";
 import { attachRenderer, preloadRenderer, type RendererHandle } from "@/lib/termWebgl";
 import { readIncrementalWrite } from "@/lib/termRenderer";
 import { openExternal } from "@/lib/links";
@@ -981,6 +983,7 @@ export function TerminalView({
 
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type !== "keydown") return true;
+      typingMeter.keydown(paneId, ev.timeStamp);
       const k = ev.key.toLowerCase();
       // Colar: deixa o navegador gerar o evento "paste" (tratado abaixo).
       if ((ev.ctrlKey && !ev.altKey && k === "v") || (ev.shiftKey && ev.key === "Insert")) return false;
@@ -1244,18 +1247,28 @@ export function TerminalView({
     // Keep only the newest complete snapshot while one write is in flight,
     // and schedule paints on rAF so agent TUIs (Cursor, Claude) stay ≤ display
     // refresh instead of flooding the main thread at the bridge poll rate.
+    //
+    // Prioridade da digitação: a tela de um terminal em que se acabou de
+    // digitar é escrita na hora (sem esperar o próximo quadro). Enquanto o
+    // usuário digita em qualquer terminal, os outros escrevem no máximo a
+    // cada OTHERS_WHILE_TYPING_MS, para não disputar o thread principal.
+    // O trabalho por tela (tamanho, rolagem, imagens, medir a célula) roda só
+    // para a tela que vai ser escrita, não para cada uma que chega.
     let latestScreen: ScreenEvent | null = null;
     let lastScreen: ScreenEvent | null = null;
     let writing = false;
     let repairPending = false;
     let disposed = false;
     let screenRaf = 0;
+    let screenTimer: number | undefined;
+    let lastWriteAt = 0;
     let divergentNow = false;
     let fightingNow = false;
     let gotScreenOnce = false;
     let lastImgSig = "";
     let lastCellW = 0;
     let lastCellH = 0;
+    const typingHere = () => Date.now() - lastUserInput.current < TYPING_HERE_MS;
     const pumpScreen = () => {
       if (disposed || writing) return;
       if (repairPending) {
@@ -1267,23 +1280,40 @@ export function TerminalView({
       const next = latestScreen;
       if (!next) return;
       latestScreen = null;
+      applyScreen(next);
       writing = true;
+      lastWriteAt = performance.now();
       const want = wantMouse(next);
       const mode = want === appliedMouse ? "" : want ? MOUSE_ON : MOUSE_OFF;
       appliedMouse = want;
       // So' as linhas que mudaram (o xterm refaz menos; ver lib/screen.ts)
       term.write(mode + screenWriter.write(next), () => {
         writing = false;
-        if (latestScreen && !screenRaf) {
-          screenRaf = requestAnimationFrame(() => {
-            screenRaf = 0;
-            pumpScreen();
-          });
-        }
+        // medição da digitação: o quadro em que esta tela aparece
+        if (typingMeter.on) requestAnimationFrame(() => typingMeter.painted(paneId, next));
+        if (latestScreen) scheduleScreen();
       });
     };
     const scheduleScreen = () => {
-      if (disposed || screenRaf) return;
+      if (disposed) return;
+      if (typingHere()) {
+        // eco da tecla: já (o xterm desenha no próximo quadro)
+        if (screenRaf) cancelAnimationFrame(screenRaf);
+        screenRaf = 0;
+        window.clearTimeout(screenTimer);
+        screenTimer = undefined;
+        if (!writing) pumpScreen();
+        return;
+      }
+      if (screenRaf || screenTimer !== undefined) return;
+      const wait = othersWait(typingElsewhere(Date.now()), performance.now() - lastWriteAt);
+      if (wait > 0) {
+        screenTimer = window.setTimeout(() => {
+          screenTimer = undefined;
+          scheduleScreen();
+        }, wait);
+        return;
+      }
       screenRaf = requestAnimationFrame(() => {
         screenRaf = 0;
         pumpScreen();
@@ -1300,7 +1330,7 @@ export function TerminalView({
     const unsubClip = conn.onClipboard(paneId, (text) => {
       void copyText(text).then((ok) => flash(ok ? "Copiado pelo programa" : "O programa pediu para copiar, mas a cópia falhou"));
     });
-    const unsub = conn.onScreen(paneId, (ev) => {
+    const applyScreen = (ev: ScreenEvent) => {
       if (term.cols !== ev.cols || term.rows !== ev.rows) {
         term.resize(ev.cols, ev.rows);
         setSize({ cols: ev.cols, rows: ev.rows });
@@ -1355,9 +1385,6 @@ export function TerminalView({
           setCellPx({ w: cw, h: ch });
         }
       }
-      lastScreen = ev;
-      latestScreen = ev;
-      scheduleScreen();
       // Histórico vertical = host. O xterm (Cursor) faz scrollIntoView no
       // textarea a cada frame; sem pin a caixa DOM sobe/desce sozinha.
       const box = scrollBoxRef.current;
@@ -1371,6 +1398,12 @@ export function TerminalView({
         setGotScreen(true);
         markScreen(paneId); // tela de abertura: este terminal já apareceu
       }
+    };
+    const unsub = conn.onScreen(paneId, (ev) => {
+      lastScreen = ev;
+      if (latestScreen) typingMeter.skip();
+      latestScreen = ev;
+      scheduleScreen();
     });
 
     return () => {
@@ -1383,6 +1416,7 @@ export function TerminalView({
       area.removeEventListener("wheel", onWheel, true);
       ro.disconnect();
       if (screenRaf) cancelAnimationFrame(screenRaf);
+      window.clearTimeout(screenTimer);
       if (raf) cancelAnimationFrame(raf);
       el.removeEventListener("compositionend", markInput, true);
       el.removeEventListener("beforeinput", markTrustedInput, true);

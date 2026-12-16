@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Connection } from "@/lib/connection";
 import { isRemote } from "@/lib/remote";
 import { readRendererPref, writeRendererPref, type RendererPref } from "@/lib/termRenderer";
-import { SettingsChoice, SettingsHint, SettingsSectionLabel } from "./settings/SettingsUI";
+import { applyTypingMeter, flushTypingMeter, readTypingMeterPref, writeTypingMeterPref } from "@/lib/typingMeter";
+import { SettingsBtn, SettingsChoice, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
 const RENDERERS: { id: RendererPref; title: string; sub: string }[] = [
   { id: "auto", title: "Automático (recomendado)", sub: "usa a placa de vídeo (WebGL) quando há uma de verdade; sem ela, ou se falhar, usa o modo compatível" },
@@ -11,9 +12,39 @@ const RENDERERS: { id: RendererPref; title: string; sub: string }[] = [
 ];
 
 /** Configurações > Terminais > Desempenho: desenho do terminal (o antivírus tem página própria). */
-export function PerformanceSection({ onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
+export function PerformanceSection({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
   const [pref, setPref] = useState<RendererPref>(() => readRendererPref());
   const remote = isRemote();
+  const [meterOn, setMeterOn] = useState(() => readTypingMeterPref());
+  const [report, setReport] = useState<{ text: string; file: string } | null>(null);
+
+  useEffect(() => {
+    if (remote) return;
+    let alive = true;
+    void conn
+      .api<{ text?: string; file?: string }>("/api/typing-meter")
+      .then((r) => alive && setReport({ text: r.text ?? "", file: r.file ?? "" }))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [conn, remote]);
+
+  const toggleMeter = (on: boolean) => {
+    writeTypingMeterPref(on);
+    setMeterOn(on);
+    applyTypingMeter(on, (b) => conn.api("/api/typing-meter", b));
+    onMessage(on ? "Medição ligada. Um resumo por minuto de digitação vai para o arquivo abaixo." : "Medição desligada.");
+  };
+
+  const flushNow = () => {
+    void flushTypingMeter((path, body) => conn.api(path, body))
+      .then((text) => {
+        setReport((r) => ({ text: text || r?.text || "", file: r?.file ?? "" }));
+        if (!text) onMessage("Nada medido ainda: digite em um terminal e tente de novo.");
+      })
+      .catch(() => onMessage("Não deu para gravar o resumo agora."));
+  };
 
   const choose = (p: RendererPref) => {
     writeRendererPref(p);
@@ -34,6 +65,27 @@ export function PerformanceSection({ onMessage }: { conn: Connection; onMessage:
           ))}
         </div>
       </div>
+      {!remote && (
+        <div>
+          <SettingsSectionLabel>Medir a digitação</SettingsSectionLabel>
+          <SettingsGroup>
+            <SettingsRow
+              label="Medir o tempo da tecla até a tela"
+              hint="Para achar a causa de engasgos ao digitar. Mede quanto cada tecla leva até aparecer, o que segurava a tela e quais terminais despejavam mais saída. É leve; pode ficar ligado o dia todo. Grava só números, nunca o que aparece nos terminais."
+            >
+              <SettingsSwitch on={meterOn} onChange={toggleMeter} label="Medir a digitação" />
+            </SettingsRow>
+            {meterOn && (
+              <SettingsRow label="Resumo" hint={report?.file ? `Um por minuto de digitação, em ${report.file}` : undefined}>
+                <SettingsBtn onClick={flushNow}>Gravar resumo agora</SettingsBtn>
+              </SettingsRow>
+            )}
+          </SettingsGroup>
+          {meterOn && report?.text && (
+            <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded border border-border bg-bg-term p-2 text-[11px] leading-snug">{report.text}</pre>
+          )}
+        </div>
+      )}
       {!remote && (
         <SettingsHint>As pastas que o Windows Defender deixa de examinar ficam em Configurações → Antivírus.</SettingsHint>
       )}

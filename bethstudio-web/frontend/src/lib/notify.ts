@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { AgentState } from "./agents";
+import { onScreenThrottled } from "./typingPriority";
 import { agentLooksWorking, reasonLabel } from "./agents";
 import type { PaneInfo } from "./types";
 import { paneLabel } from "./panes";
@@ -159,7 +160,7 @@ export function useQuotaStopAlerts(
     for (const id of [...obs.current.keys()]) if (!ids.has(id)) obs.current.delete(id);
     const lastKey: Record<number, string> = {};
     const stops = agentPaneIds.map((id) =>
-      conn.onScreen(id, (s) => {
+      onScreenThrottled(conn, id, (s) => {
         const text = s.text ?? "";
         const tail = text.length > 6000 ? text.slice(-6000) : text;
         const title = panesRef.current?.find((p) => p.pane_id === id)?.title ?? "";
