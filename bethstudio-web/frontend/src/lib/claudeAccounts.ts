@@ -28,6 +28,8 @@ export interface ClaudeLogin {
   state: LoginState;
   url?: string;
   error?: string;
+  /** Últimas linhas da tela do Claude quando o login dá erro (sem token). */
+  tail?: string[];
   id?: string;
   started: number;
   deadline: number;
@@ -65,6 +67,11 @@ export function codeLooksValid(raw: string): boolean {
 /** Login ainda em andamento (bloqueia um segundo). */
 export function loginActive(l: ClaudeLogin | null | undefined): boolean {
   return !!l && (l.state === "starting" || l.state === "link" || l.state === "code");
+}
+
+/** Erro de login que dá para tentar de novo com o mesmo apelido. */
+export function loginCanRetry(l: ClaudeLogin | null | undefined): boolean {
+  return !!l && l.state === "error" && !!l.nick;
 }
 
 /** O passo do login em uma frase. */

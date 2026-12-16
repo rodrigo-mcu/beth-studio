@@ -41,6 +41,8 @@ type caConPTY struct {
 	job      windows.Handle
 	killOnce sync.Once
 	waitOnce sync.Once
+	exited   chan struct{} // fecha quando o processo sai
+	code     int           // código de saída (vale depois de exited)
 }
 
 // caEnvBlock: o bloco de ambiente UTF-16 ordenado ("k=v\0...\0\0").
@@ -123,6 +125,17 @@ func startCAPTY(exe string, args []string, env []string, dir string) (caProc, er
 	}
 	_, _ = windows.ResumeThread(pi.Thread)
 	windows.CloseHandle(pi.Thread)
+	// o ConPTY não dá fim de leitura quando o processo sai (só quando o
+	// pseudoconsole fecha): quem avisa a saída é a espera no processo
+	p.exited, p.code = make(chan struct{}), -1
+	go func() {
+		_, _ = windows.WaitForSingleObject(p.proc, windows.INFINITE)
+		var c uint32
+		if windows.GetExitCodeProcess(p.proc, &c) == nil {
+			p.code = int(c)
+		}
+		close(p.exited)
+	}()
 	return p, nil
 }
 
@@ -156,12 +169,14 @@ func (p *caConPTY) Kill() {
 	})
 }
 
-func (p *caConPTY) Wait() error {
-	if p.proc != 0 {
-		_, _ = windows.WaitForSingleObject(p.proc, windows.INFINITE)
-	}
+func (p *caConPTY) Exited() <-chan struct{} { return p.exited }
+
+// Wait espera o processo sair e fecha o resto (a espera em startCAPTY é a única
+// que usa o handle do processo até aqui).
+func (p *caConPTY) Wait() (int, error) {
+	<-p.exited
 	p.waitOnce.Do(p.close)
-	return nil
+	return p.code, nil
 }
 
 func (p *caConPTY) close() {

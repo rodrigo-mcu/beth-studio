@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCode, codeLooksValid, loginActive, loginStepText, nickError, statusText, type ClaudeLogin, type ClaudeStoredAccount } from "../src/lib/claudeAccounts.ts";
+import { cleanCode, codeLooksValid, loginActive, loginCanRetry, loginStepText, nickError, statusText, type ClaudeLogin, type ClaudeStoredAccount } from "../src/lib/claudeAccounts.ts";
 import { accountTitle, anyPending, profileText, type AiAccount } from "../src/lib/aiAccounts.ts";
 
 const accts: ClaudeStoredAccount[] = [{ id: "0123456789abcdef", nick: "Trabalho", added_at: 1 }];
@@ -44,4 +44,14 @@ test("conta guardada na lateral: perfil, esgotada e leitura em andamento", () =>
   assert.match(accountTitle(a, 1), /Cota esgotada/);
   assert.ok(anyPending([a]));
   assert.ok(!anyPending([{ ...a, pending: false }]));
+});
+
+test("erro de login: tentar de novo e últimas linhas", () => {
+  const l: ClaudeLogin = { nick: "mcu", state: "error", error: "o Claude encerrou antes de mostrar o link (código de saída 1)", tail: ["Error: x"], started: 1000, deadline: 1600 };
+  assert.ok(loginCanRetry(l));
+  assert.ok(!loginActive(l));
+  assert.match(loginStepText(l, 1010), /código de saída 1/);
+  assert.ok(!loginCanRetry({ ...l, state: "done" }));
+  assert.ok(!loginCanRetry({ ...l, state: "canceled" }));
+  assert.ok(!loginCanRetry(null));
 });

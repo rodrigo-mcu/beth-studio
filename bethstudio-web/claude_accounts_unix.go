@@ -84,4 +84,13 @@ func (p *caScriptPTY) Kill() {
 	})
 }
 
-func (p *caScriptPTY) Wait() error { return p.cmd.Wait() }
+// Exited: nil, o fim da leitura do `script` já marca a saída.
+func (p *caScriptPTY) Exited() <-chan struct{} { return nil }
+
+func (p *caScriptPTY) Wait() (int, error) {
+	err := p.cmd.Wait()
+	if p.cmd.ProcessState != nil {
+		return p.cmd.ProcessState.ExitCode(), err
+	}
+	return -1, err
+}

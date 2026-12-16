@@ -3,13 +3,18 @@ package main
 // claude_accounts.go — várias contas Claude logadas no Studio (Configurações ›
 // Contas de IA), cada uma com o percentual das janelas de 5 h e da semana.
 //
-// Login (um por vez, prazo de 10 min):
+// Login (um por vez, prazo de 10 min; o link tem de aparecer em 30 s):
 //   - roda `claude setup-token` num pseudoterminal com HOME e CLAUDE_CONFIG_DIR
 //     numa pasta temporária (0700, apagada no fim) e sem as variáveis
 //     ANTHROPIC_* / CLAUDE_* do Studio;
 //   - pega o link .../oauth/authorize?... (no texto ou no hyperlink OSC 8) e o
 //     mostra na página, com o botão para abrir no navegador;
-//   - a pessoa cola o código; ele vai para o pseudoterminal;
+//   - a pessoa cola o código; ele vai para o pseudoterminal. Se o navegador já
+//     estiver logado, o Claude recebe a autorização sozinho (callback local) e
+//     imprime o token sem mostrar o link: o token vale em qualquer passo;
+//   - se o Claude sair sem token (ou o link não vier no prazo), a página mostra
+//     o erro com as últimas linhas da tela (sem token) e o events.log o código
+//     de saída e o motivo;
 //   - o token de longa duração impresso pelo Claude vai direto para o cofre do
 //     sistema (claude_accounts_vault_*.go) e nunca para JSON aberto, log, URL
 //     ou resposta HTTP; o processo (e o que ele abriu) é encerrado.
@@ -51,6 +56,7 @@ import (
 const (
 	caFile         = "claude-accounts.json"
 	caLoginTimeout = 10 * time.Minute
+	caTailLines    = 8
 	caUsageTTL     = 10 * time.Minute
 	caForceMin     = 30 * time.Second
 	caProbeTimeout = 60 * time.Second
@@ -342,9 +348,19 @@ func caFindToken(raw string, final bool) string {
 type caProc interface {
 	io.Reader
 	io.Writer
-	Kill()       // encerra o processo e o que ele abriu
-	Wait() error // espera terminar
+	Kill() // encerra o processo e o que ele abriu
+	// Wait espera terminar e devolve o código de saída (-1 = desconhecido).
+	Wait() (int, error)
+	// Exited fecha quando o processo sai. nil: o fim da leitura já diz isso (o
+	// ConPTY do Windows não dá fim de leitura enquanto o pseudoconsole existe).
+	Exited() <-chan struct{}
 }
+
+// caLinkTimeout: prazo para o link (ou o token) aparecer. Trocável nos testes.
+var caLinkTimeout = 30 * time.Second
+
+// caExitDrain: depois que o processo sai, quanto esperar o resto da tela.
+var caExitDrain = 2 * time.Second
 
 // caStartPTY abre exe+args num pseudoterminal largo (o link e o token numa linha só).
 var caStartPTY = startCAPTY
@@ -355,7 +371,8 @@ type caLoginSess struct {
 	State    string // starting | link | code | done | error | canceled
 	URL      string
 	Err      string
-	ID       string // conta criada (done)
+	Tail     []string // últimas linhas da tela quando dá erro (sem token)
+	ID       string   // conta criada (done)
 	started  time.Time
 	deadline time.Time
 	proc     caProc
@@ -365,13 +382,14 @@ type caLoginSess struct {
 }
 
 type caLoginView struct {
-	Nick     string `json:"nick"`
-	State    string `json:"state"`
-	URL      string `json:"url,omitempty"`
-	Error    string `json:"error,omitempty"`
-	ID       string `json:"id,omitempty"`
-	Started  int64  `json:"started"`
-	Deadline int64  `json:"deadline"`
+	Nick     string   `json:"nick"`
+	State    string   `json:"state"`
+	URL      string   `json:"url,omitempty"`
+	Error    string   `json:"error,omitempty"`
+	Tail     []string `json:"tail,omitempty"`
+	ID       string   `json:"id,omitempty"`
+	Started  int64    `json:"started"`
+	Deadline int64    `json:"deadline"`
 }
 
 var caLogin = struct {
@@ -382,7 +400,7 @@ var caLogin = struct {
 func (s *caLoginSess) view() *caLoginView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return &caLoginView{Nick: s.Nick, State: s.State, URL: s.URL, Error: s.Err, ID: s.ID, Started: s.started.Unix(), Deadline: s.deadline.Unix()}
+	return &caLoginView{Nick: s.Nick, State: s.State, URL: s.URL, Error: s.Err, Tail: append([]string(nil), s.Tail...), ID: s.ID, Started: s.started.Unix(), Deadline: s.deadline.Unix()}
 }
 
 func (s *caLoginSess) active() bool {
@@ -455,12 +473,46 @@ func (s *caLoginSess) run(remove func()) {
 	}()
 	timer := time.NewTimer(time.Until(s.deadline))
 	defer timer.Stop()
-	select {
-	case <-readDone:
-	case <-found:
-	case <-timer.C:
-		s.fail("o prazo de 10 minutos acabou; comece de novo")
-	case <-s.finish:
+	linkTimer := time.NewTimer(caLinkTimeout)
+	defer linkTimer.Stop()
+	exited := s.proc.Exited()
+	why := ""
+wait:
+	for {
+		select {
+		case <-readDone:
+			why = "saída do Claude terminou"
+			break wait
+		case <-found:
+			why = "token recebido"
+			break wait
+		case <-exited:
+			// o processo saiu sozinho: o resto da tela ainda pode estar a caminho
+			why = "o Claude encerrou"
+			select {
+			case <-found:
+				why = "token recebido"
+			case <-readDone:
+			case <-time.After(caExitDrain):
+			}
+			break wait
+		case <-linkTimer.C:
+			s.mu.Lock()
+			late := s.State == "starting"
+			s.mu.Unlock()
+			if late {
+				why = "sem link no prazo"
+				s.failTail(fmt.Sprintf("o Claude não mostrou o link de autorização em %d s; tente de novo", int(caLinkTimeout/time.Second)))
+				break wait
+			}
+		case <-timer.C:
+			why = "prazo de 10 min"
+			s.fail("o prazo de 10 minutos acabou; comece de novo")
+			break wait
+		case <-s.finish:
+			why = "cancelado"
+			break wait
+		}
 	}
 	s.proc.Kill()
 	select {
@@ -468,19 +520,31 @@ func (s *caLoginSess) run(remove func()) {
 	case <-time.After(5 * time.Second):
 	}
 	s.finalToken()
+	code := -1
 	waitDone := make(chan struct{})
-	go func() { _ = s.proc.Wait(); close(waitDone) }()
+	go func() { code, _ = s.proc.Wait(); close(waitDone) }()
 	select {
 	case <-waitDone:
 	case <-time.After(5 * time.Second):
 	}
 	s.mu.Lock()
 	if s.State == "starting" || s.State == "link" || s.State == "code" {
-		if s.State == "code" {
-			s.Err = "o Claude não entregou o token: o código pode estar errado ou vencido; comece de novo"
-		} else {
+		switch {
+		case s.State == "code":
+			s.Err = "o Claude não entregou o token: o código pode estar errado ou vencido; tente de novo"
+		case s.State == "link":
+			s.Err = "o Claude encerrou antes de receber o código; tente de novo"
+		default:
 			s.Err = "o Claude encerrou antes de mostrar o link"
 		}
+		select {
+		case <-waitDone:
+			if code >= 0 {
+				s.Err += fmt.Sprintf(" (código de saída %d)", code)
+			}
+		default:
+		}
+		s.Tail = caTail(s.out)
 		s.State = "error"
 	}
 	for i := range s.out {
@@ -490,7 +554,68 @@ func (s *caLoginSess) run(remove func()) {
 	state := s.State
 	s.mu.Unlock()
 	remove()
-	eventsLog.note("studio", "CONTAS claude login fim estado=%s", state)
+	codeTxt := "?"
+	select {
+	case <-waitDone:
+		codeTxt = fmt.Sprint(code)
+	default:
+	}
+	eventsLog.note("studio", "CONTAS claude login fim estado=%s saida=%s motivo=%s", state, codeTxt, why)
+}
+
+// failTail: erro com as últimas linhas da tela.
+func (s *caLoginSess) failTail(msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.State == "starting" || s.State == "link" || s.State == "code" {
+		s.State, s.Err, s.Tail = "error", msg, caTail(s.out)
+	}
+}
+
+var (
+	caTokenAnyRe   = regexp.MustCompile(`sk-ant-[A-Za-z0-9_\-]*`)
+	caLongRunRe    = regexp.MustCompile(`[A-Za-z0-9_\-]{40,}`)
+	caTokenPieceRe = regexp.MustCompile(`^[A-Za-z0-9_\-]{16,}$`)
+)
+
+// caTail: as últimas linhas visíveis da tela, sem token nem pedaço de token,
+// sem os quadros do spinner e sem linhas vazias.
+func caTail(out []byte) []string {
+	text := caStripANSI(string(out))
+	var lines []string
+	afterTok := false
+	for _, ln := range strings.Split(text, "\n") {
+		// \b apaga o quadro anterior do spinner: fica o que vem depois
+		if i := strings.LastIndexByte(ln, '\b'); i >= 0 {
+			ln = ln[i+1:]
+		}
+		ln = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, ln)
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		// a continuação de um token quebrado na largura da tela
+		cont := afterTok && caTokenPieceRe.MatchString(ln)
+		afterTok = cont || caTokenAnyRe.MatchString(ln)
+		if cont {
+			ln = "[omitido]"
+		}
+		ln = caTokenAnyRe.ReplaceAllString(ln, "[token omitido]")
+		ln = caLongRunRe.ReplaceAllString(ln, "[omitido]")
+		if r := []rune(ln); len(r) > 200 {
+			ln = string(r[:200]) + "…"
+		}
+		lines = append(lines, ln)
+	}
+	if len(lines) > caTailLines {
+		lines = lines[len(lines)-caTailLines:]
+	}
+	return lines
 }
 
 // feed junta a saída e procura o link e o token. true = terminou.
@@ -513,7 +638,9 @@ func (s *caLoginSess) feed(b []byte) bool {
 			}
 		}
 	}
-	if s.State != "code" {
+	// o token vale em qualquer passo: com o navegador já logado o Claude recebe
+	// a autorização sozinho e imprime o token sem mostrar o link
+	if s.State != "starting" && s.State != "link" && s.State != "code" {
 		s.mu.Unlock()
 		return false
 	}
@@ -536,10 +663,10 @@ func (s *caLoginSess) feed(b []byte) bool {
 }
 
 // finalToken: o processo acabou logo depois de imprimir o token (sem nada
-// depois dele): aceita o que chegou.
+// depois dele): aceita o que chegou, em qualquer passo.
 func (s *caLoginSess) finalToken() {
 	s.mu.Lock()
-	if s.State != "code" || s.codeAt > len(s.out) {
+	if (s.State != "starting" && s.State != "link" && s.State != "code") || s.codeAt > len(s.out) {
 		s.mu.Unlock()
 		return
 	}

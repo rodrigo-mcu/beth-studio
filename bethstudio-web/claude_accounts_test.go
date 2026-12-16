@@ -226,7 +226,173 @@ func (p *caFakePTY) Kill() {
 		_ = p.w.Close()
 	}
 }
-func (p *caFakePTY) Wait() error { return nil }
+func (p *caFakePTY) Wait() (int, error)      { return 0, nil }
+func (p *caFakePTY) Exited() <-chan struct{} { return nil }
+
+// caConPTYLike: imita o ConPTY do Windows: escreve a tela, o processo sai
+// (Exited fecha) mas a leitura só termina quando Kill fecha o pseudoconsole.
+type caConPTYLike struct {
+	r      *io.PipeReader
+	w      *io.PipeWriter
+	exited chan struct{}
+	code   int
+	killed atomic.Bool
+	once   sync.Once
+}
+
+func (p *caConPTYLike) exit() { p.once.Do(func() { close(p.exited) }) }
+
+func newCAConPTYLike(screen string, code int, exit bool) *caConPTYLike {
+	r, w := io.Pipe()
+	p := &caConPTYLike{r: r, w: w, exited: make(chan struct{}), code: code}
+	go func() {
+		_, _ = w.Write([]byte(screen))
+		if exit {
+			p.exit()
+		}
+	}()
+	return p
+}
+
+func (p *caConPTYLike) Read(b []byte) (int, error)  { return p.r.Read(b) }
+func (p *caConPTYLike) Write(b []byte) (int, error) { return len(b), nil }
+func (p *caConPTYLike) Kill() {
+	if p.killed.CompareAndSwap(false, true) {
+		_ = p.w.Close()
+		p.exit()
+	}
+}
+func (p *caConPTYLike) Wait() (int, error)      { <-p.exited; return p.code, nil }
+func (p *caConPTYLike) Exited() <-chan struct{} { return p.exited }
+
+func caUsePTY(t *testing.T, mk func() caProc) {
+	t.Helper()
+	old := caStartPTY
+	caStartPTY = func(string, []string, []string, string) (caProc, error) { return mk(), nil }
+	t.Cleanup(func() { caStartPTY = old })
+}
+
+// O Claude sai sem mostrar o link (a 2ª vez do bug de 16/12): a página mostra
+// o erro com as últimas linhas, sem token, e dá para tentar de novo.
+func TestClaudeLoginProcessExitsEarly(t *testing.T) {
+	caTestSetup(t)
+	oldDrain := caExitDrain
+	caExitDrain = 50 * time.Millisecond
+	t.Cleanup(func() { caExitDrain = oldDrain })
+	var fake *caConPTYLike
+	caUsePTY(t, func() caProc {
+		fake = newCAConPTYLike("\x1b[2J Welcome to Claude Code\r\n Opening browser to sign in…\r\n\x1b[31mError: port 54545 in use\x1b[0m\r\n", 3, true)
+		return fake
+	})
+	if _, err := caLoginStart("x"); err != nil {
+		t.Fatal(err)
+	}
+	v := caWaitState(t, "error")
+	if !strings.Contains(v.Error, "antes de mostrar o link") || !strings.Contains(v.Error, "código de saída 3") {
+		t.Fatalf("erro: %q", v.Error)
+	}
+	if len(v.Tail) == 0 || v.Tail[len(v.Tail)-1] != "Error: port 54545 in use" {
+		t.Fatalf("últimas linhas: %q", v.Tail)
+	}
+	if !fake.killed.Load() {
+		t.Fatal("o pseudoconsole não foi fechado")
+	}
+	if _, err := caLoginStart("x"); err != nil {
+		t.Fatalf("tentar de novo: %v", err)
+	}
+}
+
+// O link não aparece no prazo: erro claro, processo encerrado.
+func TestClaudeLoginLinkTimeout(t *testing.T) {
+	caTestSetup(t)
+	old := caLinkTimeout
+	caLinkTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { caLinkTimeout = old })
+	var fake *caConPTYLike
+	caUsePTY(t, func() caProc {
+		fake = newCAConPTYLike("Welcome to Claude Code\r\n", 0, false)
+		return fake
+	})
+	if _, err := caLoginStart("x"); err != nil {
+		t.Fatal(err)
+	}
+	v := caWaitState(t, "error")
+	if !strings.Contains(v.Error, "não mostrou o link") || len(v.Tail) != 1 {
+		t.Fatalf("erro: %+v", v)
+	}
+	if !fake.killed.Load() {
+		t.Fatal("processo não encerrado")
+	}
+}
+
+// Navegador já logado: o Claude recebe a autorização sozinho e imprime o token
+// sem mostrar o link (o que o claude real fez na reprodução). O token vale.
+func TestClaudeLoginTokenWithoutLink(t *testing.T) {
+	vault := caTestSetup(t)
+	oldDrain := caExitDrain
+	caExitDrain = 50 * time.Millisecond
+	t.Cleanup(func() { caExitDrain = oldDrain })
+	caUsePTY(t, func() caProc {
+		return newCAConPTYLike(" Opening browser to sign in…✢\b*\b·Finishing sign-in… ✢\b\r\n✔ Long-lived authentication token created\r\nYour OAuth token (valid for 1 year):\r\n"+
+			caFakeToken+"\r\nStore this token securely. You won't be able to see it again.\r\n", 0, true)
+	})
+	if _, err := caLoginStart("auto"); err != nil {
+		t.Fatal(err)
+	}
+	v := caWaitState(t, "done")
+	if got, _ := vault.Get(v.ID); got != caFakeToken {
+		t.Fatal("token não foi para o cofre")
+	}
+	// token no fim da saída, sem nada depois, e o processo sai
+	caTestSetup(t)
+	caUsePTY(t, func() caProc { return newCAConPTYLike("Your OAuth token (valid for 1 year):\r\n"+caFakeToken, 0, true) })
+	if _, err := caLoginStart("fim"); err != nil {
+		t.Fatal(err)
+	}
+	caWaitState(t, "done")
+}
+
+func TestClaudeTailHidesToken(t *testing.T) {
+	half := len(caFakeToken) / 2
+	out := "a\r\n\x1b[1mtoken:\x1b[0m " + caFakeToken[:half] + "\r\n" + caFakeToken[half:] + "\r\n✢\b*\bfim\r\n"
+	tail := caTail([]byte(out))
+	j := strings.Join(tail, "|")
+	if strings.Contains(j, "FAKE") || strings.Contains(j, "sk-ant") {
+		t.Fatalf("token nas linhas: %q", tail)
+	}
+	if tail[len(tail)-1] != "fim" {
+		t.Fatalf("spinner: %q", tail)
+	}
+}
+
+// Segundo login depois de "done" e de "canceled".
+func TestClaudeSecondLoginAfterDoneAndCanceled(t *testing.T) {
+	caTestSetup(t)
+	caUsePTY(t, func() caProc { return newCAFakePTY(caFakeToken) })
+	if _, err := caLoginStart("um"); err != nil {
+		t.Fatal(err)
+	}
+	caWaitState(t, "link")
+	if err := caLoginCode("FAKECODE123#FAKESTATE"); err != nil {
+		t.Fatal(err)
+	}
+	caWaitState(t, "done")
+	if _, err := caLoginStart("dois"); err != nil {
+		t.Fatalf("segundo login depois de done: %v", err)
+	}
+	v := caWaitState(t, "link")
+	if v.Nick != "dois" || v.URL != caFakeLink || v.Error != "" || v.ID != "" {
+		t.Fatalf("estado não zerado: %+v", v)
+	}
+	caLoginCancel()
+	caWaitState(t, "canceled")
+	if _, err := caLoginStart("tres"); err != nil {
+		t.Fatalf("depois de cancelar: %v", err)
+	}
+	if v := caWaitState(t, "link"); v.Nick != "tres" {
+		t.Fatalf("%+v", v)
+	}
+}
 
 func caWaitState(t *testing.T, want string) *caLoginView {
 	t.Helper()
@@ -539,7 +705,7 @@ func TestClaudeSetupTokenRealLinkManual(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("leitura não terminou depois de encerrar")
 	}
-	_ = p.Wait()
+	_, _ = p.Wait()
 	mu.Lock()
 	t.Logf("tela (sem escapes, %d bytes): %q", len(out), caStripANSI(string(out)))
 	if i := bytes.Index(out, []byte("oauth/authorize")); i >= 0 && os.Getenv("BETHSTUDIO_MANUAL_RAW") == "1" {

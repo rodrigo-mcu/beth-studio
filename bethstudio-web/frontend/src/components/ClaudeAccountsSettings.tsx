@@ -9,6 +9,7 @@ import {
   cleanCode,
   codeLooksValid,
   loginActive,
+  loginCanRetry,
   loginStepText,
   nickError,
   statusText,
@@ -224,6 +225,19 @@ function AddAccount({
       {finished && l && (
         <SettingsHint className={cn("mb-2", l.state === "error" && "text-status-err")}>{loginStepText(l, v.now)}</SettingsHint>
       )}
+      {finished && l && l.tail && l.tail.length > 0 && (
+        <pre className="mb-2 max-h-40 overflow-auto whitespace-pre-wrap rounded border border-border bg-bg-panel p-2 font-mono text-[11px] text-text-2" aria-label="Últimas linhas do Claude">
+          {l.tail.join("\n")}
+        </pre>
+      )}
+      {finished && loginCanRetry(l) && (
+        <div className="mb-2">
+          <SettingsBtn tone="accent" disabled={busy || !v.has_claude} onClick={() => void run("/api/claude-accounts/login", { nick: l!.nick })}>
+            Tentar de novo
+          </SettingsBtn>
+          {err && !open && <span className="ml-2 text-[12px] text-status-err">{err}</span>}
+        </div>
+      )}
       {!open ? (
         <SettingsBtn tone="accent" disabled={!v.has_claude} onClick={() => setOpen(true)} title={v.has_claude ? undefined : "O comando claude não foi encontrado neste PC"}>
           <Plus size={12} className="mr-1 inline" />
@@ -235,7 +249,7 @@ function AddAccount({
             label="Apelido da conta"
             hint={
               nickErr ||
-              "Antes de continuar, entre em claude.ai no navegador com a conta que quer adicionar (o navegador pode abrir sozinho). O Studio roda o login do próprio Claude Code numa pasta temporária, apagada no fim."
+              "Antes de continuar, entre em claude.ai no navegador com a conta que quer adicionar (o navegador pode abrir sozinho e, já logado, concluir o login sem pedir código). O Studio roda o login do próprio Claude Code numa pasta temporária, apagada no fim."
             }
           >
             <input
