@@ -1059,7 +1059,11 @@ func caSidebarAccounts(force bool) []aaAccount {
 	caKickUsage(ids, force)
 	var out []aaAccount
 	for _, m := range list {
-		a := aaAccount{Tool: "claude", ID: "claude/studio/" + m.ID, Profile: m.Nick, Where: "guardada no Studio", Label: m.Nick, Stored: true}
+		a := aaAccount{Tool: "claude", ID: "claude/studio/" + m.ID, Profile: m.Nick, Where: "guardada no Studio", Label: m.Nick, Stored: true, StoredID: m.ID}
+		// apelido que é o e-mail da conta: junta com o perfil do mesmo e-mail
+		if aaEmailKey(m.Nick) != "" {
+			a.Email = strings.TrimSpace(m.Nick)
+		}
 		u, why, pending := caUsageOf(m.ID)
 		a.Pending = pending
 		if u != nil {
@@ -1247,6 +1251,7 @@ func serveClaudeAccounts(w http.ResponseWriter, r *http.Request, remoteKey strin
 			bad(err)
 			return
 		}
+		aaInvalidate()
 		writeJSON(w, http.StatusOK, caList(false))
 	case "/refresh":
 		if !post() {

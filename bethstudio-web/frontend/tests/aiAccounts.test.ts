@@ -4,7 +4,11 @@ import {
   accountPeak,
   accountTitle,
   groupByTool,
+  hiddenText,
   mainWindows,
+  profileText,
+  removeActions,
+  splitNoLogin,
   pctText,
   resetClock,
   windowLevel,
@@ -121,4 +125,30 @@ test("janelas principais: 5 h e semana, ou a primeira longa", () => {
   const only = mainWindows({ ...codex, windows: [{ key: "outro", label: "3 dias", used_pct: 10 }] });
   assert.equal(only.short, undefined);
   assert.equal(only.week?.label, "3 dias");
+});
+
+test("cartão juntado: as duas origens na linha de baixo", () => {
+  assert.equal(profileText({ ...claude, where: "Windows, WSL Debian", also_stored: true, stored_id: "a1" }), "perfil padrão, Windows, WSL Debian · também guardada no Studio");
+  assert.equal(profileText({ ...claude, stored: true, stored_id: "a1" }), "conta guardada no Studio");
+  assert.equal(profileText(claude), "perfil padrão, Windows");
+});
+
+test("remover da lista: perfil só oculta, guardada apaga o token, juntado oferece os dois", () => {
+  assert.deepEqual(removeActions(claude), { hide: true, removeStored: false });
+  assert.deepEqual(removeActions({ ...claude, stored: true, stored_id: "a1" }), { hide: false, removeStored: true });
+  assert.deepEqual(removeActions({ ...claude, also_stored: true, stored_id: "a1" }), { hide: true, removeStored: true });
+});
+
+test("perfis sem login vão para o rodapé; vencido e guardada continuam", () => {
+  const muse: AiAccount = { tool: "claude", id: "claude/Windows/claude-muse", profile: "claude-muse", where: "Windows", label: "claude-muse", no_login: true, no_data: "sem login" };
+  const vencido: AiAccount = { ...muse, id: "claude/WSL/claude-max3", no_login: false, no_data: "login vencido: abra o Claude" };
+  const juntado: AiAccount = { ...muse, id: "claude/Windows/claude-max2", also_stored: true, stored_id: "b2" };
+  const { shown, noLogin } = splitNoLogin([claude, muse, vencido, juntado]);
+  assert.deepEqual(noLogin.map((a) => a.id), ["claude/Windows/claude-muse"]);
+  assert.deepEqual(shown.map((a) => a.id), [claude.id, vencido.id, juntado.id]);
+});
+
+test("texto do perfil oculto", () => {
+  assert.equal(hiddenText({ id: "x", tool: "claude", label: "claude-muse", where: "WSL Debian", at: 1 }), "Claude: claude-muse, WSL Debian");
+  assert.equal(hiddenText({ id: "y", tool: "claude", label: "claude-max3", email: "c3@exemplo.com", at: 1 }), "Claude: c3@exemplo.com (claude-max3)");
 });

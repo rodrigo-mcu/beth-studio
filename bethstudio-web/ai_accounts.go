@@ -74,6 +74,15 @@ type aaAccount struct {
 	Stored  bool    `json:"stored,omitempty"`  // conta logada no Studio (claude_accounts.go)
 	Pending bool    `json:"pending,omitempty"` // leitura em andamento
 	Status  string  `json:"status,omitempty"`  // exhausted | warning (contas guardadas)
+	// NoLogin: perfil detectado sem login nenhum (sem token e sem statusline).
+	// A página recolhe esses num rodapé "N perfis sem login".
+	NoLogin bool `json:"no_login,omitempty"`
+	// StoredID: a conta guardada no Studio (claude_accounts.go) por trás do
+	// cartão, para "Remover da lista" apagar o token do cofre.
+	StoredID string `json:"stored_id,omitempty"`
+	// AlsoStored: perfil detectado que é a mesma conta (mesmo e-mail) de uma
+	// conta guardada no Studio; as duas viraram um cartão só.
+	AlsoStored bool `json:"also_stored,omitempty"`
 }
 
 type aaResp struct {
@@ -460,10 +469,12 @@ func aaClaudeAccounts(homes []aaHome, taps map[string]ulEntry, now time.Time, fo
 				continue
 			}
 			var why string
+			okTok := false
 			if id.APIKey {
 				why = "conta por chave de API: não tem janela de 5 h nem semanal"
 			} else {
-				_, _, sub, tier, okTok := aaClaudeToken(p.Dir, now)
+				var sub, tier string
+				_, _, sub, tier, okTok = aaClaudeToken(p.Dir, now)
 				if a.Plan == "" && okTok {
 					a.Plan = aaPlanName("", tier, sub)
 				}
@@ -488,6 +499,9 @@ func aaClaudeAccounts(homes []aaHome, taps map[string]ulEntry, now time.Time, fo
 					why = "ainda sem leitura"
 				}
 				a.NoData = why
+				// sem token e sem statusline: perfil sem login nenhum (no Mac o
+				// login fica no Keychain, então lá não dá para afirmar)
+				a.NoLogin = !id.APIKey && !okTok && runtime.GOOS != "darwin"
 			}
 			a.Label = aaShortLabel(a.Profile, a.Email, "Claude")
 			byKey[key] = len(out)
@@ -788,12 +802,15 @@ func collectAIAccounts(homes []aaHome, tapDir string, now time.Time, force bool)
 		}
 	}
 	r := aaResp{Now: now.Unix()}
-	r.Accounts = append(r.Accounts, aaClaudeAccounts(homes, taps, now, force)...)
-	r.Accounts = append(r.Accounts, aaStoredClaude(force)...)
-	r.Accounts = append(r.Accounts, aaCodexAccounts(homes, now)...)
+	hidden := aaHiddenSet()
+	r.Accounts = append(r.Accounts, aaMergeStored(aaDropHidden(aaClaudeAccounts(homes, taps, now, force), hidden), aaStoredClaude(force))...)
+	r.Accounts = append(r.Accounts, aaDropHidden(aaCodexAccounts(homes, now), hidden)...)
 	idx := map[string]int{}
 	for _, h := range homes {
 		for _, a := range aaOtherAccounts(h) {
+			if hidden[a.ID] {
+				continue
+			}
 			// mesmo login no Windows e no WSL: um card só
 			k := a.Tool + "/" + a.Email
 			if i, ok := idx[k]; ok {
@@ -819,6 +836,155 @@ func collectAIAccounts(homes []aaHome, tapDir string, now time.Time, force bool)
 	return r
 }
 
+// --- mesma conta em dois lugares e perfis ocultos ------------------------------------
+
+// aaEmailKey: o e-mail para comparar (sem espaços, minúsculo); "" se não parece e-mail.
+func aaEmailKey(e string) string {
+	e = strings.ToLower(strings.TrimSpace(e))
+	at := strings.IndexByte(e, '@')
+	if at <= 0 || at == len(e)-1 || strings.ContainsAny(e, " \t") {
+		return ""
+	}
+	return e
+}
+
+// aaMergeStored junta cada conta guardada no Studio ao perfil detectado com o
+// mesmo e-mail: um cartão só, com os dados da fonte válida mais nova e as duas
+// origens. Perfil sem e-mail não junta; conta guardada sem par fica separada.
+func aaMergeStored(prof, stored []aaAccount) []aaAccount {
+	idx := map[string]int{}
+	for i, a := range prof {
+		if e := aaEmailKey(a.Email); e != "" {
+			if _, ok := idx[e]; !ok {
+				idx[e] = i
+			}
+		}
+	}
+	var rest []aaAccount
+	for _, s := range stored {
+		i, ok := idx[aaEmailKey(s.Email)]
+		if aaEmailKey(s.Email) == "" || !ok || prof[i].StoredID != "" {
+			rest = append(rest, s)
+			continue
+		}
+		p := &prof[i]
+		p.AlsoStored, p.StoredID, p.NoLogin = true, s.StoredID, false
+		switch {
+		case len(s.Windows) > 0 && (len(p.Windows) == 0 || s.At > p.At):
+			p.Windows, p.At, p.Source, p.NoData, p.Status = s.Windows, s.At, s.Source, s.NoData, s.Status
+			p.Pending = false
+		case len(p.Windows) == 0 && s.Pending:
+			p.Pending = true
+		}
+	}
+	return append(prof, rest...)
+}
+
+// aaHiddenEntry: um perfil detectado que a pessoa tirou da lista. Nada do disco
+// do perfil é apagado; só deixa de aparecer.
+type aaHiddenEntry struct {
+	ID    string `json:"id"`
+	Tool  string `json:"tool"`
+	Label string `json:"label"`
+	Where string `json:"where,omitempty"`
+	Email string `json:"email,omitempty"`
+	At    int64  `json:"at"`
+}
+
+const aaHiddenFile = "ai-accounts-hidden.json"
+
+var aaHiddenMu sync.Mutex
+
+func aaHiddenPath() string { return filepath.Join(dataDir(), aaHiddenFile) }
+
+func aaHiddenLoad() []aaHiddenEntry {
+	var f struct {
+		Hidden []aaHiddenEntry `json:"hidden"`
+	}
+	if b := aaReadSmall(aaHiddenPath(), 1<<20); b != nil {
+		_ = json.Unmarshal(b, &f)
+	}
+	if f.Hidden == nil {
+		return []aaHiddenEntry{}
+	}
+	return f.Hidden
+}
+
+func aaHiddenSave(list []aaHiddenEntry) error {
+	b, err := json.MarshalIndent(map[string]any{"hidden": list}, "", "  ")
+	if err != nil {
+		return err
+	}
+	_ = os.MkdirAll(filepath.Dir(aaHiddenPath()), 0o700)
+	return writeDurable(aaHiddenPath(), b)
+}
+
+func aaHiddenSet() map[string]bool {
+	aaHiddenMu.Lock()
+	defer aaHiddenMu.Unlock()
+	m := map[string]bool{}
+	for _, h := range aaHiddenLoad() {
+		m[h.ID] = true
+	}
+	return m
+}
+
+func aaDropHidden(list []aaAccount, hidden map[string]bool) []aaAccount {
+	if len(hidden) == 0 {
+		return list
+	}
+	out := list[:0]
+	for _, a := range list {
+		if !hidden[a.ID] {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func aaValidID(id string) bool {
+	if id == "" || len(id) > 300 {
+		return false
+	}
+	for _, r := range id {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// aaHide tira da lista um perfil detectado (não uma conta guardada: essa se
+// remove em /api/claude-accounts/remove).
+func aaHide(a aaAccount, now time.Time) error {
+	if a.Stored {
+		return fmt.Errorf("conta guardada no Studio: use Remover")
+	}
+	aaHiddenMu.Lock()
+	defer aaHiddenMu.Unlock()
+	list := aaHiddenLoad()
+	for _, h := range list {
+		if h.ID == a.ID {
+			return nil
+		}
+	}
+	list = append(list, aaHiddenEntry{ID: a.ID, Tool: a.Tool, Label: a.Label, Where: a.Where, Email: a.Email, At: now.Unix()})
+	return aaHiddenSave(list)
+}
+
+func aaUnhide(id string) error {
+	aaHiddenMu.Lock()
+	defer aaHiddenMu.Unlock()
+	list := aaHiddenLoad()
+	out := list[:0]
+	for _, h := range list {
+		if h.ID != id {
+			out = append(out, h)
+		}
+	}
+	return aaHiddenSave(out)
+}
+
 var aaState struct {
 	mu   sync.Mutex
 	at   time.Time
@@ -840,6 +1006,76 @@ func cachedAIAccounts(now time.Time, force bool) aaResp {
 		}
 	}
 	return aaState.resp
+}
+
+// aaInvalidate: a próxima pergunta relê tudo (depois de ocultar ou remover).
+func aaInvalidate() {
+	aaState.mu.Lock()
+	aaState.at = time.Time{}
+	aaState.mu.Unlock()
+}
+
+// aaFindCached: a conta pelo id na última resposta.
+func aaFindCached(id string) (aaAccount, bool) {
+	aaState.mu.Lock()
+	defer aaState.mu.Unlock()
+	for _, a := range aaState.resp.Accounts {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return aaAccount{}, false
+}
+
+// serveAIAccountsHidden: /api/ai-accounts/hidden (GET), /hide e /unhide (POST
+// {"id"}). Só no computador.
+func serveAIAccountsHidden(w http.ResponseWriter, r *http.Request, remoteKey string) {
+	if remoteKey != "" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "contas de IA só no computador"})
+		return
+	}
+	list := func() {
+		aaHiddenMu.Lock()
+		l := aaHiddenLoad()
+		aaHiddenMu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"hidden": l})
+	}
+	if r.URL.Path == "/api/ai-accounts/hidden" {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use GET"})
+			return
+		}
+		list()
+		return
+	}
+	if r.Method != http.MethodPost || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use POST application/json"})
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil || !aaValidID(body.ID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "conta inválida"})
+		return
+	}
+	var err error
+	if r.URL.Path == "/api/ai-accounts/hide" {
+		a, ok := aaFindCached(body.ID)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "conta não encontrada: atualize a lista"})
+			return
+		}
+		err = aaHide(a, time.Now())
+	} else {
+		err = aaUnhide(body.ID)
+	}
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	aaInvalidate()
+	list()
 }
 
 func serveAIAccounts(w http.ResponseWriter, r *http.Request) {

@@ -221,3 +221,113 @@ func TestAACodexAPIKeyAndDuplicates(t *testing.T) {
 		t.Fatalf("chave %+v", got[1])
 	}
 }
+
+// Mesma conta como perfil detectado e como conta guardada no Studio: um cartão
+// só, com os dados válidos mais novos e as duas origens. Perfil sem login fica
+// marcado para o rodapé recolhido; perfil oculto some e a conta guardada do
+// mesmo e-mail volta a aparecer sozinha.
+func TestAAMergeStoredAndHide(t *testing.T) {
+	aaReset()
+	t.Setenv("BETHSTUDIO_DATA_DIR", t.TempDir())
+	home := t.TempDir()
+	now := time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)
+	// padrão: login válido (API responde)
+	aaWrite(t, filepath.Join(home, ".claude.json"), aaClaudeJSON("u1", "Dev@Exemplo.com", "Max 20x"))
+	aaWrite(t, filepath.Join(home, ".claude", ".credentials.json"), aaCreds(now.Add(time.Hour)))
+	// claude-max3: login vencido, sem statusline
+	aaWrite(t, filepath.Join(home, ".claude-max3", ".claude.json"), aaClaudeJSON("u3", "claude3@exemplo.com", ""))
+	aaWrite(t, filepath.Join(home, ".claude-max3", ".credentials.json"), aaCreds(now.Add(-time.Hour)))
+	// claude-muse: sem login nenhum
+	aaWrite(t, filepath.Join(home, ".claude-muse", ".claude.json"), `{"numStartups":1}`)
+
+	old, oldStored := aaFetch, aaStoredClaude
+	defer func() { aaFetch, aaStoredClaude = old, oldStored }()
+	aaFetch = func(context.Context, string) (int, []byte, time.Duration, error) {
+		return 200, []byte(aaUsageBody), 0, nil
+	}
+	stored := func(id, nick string, at int64) aaAccount {
+		a := aaAccount{Tool: "claude", ID: "claude/studio/" + id, Profile: nick, Where: "guardada no Studio", Label: nick, Stored: true, StoredID: id, Email: nick,
+			Windows: []aaWin{{Key: "5h", Label: "5 horas", UsedPct: 10}, {Key: "semana", Label: "Semana", UsedPct: 20}}, At: at, Source: "chamada mínima do Claude Code"}
+		return a
+	}
+	aaStoredClaude = func(bool) []aaAccount {
+		return []aaAccount{
+			stored("aaaaaaaaaaaaaaaa", "dev@exemplo.com", now.Unix()-3600),   // mais velha que a API do perfil
+			stored("bbbbbbbbbbbbbbbb", "CLAUDE3@exemplo.com", now.Unix()-60), // perfil vencido: vale a guardada
+			{Tool: "claude", ID: "claude/studio/cccccccccccccccc", Label: "trabalho", Stored: true, StoredID: "cccccccccccccccc", NoData: "lendo o uso…"},
+		}
+	}
+	collect := func() map[string]aaAccount {
+		r := collectAIAccounts([]aaHome{{home, "Windows", true}}, t.TempDir(), now, false)
+		m := map[string]aaAccount{}
+		for _, a := range r.Accounts {
+			m[a.ID] = a
+		}
+		if len(m) != len(r.Accounts) {
+			t.Fatalf("ids repetidos %+v", r.Accounts)
+		}
+		return m
+	}
+	m := collect()
+	if len(m) != 4 {
+		t.Fatalf("esperava 4 cartões, veio %d: %+v", len(m), m)
+	}
+	def := m["claude/Windows/padrão"]
+	if !def.AlsoStored || def.StoredID != "aaaaaaaaaaaaaaaa" || def.Source != "API de uso da conta" || def.Windows[1].UsedPct != 91 || !def.Active {
+		t.Fatalf("padrão %+v", def)
+	}
+	m3 := m["claude/Windows/claude-max3"]
+	if !m3.AlsoStored || m3.StoredID != "bbbbbbbbbbbbbbbb" || m3.Source != "chamada mínima do Claude Code" || m3.Windows[0].UsedPct != 10 || m3.NoData != "" || m3.NoLogin {
+		t.Fatalf("max3 %+v", m3)
+	}
+	muse := m["claude/Windows/claude-muse"]
+	if !muse.NoLogin || muse.AlsoStored {
+		t.Fatalf("muse %+v", muse)
+	}
+	if s := m["claude/studio/cccccccccccccccc"]; !s.Stored || s.AlsoStored {
+		t.Fatalf("guardada sem e-mail %+v", s)
+	}
+
+	// ocultar: só perfil detectado; conta guardada recusa
+	if err := aaHide(m["claude/studio/cccccccccccccccc"], now); err == nil {
+		t.Fatal("ocultou conta guardada")
+	}
+	for _, id := range []string{"claude/Windows/claude-muse", "claude/Windows/claude-max3"} {
+		if err := aaHide(m[id], now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = aaHide(m["claude/Windows/claude-muse"], now) // repetido não duplica
+	if l := aaHiddenLoad(); len(l) != 2 || l[0].Label != "claude-muse" || l[1].Email != "claude3@exemplo.com" {
+		t.Fatalf("ocultos %+v", l)
+	}
+	m = collect()
+	if _, ok := m["claude/Windows/claude-muse"]; ok {
+		t.Fatal("perfil oculto apareceu")
+	}
+	if _, ok := m["claude/Windows/claude-max3"]; ok {
+		t.Fatal("perfil oculto apareceu")
+	}
+	if s, ok := m["claude/studio/bbbbbbbbbbbbbbbb"]; !ok || !s.Stored {
+		t.Fatalf("a conta guardada do perfil oculto sumiu: %+v", m)
+	}
+	// mostrar de novo
+	if err := aaUnhide("claude/Windows/claude-muse"); err != nil {
+		t.Fatal(err)
+	}
+	m = collect()
+	if _, ok := m["claude/Windows/claude-muse"]; !ok {
+		t.Fatal("mostrar de novo não voltou o perfil")
+	}
+	if l := aaHiddenLoad(); len(l) != 1 {
+		t.Fatalf("ocultos %+v", l)
+	}
+}
+
+func TestAAEmailKey(t *testing.T) {
+	for in, want := range map[string]string{" Dev@Exemplo.com ": "dev@exemplo.com", "trabalho": "", "@x": "", "a@": "", "a b@c.d": ""} {
+		if got := aaEmailKey(in); got != want {
+			t.Fatalf("%q → %q, queria %q", in, got, want)
+		}
+	}
+}

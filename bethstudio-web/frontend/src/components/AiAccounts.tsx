@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronRight, RefreshCw, X } from "lucide-react";
+import { ChevronDown, ChevronRight, MoreHorizontal, RefreshCw, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { cn } from "@/lib/utils";
 import { ageText } from "@/lib/usageLimits";
@@ -12,6 +12,8 @@ import {
   mainWindows,
   pctText,
   profileText,
+  removeActions,
+  splitNoLogin,
   windowLevel,
   windowPct,
   windowRenew,
@@ -29,7 +31,10 @@ import { ToolIcon } from "./ToolIcon";
  *   linha por conta com as barrinhas de 5 h e da semana;
  * - lateral recolhida: um anel por conta com a pior janela;
  * - passar o mouse: e-mail, perfil, plano, limites e renovação;
- * - clique: popover com um card por conta e o botão Atualizar.
+ * - clique: popover com um card por conta e o botão Atualizar; cada card tem
+ *   "Remover da lista" (perfil: só oculta; conta guardada: apaga o token);
+ * - perfis sem login nenhum ficam fora da lateral e recolhidos no rodapé do
+ *   popover ("N perfis sem login").
  * Lê /api/ai-accounts a cada 5 min (parado com a janela escondida) e ao abrir
  * o popover; o servidor segura a API de cada conta (no máximo a cada 4 min).
  */
@@ -85,7 +90,7 @@ function useAiAccounts(conn: Connection) {
     const t = window.setTimeout(() => void load(false), PENDING_MS);
     return () => window.clearTimeout(t);
   }, [pending, v, load]);
-  return { v, busy, err, load };
+  return { v, busy, err, load, conn };
 }
 
 /** Barrinha fina de uma janela; tracejada quando não há leitura. */
@@ -160,14 +165,16 @@ export function AiAccountsPanel({ conn }: { conn: Connection }) {
     }
   };
   if (!s.v || s.v.accounts.length === 0) return null;
-  const groups = groupByTool(s.v.accounts);
+  const shown = splitNoLogin(s.v.accounts).shown;
+  if (shown.length === 0) return null;
+  const groups = groupByTool(shown);
   const open = () => {
     const r = box.current?.getBoundingClientRect();
     if (!r) return;
     setPop(r);
     void s.load(true);
   };
-  const worst = s.v.accounts.map(accountPeak).reduce<Level>((m, p) => (p.level === "err" || (p.level === "warn" && m !== "err") ? p.level : m), "none");
+  const worst = shown.map(accountPeak).reduce<Level>((m, p) => (p.level === "err" || (p.level === "warn" && m !== "err") ? p.level : m), "none");
   return (
     <div ref={box} className="shrink-0 border-t border-border px-1.5 pb-1.5 pt-1" data-testid="ai-accounts">
       <div className="flex items-center gap-1 px-0.5">
@@ -251,7 +258,8 @@ export function AiAccountsRail({ conn }: { conn: Connection }) {
     setPop(r);
     void s.load(true);
   };
-  const accts = groupByTool(s.v.accounts).flatMap((g) => g.accounts);
+  const accts = groupByTool(splitNoLogin(s.v.accounts).shown).flatMap((g) => g.accounts);
+  if (accts.length === 0) return null;
   return (
     <div ref={box} className="flex w-10 shrink-0 flex-col items-center gap-0.5 pb-1 pt-1.5" data-testid="ai-accounts-rail">
       <span className="mb-1 w-6 border-t border-border" />
@@ -278,10 +286,85 @@ function WindowLine({ w, now }: { w: AiWindow; now: number }) {
   );
 }
 
-function Card({ a, now }: { a: AiAccount; now: number }) {
+const MENU_ITEM = "flex w-full flex-col items-start rounded px-2 py-1 text-left hover:bg-bg-hover disabled:opacity-60";
+
+/** "Remover da lista": ⋯ no hover do card, menu e a confirmação no próprio card. */
+function RemoveMenu({ a, s }: { a: AiAccount; s: ReturnType<typeof useAiAccounts> }) {
+  const [mode, setMode] = useState<"" | "menu" | "confirm">("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const acts = removeActions(a);
+  const both = acts.hide && acts.removeStored;
+  const run = (path: string, body: unknown) => {
+    setBusy(true);
+    setErr(null);
+    s.conn
+      .api(path, body)
+      .then(() => {
+        setMode("");
+        return s.load(false);
+      })
+      .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  const hide = () => run("/api/ai-accounts/hide", { id: a.id });
+  const removeStored = () => run("/api/claude-accounts/remove", { id: a.stored_id });
+  return (
+    <>
+      <button
+        type="button"
+        className={cn(
+          "rounded p-0.5 text-text-3 hover:bg-bg-hover hover:text-text-1 focus-visible:opacity-100",
+          mode ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+        )}
+        title="Remover da lista"
+        aria-label="Remover da lista"
+        aria-expanded={mode === "menu"}
+        onClick={() => setMode(mode ? "" : "menu")}
+      >
+        <MoreHorizontal size={14} />
+      </button>
+      {mode && (
+        <div className="absolute right-2 top-8 z-10 w-[230px] rounded-md border border-border-strong bg-bg-card p-1 text-[12px] shadow-lg" role="menu">
+          {mode === "menu" ? (
+            <>
+              {acts.hide && (
+                <button type="button" role="menuitem" className={MENU_ITEM} disabled={busy} onClick={hide}>
+                  <span className="text-text-1">{both ? "Ocultar o perfil" : "Remover da lista"}</span>
+                  <span className="text-[10.5px] text-text-3">Só esconde; nada é apagado do disco. Volta em Configurações › Contas de IA.</span>
+                </button>
+              )}
+              {acts.removeStored && (
+                <button type="button" role="menuitem" className={MENU_ITEM} disabled={busy} onClick={() => setMode("confirm")}>
+                  <span className="text-status-err">{both ? "Remover a conta guardada no Studio" : "Remover da lista"}</span>
+                  <span className="text-[10.5px] text-text-3">Apaga o token desta conta do cofre do Studio.</span>
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col gap-1.5 p-1">
+              <span className="text-text-1">Remover a conta guardada? O token dela é apagado do cofre do Studio; para usar de novo, faça o login outra vez.</span>
+              <span className="flex gap-1.5">
+                <button type="button" className="rounded bg-status-err/15 px-2 py-0.5 font-semibold text-status-err hover:bg-status-err/25 disabled:opacity-60" disabled={busy} onClick={removeStored}>
+                  Remover
+                </button>
+                <button type="button" className="rounded bg-bg-hover px-2 py-0.5 text-text-1 hover:bg-border" onClick={() => setMode("")}>
+                  Cancelar
+                </button>
+              </span>
+            </div>
+          )}
+          {err && <div className="px-2 py-1 text-[11px] text-status-err">{err}</div>}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Card({ a, now, s }: { a: AiAccount; now: number; s: ReturnType<typeof useAiAccounts> }) {
   const has = !!a.windows?.length;
   return (
-    <div className={cn("rounded-md border bg-bg-panel p-2.5", a.active ? "border-accent/60" : "border-border")}>
+    <div className={cn("group relative rounded-md border bg-bg-panel p-2.5", a.active ? "border-accent/60" : "border-border")}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold text-text-1" title={a.email}>
@@ -298,6 +381,7 @@ function Card({ a, now }: { a: AiAccount; now: number }) {
           {a.status === "exhausted" && <span className="rounded bg-status-err/15 px-1.5 py-[1px] text-[10.5px] font-semibold text-status-err">esgotada</span>}
           {a.status === "warning" && <span className="rounded bg-status-warn/15 px-1.5 py-[1px] text-[10.5px] font-semibold text-status-warn">perto do limite</span>}
         </div>
+        <RemoveMenu a={a} s={s} />
       </div>
       {has ? (
         <div className="mt-2 flex flex-col gap-1.5">
@@ -324,6 +408,26 @@ function Card({ a, now }: { a: AiAccount; now: number }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Rodapé recolhido: os perfis detectados sem login nenhum. */
+function NoLoginFooter({ accounts, now, s }: { accounts: AiAccount[]; now: number; s: ReturnType<typeof useAiAccounts> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="mt-3 border-t border-border pt-2">
+      <button type="button" className="flex items-center gap-1 text-[11.5px] text-text-3 hover:text-text-1" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        {accounts.length === 1 ? "1 perfil sem login" : `${accounts.length} perfis sem login`}
+      </button>
+      {open && (
+        <div className="mt-1.5 grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}>
+          {accounts.map((a) => (
+            <Card key={a.id} a={a} now={now} s={s} />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -358,6 +462,7 @@ function AccountsPopover({
   const maxH = Math.min(window.innerHeight * 0.8, 640);
   const top = Math.max(12, Math.min(anchor.bottom - maxH, window.innerHeight - maxH - 12));
   const now = s.v.now;
+  const { shown, noLogin } = splitNoLogin(s.v.accounts);
   return createPortal(
     <div
       ref={ref}
@@ -388,7 +493,7 @@ function AccountsPopover({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-2">
         {s.err && <div className="mb-2 text-[12px] text-status-err">Não consegui atualizar: {s.err}</div>}
-        {groupByTool(s.v.accounts).map((g) => (
+        {groupByTool(shown).map((g) => (
           <section key={g.tool} className="mt-2 first:mt-0">
             <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-text-2">
               <ToolIcon tool={g.tool} size={13} />
@@ -397,11 +502,12 @@ function AccountsPopover({
             </div>
             <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}>
               {g.accounts.map((a) => (
-                <Card key={a.id} a={a} now={now} />
+                <Card key={a.id} a={a} now={now} s={s} />
               ))}
             </div>
           </section>
         ))}
+        {noLogin.length > 0 && <NoLoginFooter accounts={noLogin} now={now} s={s} />}
       </div>
     </div>,
     document.body,

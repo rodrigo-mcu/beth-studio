@@ -35,6 +35,22 @@ export interface AiAccount {
   pending?: boolean;
   /** contas guardadas: "exhausted" (cota acabou) ou "warning" (perto do limite) */
   status?: "exhausted" | "warning" | string;
+  /** perfil detectado sem login nenhum: vai para o rodapé recolhido */
+  no_login?: boolean;
+  /** a conta guardada no Studio por trás do cartão (Remover apaga o token) */
+  stored_id?: string;
+  /** perfil detectado que também é uma conta guardada (mesmo e-mail) */
+  also_stored?: boolean;
+}
+
+/** Perfil detectado que a pessoa tirou da lista (/api/ai-accounts/hidden). */
+export interface AiHiddenProfile {
+  id: string;
+  tool: AgentTool;
+  label: string;
+  where?: string;
+  email?: string;
+  at: number;
 }
 
 export interface AiAccountsResp {
@@ -110,7 +126,27 @@ export function windowRenew(w: AiWindow | undefined, now: number): string {
 
 export function profileText(a: AiAccount): string {
   if (a.stored) return "conta guardada no Studio";
-  return a.profile === "padrão" ? `perfil padrão, ${a.where}` : `perfil ${a.profile}, ${a.where}`;
+  const base = a.profile === "padrão" ? `perfil padrão, ${a.where}` : `perfil ${a.profile}, ${a.where}`;
+  return a.also_stored ? `${base} · também guardada no Studio` : base;
+}
+
+/** O que "Remover da lista" faz no cartão: ocultar o perfil e/ou apagar a conta guardada. */
+export function removeActions(a: AiAccount): { hide: boolean; removeStored: boolean } {
+  return { hide: !a.stored, removeStored: !!a.stored_id };
+}
+
+/** Separa os perfis sem login (rodapé recolhido) das contas que aparecem. */
+export function splitNoLogin(accounts: AiAccount[]): { shown: AiAccount[]; noLogin: AiAccount[] } {
+  const shown: AiAccount[] = [];
+  const noLogin: AiAccount[] = [];
+  for (const a of accounts) (a.no_login && !a.stored && !a.also_stored ? noLogin : shown).push(a);
+  return { shown, noLogin };
+}
+
+/** "perfil claude-muse, WSL Debian" (ou o e-mail) para a lista de ocultos. */
+export function hiddenText(h: AiHiddenProfile): string {
+  const who = h.email ? `${h.email} (${h.label})` : h.label;
+  return `${AI_TOOL_NAME[h.tool] ?? h.tool}: ${who}${h.where ? `, ${h.where}` : ""}`;
 }
 
 /** Dica do hover: e-mail, perfil, plano, cada limite com a renovação, idade do dado. */

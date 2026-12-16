@@ -4,7 +4,7 @@ import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { ageText } from "@/lib/usageLimits";
-import { pctText, windowLevel, windowRenew } from "@/lib/aiAccounts";
+import { hiddenText, pctText, windowLevel, windowRenew, type AiHiddenProfile } from "@/lib/aiAccounts";
 import {
   cleanCode,
   codeLooksValid,
@@ -276,6 +276,44 @@ function AddAccount({
   );
 }
 
+/** Perfis detectados que a pessoa tirou da lista de Contas de IA (nada foi apagado). */
+function HiddenProfiles({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
+  const [list, setList] = useState<AiHiddenProfile[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    conn
+      .api<{ hidden: AiHiddenProfile[] }>("/api/ai-accounts/hidden")
+      .then((r) => setList(r.hidden))
+      .catch(() => setList([]));
+  }, [conn]);
+  if (!list || list.length === 0) return null;
+  const show = (h: AiHiddenProfile) => {
+    setBusy(true);
+    conn
+      .api<{ hidden: AiHiddenProfile[] }>("/api/ai-accounts/unhide", { id: h.id })
+      .then((r) => {
+        setList(r.hidden);
+        onMessage(`${h.label} volta a aparecer em Contas de IA.`);
+      })
+      .catch((e: Error) => onMessage(e.message))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div>
+      <SettingsSectionLabel>Perfis ocultos</SettingsSectionLabel>
+      <SettingsGroup>
+        {list.map((h) => (
+          <SettingsRow key={h.id} label={hiddenText(h)} hint="Tirado da lista de Contas de IA. Nada do perfil foi apagado.">
+            <SettingsBtn disabled={busy} onClick={() => show(h)}>
+              Mostrar de novo
+            </SettingsBtn>
+          </SettingsRow>
+        ))}
+      </SettingsGroup>
+    </div>
+  );
+}
+
 export function ClaudeAccountsSettings({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
   const [v, setV] = useState<ClaudeAccountsResp | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -327,6 +365,7 @@ export function ClaudeAccountsSettings({ conn, onMessage }: { conn: Connection; 
           {!v.has_claude && " O comando claude não foi encontrado neste PC: instale o Claude Code para adicionar contas."}
         </SettingsHint>
       </div>
+      <HiddenProfiles conn={conn} onMessage={onMessage} />
       <div>
         <SettingsSectionLabel>Onde aparecem</SettingsSectionLabel>
         <SettingsGroup>
