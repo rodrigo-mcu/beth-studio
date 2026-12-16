@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { ageText } from "@/lib/usageLimits";
 import {
   accountPeak,
+  anyPending,
   accountTitle,
   groupByTool,
   mainWindows,
@@ -34,6 +35,7 @@ import { ToolIcon } from "./ToolIcon";
  */
 
 const POLL_MS = 5 * 60 * 1000;
+const PENDING_MS = 5000;
 const FILL: Record<Level, string> = { ok: "bg-accent", warn: "bg-status-warn", err: "bg-status-err", none: "bg-transparent" };
 const TEXT: Record<Level, string> = { ok: "text-text-1", warn: "text-status-warn", err: "text-status-err", none: "text-text-3" };
 const RING: Record<Level, string> = {
@@ -76,6 +78,13 @@ function useAiAccounts(conn: Connection) {
       window.clearTimeout(t);
     };
   }, [load]);
+  // conta guardada no Studio sendo lida: pergunta de novo em seguida
+  const pending = !!v && anyPending(v.accounts);
+  useEffect(() => {
+    if (!pending) return;
+    const t = window.setTimeout(() => void load(false), PENDING_MS);
+    return () => window.clearTimeout(t);
+  }, [pending, v, load]);
   return { v, busy, err, load };
 }
 
@@ -114,7 +123,7 @@ function Row({ a, now, onOpen }: { a: AiAccount; now: number; onOpen: (el: HTMLE
       <ActiveDot on={a.active} />
       <span className={cn("min-w-0 flex-1 truncate text-[12px]", a.active ? "font-semibold text-text-1" : "text-text-2")}>{a.label}</span>
       {empty ? (
-        <span className="shrink-0 text-[10px] text-text-3">sem dados</span>
+        <span className="shrink-0 text-[10px] text-text-3">{a.pending ? "lendo…" : "sem dados"}</span>
       ) : (
         <span className="grid shrink-0 grid-cols-[auto_44px_28px] items-center gap-x-1 gap-y-[2px] text-[9.5px] leading-[10px]">
           {[["5h", short] as const, ["sem", week] as const].map(([k, w]) => (
@@ -286,6 +295,8 @@ function Card({ a, now }: { a: AiAccount; now: number }) {
         <div className="flex shrink-0 flex-col items-end gap-1">
           {a.plan && <span className="rounded bg-bg-hover px-1.5 py-[1px] text-[10.5px] text-text-2">{a.plan}</span>}
           {a.active && <span className="rounded bg-accent/15 px-1.5 py-[1px] text-[10.5px] font-semibold text-accent">em uso</span>}
+          {a.status === "exhausted" && <span className="rounded bg-status-err/15 px-1.5 py-[1px] text-[10.5px] font-semibold text-status-err">esgotada</span>}
+          {a.status === "warning" && <span className="rounded bg-status-warn/15 px-1.5 py-[1px] text-[10.5px] font-semibold text-status-warn">perto do limite</span>}
         </div>
       </div>
       {has ? (
@@ -296,7 +307,13 @@ function Card({ a, now }: { a: AiAccount; now: number }) {
         </div>
       ) : (
         <p className="mt-2 text-[11.5px] leading-snug text-text-2">
-          <span className="font-semibold">Sem dados:</span> {a.no_data || "a ferramenta não informa a cota"}
+          {a.pending ? (
+            "Lendo o uso desta conta…"
+          ) : (
+            <>
+              <span className="font-semibold">Sem dados:</span> {a.no_data || "a ferramenta não informa a cota"}
+            </>
+          )}
         </p>
       )}
       {has && (
@@ -354,7 +371,7 @@ function AccountsPopover({
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-semibold">Contas de IA</div>
-          <div className="text-[11px] text-text-3">Uso das janelas de cada conta deste PC. Atenção a partir de 70%, urgente a partir de 90%.</div>
+          <div className="text-[11px] text-text-3">Uso das janelas de cada conta deste PC. Atenção a partir de 70%, urgente a partir de 90%. Mais contas Claude: Configurações › Contas de IA.</div>
         </div>
         <button
           type="button"

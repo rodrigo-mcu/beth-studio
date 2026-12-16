@@ -29,6 +29,12 @@ export interface AiAccount {
   at?: number;
   source?: string;
   no_data?: string;
+  /** conta Claude logada no Studio (Configurações › Contas de IA) */
+  stored?: boolean;
+  /** leitura do uso em andamento */
+  pending?: boolean;
+  /** contas guardadas: "exhausted" (cota acabou) ou "warning" (perto do limite) */
+  status?: "exhausted" | "warning" | string;
 }
 
 export interface AiAccountsResp {
@@ -103,6 +109,7 @@ export function windowRenew(w: AiWindow | undefined, now: number): string {
 }
 
 export function profileText(a: AiAccount): string {
+  if (a.stored) return "conta guardada no Studio";
   return a.profile === "padrão" ? `perfil padrão, ${a.where}` : `perfil ${a.profile}, ${a.where}`;
 }
 
@@ -112,6 +119,8 @@ export function accountTitle(a: AiAccount, now: number): string {
   if (a.name) lines.push(`Nome: ${a.name}`);
   if (a.plan) lines.push(`Plano: ${a.plan}`);
   if (a.active) lines.push("Conta em uso pelo comando sem perfil");
+  if (a.status === "exhausted") lines.push("Cota esgotada");
+  else if (a.status === "warning") lines.push("Perto do limite");
   if (a.no_data && !(a.windows && a.windows.length)) {
     lines.push(`Sem dados: ${a.no_data}`);
   } else {
@@ -126,6 +135,11 @@ export interface AiGroup {
   tool: AgentTool;
   name: string;
   accounts: AiAccount[];
+}
+
+/** Alguma conta com leitura em andamento (a página relê em seguida). */
+export function anyPending(accounts: AiAccount[]): boolean {
+  return accounts.some((a) => a.pending);
 }
 
 /** Agrupa por ferramenta, na ordem Claude, Codex, Cursor, Grok, Gemini; a conta em uso primeiro. */

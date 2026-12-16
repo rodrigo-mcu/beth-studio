@@ -71,6 +71,9 @@ type aaAccount struct {
 	At      int64   `json:"at,omitempty"`      // quando o dado foi gerado
 	Source  string  `json:"source,omitempty"`  // de onde veio
 	NoData  string  `json:"no_data,omitempty"` // motivo de não haver cota
+	Stored  bool    `json:"stored,omitempty"`  // conta logada no Studio (claude_accounts.go)
+	Pending bool    `json:"pending,omitempty"` // leitura em andamento
+	Status  string  `json:"status,omitempty"`  // exhausted | warning (contas guardadas)
 }
 
 type aaResp struct {
@@ -772,6 +775,9 @@ func aaHomes(now time.Time) []aaHome {
 	return out
 }
 
+// aaStoredClaude: as contas Claude logadas no Studio. Trocável nos testes.
+var aaStoredClaude = caSidebarAccounts
+
 var aaToolOrder = map[string]int{"claude": 0, "codex": 1, "cursor": 2, "grok": 3, "gemini": 4}
 
 func collectAIAccounts(homes []aaHome, tapDir string, now time.Time, force bool) aaResp {
@@ -783,6 +789,7 @@ func collectAIAccounts(homes []aaHome, tapDir string, now time.Time, force bool)
 	}
 	r := aaResp{Now: now.Unix()}
 	r.Accounts = append(r.Accounts, aaClaudeAccounts(homes, taps, now, force)...)
+	r.Accounts = append(r.Accounts, aaStoredClaude(force)...)
 	r.Accounts = append(r.Accounts, aaCodexAccounts(homes, now)...)
 	idx := map[string]int{}
 	for _, h := range homes {
@@ -826,6 +833,12 @@ func cachedAIAccounts(now time.Time, force bool) aaResp {
 	}
 	aaState.resp = collectAIAccounts(aaHomes(now), dataDir(), now, force)
 	aaState.at = now
+	for _, a := range aaState.resp.Accounts {
+		if a.Pending { // leitura de conta guardada em andamento: a próxima pergunta relê
+			aaState.at = time.Time{}
+			break
+		}
+	}
 	return aaState.resp
 }
 

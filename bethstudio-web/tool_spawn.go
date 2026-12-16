@@ -62,6 +62,10 @@ func toolHelperMain(args []string) (code int, handled bool) {
 	if len(args) >= 1 && args[0] == restaurarFlag {
 		return restaurarMain(args[1:], os.Stdout, os.Stderr), true
 	}
+	// Claude com uma conta guardada no Studio (claude_accounts.go).
+	if len(args) >= 1 && args[0] == claudeAccountFlag {
+		return claudeAccountMain(args[1:]), true
+	}
 	// "PowerShell (administrador)" (admin_shell_windows.go).
 	if len(args) >= 1 && args[0] == adminShellFlag {
 		return adminShellClientMain(args[1:]), true

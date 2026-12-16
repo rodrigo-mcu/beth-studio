@@ -1,7 +1,7 @@
 import { isRemote } from "@/lib/remote";
 import { FolderBrowser } from "./FolderBrowser";
 import { useEffect, useState } from "react";
-import { AppWindow, Bot, Box, FolderGit2, UserCog, ShieldAlert, Cable, FileText, FolderOpen, Globe, Loader2, PanelTop, Server, SquareArrowOutUpRight, SquareTerminal, Terminal, TerminalSquare } from "lucide-react";
+import { AppWindow, Bot, Box, FolderGit2, UserCog, UserRound, ShieldAlert, Cable, FileText, FolderOpen, Globe, Loader2, PanelTop, Server, SquareArrowOutUpRight, SquareTerminal, Terminal, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo, ShellInfo } from "@/lib/types";
 import { cwdFromPickedFolder, explorerStart, shellKind, spawnCwd, type ShellKind } from "@/lib/agents";
@@ -11,6 +11,8 @@ import { displayName, isAgentTool, type AgentTool } from "@/lib/paneIdentity";
 import { ToolIcon } from "./ToolIcon";
 import { showPapelPicker } from "@/lib/papeis";
 import { papelCommand, usePapeis } from "@/lib/usePapeis";
+import { useClaudeAccountTerminalPref } from "@/lib/claudeAccountsPref";
+import type { ClaudeAccountsResp, ClaudeStoredAccount } from "@/lib/claudeAccounts";
 import type { ToolKind } from "./SshScreen";
 import {
   AppSheet,
@@ -98,6 +100,19 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
   const papeis = usePapeis(conn, readOnly);
   const [role, setRole] = useState("");
   const pickRole = showPapelPicker(papeis, agent?.command);
+  // "Abrir o Claude com uma conta guardada" (opção em Contas de IA, desligada por padrão)
+  const acctPref = useClaudeAccountTerminalPref();
+  const canAcct = acctPref && !readOnly && !!shell && !asAdmin && !isRemote() && !isMacOS() && agent?.id === "claude" && (shellKind(shell.id) === "powershell" || shell.id === "cmd");
+  const [claudeAccts, setClaudeAccts] = useState<ClaudeStoredAccount[] | null>(null);
+  const [claudeAcct, setClaudeAcct] = useState("");
+  useEffect(() => {
+    if (!canAcct || claudeAccts !== null) return;
+    conn
+      .api<ClaudeAccountsResp>("/api/claude-accounts")
+      .then((r) => setClaudeAccts(r.accounts))
+      .catch(() => setClaudeAccts([]));
+  }, [canAcct, claudeAccts, conn]);
+  const useAcct = canAcct && claudeAcct !== "" && !!claudeAccts?.some((a) => a.id === claudeAcct);
 
   useEffect(() => {
     if (!readOnly) conn.requestShells();
@@ -160,7 +175,15 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
       }
     }
     let agentCmd = agent?.command;
-    if (agentCmd && !adminCmd && papeis?.enabled) agentCmd = await papelCommand(conn, agentCmd, pickRole ? role : "", cwd.trim(), shell.id);
+    if (useAcct) {
+      try {
+        agentCmd = (await conn.api<{ cmd: string }>(`/api/claude-accounts/terminal?id=${encodeURIComponent(claudeAcct)}&shell=${encodeURIComponent(shell.id)}`)).cmd;
+      } catch (e) {
+        setBusy(false);
+        setError((e as Error).message);
+        return;
+      }
+    } else if (agentCmd && !adminCmd && papeis?.enabled) agentCmd = await papelCommand(conn, agentCmd, pickRole ? role : "", cwd.trim(), shell.id);
     // Janela nova: nasce na mux do foco (se houver) e o Studio abre a janela destacada.
     const windowId = focused?.window_id;
     conn
@@ -353,7 +376,23 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
               </div>
             )}
 
-            {shell && !asAdmin && pickRole && papeis && (
+            {canAcct && claudeAccts && claudeAccts.length > 0 && (
+              <div>
+                <SettingsSectionLabel>
+                  <span className="inline-flex items-center gap-1.5">
+                    <UserRound size={13} /> Conta do Claude
+                  </span>
+                </SettingsSectionLabel>
+                <div className="bt-settings-choice-grid">
+                  <SettingsChoice on={claudeAcct === ""} onClick={() => setClaudeAcct("")} icon={<UserRound size={16} />} title="Login deste PC" sub="a conta do Claude Code" />
+                  {claudeAccts.map((a) => (
+                    <SettingsChoice key={a.id} on={claudeAcct === a.id} onClick={() => setClaudeAcct(a.id)} icon={<UserRound size={16} />} title={a.nick} sub="guardada no Studio" />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {shell && !asAdmin && !useAcct && pickRole && papeis && (
               <div>
                 <SettingsSectionLabel>
                   <span className="inline-flex items-center gap-1.5">
