@@ -20,6 +20,8 @@ import { buildStudioActions } from "@/components/StudioActions";
 import { SysMeter } from "@/components/SysMeter";
 import { LimitMeter } from "@/components/LimitMeter";
 import { useLimitMeter } from "@/lib/usageLimitsPref";
+import { AiAccountsPanel, AiAccountsRail } from "@/components/AiAccounts";
+import { useAiAccountsPref } from "@/lib/aiAccountsPref";
 import { HostBanner } from "@/components/HostBanner";
 import { ConfigNoticeBanner } from "@/components/ConfigNoticeBanner";
 import { hostBanner } from "@/lib/hostBanner";
@@ -438,6 +440,7 @@ export function App() {
   } | null>(null);
   const [notifyPrefs, setNotifyPrefs] = useNotifyPrefs();
   const limitMeter = useLimitMeter();
+  const aiAccounts = useAiAccountsPref();
   useAgentAlerts(snap.agents, snap.panes, notifyPrefs);
   const [uiPreview, setUIPreview] = useState<UIColors | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1819,9 +1822,10 @@ export function App() {
                 {waitingCount}
               </button>
             )}
-            {!isRemote() && limitMeter ? (
+            {!isRemote() && (limitMeter || aiAccounts) ? (
               <div className="mt-auto flex flex-col items-center">
-                <LimitMeter conn={conn} notify={notifyPrefs} />
+                {aiAccounts && <AiAccountsRail conn={conn} />}
+                {limitMeter && <LimitMeter conn={conn} notify={notifyPrefs} />}
                 <SysMeter conn={conn} onOpen={() => setTaskManager(true)} />
               </div>
             ) : (
@@ -1899,6 +1903,7 @@ export function App() {
                 resultActions={resultActions!}
                 notify={notifyPrefs}
                 onNotify={setNotifyPrefs}
+                footer={!isRemote() && aiAccounts ? <AiAccountsPanel conn={conn} /> : undefined}
               />
             )}
           </div>

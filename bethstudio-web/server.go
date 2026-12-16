@@ -223,6 +223,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		serveAIUsage(w, r)
 	case "/api/usage-limits":
 		serveUsageLimits(w, r)
+	case "/api/ai-accounts":
+		serveAIAccounts(w, r)
 	case "/api/log":
 		serveUILog(w, r)
 	case "/api/log/event":

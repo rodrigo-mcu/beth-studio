@@ -68,6 +68,8 @@ interface Props {
   actions?: StudioAction[];
   /** LED da conexao (fica na faixa do titulo) */
   status?: ReactNode;
+  /** Bloco opcional no pé da lateral (ex.: "Contas de IA"); sem ele, nada muda. */
+  footer?: ReactNode;
   /** filtro por tipo (multisselecao; vazio = todos) */
   kindFilter: string[];
   onKindFilter: (sel: string[]) => void;
@@ -197,6 +199,7 @@ export function Sidebar(p0: Props) {
           <HostTree {...p} panes={p.panes} />
         )}
       </div>
+      {p0.footer}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { isMacTitlebar, isWinAcrylicHost, winCommand } from "@/lib/windowFrame";
 import { applyGlassPatch, glassSlidersVisible, vibrancyClick, vibrancyShownAfterSave } from "@/lib/appearanceTune";
 import type { NotifyPrefs } from "@/lib/notify";
 import { saveLimitMeter, useLimitMeter } from "@/lib/usageLimitsPref";
+import { saveAiAccountsPref, useAiAccountsPref } from "@/lib/aiAccountsPref";
 import { setResumePrefs, useResumePrefs } from "@/lib/quotaResumeHook";
 import { loadResumePrefs } from "@/lib/quotaResume";
 import { FontPicker, Swatch, ThemePicker } from "./Pickers";
@@ -66,6 +67,7 @@ export function GeneralAppearance({
 }: Props) {
   const show = (k: "ui" | "voice" | "notify" | "terminals") => !sections || sections.includes(k);
   const limitMeterOn = useLimitMeter();
+  const aiAccountsOn = useAiAccountsPref();
   const ui = { mode: normalizeUIMode(settings?.ui_theme?.mode), theme_id: settings?.ui_theme?.theme_id };
   const [pickUI, setPickUI] = useState(ui.mode === "theme");
   const [pendingVibrancy, setPendingVibrancy] = useState<boolean | null>(null);
@@ -325,6 +327,12 @@ export function GeneralAppearance({
               hint="Na barra lateral: uso das janelas de 5 horas e da semana das contas Claude e Codex, com a hora de renovar. Avisa em 80% e 95% (usa os avisos acima). Lê só dados locais, sem login."
             >
               <SettingsSwitch on={limitMeterOn} onChange={saveLimitMeter} label="Medidor de limites" />
+            </SettingsRow>
+            <SettingsRow
+              label="Mostrar as cotas das contas de IA na lateral"
+              hint="Um bloco Contas de IA na barra lateral com cada conta Claude, Codex, Cursor, Grok e Gemini deste PC (um perfil, uma conta): as janelas de 5 horas e da semana em percentual, a conta em uso marcada. Passe o mouse para ver o e-mail; clique para os detalhes. O Claude usa o login que o próprio Claude Code guardou, sem copiar nada; quem não informa a cota aparece como sem dados, com o motivo."
+            >
+              <SettingsSwitch on={aiAccountsOn} onChange={saveAiAccountsPref} label="Mostrar as cotas das contas de IA na lateral" />
             </SettingsRow>
           </SettingsGroup>
         </div>
