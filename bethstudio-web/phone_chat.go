@@ -30,6 +30,8 @@ func (s *server) servePhoneChat(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, h.chat.Poll(body))
 	case "/api/phone/chat/older":
 		writeJSON(w, http.StatusOK, h.chat.Older(body.Pane))
+	case "/api/phone/chat/questions":
+		writeJSON(w, http.StatusOK, h.chat.Questions(body.Pane))
 	case "/api/phone/chat/close":
 		h.chat.Close(body.Pane)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

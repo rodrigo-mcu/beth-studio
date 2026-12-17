@@ -28,6 +28,7 @@ import { ACTION_LABEL, nativeVoiceStatus, webVoiceStatus, type VoiceAction, type
 import type { AgentCommand, AgentMenu } from "@/lib/agentMenu";
 import { MenuCard } from "./MenuCard";
 import { CommandSheet } from "./CommandSheet";
+import { PhoneQuestions } from "./PhoneQuestions";
 
 /** O que o PC deixa o celular saber da voz (phone_gate.go, phoneVoiceView). */
 interface PhoneVoice {
@@ -713,6 +714,8 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
           </div>
         </div>
       )}
+
+      {phase === "idle" && !readOnly && !menuShown && agentKind === "claude" && <PhoneQuestions conn={conn} paneId={paneId} />}
 
       {pcShown && pcView && (
         <div className="p-review p-pcin" role="group" aria-label={pcInputLabel(pcShown.kind)}>

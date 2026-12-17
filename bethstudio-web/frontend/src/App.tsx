@@ -2145,6 +2145,7 @@ export function App() {
                           : undefined
                       }
                       msgQueue={mq.enabled && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent) ? { view: mq.views[String(pane)], onView: setMq } : undefined}
+                      questions={!isRemote() && !readOnly && !!chatSt.questions && !!chatSt.panes[String(pane)]}
                       agentNote={!!(papeis?.enabled && papeis.note && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent || paneById.get(pane)?.tool))}
                       hibernate={
                         hib.settings.on || hib.panes[String(pane)]

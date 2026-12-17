@@ -2095,3 +2095,68 @@ button:disabled {
     opacity: 0.6;
   }
 }
+
+/* Perguntas do Claude (PhoneQuestions.tsx); cores do .p-review */
+.p-qs__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.p-qs__quiet {
+  color: var(--muted);
+}
+
+.p-qs__item {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.p-qs__ctx {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+
+.p-qs__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.p-qs__item .p-chips {
+  padding: 6px 0 0;
+}
+
+.p-qs__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.p-qs__input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--bg);
+  padding: 8px 14px;
+  font-size: 16px;
+}
+
+.p-qs__input:focus {
+  border-color: var(--brand);
+  outline: none;
+}
+
+.p-qs__note {
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.p-qs__note--err {
+  color: var(--rec);
+}

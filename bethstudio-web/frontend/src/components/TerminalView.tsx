@@ -74,6 +74,7 @@ import { sftpApi } from "@/lib/sshApi";
 import { registerTerm } from "@/lib/termFocus";
 import { ZONE_ICON } from "./SplitShellMenu";
 import { MsgQueueStrip } from "./MsgQueueStrip";
+import { QuestionsChip, QuestionsPanel, useClaudeQuestions } from "./ClaudeQuestions";
 import { QuotaResumeChip } from "./QuotaResumeChip";
 import { HibernateStrip, type HibernateProps } from "./HibernateStrip";
 import { ChatView } from "./ChatView";
@@ -146,6 +147,8 @@ interface Props {
   hibernate?: HibernateProps;
   /** nota de progresso do agente (papeis.go): ausente = desligada ou terminal sem agente */
   agentNote?: boolean;
+  /** "Perguntas do Claude em painel" (claude_questions_api.go): ausente = desligada ou terminal sem sessão do Claude */
+  questions?: boolean;
 }
 
 // Fora do TerminalView de propósito: um componente declarado lá dentro ganha
@@ -361,8 +364,11 @@ export function TerminalView({
   chat,
   hibernate,
   agentNote,
+  questions,
 }: Props) {
   const [noteOpen, setNoteOpen] = useState(false);
+  const cq = useClaudeQuestions(conn, paneId, !!questions && !readOnly);
+  const [qOpen, setQOpen] = useState(false);
   const [flashing, setFlashing] = useState(false);
   useEffect(() => {
     if (!flashKey) return;
@@ -1620,6 +1626,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             )}
           </span>
         )}
+        {cq.items.length > 0 && <QuestionsChip count={cq.items.length} open={qOpen} onClick={() => setQOpen(!qOpen)} />}
         <QuotaResumeChip pane={paneId} />
         {usage && (
           <PaneUsageBadge
@@ -1984,6 +1991,17 @@ Arraste para outra aba ou para a borda de outro terminal`
           </div>
         )}
         {agentNote && noteOpen && <AgentNotePanel conn={conn} paneId={paneId} onClose={() => setNoteOpen(false)} />}
+        {qOpen && cq.items.length > 0 && (
+          <QuestionsPanel
+            conn={conn}
+            pane={paneId}
+            title={pane?.title}
+            items={cq.items}
+            qkey={cq.key}
+            onClose={() => setQOpen(false)}
+            onSent={flash}
+          />
+        )}
         {overlay}
         {chat && chat.mode === "chat" && (
           <ChatView

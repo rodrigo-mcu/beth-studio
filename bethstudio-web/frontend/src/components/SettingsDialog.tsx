@@ -55,6 +55,7 @@ import { PapeisSection } from "./PapeisSection";
 import { GitTasksSection } from "./GitTasksSection";
 import { AgentResumeSection } from "./AgentResumeSection";
 import { MsgQueueSection } from "./MsgQueueSection";
+import { QuestionsSection } from "./QuestionsSection";
 import { AutomationsSection } from "./AutomationsSection";
 import { DiffCommentsSection } from "./DiffCommentsSection";
 import { ChatSection } from "./ChatSection";
@@ -362,6 +363,7 @@ export function SettingsDialog(p: Props) {
                   <GitTasksSection conn={p.conn} onMessage={p.onMessage} />
                   <DiffCommentsSection onMessage={p.onMessage} />
                   {!isRemote() && <ChatSection conn={p.conn} onMessage={p.onMessage} />}
+                  {!isRemote() && <QuestionsSection conn={p.conn} onMessage={p.onMessage} />}
                   <CpuHogsSection conn={p.conn} onMessage={p.onMessage} />
                   <HibernateSection conn={p.conn} onMessage={p.onMessage} />
                   {p.onPausa && <PausaSection onOpen={p.onPausa} />}

@@ -37,6 +37,8 @@ export interface ChatPaneState {
 export interface ChatState {
   default: string;
   internal: boolean;
+  /** "Perguntas do Claude em painel" (claude_questions_api.go); desligada por padrão */
+  questions?: boolean;
   max_readers: number;
   panes: Record<string, ChatPaneState>;
 }

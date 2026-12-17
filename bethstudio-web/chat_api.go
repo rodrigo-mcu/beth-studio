@@ -15,6 +15,7 @@ package main
 //	POST /api/chat/older {pane}    -> chatPoll (mais um trecho antigo, lista inteira)
 //	POST /api/chat/close {pane}
 //	POST /api/chat/last {pane}     -> chatLast (última resposta, para a caixa de não lidos)
+//	POST /api/chat/questions {pane} e /questions-enabled {on}: claude_questions_api.go
 //
 // A janela pede por número de terminal; nunca manda caminho. Conteúdo nunca vai para log.
 
@@ -44,6 +45,8 @@ type chatPrefs struct {
 	Default  string            `json:"default"`
 	Internal bool              `json:"internal"`
 	Sessions map[string]string `json:"sessions,omitempty"` // id da sessão do agente -> modo
+	// Questions: "Perguntas do Claude em painel" (claude_questions_api.go). Desligada por padrão.
+	Questions bool `json:"questions,omitempty"`
 }
 
 type chatDeps struct {
@@ -75,6 +78,7 @@ type chatCoord struct {
 	epochs  int64
 	deps    chatDeps
 	bgSeen  map[int]chatBGLink // por terminal; ver recordFor
+	cq      map[int]*cqEntry   // perguntas por terminal (claude_questions_api.go)
 }
 
 // chatBGLink: o resultado guardado da procura da sessão em segundo plano de um terminal.
@@ -95,6 +99,7 @@ func newChatCoord(d chatDeps) *chatCoord {
 					c.prefs.Default = p.Default
 				}
 				c.prefs.Internal = p.Internal
+				c.prefs.Questions = p.Questions
 				for k, v := range p.Sessions {
 					if agentSessionIDRe.MatchString(k) && chatModeValid(v) {
 						if c.prefs.Sessions == nil {
@@ -125,6 +130,7 @@ type chatPaneState struct {
 type chatState struct {
 	Default    string                   `json:"default"`
 	Internal   bool                     `json:"internal"`
+	Questions  bool                     `json:"questions"`
 	MaxReaders int                      `json:"max_readers"`
 	Panes      map[string]chatPaneState `json:"panes"`
 }
@@ -134,7 +140,7 @@ func (c *chatCoord) State() chatState {
 	recs := c.deps.records()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := chatState{Default: c.prefs.Default, Internal: c.prefs.Internal, MaxReaders: chatMaxReaders, Panes: map[string]chatPaneState{}}
+	st := chatState{Default: c.prefs.Default, Internal: c.prefs.Internal, Questions: c.prefs.Questions, MaxReaders: chatMaxReaders, Panes: map[string]chatPaneState{}}
 	seen := map[int]bool{}
 	for _, r := range recs {
 		if r.Pane < 0 || seen[r.Pane] {
@@ -582,7 +588,7 @@ func (s *server) serveChat(w http.ResponseWriter, r *http.Request, remoteKey str
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
 		return
 	}
-	if h.readOnly && (path == "/default" || path == "/internal" || path == "/view") {
+	if h.readOnly && (path == "/default" || path == "/internal" || path == "/view" || path == "/questions-enabled") {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "modo somente leitura"})
 		return
 	}
@@ -599,6 +605,11 @@ func (s *server) serveChat(w http.ResponseWriter, r *http.Request, remoteKey str
 	case "/last":
 		writeJSON(w, http.StatusOK, c.Last(body.Pane))
 		return
+	case "/questions":
+		writeJSON(w, http.StatusOK, c.Questions(body.Pane))
+		return
+	case "/questions-enabled":
+		err = c.SetQuestions(body.On)
 	case "/default":
 		err = c.SetDefault(body.Mode)
 	case "/internal":
