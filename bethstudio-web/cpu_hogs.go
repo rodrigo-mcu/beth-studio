@@ -343,9 +343,11 @@ func (h *hub) feedCPUHogs(win []apNode, winOK bool, linux map[string][]apNode, p
 	now := time.Now()
 	if winOK {
 		if title, text, ok := tooManyProcs.check(win, now, h.paneTitles(), pane); ok {
-			trayBalloon(title, text)
+			// clicar no aviso abre o Studio na lista "Terminais parados" (idle_panes.go)
+			trayBalloonAct(title, text+" "+procsAlertClick, procsAlertOpen)
 			lifeLog("processos: " + text)
 		}
+		h.publishProcsAlert()
 	}
 	var fresh []CPUHog
 	if winOK {
@@ -514,11 +516,49 @@ const (
 
 const agentProcsWarn = 40 // processos debaixo de um mesmo agente
 
+// procsAlertClick: o fim do texto do aviso do Windows (o clique abre a lista).
+const procsAlertClick = "Clique para ver os terminais parados."
+
 type procCountWatch struct {
 	mu        sync.Mutex
 	last      map[string]time.Time // por aviso (total ou agente): no máximo um por hora
 	lastCount int                  // processos no último aviso de total
 	urgentAt  time.Time            // última leitura em nível urgente (automações agendadas)
+	// a última leitura e o aviso que ainda vale para o sino do Studio (idle_panes.go):
+	// fica até a contagem baixar ou a pessoa dispensar
+	procs, consoles int
+	countAt         time.Time
+	alert           *ProcsAlertView
+}
+
+// counts: processos e consoles da última leitura.
+func (w *procCountWatch) counts() (procs, consoles int, at time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.procs, w.consoles, w.countAt
+}
+
+func (w *procCountWatch) alertView() *ProcsAlertView {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.alert == nil {
+		return nil
+	}
+	a := *w.alert
+	return &a
+}
+
+// dismiss: "Dispensar" no sino (volta no próximo aviso).
+func (w *procCountWatch) dismiss() {
+	w.mu.Lock()
+	w.alert = nil
+	w.mu.Unlock()
+}
+
+func (w *procCountWatch) setAlert(title, text string, urgent bool, now time.Time) {
+	w.mu.Lock()
+	w.alert = &ProcsAlertView{Title: title, Text: text, Urgent: urgent, At: now.UnixMilli()}
+	w.mu.Unlock()
 }
 
 // Urgent: o total de processos esteve em nível urgente nos últimos 3 minutos.
@@ -672,11 +712,19 @@ func (w *procCountWatch) check(win []apNode, now time.Time, titles map[int]strin
 	}
 	owners := procOwners(win, titles, paneOf)
 	urgent := len(win) >= procsUrgent || consoles >= consolesUrgent
-	if urgent {
-		w.mu.Lock()
-		w.urgentAt = now
-		w.mu.Unlock()
+	over := urgent || len(win) >= procsWarn || consoles >= consolesWarn
+	for _, o := range owners {
+		over = over || (o.Agent && o.Procs >= agentProcsWarn)
 	}
+	w.mu.Lock()
+	w.procs, w.consoles, w.countAt = len(win), consoles, now
+	if urgent {
+		w.urgentAt = now
+	}
+	if !over {
+		w.alert = nil // a contagem baixou: o sino some
+	}
+	w.mu.Unlock()
 	if urgent || len(win) >= procsWarn || consoles >= consolesWarn {
 		if !w.allowTotal(urgent, len(win), now) {
 			return "", "", false
@@ -706,13 +754,15 @@ func (w *procCountWatch) check(win []apNode, now time.Time, titles map[int]strin
 			}
 			msg += " Quem mais acumula: " + strings.Join(ps, "; ") + "."
 		}
+		w.setAlert(title, msg, urgent, now)
 		return title, msg, true
 	}
 	for _, o := range owners {
 		if o.Agent && o.Procs >= agentProcsWarn && w.allow(o.Key, now) {
-			return "Processos demais num terminal",
-				fmt.Sprintf("%s tem %d processos abertos (%d consoles). Um agente pode estar abrindo programas para testar sem fechar. Veja no Beth Studio os processos deixados pelos agentes.", upperFirst(o.Label), o.Procs, o.Consoles),
-				true
+			title := "Processos demais num terminal"
+			msg := fmt.Sprintf("%s tem %d processos abertos (%d consoles). Um agente pode estar abrindo programas para testar sem fechar. Veja no Beth Studio os processos deixados pelos agentes.", upperFirst(o.Label), o.Procs, o.Consoles)
+			w.setAlert(title, msg, false, now)
+			return title, msg, true
 		}
 	}
 	return "", "", false

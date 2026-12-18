@@ -45,11 +45,14 @@ export function TaskManager({
   conn,
   onClose,
   onGoToPane,
+  onIdle,
   standalone,
 }: {
   conn: Pick<Connection, "api">;
   onClose: () => void;
   onGoToPane?: (paneId: number) => void;
+  /** abre "Terminais parados" (idle_panes.go) */
+  onIdle?: () => void;
   standalone?: boolean;
 }) {
   const [snap, setSnap] = useState<SysmonSnapshot | null>(null);
@@ -124,6 +127,15 @@ export function TaskManager({
                 {snap.system.processes.toLocaleString("pt-BR")} processos
               </Chip>
             </>
+          )}
+          {onIdle && (
+            <button
+              className="rounded-md border border-border px-2 py-1 text-[12px] text-text-1 hover:bg-bg-hover"
+              title="Cada terminal, há quanto tempo está parado e quantos processos segura"
+              onClick={onIdle}
+            >
+              Terminais parados
+            </button>
           )}
           <button className="rounded-md p-1.5 text-text-2 hover:bg-bg-hover hover:text-text-1" title="Fechar" onClick={onClose}>
             <X size={16} />

@@ -10,6 +10,7 @@ import type { RestoreEvent } from "./restoreBanner";
 import type { ResumeOffer } from "./agentResume";
 import type { AgentProc } from "./agentProcs";
 import type { CpuHog } from "./cpuHogs";
+import type { ProcsAlert } from "./idlePanes";
 import type { PaneUsage } from "./paneUsage";
 import type { CpuLimit } from "./cpuLimit";
 import type { RamLimit } from "./ramLimit";
@@ -49,6 +50,8 @@ export interface ConnectionSnapshot {
   agentProcs: AgentProc[];
   /** processos com consumo alto de CPU há muito tempo (cpu_hogs.go) */
   cpuHogs: CpuHog[];
+  /** aviso de processos demais que ainda vale (idle_panes.go; null = nenhum) */
+  procsAlert: ProcsAlert | null;
   /** limite de CPU dos terminais (cpu_limit.go; null = ainda sem informação) */
   cpuLimit: CpuLimit | null;
   /** limite de RAM dos terminais (ram_limit.go; null = ainda sem informação) */
@@ -110,6 +113,7 @@ export class Connection {
     resumeOffers: [],
     agentProcs: [],
     cpuHogs: [],
+    procsAlert: null,
     cpuLimit: null,
     ramLimit: null,
   };
@@ -386,6 +390,9 @@ export class Connection {
           break;
         case "cpu_hogs":
           this.patch({ cpuHogs: ev.items ?? [] });
+          break;
+        case "procs_alert":
+          this.patch({ procsAlert: ev.alert ?? null });
           break;
         case "pane_usage":
           this.paneUsageMap = ev.panes ?? {};

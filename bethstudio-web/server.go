@@ -142,6 +142,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveMsgQueue(w, r, remoteKey)
 		return
 	}
+	if r.URL.Path == "/api/parados" || strings.HasPrefix(r.URL.Path, "/api/parados/") {
+		s.serveIdlePanes(w, r, remoteKey)
+		return
+	}
 	if r.URL.Path == "/api/hibernate" || strings.HasPrefix(r.URL.Path, "/api/hibernate/") {
 		s.serveHibernate(w, r, remoteKey)
 		return

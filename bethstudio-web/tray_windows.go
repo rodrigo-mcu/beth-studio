@@ -157,6 +157,15 @@ func showStudioWindow() {
 // wslAlertOpen: clicar no aviso "o WSL caiu" mostra o Studio, onde a faixa tem o Reabrir.
 func wslAlertOpen() { showStudioWindow() }
 
+// procsAlertOpen: clicar no aviso de processos demais abre o Studio na lista
+// "Terminais parados" (idle_panes.go).
+func procsAlertOpen() {
+	showStudioWindow()
+	if trayCtx.hub != nil {
+		trayCtx.hub.broadcast(map[string]any{"ev": "ui_open", "what": "parados"})
+	}
+}
+
 // quitStudio fecha o Studio de verdade (os terminais e o host continuam).
 func quitStudio() {
 	quitRequested.Store(true)

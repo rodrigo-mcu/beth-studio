@@ -1245,3 +1245,115 @@ func (c *hibCoord) View() hibView {
 	sort.Ints(v.Never)
 	return v
 }
+
+// --- à mão ("Terminais parados", idle_panes.go) -------------------------------
+
+// manualBlockLocked: por que o terminal não pode hibernar à mão agora ("" = pode).
+// Vale com a opção desligada: é a pessoa que pede, olhando a lista. As travas são as
+// da regra automática menos o tempo parado e a opção: um Claude só, sessão
+// conhecida, sair volta ao shell, sem filhos trabalhando, turno terminado (phase,
+// a mesma fase da fila e da ponte), sem pedido aberto, fora da tela, nada na fila.
+func (c *hibCoord) manualBlockLocked(pane int, phase string) (hibFacts, string) {
+	if !c.hostCheckLocked() {
+		return hibFacts{}, "o host ainda não respondeu"
+	}
+	panes := c.d.panes()
+	if panes == nil {
+		return hibFacts{}, "a lista de terminais ainda não chegou"
+	}
+	now := c.d.now()
+	f := c.factsLocked(pane, now, c.d.settings(), panes)
+	if e := c.f.Entries[pane]; e != nil {
+		switch e.State {
+		case hibStFailExit, hibStFailWake:
+		default:
+			return f, "já está hibernado"
+		}
+	}
+	switch {
+	case !f.Live:
+		return f, "o terminal não está mais na lista"
+	case f.Proc == nil:
+		return f, "sem agente"
+	case f.Proc.Agent != "claude":
+		return f, "só o Claude hiberna"
+	case f.Proc.Count != 1:
+		return f, "mais de um agente no terminal"
+	case f.ProcAge > hibProcFresh:
+		return f, "leitura de processos velha"
+	case f.Session == "":
+		return f, "sessão desconhecida (o gancho de Retomar sessões não viu este Claude)"
+	case f.Proc.Session != "" && f.Proc.Session != f.Session:
+		return f, "sessões diferentes no gancho e no Claude"
+	case !f.Proc.ParentOK:
+		return f, "sair do agente não volta a um shell"
+	case f.Proc.Busy:
+		return f, "o Claude está com programas rodando"
+	case phase == "running":
+		return f, "trabalhando"
+	case phase == "waiting" || f.Waiting:
+		return f, "esperando uma resposta sua"
+	case phase != "ready":
+		return f, "não sei se o Claude terminou o turno"
+	case f.Viewed:
+		return f, "está na tela (ele voltaria na hora): troque de aba e tente de novo"
+	case f.Queued:
+		return f, "mensagem na fila"
+	case f.PontePending:
+		return f, "mensagem da ponte guardada"
+	}
+	if _, why := hibClaudeFlags(f.Proc.Cmd); why != "" {
+		return f, why
+	}
+	return f, ""
+}
+
+// ManualBlock: o motivo, sem ler a tela (a lista mostra o botão ou o motivo).
+func (c *hibCoord) ManualBlock(pane int, phase string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, why := c.manualBlockLocked(pane, phase)
+	return why
+}
+
+// HibernateNow: "Hibernar" da lista. Lê a tela antes (a caixa de entrada tem de
+// estar vazia: /exit no meio de um texto viraria mensagem), confere tudo de novo e
+// digita /exit. A volta é a mesma da hibernação automática (abrir o terminal).
+func (c *hibCoord) HibernateNow(pane int, phase string) error {
+	c.mu.Lock()
+	_, why := c.manualBlockLocked(pane, phase)
+	c.mu.Unlock()
+	if why != "" {
+		return errors.New(why)
+	}
+	if c.d.readScreens == nil {
+		return errors.New("não consigo ler a tela do terminal")
+	}
+	text, ok := c.d.readScreens([]int{pane})[pane]
+	if !ok {
+		return errors.New("não consegui ler a tela do terminal")
+	}
+	idle := hibScreenIdle(hibScreenPlain(text))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.d.now()
+	c.scr[pane] = hibScr{At: now, Idle: idle}
+	if !idle {
+		return errors.New("a tela não mostra o Claude parado com a caixa vazia")
+	}
+	f, why := c.manualBlockLocked(pane, phase)
+	if why != "" {
+		return errors.New(why)
+	}
+	delete(c.f.Entries, pane) // um aviso de falha antigo
+	if !c.hibernateLocked(pane, f) {
+		return errors.New("não consegui hibernar")
+	}
+	if c.f.Entries[pane] == nil {
+		return errors.New("não consegui digitar no terminal")
+	}
+	c.d.logf("HIBERNA manual pane=%d", pane)
+	c.saveLocked()
+	go c.d.changed()
+	return nil
+}

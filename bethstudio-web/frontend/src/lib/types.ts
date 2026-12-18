@@ -176,12 +176,13 @@ export type ServerEvent =
   | { ev: "separated"; pane_id: number; tab_id: number; window_id: number }
   | { ev: "term_windows"; panes: number[] }
   | import("./hostBanner").HostEvent
-  | { ev: "ui_open"; what: "tasks" | "reload" | "cpulimit" | "pausa" }
+  | { ev: "ui_open"; what: "tasks" | "reload" | "cpulimit" | "pausa" | "parados" }
   | StartTabsEvent
   | import("./restoreBanner").RestoreEvent
   | import("./agentResume").AgentResumeEvent
   | import("./agentProcs").AgentProcsEvent
   | import("./cpuHogs").CpuHogsEvent
+  | import("./idlePanes").ProcsAlertEvent
   | import("./paneUsage").PaneUsageEvent
   | import("./cpuLimit").CpuLimitEvent
   | import("./ramLimit").RamLimitEvent

@@ -375,7 +375,7 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   `PONTE ATRASO`, `PONTE REENTREGA`, `PONTE RECONEXAO`, `PONTE ENVIO-RECUSADO`
   (ids and reasons only, never text). Needs only the new Studio and tool; the
   host does not restart. Design: `docs/superpowers/specs/2026-12-03-ponte-v2-design.md`.
-- 🟢 **Aviso de processos demais** (Atualizado 2026-12-03). Two levels. At
+- 🟢 **Aviso de processos demais** (Atualizado 2026-12-17). Two levels. At
   550 processes or 100 consoles (conhost + OpenConsole) a tray notification
   says so at most every 4 hours, or sooner if the total grew by 50 since the
   last one. At 650 processes or 120 consoles an urgent one ("Risco de
@@ -392,6 +392,34 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   86 órfãos)"), orphans first, not only by terminal or agent. 85 orphaned
   `powershell.exe` had fallen under "Windows e outros programas", which the
   notice does not list.
+  **Atualizado 2026-12-17: Terminais parados.** The notice only gave numbers
+  and did not say what to close. It now fires exactly as before but has a
+  destination: clicking the Windows notification (both "Processos demais
+  abertos"/"Risco de travar" and "Processos demais num terminal") opens the
+  Studio on a **Terminais parados** list, and the same notice stays in the tab
+  bar as a warning icon (yellow, red when urgent) until the count drops below
+  the limits or you click **Dispensar aviso**, for whoever was away from the
+  PC. Also opened by hand from the **Gerenciador de tarefas** ("Terminais
+  parados" button) and **Configurações > Sessões e processos > Ver terminais
+  parados**. One line per host terminal: tab name, folder, what runs (Claude,
+  Codex, WSL, PowerShell…), how long it has been idle (for an agent, since its
+  turn ended or it started waiting for you, from the same phase the message
+  queue, Início and Hibernar agentes parados use; for a shell, since its
+  process tree last used CPU, "pelo menos" when the Studio only saw it from
+  then), its processes and consoles (conhost/OpenConsole under it) and memory.
+  Longest idle first; **Agente trabalhando** is folded at the end and never
+  pre-selected. The top says "N processos e M consoles abertos no computador.
+  Fechar os selecionados libera ~X processos"; terminals idle for 1 hour or
+  more start selected. Per line and for the selection: **Hibernar** (Claude
+  only: the same `/exit` + resume-on-open as Hibernar agentes parados, works
+  even with that option off; refused with the reason when the turn is not
+  over, a question is open, the input box has text, the terminal is on screen,
+  or a message is queued) and **Fechar** (confirmed inside the panel, never a
+  native dialog, with a warning when agents are among them; sends the same
+  kill as "Encerrar terminal…"). Nothing is closed or hibernated on its own.
+  No new process scan: it reuses the 15 s reading. API `GET /api/parados`,
+  `POST /api/parados/hibernate {pane}`, `POST /api/parados/dismiss` (local
+  Studio only).
 - 🟢 **Fuga de memória: aviso, Encerrar pelo celular e freio de emergência** (Atualizado 2026-11-29).
   Every 15 s the Studio follows each process's memory (private bytes on
   Windows, RSS in WSL). One that grew 2 GB in 10 min, or passed 8 GB, shows

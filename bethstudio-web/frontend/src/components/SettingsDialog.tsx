@@ -72,6 +72,7 @@ import {
   SettingsNavGroup,
   SettingsNavItem,
   SettingsPage,
+  SettingsPanel,
   SettingsRow,
   SettingsSectionLabel,
   SettingsSwitch,
@@ -121,6 +122,8 @@ interface Props {
   sidebar: SidebarPrefs;
   saveSidebar: (p: Partial<SidebarPrefs>) => void;
   initialSection?: SettingsSection;
+  /** abre "Terminais parados" (idle_panes.go; só no PC) */
+  onIdle?: () => void;
   /** abre a janela "Reiniciar com pausa combinada" (só no PC) */
   onPausa?: () => void;
   onClose: () => void;
@@ -364,6 +367,15 @@ export function SettingsDialog(p: Props) {
                   <DiffCommentsSection onMessage={p.onMessage} />
                   {!isRemote() && <ChatSection conn={p.conn} onMessage={p.onMessage} />}
                   {!isRemote() && <QuestionsSection conn={p.conn} onMessage={p.onMessage} />}
+                  {p.onIdle && (
+                    <SettingsPanel className="flex items-center gap-3">
+                      <SettingsHint className="min-w-0 flex-1">
+                        <b>Terminais parados.</b> Cada terminal, há quanto tempo está parado e quantos processos e consoles segura, para hibernar
+                        ou fechar o que sobrou.
+                      </SettingsHint>
+                      <SettingsBtn onClick={p.onIdle}>Ver terminais parados</SettingsBtn>
+                    </SettingsPanel>
+                  )}
                   <CpuHogsSection conn={p.conn} onMessage={p.onMessage} />
                   <HibernateSection conn={p.conn} onMessage={p.onMessage} />
                   {p.onPausa && <PausaSection onOpen={p.onPausa} />}

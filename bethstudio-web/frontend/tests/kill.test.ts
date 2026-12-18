@@ -1,5 +1,6 @@
 // Garantia do usuario: fechar aba / visualizacao / tirar da organizacao
-// NUNCA encerra o terminal. So' "Encerrar terminal…" confirmado manda kill.
+// NUNCA encerra o terminal. So' "Encerrar terminal…" confirmado manda kill
+// (e o "Fechar" de Terminais parados, depois da confirmacao no painel).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -22,7 +23,8 @@ test("so' lib/killFlow.ts manda kill (e so' o modal de confirmacao chama killCon
   const confirmCallers = files
     .filter((f) => !f.endsWith("killFlow.ts") && /killConfirmed\(/.test(fs.readFileSync(f, "utf8")))
     .map((f) => path.relative(src, f).replace(/\\/g, "/"));
-  assert.deepEqual(confirmCallers, ["components/KillDialog.tsx"]);
+  // "Terminais parados" confirma no próprio painel antes de fechar (IdleTerminals.tsx)
+  assert.deepEqual(confirmCallers.sort(), ["components/IdleTerminals.tsx", "components/KillDialog.tsx"]);
   const op = files.filter((f) => /op: "kill"/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(src, f).replace(/\\/g, "/"));
   assert.deepEqual(op, ["lib/connection.ts"]);
 });

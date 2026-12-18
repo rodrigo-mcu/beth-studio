@@ -44,6 +44,8 @@ import type { ResultActions } from "@/components/SearchResults";
 import { useSearch } from "@/lib/useSearch";
 import { SettingsDialog, type SettingsSection } from "@/components/SettingsDialog";
 import { TaskManager } from "@/components/TaskManager";
+import { IdleTerminals } from "@/components/IdleTerminals";
+import { ProcsAlertBell } from "@/components/ProcsAlertBell";
 import { NewTerminalDialog } from "@/components/NewTerminalDialog";
 import { GitTasksDialog } from "@/components/GitTasksDialog";
 import { GitShipDialog } from "@/components/GitShipDialog";
@@ -372,6 +374,8 @@ export function App() {
   const [palette, setPalette] = useState(false);
   const [termGrid, setTermGrid] = useState(false);
   const [taskManager, setTaskManager] = useState(false);
+  // "Terminais parados" (idle_panes.go): o clique no aviso de processos demais abre aqui
+  const [idleOpen, setIdleOpen] = useState(false);
   // Aba Início (HomeTab): aberta pelo atalho, por "Nova aba" ou pelo menu da aba; fora do layout.
   // Abrir junto com o Studio é opção (Configurações → Atalhos), desligada por padrão.
   const [homeOpen, setHomeOpen] = useState(() => homeOnStart());
@@ -896,6 +900,7 @@ export function App() {
   // A bandeja do Studio pede o gerenciador de tarefas ("Sistema").
   useEffect(() => conn.onUiOpen((what) => what === "tasks" && setTaskManager(true)), []);
   useEffect(() => conn.onUiOpen((what) => what === "pausa" && setPausaOpen(true)), []);
+  useEffect(() => conn.onUiOpen((what) => what === "parados" && setIdleOpen(true)), []);
   useEffect(() => {
     if (isRemote()) return;
     conn
@@ -2001,6 +2006,7 @@ export function App() {
                   <RamLimitButton conn={conn} limit={snap.ramLimit} />
                   <AgentProcsBell conn={conn} items={snap.agentProcs} />
                   <CpuHogsBell conn={conn} items={snap.cpuHogs} />
+                  {!isRemote() && <ProcsAlertBell alert={snap.procsAlert} onOpen={() => setIdleOpen(true)} />}
                   {notifyPrefs.inbox && act && (
                     <InboxBell
                       items={inboxList(inbox.state)}
@@ -2452,6 +2458,29 @@ export function App() {
             setTaskManager(false);
             goPane(id);
           }}
+          onIdle={
+            isRemote()
+              ? undefined
+              : () => {
+                  setTaskManager(false);
+                  setIdleOpen(true);
+                }
+          }
+        />
+      )}
+      {idleOpen && (
+        <IdleTerminals
+          conn={conn}
+          labelOf={(pane) => {
+            const info = paneById.get(pane);
+            return storedName(pane) || (info ? paneLabel(info) : "");
+          }}
+          onClosed={matarDone}
+          onGoToPane={(id) => {
+            setIdleOpen(false);
+            goPane(id);
+          }}
+          onClose={() => setIdleOpen(false)}
         />
       )}
       {general && (
@@ -2472,6 +2501,14 @@ export function App() {
           sidebar={sidebarPrefs}
           saveSidebar={saveSidebar}
           initialSection={generalSection}
+          onIdle={
+            isRemote()
+              ? undefined
+              : () => {
+                  setGeneral(false);
+                  setIdleOpen(true);
+                }
+          }
           onPausa={() => {
             setGeneral(false);
             setPausaOpen(true);

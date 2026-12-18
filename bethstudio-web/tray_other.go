@@ -21,3 +21,6 @@ func trayBalloonAct(title, text string, onClick func()) {
 
 // wslAlertOpen: fora do Windows não há aviso da bandeja para clicar.
 func wslAlertOpen() {}
+
+// procsAlertOpen: idem para o aviso de processos demais.
+func procsAlertOpen() {}

@@ -96,6 +96,9 @@ type PaneUsage struct {
 	// BigSession: o .jsonl da sessão do Claude passou do limite de
 	// Configurações > Retomar sessões (retomar fica pesado; handoff).
 	BigSession bool `json:"big_session,omitempty"`
+
+	// Consoles: conhost/OpenConsole debaixo do terminal (Windows; idle_panes.go)
+	Consoles int `json:"consoles,omitempty"`
 }
 
 // paneSide: a leitura de um lado (Windows, uma distro do WSL, o Mac).
@@ -238,6 +241,9 @@ func (t *paneUsageTracker) update(sides []paneSide, now time.Time, keep func(pan
 			a.u.CPU += cpu
 			a.u.Mem += n.Mem
 			a.u.Procs++
+			if n.Name == "conhost" || n.Name == "openconsole" {
+				a.u.Consoles++
+			}
 			side := ""
 			if s.Side == "wsl" {
 				side = "wsl"
@@ -399,6 +405,17 @@ func titleRequests(m map[int]PaneUsage, paneCwd map[int]string) []agentTitleReq 
 	return reqs
 }
 
+// snapshot: cópia da última leitura (idle_panes.go).
+func (t *paneUsageTracker) snapshot() map[int]PaneUsage {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make(map[int]PaneUsage, len(t.last))
+	for k, v := range t.last {
+		out[k] = v
+	}
+	return out
+}
+
 func (t *paneUsageTracker) get(pane int) (PaneUsage, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -479,5 +496,6 @@ func (h *hub) feedPaneUsage(sides []paneSide, now time.Time) {
 		m = paneUsage.withLostNames(sessionNames)
 	}
 	m = feedSessionSizes(m, now)
+	paneQuiet.note(m, now) // "Terminais parados" (idle_panes.go)
 	h.publishPaneUsage(m)
 }

@@ -73,6 +73,8 @@ type hub struct {
 	// processos deixados pelos agentes (agent_procs.go)
 	agentProcsMsg []byte
 	cpuHogsMsg    []byte
+	// aviso de processos demais para o sino (idle_panes.go)
+	procsAlertMsg []byte
 	adminPanes    []int // terminais com shell de administrador
 	// agente de cada terminal (agent_ident.go)
 	paneAgentsMsg []byte
@@ -180,6 +182,7 @@ func (h *hub) add() *client {
 	resumeMsg := h.resumeMsg
 	agentProcsMsg := h.agentProcsMsg
 	cpuHogsMsg := h.cpuHogsMsg
+	procsAlertMsg := h.procsAlertMsg
 	paneAgentsMsg := h.paneAgentsMsg
 	paneUsageMsg := h.paneUsageMsg
 	cpuLimitMsg := h.cpuLimitMsg
@@ -200,6 +203,9 @@ func (h *hub) add() *client {
 	}
 	if cpuHogsMsg != nil {
 		c.enqueue(cpuHogsMsg)
+	}
+	if procsAlertMsg != nil {
+		c.enqueue(procsAlertMsg)
 	}
 	if paneAgentsMsg != nil {
 		c.enqueue(paneAgentsMsg)
