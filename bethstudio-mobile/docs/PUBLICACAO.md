@@ -15,6 +15,113 @@ final. Escrito em 2026-10-18.
 > depois de um envio que falhou, então o script só considera enviado com saída
 > 0 **e** a linha "UPLOAD SUCCEEDED"; senão, termina com erro. Os passos de
 > EAS abaixo não são o caminho usado hoje.
+>
+> **Android, 2026-12-19: primeiro APK/AAB de release**, gerado no Mac da MCU
+> sem EAS por `scripts/android-release.sh` (veja [Android no Mac](#android-no-mac-mac12-2026-12-19)).
+> Ainda não foi instalado em nenhum aparelho.
+
+## Android no Mac (mac12, 2026-12-19)
+
+Decisão do Rodrigo: o Android é compilado no Mac mini da MCU, como o iOS.
+Sem EAS e sem conta Expo.
+
+**Assinatura (fora do repositório).** A keystore de release fica só no Mac,
+em `~/credenciais-android/` (pasta 700, arquivos 600):
+`bethstudio-upload.jks` (PKCS12, RSA 4096, alias `bethstudio-upload`,
+validade de 10000 dias) e `android-signing.env`, com
+`BETHSTUDIO_UPLOAD_STORE_FILE`, `BETHSTUDIO_UPLOAD_STORE_PASSWORD`,
+`BETHSTUDIO_UPLOAD_KEY_ALIAS` e `BETHSTUDIO_UPLOAD_KEY_PASSWORD`. A senha foi
+gerada ao acaso e existe só nesse arquivo. **Faça backup dessa pasta** (no
+cofre de credenciais da MCU, nunca no git): sem essa chave não dá para
+atualizar o app já instalado (o Android recusa uma versão assinada com outra
+chave). O SHA-256 do certificado (valor público, serve para conferir) é
+`01:9B:C4:71:F9:35:7B:79:25:B7:55:E6:A9:2A:59:D6:E8:73:AA:BD:6D:8D:AE:0E:78:98:D6:DA:9F:0F:F1:4F`.
+Se o app for para o Google Play com "Play App Signing", esta passa a ser a
+chave de upload.
+
+**O que o repositório tem para isso:**
+
+- `plugins/withAndroidReleaseSigning.js`: o `expo prebuild` gera o release
+  assinado com a chave de depuração; o plugin cria a configuração `release`
+  lida das propriedades do Gradle acima (só os nomes ficam no repositório).
+  Sem elas, o release continua com a chave de depuração.
+- `plugins/withAndroidNdkVersion.js`: o React Native 0.86 pede o NDK
+  27.1.12297006 e o Gradle tenta baixá-lo para dentro do SDK. O SDK do Mac é
+  compartilhado e já tem o 27.2.12479018; o download para lá deixou um NDK
+  quebrado (sem `source.properties`), que foi apagado. O plugin usa a versão da
+  propriedade `BETHSTUDIO_NDK_VERSION`, que o script preenche com o NDK
+  completo mais novo do SDK.
+- `scripts/android-release.sh`: `npm ci`, `expo prebuild -p android --clean`,
+  `gradlew assembleRelease bundleRelease` (sem daemon, compilador Kotlin no
+  mesmo processo, Metaspace de 1,5 GB porque o padrão de 512 MB estourou no
+  lint), cópia para `/usr/local/mcu/_backup/bethstudio-android/`,
+  `apksigner verify` e SHA-256. Recusa keystore dentro do repositório.
+- `package-lock.json` sincronizado: o `npm ci` recusava o lock antigo
+  (faltavam `@emnapi/core` e `@emnapi/runtime` 1.11.3, dependências opcionais
+  de desenvolvimento).
+
+**Armadilhas do mac12 (2026-12-19):**
+
+- O disco interno tinha ~4 GB livres e o primeiro build chegou a deixá-lo com
+  100 MB. Um `GRADLE_USER_HOME` direto no NFS (`/Volumes/MCUDevDisk`) não
+  funciona (o Gradle não consegue criar os diretórios do cache). O que
+  funcionou: uma imagem de disco APFS (sparse bundle) guardada no NFS e
+  montada no Mac, com o clone, o `GRADLE_USER_HOME` e o `TMPDIR` dentro dela.
+- O `npm` do Homebrew estava quebrado (o link aponta para
+  `/opt/homebrew/lib/node_modules/npm`, que não existe). Foi usado um npm
+  10.9.4 baixado para a pasta de trabalho (`tools/npm`), sem mexer no Homebrew.
+- Não há CMake no SDK. Para não deixar o Gradle baixá-lo para dentro do SDK
+  compartilhado, foi usado o CMake 3.22.1 oficial da Kitware numa pasta
+  própria, passado em `CMAKE_DIR` (o script grava `cmake.dir` no
+  `android/local.properties`). O `ninja` vem do Homebrew.
+- JDK 17: `openjdk@17` do Homebrew (o `java_home` padrão é o JDK 24).
+- O Android SDK (`/usr/local/mcu/android-sdk`) aponta para o NFS
+  (`/Volumes/MCUDevDisk/repo/.mcu-local/android-sdk`), não para o disco interno.
+
+**Comandos (por ssh, do jeito que funcionou):**
+
+```bash
+W=~/bethstudio-build                      # pasta de trabalho própria
+# só na primeira vez: a imagem (30 GB no máximo, cresce conforme o uso) e o clone
+#   hdiutil create -size 30g -type SPARSEBUNDLE -fs APFS -volname BethAndroidBuild \
+#     /Volumes/MCUDevDisk/bethstudio-build/work.sparsebundle
+#   (depois de montar) git clone --depth 1 --filter=blob:none --sparse <origin> $W/vol/beth-studio
+#   && git -C $W/vol/beth-studio sparse-checkout set bethstudio-mobile
+hdiutil attach -nobrowse -mountpoint $W/vol /Volumes/MCUDevDisk/bethstudio-build/work.sparsebundle
+cd $W/vol/beth-studio && git pull --ff-only
+cd bethstudio-mobile
+GRADLE_USER_HOME=$W/vol/gradle-home TMPDIR=$W/vol/tmp \
+CMAKE_DIR=$W/tools/cmake-3.22.1 PATH="$W/tools/bin:$PATH" \
+  scripts/android-release.sh
+hdiutil detach $W/vol
+```
+
+Saída: `/usr/local/mcu/_backup/bethstudio-android/BethStudio-<versão>-<versionCode>.apk`
+e `.aab`. Por padrão só `arm64-v8a` (todos os celulares Android atuais;
+`ANDROID_ABIS=arm64-v8a,armeabi-v7a` para aparelhos 32 bits antigos, com mais
+tempo e disco). O `versionCode` vem do `app.json` (`android.versionCode`):
+**suba-o a cada APK distribuído**, senão o Android não instala por cima.
+
+**Primeiro build (2026-12-19, commit 09253ea + estas mudanças):** 1.0.0,
+`versionCode` 1, 20 min de Gradle (com o download das dependências). APK de
+54,8 MB (`BethStudio-1.0.0-1.apk`, SHA-256
+`a0a95c30b9e5eab7a0c12677cfeb1388867d8befeef7ea9c7a87795a8667f6c2`) e AAB de
+40,6 MB (SHA-256 `6be438fa4cd3db4ed6f2bd6335513186ce4414db5556028f72013f7239c37c7d`).
+Conferido com `aapt dump badging` e `apksigner verify`: pacote
+`br.com.mcu.bethstudio`, minSdk 24, targetSdk 36, assinatura v2 com o
+certificado acima, só `arm64-v8a`; sem `SYSTEM_ALERT_WINDOW` nem
+`READ/WRITE_EXTERNAL_STORAGE`; `expo.modules.audio.service.AudioRecordingService`
+com `foregroundServiceType="microphone"`; sem `usesCleartextTraffic`. Além das
+permissões listadas em 3.2, o APK pede `CAMERA` (QR code), `com.android.vending.BILLING`
+(`expo-iap`), `USE_BIOMETRIC`/`USE_FINGERPRINT` (`expo-secure-store`),
+`WAKE_LOCK`, `ACCESS_NETWORK_STATE` e `ACCESS_WIFI_STATE`.
+
+**Não validado no Android:** instalar e abrir num aparelho, tudo do
+[checklist](#6-checklist-para-testar-no-aparelho-nada-disso-foi-feito-ainda),
+e o `expo-iap` no Android (Google Play Billing; o app não está no Play
+Console). Pelo `src/billing/access.ts` (`billingApplies`) a assinatura só vale
+no iOS: no Android a conexão ao PC é livre, sem tela de assinatura; conferir
+isso no aparelho.
 
 ## App Store (versão 1.0.0, 2026-12-11)
 
@@ -187,6 +294,10 @@ npx eas-cli init                # uma vez; grava o projectId no app.json
 
 ### 3.1 Gerar
 
+> O caminho usado hoje é o build local no Mac, sem EAS: veja
+> [Android no Mac](#android-no-mac-mac12-2026-12-19). Os comandos de EAS abaixo
+> ficam como alternativa.
+
 ```powershell
 # APK: instala direto (sideload, Intune "aplicativo de linha de negócios", link)
 npx eas-cli build --platform android --profile android-apk
@@ -350,7 +461,11 @@ Rodado em Windows, no diretório `bethstudio-mobile/`:
   (`foregroundServiceType="microphone"`). O diretório `android/` gerado foi
   apagado (está no `.gitignore`).
 
-**Não validado**: compilação nativa Android (Gradle) e iOS (Xcode; o prebuild
+Depois (no Mac): o iOS foi compilado e está no TestFlight (2026-12-10) e o
+Android foi compilado com Gradle em 2026-12-19 (veja
+[Android no Mac](#android-no-mac-mac12-2026-12-19)).
+
+**Não validado** (texto de 2026-10-18): compilação nativa Android (Gradle) e iOS (Xcode; o prebuild
 iOS não roda no Windows), execução em emulador ou aparelho, gravação real,
 troca de trechos, gravação em segundo plano, upload do arquivo
 (`File.upload` do `expo-file-system`), leitura do `Set-Cookie` no React Native,

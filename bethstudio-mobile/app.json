@@ -53,7 +53,9 @@
       "expo-font",
       "expo-asset",
       "expo-iap",
-      "./plugins/withSceneLifecycle"
+      "./plugins/withSceneLifecycle",
+      "./plugins/withAndroidReleaseSigning",
+      "./plugins/withAndroidNdkVersion"
     ],
     "experiments": {
       "typedRoutes": false
