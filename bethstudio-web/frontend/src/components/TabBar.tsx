@@ -30,6 +30,7 @@ import { ToolIcon } from "./ToolIcon";
 import { cn } from "@/lib/utils";
 import { useOriginalStyle } from "@/lib/uiStyle";
 import { sessionNameLabel, type SessionNameSuggestion } from "@/lib/tabSessionName";
+import { claudeIconClickable } from "@/lib/sessionRename";
 
 interface Props {
   layout: Layout;
@@ -369,14 +370,14 @@ export function TabBar({
                 const name = tabLabel(t.name, id, tabTitle(t, i));
                 return (
                   <>
-                    {id?.tool === "claude" && onClaudeIcon ? (
+                    {claudeIconClickable(active, id?.tool, !!onClaudeIcon) ? (
                       <span
                         role="button"
                         className="inline-flex shrink-0 cursor-pointer"
                         title={claudeIconTitle?.(t)}
                         onClick={(e) => {
                           e.stopPropagation();
-                          onClaudeIcon(t, name);
+                          onClaudeIcon?.(t, name);
                         }}
                         onDoubleClick={(e) => e.stopPropagation()}
                       >

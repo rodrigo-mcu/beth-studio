@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { claudePaneOfTab, cleanSessionName, renameNotice, renameTooltip, sessionNameForTab, RENAME_TIP } from "../src/lib/sessionRename.ts";
+import { claudeIconClickable, claudePaneOfTab, cleanSessionName, renameNotice, renameTooltip, sessionNameForTab, RENAME_TIP } from "../src/lib/sessionRename.ts";
 import type { PaneUsage } from "../src/lib/paneUsage.ts";
 
 const u = (agent?: string): PaneUsage => ({
@@ -30,6 +30,13 @@ test("o terminal com Claude, o em foco primeiro", () => {
   assert.equal(claudePaneOfTab([1, 2, 3], null, get), 2);
   assert.equal(claudePaneOfTab([1, 2, 3], 3, get), 3);
   assert.equal(claudePaneOfTab([1, 4], 1, get), null);
+});
+
+test("ícone do Claude só renomeia na aba ativa; na inativa o clique troca de aba", () => {
+  assert.equal(claudeIconClickable(true, "claude", true), true);
+  assert.equal(claudeIconClickable(false, "claude", true), false);
+  assert.equal(claudeIconClickable(true, "codex", true), false);
+  assert.equal(claudeIconClickable(true, "claude", false), false);
 });
 
 test("dica e aviso", () => {

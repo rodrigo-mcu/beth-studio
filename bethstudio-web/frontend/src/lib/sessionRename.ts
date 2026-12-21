@@ -1,6 +1,7 @@
 // Clique no ícone do Claude na aba: dá à sessão do Claude o nome da aba
 // (/rename, digitado pelo Studio só com o Claude parado e a caixa vazia;
-// session_names.go). Testado em tests/sessionRename.test.ts.
+// session_names.go). Só vale na aba ativa: na inativa, o clique é o da aba
+// (trocar de aba). Testado em tests/sessionRename.test.ts.
 
 import type { Connection } from "./connection";
 import type { PaneUsage } from "./paneUsage.ts";
@@ -29,6 +30,15 @@ export function sessionNameForTab(tabName: string | undefined, paneName: string 
     if (c) return c;
   }
   return "";
+}
+
+/**
+ * O ícone do Claude só é clicável (renomeia a sessão) na aba ativa. Na aba
+ * inativa, o clique passa para a aba e só troca de aba — clicar no ícone ao
+ * trocar de aba não pode renomear nem engolir o clique.
+ */
+export function claudeIconClickable(active: boolean, tool: string | undefined, hasHandler: boolean): boolean {
+  return active && tool === "claude" && hasHandler;
 }
 
 /** O terminal da aba com Claude: o em foco primeiro. */
