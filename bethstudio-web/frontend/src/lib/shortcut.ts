@@ -73,6 +73,9 @@ export function shortcutCatalog(): ShortcutDef[] {
     { id: "prev_tab", label: "Aba anterior", def: () => (mac ? "meta+alt+ArrowLeft" : "ctrl+shift+Tab") },
     { id: "settings", label: "Abrir configurações", def: () => mod(",") },
     { id: "chat_toggle", label: "Alternar terminal e chat do agente", def: () => chatShortcutDefault(mac) },
+    // Alt+seta não edita texto no Windows; no Mac ⌥+seta anda por parágrafo, daí ⌘⌥
+    { id: "chat_prev_message", label: "Chat Fluido: sua mensagem anterior", def: () => (mac ? "meta+alt+arrowup" : "alt+arrowup") },
+    { id: "chat_next_message", label: "Chat Fluido: sua próxima mensagem", def: () => (mac ? "meta+alt+arrowdown" : "alt+arrowdown") },
     { id: "home", label: "Abrir a aba Início", def: () => mod("shift+h") },
   ];
 }

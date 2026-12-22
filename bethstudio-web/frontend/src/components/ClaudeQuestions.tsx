@@ -19,7 +19,7 @@ import {
 } from "@/lib/claudeQuestions";
 
 // "Perguntas do Claude em painel" (claude_questions_api.go). Opcional, desligada por padrão:
-// Configurações > Sessões e processos > Perguntas do Claude em painel.
+// Configurações > Chat do agente > Perguntas do Claude em painel.
 // As perguntas vêm do transcrito da sessão (nunca da tela); o painel fica ao lado do terminal,
 // não bloqueia nada, e "Responder" manda UMA mensagem com as respondidas.
 

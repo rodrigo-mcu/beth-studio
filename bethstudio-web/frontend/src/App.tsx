@@ -622,6 +622,20 @@ export function App() {
       ? paneFolder(p.cwd, { paneKind: p.kind, paneWsl: p.wsl, paneDistro: p.wsl_distro || p.distro, paneCwd: p.cwd }, !/Windows/.test(navigator.userAgent))
       : "";
   };
+  // o chat abre um arquivo que o agente alterou no painel Mudanças (o mesmo lugar do clique na aba Mudanças)
+  const chatChanges = (pane: number) => {
+    const p = paneById.get(pane);
+    const at = (path: string) =>
+      paneFolder(path, { paneKind: p?.kind, paneWsl: p?.wsl, paneDistro: p?.wsl_distro || p?.distro, paneCwd: p?.cwd }, !/Windows/.test(navigator.userAgent));
+    return {
+      folder: p?.cwd ? at(p.cwd) : "",
+      resolve: (path: string) => at(path) || null,
+      open: (path: string, folder: string) => {
+        setFilePreviewPath(null);
+        setGitDiff({ path, folder });
+      },
+    };
+  };
   // terminais com agente numa pasta (Enviar ao agente, Pedir revisão)
   const folderAgents = (folder: string) =>
     (snap.panes ?? [])
@@ -2147,7 +2161,7 @@ export function App() {
                       agent={snap.agents[pane]}
                       chat={
                         !isRemote() && chatSt.panes[String(pane)]
-                          ? { mode: effectiveMode(chatSt, pane), onMode: (m: ChatMode) => setChatMode(pane, m), waiting: !!snap.agents[pane] }
+                          ? { mode: effectiveMode(chatSt, pane), onMode: (m: ChatMode) => setChatMode(pane, m), waiting: !!snap.agents[pane], changes: chatChanges(pane) }
                           : undefined
                       }
                       msgQueue={mq.enabled && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent) ? { view: mq.views[String(pane)], onView: setMq } : undefined}

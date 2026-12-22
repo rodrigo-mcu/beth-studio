@@ -5,8 +5,10 @@ import type { Segment } from "@/lib/chatView";
 import { baseName, changesRest, workLabel, type TurnRow } from "@/lib/chatFluid";
 import type { Kept } from "@/lib/chatKept";
 import { cn } from "@/lib/utils";
+import { sameFiles } from "@/lib/chatFiles";
 import { ActionRun, Thinking } from "./ChatActions";
 import { CopyBtn } from "./ChatCopy";
+import { ChangedFiles } from "./ChatFiles";
 import { KeepCtx, useKept } from "./ChatKeep";
 import { SearchCtx } from "./ChatSearch";
 import { Foldable, Markdown } from "./ChatText";
@@ -127,6 +129,8 @@ function sameTurn(a: TurnProps, b: TurnProps): boolean {
     x.live === y.live &&
     x.open === y.open &&
     x.time === y.time &&
+    x.filesPartial === y.filesPartial &&
+    sameFiles(x.files, y.files) &&
     x.work?.ms === y.work?.ms &&
     x.work?.partial === y.work?.partial &&
     x.items.length === y.items.length &&
@@ -212,6 +216,7 @@ export const TurnView = memo(function TurnView({ row, conn, last, always }: Turn
           </Enter>
         ) : null,
       )}
+      {row.files.length > 0 && <ChangedFiles ids={ids} files={row.files} partial={row.filesPartial} />}
       {!row.live && (
         <div className="bc-turn-foot">
           {row.time && <span>{row.time}</span>}

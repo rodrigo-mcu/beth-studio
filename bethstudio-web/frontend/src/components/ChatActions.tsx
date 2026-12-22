@@ -2,6 +2,7 @@ import { useContext, useEffect } from "react";
 import { ChevronRight, FileText, Globe, ListChecks, Pencil, Search, SquareTerminal, Wrench, Sparkles } from "lucide-react";
 import type { ChatBlock } from "@/lib/chat";
 import { actionsSummary, clipResult, editStat, shortArg, toolKind, toolStatus, type ToolKind, type ToolStatus } from "@/lib/chatView";
+import { editStatOf } from "@/lib/chatFiles";
 import { CopyBtn } from "./ChatCopy";
 import { cn } from "@/lib/utils";
 import { KeepCtx, useKept } from "./ChatKeep";
@@ -45,7 +46,8 @@ function Chip({ b, k }: { b: ChatBlock; k?: string }) {
   const Icon = ICON[kind];
   const status = toolStatus(b);
   const arg = shortArg(kind, b.brief);
-  const stat = editStat(b);
+  const fluid = useContext(KeepCtx) !== null; // só o estilo Fluido fornece o contexto
+  const stat = fluid ? editStatOf(b) : editStat(b); // no Fluido, a mesma conta da lista de arquivos
   const label = VERB[kind] || b.tool || "Ferramenta";
   const res = b.has_result ? clipResult(b.result || "", 6000) : null;
   return (

@@ -14,6 +14,7 @@ import {
   KeyRound,
   UserRound,
   LayoutGrid,
+  MessageSquare,
   Mic,
   Monitor,
   Network,
@@ -90,6 +91,7 @@ export type SettingsSection =
   | "ponte"
   | "ponte-rede"
   | "retomar"
+  | "chat"
   | "temp"
   | "antivirus"
   | "banco"
@@ -156,6 +158,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { id: "voz", label: "Voz e IA", icon: <Mic size={14} /> },
       { id: "provedores", label: "Provedores de IA", icon: <KeyRound size={14} /> },
       { id: "contas-ia", label: "Contas de IA", icon: <UserRound size={14} /> },
+      { id: "chat", label: "Chat do agente", icon: <MessageSquare size={14} /> },
       { id: "ponte", label: "Ponte de agentes", icon: <Cable size={14} /> },
       { id: "ponte-rede", label: "Ponte entre PCs", icon: <Network size={14} /> },
       { id: "uso", label: "Uso e custos", icon: <CircleDollarSign size={14} /> },
@@ -186,6 +189,7 @@ const PAGE_TITLE: Record<SettingsSection, { title: string; subtitle?: string }> 
   voz: { title: "Voz e IA", subtitle: "Microfone, transcrição e correção." },
   provedores: { title: "Provedores de IA", subtitle: "Chaves e contas usadas pelo Studio." },
   "contas-ia": { title: "Contas de IA", subtitle: "Várias contas Claude logadas no Studio e o uso de cada uma." },
+  chat: { title: "Chat do agente", subtitle: "A conversa do Claude Code em mensagens." },
   ponte: { title: "Ponte de agentes", subtitle: "Os agentes deste computador conversando entre si." },
   "ponte-rede": { title: "Ponte entre PCs", subtitle: "Os agentes deste PC e os de outro PC da rede local." },
   retomar: { title: "Sessões e processos", subtitle: "Retomar o que ficou aberto depois de uma queda." },
@@ -337,6 +341,15 @@ export function SettingsDialog(p: Props) {
                   <ClaudeAccountsSettings conn={p.conn} onMessage={p.onMessage} />
                 </SettingsPage>
               ))}
+            {sec === "chat" &&
+              (isRemote() ? (
+                remoteOnly("O chat do agente se configura só no Studio do PC.")
+              ) : (
+                <SettingsPage title={page.title} subtitle={page.subtitle}>
+                  <ChatSection conn={p.conn} onMessage={p.onMessage} />
+                  <QuestionsSection conn={p.conn} onMessage={p.onMessage} />
+                </SettingsPage>
+              ))}
             {sec === "ponte" &&
               (isRemote() ? (
                 remoteOnly("A ponte de agentes se configura só no Studio do PC.")
@@ -365,8 +378,11 @@ export function SettingsDialog(p: Props) {
                   <AutomationsSection conn={p.conn} onMessage={p.onMessage} />
                   <GitTasksSection conn={p.conn} onMessage={p.onMessage} />
                   <DiffCommentsSection onMessage={p.onMessage} />
-                  {!isRemote() && <ChatSection conn={p.conn} onMessage={p.onMessage} />}
-                  {!isRemote() && <QuestionsSection conn={p.conn} onMessage={p.onMessage} />}
+                  <SettingsGroup>
+                    <SettingsRow label="Chat do agente" hint="Visão, estilo do chat e perguntas do Claude em painel agora têm uma página própria.">
+                      <SettingsBtn onClick={() => setSec("chat")}>Abrir</SettingsBtn>
+                    </SettingsRow>
+                  </SettingsGroup>
                   {p.onIdle && (
                     <SettingsPanel className="flex items-center gap-3">
                       <SettingsHint className="min-w-0 flex-1">

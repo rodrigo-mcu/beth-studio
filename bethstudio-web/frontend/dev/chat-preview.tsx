@@ -8,6 +8,7 @@ import "../src/index.css";
 import { applyUI, LIGHT, NAVY_DARK, VSCODE_DARK } from "../src/lib/uiTheme.ts";
 import { ChatView } from "../src/components/ChatView.tsx";
 import { ChatSection } from "../src/components/ChatSection.tsx";
+import { SettingsDialog } from "../src/components/SettingsDialog.tsx";
 import { ChatModeSwitch, useChatSplit } from "../src/components/ChatModeSwitch.tsx";
 import type { ChatBlock, ChatBubble, ChatItem, ChatMode, ChatPoll, ChatSteps, ChatStyle } from "../src/lib/chat.ts";
 
@@ -136,6 +137,24 @@ if (q.get("talk") === "work") {
   items.length = 0;
   items.push(...work);
 }
+// ?files=7: o último turno altera arquivos que respondem de jeitos diferentes ao clique (ver /api/worktree/diff abaixo)
+if (Number(q.get("files") ?? 0) > 0) {
+  const code = (path: string, from: string, to: string) => tool("Edit", path, { input: JSON.stringify({ file_path: path, old_string: from, new_string: to }), result: "ok" });
+  const all = [
+    code("C:\\mobi\\qml\\telas\\Dashboard.qml", "  width: 40\n  anchors.top: parent.top\n  icon: \"phone\"", "  width: 40\n  anchors.top: header.bottom\n  anchors.topMargin: 12\n  icon: \"table\""),
+    code("C:\\mobi\\src\\commitado.cpp", "int x = 1;\nreturn x;", "int x = 2;\nint y = 3;\nreturn x;"),
+    code("C:\\Users\\r\\notas\\solto.md", "", "# Notas\nfora do git"),
+    tool("Edit", "/home/r/cortado.ts", { input: '{"file_path":"/home/r/cortado.ts","old_string":"aaaa', result: "ok" }),
+    ...Array.from({ length: 30 }, (_, i) => code(`C:\\mobi\\src\\arquivo${i + 1}.cpp`, "a", "b\nc")),
+  ].slice(0, Number(q.get("files")));
+  items.splice(items.findIndex((i) => i.id === "w8"), 0, A("w7c", 7.6, day(0, 10, 18), all));
+}
+// ?asks=60: conversa longa com muitas mensagens da pessoa; ?older=1: há mais antigas para carregar
+const asks = Number(q.get("asks") ?? 0);
+if (asks) {
+  items.length = 0;
+  for (let i = 0; i < asks; i++) items.push(U(`q${i}`, i * 10, day(i < asks / 2 ? 1 : 0, 8 + (i % 10), i % 60), `Pergunta ${i + 1}: como ficou o teste da tela de encomendas depois da correção?`), ...Array.from({ length: 7 }, (_, j) => A(`r${i}-${j}`, i * 10 + j + 1, day(i < asks / 2 ? 1 : 0, 8 + (i % 10), i % 60), [{ kind: "text", text: j === 6 ? md : `Passo ${j + 1}.` }, ...(j < 6 ? [tool("Grep", "x")] : [])])));
+}
 const styleParam = (q.get("style") as ChatStyle | null) ?? undefined;
 const stepsParam = (q.get("steps") as ChatSteps | null) ?? undefined;
 const pushed: ChatItem[] = [];
@@ -144,8 +163,22 @@ let rev = 1;
 const sentBy = new Map<number, number>();
 let busy = q.get("busy") === "1";
 Object.assign(window, { __chat: { push: (it: ChatItem) => pushed.push(it), busy: (v: boolean) => (busy = v), report, A, U, tool, day, workEnd } });
+let olderLeft = Number(q.get("older") ?? 0);
+const changes = { folder: "C:\\mobi", resolve: (p: string) => p, open: (path: string, folder: string) => ((window as never as { __opened: unknown }).__opened = { path, folder }) };
 const conn = {
-  api: async (path: string, body?: { pane?: number; epoch?: number }): Promise<unknown> => {
+  api: async (path: string, body?: { pane?: number; epoch?: number; path?: string }): Promise<unknown> => {
+    if (path === "/api/worktree/diff") {
+      const f = body?.path ?? "";
+      if (f.includes("solto")) throw new Error("esta pasta não está num repositório git");
+      return { path: f, root: "C:/mobi", rel: "x", status: "alterado", binary: false, patch: /commitado|cortado/.test(f) ? "" : "@@ -1 +1 @@\n-a\n+b", truncated: false };
+    }
+    if (path === "/api/chat/older" && olderLeft > 0) {
+      olderLeft--;
+      const old = Array.from({ length: 5 }, (_, i) => U(`old${olderLeft}-${i}`, -100 * (5 - olderLeft) + i, day(2, 9, i), `Mensagem antiga ${i + 1}`));
+      items.unshift(...old);
+      rev++;
+      return { state: "ok", session: "demo", epoch: 1, rev, reset: true, items: [...items], phase: "idle", has_older: olderLeft > 0, stats: { lines: 0, skipped: 0, read_kb: 0 } };
+    }
     if (path === "/api/chat/poll") {
       const pn = body?.pane ?? 1;
       const sent = sentBy.get(pn) ?? 0;
@@ -164,8 +197,12 @@ const conn = {
         extra.push(A(`g${rev}`, 200000 + rev, day(0, 12, 0), [{ kind: "text", text: `Mensagem nova ${rev}: ${md.slice(0, 200)}` }]));
       }
       sentBy.set(pn, sent + 1);
-      const p: ChatPoll = { usage: q.get("usage") === "0" ? undefined : { tokens: 138_705, model: "claude-sonnet-5-5" }, state: "ok", session: "demo", epoch: 1, rev, reset: first, items: first ? items : extra, phase: busy ? "busy" : "idle", has_older: false, stats: { lines: 0, skipped: 0, read_kb: 0 } };
+      const p: ChatPoll = { usage: q.get("usage") === "0" ? undefined : { tokens: 138_705, model: "claude-sonnet-5-5" }, state: "ok", session: "demo", epoch: 1, rev, reset: first, items: first ? items : extra, phase: busy ? "busy" : "idle", has_older: olderLeft > 0, stats: { lines: 0, skipped: 0, read_kb: 0 } };
       return p;
+    }
+    if (q.get("page")) {
+      if (path === "/api/chat") return { default: "terminal", internal: false, questions: false };
+      throw new Error("sem servidor na página de conferência"); // as outras seções mostram o estado de falha delas
     }
     return {};
   },
@@ -228,7 +265,7 @@ function Demo() {
             ● Lendo ChatView.tsx…
           </div>
         )}
-        {mode === "chat" && <ChatView styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={queueProp} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
+        {mode === "chat" && <ChatView changes={changes} styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={queueProp} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
         {mode === "both" && (
           <>
             <div {...split.dividerProps} />
@@ -250,4 +287,4 @@ function Demo() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(q.get("settings") === "1" ? <div style={{ maxWidth: 760, margin: "24px auto" }}><ChatSection conn={conn} onMessage={() => undefined} /></div> : q.get("tones") === "1" ? <Tones /> : q.get("compare") === "1" ? <Compare /> : <Demo />);
+createRoot(document.getElementById("root")!).render(q.get("page") ? <SettingsDialog {...({ conn, catalog: { themes: [], fonts: [] }, settings: null, panes: [], sidebar: {}, notify: {}, onMessage: () => undefined, onClose: () => undefined } as never as Parameters<typeof SettingsDialog>[0])} initialSection={q.get("page") as "chat"} /> : q.get("settings") === "1" ? <div style={{ maxWidth: 760, margin: "24px auto" }}><ChatSection conn={conn} onMessage={() => undefined} /></div> : q.get("tones") === "1" ? <Tones /> : q.get("compare") === "1" ? <Compare /> : <Demo />);

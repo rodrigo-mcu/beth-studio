@@ -43,6 +43,17 @@ export function folderKey(path: string): string {
 }
 
 /**
+ * Pasta para o painel de mudanças de um arquivo: a do terminal, se estiver no mesmo repositório (os comentários
+ * e os agentes são dela); senão, a raiz do repositório do arquivo. `root` vem do git, com "/" também no Windows.
+ */
+export function diffFolder(paneDir: string, root: string): string {
+  const native = /^(?:[A-Za-z]:|\/\/)/.test(root) ? root.replace(/\//g, "\\") : root;
+  const a = folderKey(paneDir);
+  const r = folderKey(native);
+  return paneDir && (a === r || a.startsWith(r + folderSep(native))) ? paneDir : native;
+}
+
+/**
  * A sidebar aberta fica gravada por guia. Trocar de guia esconde a da
  * anterior; voltar mostra de novo. Guia sem registro conta como fechada.
  */

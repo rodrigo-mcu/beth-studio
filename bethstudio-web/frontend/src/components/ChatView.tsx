@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowDown, ChevronRight, Download, Info, MessageSquareDashed, MoreHorizontal, Pencil, Search, TerminalSquare } from "lucide-react";
+import { ArrowDown, ChevronRight, Download, Info, List, MessageSquareDashed, MoreHorizontal, Pencil, Search, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { queueText, screenLooksLikePrompt, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,10 @@ import {
   type ChatStyle,
 } from "@/lib/chat";
 import { fluidRows } from "@/lib/chatFluid";
+import { diffReason } from "@/lib/chatFiles";
+import { currentMessage, drawCount, stepMessage, userMessages } from "@/lib/chatIndex";
+import { eventMatches, shortcutLabel, shortcutOf } from "@/lib/shortcut";
+import { diffFolder } from "@/lib/worktree";
 import { buildRows, followEnd, isNearBottom, type ChatRow, type Segment } from "@/lib/chatView";
 import { chatToMarkdown, exportFileName } from "@/lib/chatExport";
 import { findHits, shownFor, stepHit } from "@/lib/chatSearch";
@@ -32,6 +36,8 @@ import { localFileURL } from "@/lib/localFile";
 import { useChatWidth } from "@/lib/chatWidth";
 import { ActionRun, Thinking } from "./ChatActions";
 import { Enter, FluidCtx, TurnView, type FluidEnv } from "./ChatFluid";
+import { FilesCtx, type FilesEnv } from "./ChatFiles";
+import { ChatIndex } from "./ChatIndex";
 import { KeepCtx, keptChoices } from "./ChatKeep";
 import { Foldable, Markdown } from "./ChatText";
 import { ChatComposer, type ComposerHandle, type ComposerQueue } from "./ChatComposer";
@@ -229,6 +235,17 @@ function SepView({ it }: { it: ChatItem }) {
   );
 }
 
+/** Como o chat acha e abre um arquivo no painel Mudanças. */
+export interface ChatChanges {
+  /** pasta do terminal, como este PC abre */
+  folder: string;
+  resolve: (path: string) => string | null;
+  open: (path: string, folder: string) => void;
+}
+
+const READ_LINE = 1 / 3; // altura da tela em que se considera que a pessoa está lendo
+const JUMP_TOP = 44; // folga acima da mensagem escolhida: a faixa do dia fica por cima
+
 export function ChatView({
   conn,
   pane,
@@ -237,6 +254,8 @@ export function ChatView({
   readOnly,
   onShowTerminal,
   queue,
+  changes,
+  shortcuts,
   bubbleOverride,
   styleOverride,
   stepsOverride,
@@ -252,6 +271,10 @@ export function ChatView({
   onShowTerminal: () => void;
   /** fila de mensagens (ligada e terminal com agente): ausente = Enter sempre envia */
   queue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void; onOpen: () => void };
+  /** o painel Mudanças do Studio (estilo Fluido); ausente = a edição abre na própria conversa */
+  changes?: ChatChanges;
+  /** combinações escolhidas em Configurações > Atalhos */
+  shortcuts?: Record<string, string>;
   /** só a página de conferência visual: força a cor dos balões */
   bubbleOverride?: ChatBubble;
   /** só a página de conferência visual: força o estilo do chat */
@@ -358,14 +381,17 @@ export function ChatView({
   if (model.state === "ok" && born.current.epoch !== model.epoch) {
     born.current = { epoch: model.epoch, seq: items[items.length - 1]?.seq ?? 0, seen: new Set() };
   }
+  const leaveEnd = () => {
+    if (stickRef.current) awayBase.current = modelRef.current.items.length;
+    stickRef.current = false;
+  };
   const fluidEnv = useMemo<FluidEnv>(
     () => ({
       isNew: (id, key) => !born.current.seen.has(key) && (modelRef.current.items.find((i) => i.id === id)?.seq ?? 0) > born.current.seq,
       shown: (key) => void born.current.seen.add(key),
       following: () => stickRef.current,
       revealed: () => {
-        stickRef.current = false; // quem abriu os passos vai ler: não puxa para o fim
-        awayBase.current = modelRef.current.items.length;
+        leaveEnd(); // quem abriu os passos vai ler: não puxa para o fim
         window.setTimeout(() => {
           const el = listRef.current;
           if (!el || stickRef.current) return;
@@ -376,6 +402,26 @@ export function ChatView({
       },
     }),
     [],
+  );
+  const changesRef = useRef(changes);
+  changesRef.current = changes;
+  const lastOpen = useRef(0);
+  const filesEnv = useMemo<FilesEnv>(
+    () => ({
+      folder: changes?.folder ?? "",
+      resolve: (path) => changesRef.current?.resolve(path) ?? null,
+      // pergunta ao git antes: o painel nunca abre vazio nem com erro
+      open: async (path) => {
+        const mine = ++lastOpen.current;
+        const r = await conn.api<{ root: string; binary: boolean; patch: string }>("/api/worktree/diff", { path });
+        if (!r.binary && !r.patch) return diffReason(null);
+        const to = changesRef.current;
+        if (mine === lastOpen.current) to?.open(path, diffFolder(to.folder, r.root)); // dois cliques seguidos: vale o último
+        return null;
+      },
+      revealed: fluidEnv.revealed,
+    }),
+    [conn, changes?.folder, fluidEnv],
   );
   const hits = useMemo(() => (searchOpen ? findHits(items, qDeb) : []), [searchOpen, items, qDeb]);
   const active = searchOpen && hits.length > 0 ? hits[Math.min(cur, hits.length - 1)] : null;
@@ -397,6 +443,7 @@ export function ChatView({
   const openSearch = () => {
     setSearchOpen(true);
     setMenuOpen(false);
+    setIndexOpen(false);
     window.setTimeout(() => {
       searchInput.current?.focus();
       searchInput.current?.select();
@@ -415,7 +462,105 @@ export function ChatView({
     setFlash("Conversa exportada: veja o download");
     window.setTimeout(() => setFlash(""), 3500);
   };
+  // ---- suas mensagens: índice e atalhos (Fluido) ----
+  const [indexOpen, setIndexOpen] = useState(false);
+  const [indexAt, setIndexAt] = useState(-1);
+  const backTo = useRef<HTMLElement | null>(null); // quem tinha o foco antes de o índice abrir
+  const pinned = useRef<string | null>(null); // a escolhida, até a pessoa rolar
+  const own = useMemo(() => (fluid && indexOpen ? userMessages(items) : []), [fluid, indexOpen, items]);
+  const drawnOwn = () => {
+    const list = listRef.current;
+    if (!list) return [];
+    const y0 = list.getBoundingClientRect().top;
+    return [...list.querySelectorAll<HTMLElement>('.bc-b[data-side="user"][data-seg]')].map((el) => ({ id: el.dataset.seg ?? "", top: el.getBoundingClientRect().top - y0, el }));
+  };
+  const whereIn = (msgs: { id: string; text: string; time: string; day: string }[]) => {
+    const el = listRef.current;
+    const drawn = drawnOwn();
+    const at = el ? currentMessage(msgs, drawn, { line: el.clientHeight * READ_LINE, atEnd: el.scrollHeight - el.scrollTop - el.clientHeight < 4, pinned: pinned.current }) : -1;
+    return { at, top: drawn.find((d) => d.id === msgs[at]?.id)?.top };
+  };
+  const jumpTo = (id: string) => {
+    leaveEnd();
+    untouched.current = false;
+    pinned.current = id;
+    setShown((n) => drawCount(modelRef.current.items, id, n, alwaysOpen ? 1 : FLUID_PAGES));
+    let tries = 0;
+    const place = () => {
+      const list = listRef.current;
+      const hit = drawnOwn().find((d) => d.id === id);
+      if (!list || pinned.current !== id) return;
+      if (!hit) {
+        if (tries++ < 20) requestAnimationFrame(place); // ainda não foi desenhada
+        return;
+      }
+      list.scrollTop += hit.top - JUMP_TOP;
+      if (tries >= 100) return;
+      tries = 100; // mais uma passada: o que foi desenhado acima pode ter mudado de altura
+      requestAnimationFrame(place);
+      hit.el.setAttribute("data-jump", "");
+      window.setTimeout(() => hit.el.removeAttribute("data-jump"), 1400);
+    };
+    requestAnimationFrame(place);
+  };
+  const say = (text: string) => {
+    setFlash(text);
+    window.setTimeout(() => setFlash((f) => (f === text ? "" : f)), 3500);
+  };
+  const stepOwn = (dir: 1 | -1) => {
+    const msgs = userMessages(items);
+    const { at, top } = whereIn(msgs);
+    const to = stepMessage(msgs.length, at, dir, pinned.current === null && top !== undefined && top < 0);
+    if (typeof to === "number") jumpTo(msgs[to].id);
+    else if (to === "end") {
+      pinned.current = null;
+      stickRef.current = true;
+      setAway(false);
+      toEnd(false);
+    } else if (to === "start") {
+      jumpTo(msgs[0].id);
+      say(modelRef.current.hasOlder ? "Primeira mensagem carregada. O índice carrega mais." : "Esta é a sua primeira mensagem.");
+    }
+  };
+  const openIndex = () => {
+    if (indexOpen) return closeIndex(true);
+    backTo.current = document.activeElement as HTMLElement | null;
+    setMenuOpen(false);
+    setIndexAt(whereIn(userMessages(items)).at);
+    setIndexOpen(true);
+  };
+  const closeIndex = (restore: boolean) => {
+    setIndexOpen(false);
+    if (restore && backTo.current?.isConnected) backTo.current.focus({ preventScroll: true });
+  };
+  // chegou ou saiu mensagem com o índice aberto: o ponto atual é refeito
+  useEffect(() => {
+    if (indexOpen) setIndexAt(whereIn(own).at);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [indexOpen, own]);
+  useEffect(() => {
+    if (!fluid) setIndexOpen(false);
+    pinned.current = null;
+  }, [fluid, pane, model.session]);
+  const loadOlder = () =>
+    conn.api<ChatPoll>("/api/chat/older", { pane }).then((poll) => {
+      const next = applyPoll(modelRef.current, poll);
+      modelRef.current = next;
+      setModel(next);
+    });
+  const prevKey = shortcutOf(shortcuts, "chat_prev_message");
+  const nextKey = shortcutOf(shortcuts, "chat_next_message");
+  const ownStep = (e: React.KeyboardEvent): 1 | -1 | null => (!fluid || e.nativeEvent.isComposing ? null : eventMatches(e.nativeEvent, prevKey) ? -1 : eventMatches(e.nativeEvent, nextKey) ? 1 : null);
+
   const onRootKey = (e: React.KeyboardEvent) => {
+    const dir = ownStep(e);
+    if (dir !== null && !searchOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (indexOpen) closeIndex(true);
+      stepOwn(dir);
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
       e.stopPropagation();
@@ -473,9 +618,14 @@ export function ChatView({
   const onTouch = () => {
     touched.current = performance.now();
     untouched.current = false;
+    pinned.current = null;
+  };
+  const onListKey = (e: React.KeyboardEvent) => {
+    if (ownStep(e) === null) onTouch(); // o atalho anterior/próxima não é rolagem à mão
   };
   const onWheel = () => {
     untouched.current = false;
+    pinned.current = null;
   };
 
   const onScroll = () => {
@@ -492,6 +642,7 @@ export function ChatView({
     if (was && !stick) awayBase.current = items.length;
     stickRef.current = stick;
     setAway(!stick && !near);
+    if (indexOpen) setIndexAt(whereIn(own).at);
   };
 
   // imagens da conversa (miniaturas suas e imagens do agente), na ordem em que aparecem
@@ -560,6 +711,11 @@ export function ChatView({
           items.length > 0 && (
             <div className="bc-tbar">
               {flash && <span className="bc-flash" role="status">{flash}</span>}
+              {fluid && (
+                <button type="button" data-chat-index aria-label="Suas mensagens" aria-haspopup="dialog" aria-expanded={indexOpen} title={`Suas mensagens (${shortcutLabel(prevKey)} anterior, ${shortcutLabel(nextKey)} próxima)`} onClick={openIndex}>
+                  <List size={15} />
+                </button>
+              )}
               <button type="button" aria-label="Buscar na conversa" title="Buscar na conversa (Ctrl+F)" onClick={openSearch}>
                 <Search size={14} />
               </button>
@@ -581,7 +737,21 @@ export function ChatView({
             </div>
           )
         )}
-        <div ref={listRef} role="log" aria-label="Conversa com o agente" tabIndex={0} className="bc-scroll" onScroll={onScroll} onPointerDownCapture={onTouch} onClickCapture={onTouch} onKeyDownCapture={onTouch} onWheelCapture={onWheel} onClick={onImgClick} onErrorCapture={onImgError}>
+        {indexOpen && !searchOpen && (
+          <ChatIndex
+            msgs={own}
+            current={indexAt}
+            hasOlder={model.hasOlder}
+            keys={`${shortcutLabel(prevKey)} e ${shortcutLabel(nextKey)}`}
+            onPick={(id) => {
+              closeIndex(true);
+              jumpTo(id);
+            }}
+            onOlder={loadOlder}
+            onClose={closeIndex}
+          />
+        )}
+        <div ref={listRef} role="log" aria-label="Conversa com o agente" tabIndex={0} className="bc-scroll" onScroll={onScroll} onPointerDownCapture={onTouch} onClickCapture={onTouch} onKeyDownCapture={onListKey} onWheelCapture={onWheel} onClick={onImgClick} onErrorCapture={onImgError}>
           <SearchCtx.Provider value={searchState}>
           <KeepCtx.Provider value={fluid ? keptChoices : null}>
           <div className="bc-col">
@@ -607,6 +777,7 @@ export function ChatView({
             )}
             {turns && (
               <FluidCtx.Provider value={fluidEnv}>
+                <FilesCtx.Provider value={filesEnv}>
                 {turns.map((r, i) =>
                   r.type === "turn" ? (
                     <TurnView key={r.key} row={r} conn={conn} last={i === turns.length - 1} always={alwaysOpen} />
@@ -624,6 +795,7 @@ export function ChatView({
                     <NoteView key={r.key} note={r.note} />
                   ),
                 )}
+                </FilesCtx.Provider>
               </FluidCtx.Provider>
             )}
             {!turns && rows.map((r) =>

@@ -77,7 +77,7 @@ import { MsgQueueStrip } from "./MsgQueueStrip";
 import { QuestionsChip, QuestionsPanel, useClaudeQuestions } from "./ClaudeQuestions";
 import { QuotaResumeChip } from "./QuotaResumeChip";
 import { HibernateStrip, type HibernateProps } from "./HibernateStrip";
-import { ChatView } from "./ChatView";
+import { ChatView, type ChatChanges } from "./ChatView";
 import { AgentNotePanel } from "./AgentNotePanel";
 import { ChatModeSwitch, useChatSplit } from "./ChatModeSwitch";
 import { MODE_LABEL, type ChatMode } from "@/lib/chat";
@@ -142,7 +142,7 @@ interface Props {
   /** fila de mensagens ao agente (msg_queue.go): ausente = desligada ou terminal sem agente */
   msgQueue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void };
   /** chat nativo do agente (chat_api.go): ausente = terminal sem conversa gravada (ou remoto) */
-  chat?: { mode: ChatMode; onMode: (m: ChatMode) => void; waiting: boolean };
+  chat?: { mode: ChatMode; onMode: (m: ChatMode) => void; waiting: boolean; changes?: ChatChanges };
   /** hibernar agentes parados (hibernate.go): ausente = opção desligada */
   hibernate?: HibernateProps;
   /** nota de progresso do agente (papeis.go): ausente = desligada ou terminal sem agente */
@@ -2009,6 +2009,8 @@ Arraste para outra aba ou para a borda de outro terminal`
             pane={paneId}
             mode="chat"
             waiting={chat.waiting}
+            changes={chat.changes}
+            shortcuts={settings?.shortcuts}
             readOnly={readOnly}
             queue={msgQueue && !readOnly ? { view: msgQueue.view, onView: msgQueue.onView, onOpen: () => queueFocusRef.current() } : undefined}
             onShowTerminal={() => {
@@ -2032,6 +2034,8 @@ Arraste para outra aba ou para a borda de outro terminal`
             pane={paneId}
             mode="both"
             waiting={chat.waiting}
+            changes={chat.changes}
+            shortcuts={settings?.shortcuts}
             readOnly={readOnly}
             queue={msgQueue && !readOnly ? { view: msgQueue.view, onView: msgQueue.onView, onOpen: () => queueFocusRef.current() } : undefined}
             onShowTerminal={() => termRef.current?.focus()}

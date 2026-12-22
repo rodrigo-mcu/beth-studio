@@ -71,3 +71,36 @@ No Fluido, um `ResizeObserver` mantém o fim quando uma imagem carrega depois (n
 3. CSS, Configurações e página de conferência (`/dev/chat-preview.html?style=fluid&talk=work`, com `busy=1`,
    `edits=1`, `steps=open`, `settings=1`).
 4. Comparar o DOM e as capturas dos Balões com o código anterior.
+
+## 5. Segunda entrega: arquivos alterados e índice
+
+### 5.1 Arquivos alterados no fim da resposta (`lib/chatFiles.ts`, puro; `ChatFiles.tsx`)
+
+- A lista sai das ferramentas de edição gravadas no turno inteiro (todos os trechos, se a pessoa escreveu no meio) e
+  aparece só no último trecho, com o turno concluído. O que um comando ou um subagente alterou não entra.
+- A linha recolhida continua com o resumo ("alterou chat.ts e mais 2 (+48 −12)"): ela fica no topo, antes de uma
+  resposta que pode ser longa. A lista é o detalhe clicável no fim e não repete o total.
+- **+/−**: comparação linha a linha do trecho antigo com o novo. O contexto que o agente repete nos dois não conta;
+  `editStat`, dos Balões, soma os trechos inteiros e ficou como estava. Sem número quando a conta não seria certa:
+  entrada cortada em 4 KB, `replace_all`, ou `Write` por cima de um arquivo que já existia.
+- **Clique**: o chat pergunta a `/api/worktree/diff` antes. Com diferença, abre o painel Mudanças (que mostra a mudança
+  pendente do arquivo, não só a deste turno), na pasta do terminal ou, se o arquivo é de outro repositório, na raiz
+  dele. Sem diferença ou com erro, o painel não abre: a linha diz o motivo e mostra a edição gravada.
+- Caminhos do WSL passam por `paneFolder` (viram `\\wsl.localhost\<distro>\...` no Windows).
+
+### 5.2 Índice das mensagens da pessoa (`lib/chatIndex.ts`, puro; `ChatIndex.tsx`)
+
+- Ponto atual: a última mensagem cujo topo passou de um terço da tela; no fim da conversa, a última; depois de um
+  salto, a escolhida, até a pessoa rolar.
+- O salto desenha mais mensagens se precisar, deixa de seguir o fim e devolve o foco a quem o tinha.
+- O aviso de mensagens não carregadas fica no topo da lista; carregar não move a lista nem a conversa.
+- Atalhos no catálogo (`chat_prev_message`, `chat_next_message`): Alt+↑/↓ no Windows; ⌘⌥↑/↓ no Mac, onde ⌥ com seta
+  edita texto. Valem só com o foco no chat. No meio de uma resposta, "anterior" volta primeiro ao começo dela.
+
+### 5.3 Página "Chat do agente" nas Configurações
+
+No grupo "IA e voz", com Visão, Aparência, Contexto e "Perguntas do Claude em painel". "Sessões e processos" ficou com um
+atalho. Nenhuma chave nem padrão mudou.
+
+Conferência: `/dev/chat-preview.html?style=fluid&talk=work&files=9`, `?style=fluid&asks=60&older=1`, `?page=chat`,
+`?page=retomar`.

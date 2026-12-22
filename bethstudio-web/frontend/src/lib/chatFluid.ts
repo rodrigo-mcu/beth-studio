@@ -2,7 +2,8 @@
 // (o texto depois da última ação). Terminado o turno, os passos recolhem numa linha e a resposta fica.
 // Funções puras, testadas em tests/chatFluid.test.ts.
 import type { ChatBlock, ChatItem } from "./chat.ts";
-import { editStat, mergeActions, toolKind, toolStatus, type ChatRow, type Segment } from "./chatView.ts";
+import { fileChanges, type FileChange } from "./chatFiles.ts";
+import { mergeActions, toolStatus, type ChatRow, type Segment } from "./chatView.ts";
 
 export interface Changes {
   /** caminhos distintos, na ordem em que foram alterados */
@@ -32,9 +33,15 @@ export interface TurnRow {
   work: WorkSummary | null;
   /** é o trecho em que o agente trabalha agora */
   live: boolean;
+  /** o começo dele está fora da janela desenhada */
+  partial: boolean;
   /** passos à vista por padrão: turno em andamento, ou que acabou sem resposta */
   open: boolean;
   time: string;
+  /** arquivos que o turno inteiro alterou: só no último trecho, depois que ele acaba */
+  files: FileChange[];
+  /** o começo do turno está fora da janela desenhada: pode haver mais arquivos */
+  filesPartial: boolean;
 }
 
 type GroupRow = Extract<ChatRow, { type: "group" }>;
@@ -55,40 +62,11 @@ function mayContinue(t: TurnRow): boolean {
   return !b || !!b.has_result;
 }
 
-/** No Windows C:\\x\\a.ts e c:/x/a.ts são o mesmo arquivo; no Linux maiúscula conta. */
-function sameFileKey(path: string): string {
-  const p = path.replace(/\\/g, "/");
-  return /^[a-z]:\//i.test(p) || p.startsWith("//") ? p.toLowerCase() : p;
-}
-
-function editPath(b: ChatBlock): string {
-  try {
-    const m = JSON.parse(b.input ?? "") as Record<string, unknown>;
-    const p = m?.file_path ?? m?.notebook_path;
-    if (typeof p === "string" && p) return p;
-  } catch {
-    /* entrada cortada: o resumo da ação traz o caminho */
-  }
-  return (b.brief ?? "").trim();
-}
-
 /** O que as edições concluídas e sem erro mudaram. Uma soma que não dá para fechar vira null, nunca parcial. */
 export function changedFiles(blocks: ChatBlock[]): Changes {
-  const files = new Map<string, string>();
-  let sum: { add: number; del: number } | null = { add: 0, del: 0 };
-  for (const b of blocks) {
-    if (toolKind(b.tool) !== "edit" || toolStatus(b) !== "ok") continue;
-    const path = editPath(b);
-    if (!path) {
-      sum = null;
-      continue;
-    }
-    if (!files.has(sameFileKey(path))) files.set(sameFileKey(path), path);
-    // replace_all troca em vários lugares: o par antigo/novo não diz quantas linhas
-    const st = /"replace_all"\s*:\s*true/.test(b.input ?? "") ? null : editStat(b);
-    sum = sum && st ? { add: sum.add + st.add, del: sum.del + st.del } : null;
-  }
-  return { files: [...files.values()], add: sum?.add ?? null, del: sum?.del ?? null };
+  const { files, lost } = fileChanges(blocks);
+  const sum = (k: "add" | "del") => (lost ? null : files.reduce<number | null>((t, f) => (t === null || f[k] === null ? null : t + (f[k] as number)), 0));
+  return { files: files.map((f) => f.path), add: sum("add"), del: sum("del") };
 }
 
 export const baseName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
@@ -121,9 +99,12 @@ function makeTurn(groups: GroupRow[], startMs: number | null, partial: boolean):
     steps: [...segs.slice(0, cut), ...tail.filter((s) => s.kind !== "text")],
     answer: tail.filter((s) => s.kind === "text"),
     work: blocks.length ? { actions: blocks.length, errors: blocks.filter((b) => toolStatus(b) === "err").length, ms: span, partial, ...changedFiles(blocks) } : null,
+    partial,
     live: false,
     open: true,
     time: groups[groups.length - 1].time,
+    files: [],
+    filesPartial: false,
   };
 }
 
@@ -146,6 +127,11 @@ export function fluidRows(rows: ChatRow[], { busy, cut }: { busy: boolean; cut: 
   const endTurn = () => {
     const answered = turn.length > 0 && turn[turn.length - 1].answer.length > 0;
     for (const t of turn) t.open = !answered;
+    const last = turn[turn.length - 1];
+    if (last) {
+      last.files = fileChanges(turn.flatMap((t) => t.steps.flatMap((x) => (x.kind === "actions" ? x.blocks : [])))).files;
+      last.filesPartial = turn[0].partial;
+    }
     turn = [];
   };
 

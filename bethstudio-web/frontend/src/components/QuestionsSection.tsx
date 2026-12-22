@@ -3,7 +3,7 @@ import type { Connection } from "@/lib/connection";
 import type { ChatState } from "@/lib/chat";
 import { SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
-// Configurações > Sessões e processos > Perguntas do Claude em painel (claude_questions_api.go).
+// Configurações > Chat do agente > Perguntas do Claude em painel (claude_questions_api.go).
 // Desligada por padrão.
 export function QuestionsSection({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
   const [on, setOn] = useState<boolean | null>(null);
@@ -25,7 +25,7 @@ export function QuestionsSection({ conn, onMessage }: { conn: Connection; onMess
       .catch((e: Error) => onMessage(e.message));
 
   return (
-    <>
+    <div>
       <SettingsSectionLabel>Perguntas do Claude em painel</SettingsSectionLabel>
       <SettingsGroup>
         <SettingsRow
@@ -42,6 +42,6 @@ export function QuestionsSection({ conn, onMessage }: { conn: Connection; onMess
         cada uma. Nada é enviado com o Claude trabalhando. O menu de perguntas do próprio Claude (AskUserQuestion) continua no terminal. Também aparece no
         celular, acima do campo de mensagem.
       </SettingsHint>
-    </>
+    </div>
   );
 }

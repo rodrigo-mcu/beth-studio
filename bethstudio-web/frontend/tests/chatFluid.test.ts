@@ -131,8 +131,8 @@ test("arquivos alterados: distintos, só edições concluídas e sem erro, com a
     edit("C:/x/rodando.ts", "a", "b", { pending: true, has_result: false }),
     tool(),
   ]);
-  assert.deepEqual(c, { files: ["C:\\x\\lib\\chat.ts", "/home/r/Chat.ts", "/home/r/chat.ts"], add: 6, del: 5 });
-  assert.equal(changesLabel(c), "alterou chat.ts e mais 2 (+6 −5)");
+  assert.deepEqual(c, { files: ["C:\\x\\lib\\chat.ts", "/home/r/Chat.ts", "/home/r/chat.ts"], add: 4, del: 3 });
+  assert.equal(changesLabel(c), "alterou chat.ts e mais 2 (+4 −3)");
   assert.equal(changesLabel({ files: ["/a/b.ts"], add: 1, del: 0 }), "alterou b.ts (+1 −0)");
   assert.equal(changesLabel(changedFiles([tool()])), "");
 });

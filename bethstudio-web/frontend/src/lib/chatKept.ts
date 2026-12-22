@@ -2,7 +2,7 @@
 // porque eles remontam: janela de mensagens que anda, séries de ações que se juntam, troca para o terminal
 // e volta. Só ids e abertos/fechados, em memória; nada da conversa.
 
-export type KeptKind = "work" | "run" | "chip" | "fold" | "whole" | "think";
+export type KeptKind = "work" | "run" | "chip" | "fold" | "whole" | "think" | "files";
 
 export class Kept {
   private m = new Map<string, boolean>();
