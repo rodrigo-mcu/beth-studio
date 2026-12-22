@@ -2410,3 +2410,116 @@ html:not(.dark) .bc-seg button[aria-checked="true"] { background: rgb(var(--bt-a
 .bc-noteline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bc-noteline:hover { background: rgb(var(--bt-bg-hover)); color: rgb(var(--bt-text-1)); }
 .bc-noteraw { margin: 0; width: min(100%, 72ch); max-height: 240px; overflow: auto; padding: 8px 10px; border-radius: 10px; background: rgb(var(--bt-bg-card)); border: 1px solid rgb(var(--bt-border)); font-family: var(--bc-mono); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: rgb(var(--bt-text-2)); user-select: text; }
+
+/* ===================================================================
+   Chat do agente — estilo "Fluido" (opcional; Configurações > Chat do
+   agente > Estilo do chat). Uma coluna central só; a resposta sem caixa;
+   os passos do trabalho recolhem numa linha. Tudo sob [data-style="fluid"]:
+   sem o atributo, o chat é o de Balões acima. Este bloco vem por último
+   porque empata em especificidade com as regras de [data-width].
+   =================================================================== */
+.bc-root[data-style="fluid"] {
+  --fl-col: 680px; /* Confortável, Os dois */
+  --fl-text: 76ch; /* em 15px dá umas 80 letras por linha */
+  --bc-small: 6px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.bc-root[data-style="fluid"][data-width="wide"] { --fl-col: 760px; }
+.bc-root[data-style="fluid"][data-width="full"] { --fl-col: 1120px; }
+.bc-root[data-style="fluid"] .bc-scroll { padding: 0 24px 28px; scrollbar-gutter: stable both-edges; }
+.bc-root[data-style="fluid"] .bc-composer-wrap { padding: 4px 24px 10px; scrollbar-gutter: stable both-edges; overflow: hidden auto; }
+.bc-root[data-style="fluid"] .bc-col { max-width: var(--fl-col); gap: 28px; padding-top: 12px; }
+.bc-root[data-style="fluid"] .bc-composer-wrap > * { max-width: var(--fl-col); }
+.bc-root[data-style="fluid"] .bc-md :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) { max-width: var(--fl-text); }
+.bc-root[data-style="fluid"] .bc-scrollwrap::after { content: ""; position: absolute; inset: auto 14px 0 0; height: 24px; background: linear-gradient(rgb(var(--bt-bg-body) / 0), rgb(var(--bt-bg-body))); pointer-events: none; }
+
+/* você: o balão, com a cor escolhida em Cor dos balões */
+.bc-root[data-style="fluid"] .bc-brow { max-width: min(82%, 62ch); }
+.bc-root[data-style="fluid"] .bc-b[data-side="user"] { padding: 9px 15px 10px; border-color: transparent; }
+.bc-root[data-style="fluid"] .bc-grp { gap: 4px; }
+.bc-root[data-style="fluid"] .bc-meta { font-size: 11.5px; }
+
+/* o turno do agente */
+.bc-turn { display: flex; flex-direction: column; gap: 10px; min-width: 0; user-select: text; }
+.bc-work {
+  display: inline-flex; align-items: flex-start; gap: 6px; align-self: flex-start; max-width: 100%; margin-left: -6px; text-align: left; padding: 3px 10px 3px 6px; border-radius: 8px;
+  color: rgb(var(--bt-text-2)); font-size: 13.5px; line-height: 1.45; font-variant-numeric: tabular-nums; user-select: none; transition: background 0.12s, color 0.12s;
+}
+.bc-work:hover { background: rgb(var(--bt-bg-hover)); color: rgb(var(--bt-text-1)); }
+.bc-work .bc-chev { margin-top: 3px; }
+.bc-work-text { min-width: 0; }
+.bc-work-file { display: inline-block; max-width: min(28ch, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.bc-work-err { white-space: nowrap; color: color-mix(in srgb, rgb(var(--bt-err)) 60%, rgb(var(--bt-text-1))); }
+.bc-root[data-style="fluid"] :is(.bc-work, .bc-cbtn, .bc-think-head):focus-visible { outline: 2px solid rgb(var(--bt-accent)); outline-offset: 1px; }
+.bc-turn[data-live] .bc-work { color: rgb(var(--bt-text-1)); }
+
+/* passos: um fio à esquerda, narração mais baixa que a resposta, uma linha por ação */
+.bc-fold-area { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.22s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.16s ease-out; }
+.bc-fold-area[data-open] { grid-template-rows: 1fr; opacity: 1; }
+.bc-fold-area[data-instant] { transition: none; }
+.bc-fold-clip { min-width: 0; min-height: 0; overflow: hidden; margin-inline: -4px; padding-inline: 4px; }
+.bc-steps { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 6px 1px; padding-left: 18px; border-left: 1px solid rgb(var(--bt-border-strong)); font-size: 14px; }
+.bc-steps > * { min-width: 0; }
+.bc-say { position: relative; padding-right: 28px; }
+.bc-say .bc-md { color: rgb(var(--bt-text-2)); }
+.bc-say .bc-md strong { color: rgb(var(--bt-text-1)); }
+.bc-say > .bc-copywrap { position: absolute; top: 0; right: 0; }
+.bc-say:hover .bc-cbtn { opacity: 1; }
+.bc-root[data-style="fluid"] .bc-chipwrap { width: 100%; min-width: 0; max-width: 100%; margin: 0; }
+.bc-root[data-style="fluid"] .bc-chip { width: fit-content; max-width: 100%; margin-left: -6px; padding: 2px 8px 2px 6px; border-color: transparent; border-radius: 8px; background: transparent; font-size: 13px; line-height: 1.5; }
+.bc-root[data-style="fluid"] .bc-chip:hover { background: rgb(var(--bt-bg-hover)); }
+.bc-root[data-style="fluid"] .bc-chip-ico { color: rgb(var(--bt-text-2)); }
+.bc-root[data-style="fluid"] .bc-chip-verb { font-weight: 500; }
+.bc-root[data-style="fluid"] .bc-dot[data-status="ok"], .bc-root[data-style="fluid"] .bc-dot[data-status="none"] { display: none; } /* pronto é o normal: só erro e em curso se marcam */
+.bc-root[data-style="fluid"] .bc-run-list { gap: 2px; margin: 2px 0 2px 6px; padding-left: 14px; border-left-width: 1px; }
+.bc-root[data-style="fluid"] .bc-detail { margin: 4px 0 6px; }
+.bc-root[data-style="fluid"] .bc-chipwrap[data-status="running"] > .bc-chip { background: rgb(var(--bt-busy) / 0.12); color: rgb(var(--bt-text-1)); }
+.bc-root[data-style="fluid"] .bc-think { max-width: var(--fl-text); padding: 2px 0; border: 0; border-radius: 0; font-size: 13px; }
+
+/* a resposta: sem caixa */
+.bc-answer .bc-md { line-height: 1.65; }
+.bc-answer .bc-md :is(p, ul, ol, blockquote) { margin-bottom: 0.8em; }
+.bc-answer .bc-md li { margin: 0.35em 0; }
+.bc-answer .bc-md :is(h1, h2, h3, h4, h5, h6) { margin: 1.5em 0 0.45em; text-wrap: balance; }
+.bc-answer .bc-md > :first-child { margin-top: 0; }
+.bc-answer .bc-md > :last-child { margin-bottom: 0; }
+.bc-answer .bc-md h1 { font-size: 1.45em; }
+.bc-answer .bc-md h2 { font-size: 1.25em; }
+.bc-answer .bc-md h3 { font-size: 1.1em; }
+.bc-root[data-style="fluid"] .bc-md table { width: fit-content; margin: 0.3em 0 1.1em; font-size: 0.94em; }
+.bc-root[data-style="fluid"] .bc-md :is(th, td) { padding: 0.5em 1.6em 0.5em 0; border: 0; border-bottom: 1px solid rgb(var(--bt-border)); background: none; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.bc-root[data-style="fluid"] .bc-md th { border-bottom-color: rgb(var(--bt-border-strong)); color: rgb(var(--bt-text-2)); }
+.bc-root[data-style="fluid"] .bc-md tr:last-child td { border-bottom: 0; }
+.bc-turn-foot { display: flex; align-items: center; gap: 6px; min-height: 22px; margin-top: -6px; font-size: 11.5px; color: rgb(var(--bt-text-2)); font-variant-numeric: tabular-nums; }
+.bc-turn-foot .bc-cbtn { opacity: 0.75; }
+.bc-turn-foot .bc-cbtn:hover, .bc-turn-foot .bc-cbtn:focus-visible { opacity: 1; }
+.bc-root[data-style="fluid"] .bc-typing { padding: 4px 0; border: 0; background: none; box-shadow: none; }
+
+/* o que chega ao vivo entra uma vez; nada anima ao abrir a conversa */
+.bc-root [data-enter] { animation: bc-enter 0.24s cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes bc-enter { from { opacity: 0; transform: translateY(6px); } }
+
+/* dia, avisos e "Ir ao fim", no eixo da coluna */
+.bc-root[data-style="fluid"] .bc-day { margin: -12px 0 -14px; }
+.bc-root[data-style="fluid"] .bc-day span { padding: 2px 10px; border: 0; background: none; font-size: 12px; }
+.bc-root[data-style="fluid"] .bc-pill { background: rgb(var(--bt-bg-card)); color: rgb(var(--bt-text-1)); border: 1px solid rgb(var(--bt-border-strong)); box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
+.bc-root[data-style="fluid"] .bc-pill:hover { background: rgb(var(--bt-bg-hover)); }
+.bc-root[data-style="fluid"] .bc-tbar { background: none; border-color: transparent; opacity: 1; }
+
+/* campo: uma linha, ferramentas à direita, rodapé fora da caixa */
+.bc-root[data-style="fluid"] .bc-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 6px; padding: 5px 6px 5px 18px; border-radius: 24px; }
+.bc-root[data-style="fluid"] .bc-attach { grid-column: 1 / -1; }
+.bc-root[data-style="fluid"] .bc-input { font-size: 15px; }
+.bc-root[data-style="fluid"] .bc-tools { padding: 0 0 5px; }
+.bc-root[data-style="fluid"] .bc-tools-gap { flex: 0 0 4px; }
+.bc-root[data-style="fluid"] .bc-composer-foot { padding: 6px 12px 0 18px; }
+
+@container bc (max-width: 460px) {
+  .bc-root[data-style="fluid"] .bc-scroll, .bc-root[data-style="fluid"] .bc-composer-wrap { padding-inline: 12px; }
+  .bc-root[data-style="fluid"] .bc-brow { max-width: 90%; }
+  .bc-steps { padding-left: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bc-fold-area, .bc-root [data-enter] { transition: none; animation: none; }
+}

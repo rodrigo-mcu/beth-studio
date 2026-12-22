@@ -41,7 +41,8 @@ export function dayLabel(ts: string | undefined, now: Date = new Date()): string
 export type Segment =
   | { kind: "text"; key: string; text: string }
   | { kind: "thinking"; key: string; text: string }
-  | { kind: "actions"; key: string; blocks: ChatBlock[] };
+  /** keys: a chave de cada ação, na ordem de blocks (não muda quando séries se juntam) */
+  | { kind: "actions"; key: string; blocks: ChatBlock[]; keys: string[] };
 
 export type ChatRow =
   | { type: "day"; key: string; label: string }
@@ -53,7 +54,7 @@ function segmentsOf(item: ChatItem): Segment[] {
   const out: Segment[] = [];
   (item.blocks ?? []).forEach((b, i) => {
     const key = `${item.id}:${i}`;
-    if (b.kind === "tool") out.push({ kind: "actions", key, blocks: [b] });
+    if (b.kind === "tool") out.push({ kind: "actions", key, blocks: [b], keys: [key] });
     else if (b.kind === "thinking") {
       if ((b.text ?? "").trim()) out.push({ kind: "thinking", key, text: b.text ?? "" });
     } else if ((b.text ?? "").trim()) out.push({ kind: "text", key, text: b.text ?? "" });
@@ -62,12 +63,15 @@ function segmentsOf(item: ChatItem): Segment[] {
 }
 
 /** Junta ações vizinhas (também entre mensagens do agente) numa série só. */
-function mergeActions(segs: Segment[]): Segment[] {
+export function mergeActions(segs: Segment[]): Segment[] {
   const out: Segment[] = [];
   for (const s of segs) {
     const last = out[out.length - 1];
-    if (s.kind === "actions" && last && last.kind === "actions") last.blocks = [...last.blocks, ...s.blocks];
-    else out.push(s.kind === "actions" ? { ...s, blocks: [...s.blocks] } : s);
+    if (s.kind === "actions" && last && last.kind === "actions") {
+      last.blocks = [...last.blocks, ...s.blocks];
+      last.keys = [...last.keys, ...s.keys];
+    }
+    else out.push(s.kind === "actions" ? { ...s, blocks: [...s.blocks], keys: [...s.keys] } : s);
   }
   return out;
 }

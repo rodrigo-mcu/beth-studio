@@ -1,9 +1,6 @@
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowDown, ChevronRight, Download, Info, MessageSquareDashed, MoreHorizontal, Pencil, Search, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
-import { copyText } from "@/lib/clipboard";
-import { openExternal } from "@/lib/links";
-import { renderMarkdownSafe } from "@/lib/markdownSafe";
 import { queueText, screenLooksLikePrompt, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
 import { cn } from "@/lib/utils";
 import {
@@ -18,12 +15,14 @@ import {
   type ChatMode,
   type ChatModel,
   type ChatPoll,
+  type ChatSteps,
+  type ChatStyle,
 } from "@/lib/chat";
-import { buildRows, decorateCode, followEnd, isNearBottom, type ChatRow, type Segment } from "@/lib/chatView";
+import { fluidRows } from "@/lib/chatFluid";
+import { buildRows, followEnd, isNearBottom, type ChatRow, type Segment } from "@/lib/chatView";
 import { chatToMarkdown, exportFileName } from "@/lib/chatExport";
 import { findHits, shownFor, stepHit } from "@/lib/chatSearch";
-import { foldLabel, mayFold, overflowsFold } from "@/lib/chatFold";
-import { useChatBubble, useContextWindow } from "@/lib/chatPrefs";
+import { useChatBubble, useChatSteps, useChatStyle, useContextWindow } from "@/lib/chatPrefs";
 import { downloadText } from "./DbExportButtons";
 import { SearchBar, SearchCtx, useSearchMarks } from "./ChatSearch";
 import { CopyBtn } from "./ChatCopy";
@@ -32,6 +31,9 @@ import { extractUserImages, hideImageMarkdown, imageName, type ChatImage } from 
 import { localFileURL } from "@/lib/localFile";
 import { useChatWidth } from "@/lib/chatWidth";
 import { ActionRun, Thinking } from "./ChatActions";
+import { Enter, FluidCtx, TurnView, type FluidEnv } from "./ChatFluid";
+import { KeepCtx, keptChoices } from "./ChatKeep";
+import { Foldable, Markdown } from "./ChatText";
 import { ChatComposer, type ComposerHandle, type ComposerQueue } from "./ChatComposer";
 
 // Chat do agente (chat_api.go) no estilo "Mensageiro com balões": a conversa do transcrito do
@@ -40,81 +42,10 @@ import { ChatComposer, type ComposerHandle, type ComposerQueue } from "./ChatCom
 // transcrito; pedidos de permissão e telas do agente ficam no terminal. Nada da conversa vai a log.
 
 const PAGE = 80; // mensagens desenhadas de uma vez (o resto sob "Mostrar anteriores")
+const FLUID_PAGES = 4; // no Fluido os turnos prontos são uma linha e a resposta: cabem mais mensagens por vez
 const AGENT = "Claude"; // o transcrito lido hoje é o do Claude Code
 
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-
-function Markdown({ text, conn }: { text: string; conn: Connection }) {
-  const html = useMemo(() => decorateCode(renderMarkdownSafe(text)), [text]);
-  return (
-    <div
-      className="md-view bc-md"
-      onClick={(e) => {
-        const t = e.target as Element;
-        const copy = t.closest?.("[data-bc-copy]");
-        if (copy) {
-          const code = copy.closest(".bc-code")?.querySelector("pre")?.textContent ?? "";
-          void copyText(code).then((ok) => {
-            copy.textContent = ok ? "Copiado" : "Falhou";
-            window.setTimeout(() => (copy.textContent = "Copiar"), 1400);
-          });
-          return;
-        }
-        if (t.closest?.("[data-local-href]")) {
-          e.preventDefault(); // o chat não abre arquivos do disco por link do agente
-          return;
-        }
-        const remote = t.closest?.(".md-remote-img");
-        if (remote) {
-          e.preventDefault();
-          const u = remote.getAttribute("data-href");
-          if (u) void openExternal(conn, u);
-        }
-      }}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  );
-}
-
-const FOLD_LINE_PX = 22.5; // 14,5px x 1,55 (o .bc-root)
-
-/** Mensagem longa: dobra em ~12 linhas com degradê e "Ver mais / Ver menos". A busca abre a que tem o resultado. */
-function Foldable({ segKey, text, children }: { segKey: string; text: string; children: React.ReactNode }) {
-  const { active } = useContext(SearchCtx);
-  const may = mayFold(text);
-  const [exp, setExp] = useState(false);
-  const [over, setOver] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!may || !el) {
-      setOver(false);
-      return;
-    }
-    const measure = () => setOver(overflowsFold(el.scrollHeight, FOLD_LINE_PX));
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [may, text]);
-  useEffect(() => {
-    if (active && active.key === segKey) setExp(true);
-  }, [active, segKey]);
-  if (!may) return <>{children}</>;
-  return (
-    <>
-      <div ref={ref} className="bc-fold" data-folded={(over && !exp) || undefined}>
-        {children}
-      </div>
-      {over && (
-        <button type="button" className="bc-fold-btn" aria-expanded={exp} onClick={() => setExp(!exp)}>
-          {foldLabel(exp)}
-        </button>
-      )}
-    </>
-  );
-}
 
 /** Aviso injetado pelo Claude como turno de usuário: uma linha discreta; clicar mostra o texto original. */
 function NoteView({ note }: { note: { title: string; raw: string } }) {
@@ -307,6 +238,8 @@ export function ChatView({
   onShowTerminal,
   queue,
   bubbleOverride,
+  styleOverride,
+  stepsOverride,
   className,
   style,
 }: {
@@ -321,6 +254,9 @@ export function ChatView({
   queue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void; onOpen: () => void };
   /** só a página de conferência visual: força a cor dos balões */
   bubbleOverride?: ChatBubble;
+  /** só a página de conferência visual: força o estilo do chat */
+  styleOverride?: ChatStyle;
+  stepsOverride?: ChatSteps;
   className?: string;
   style?: CSSProperties;
 }) {
@@ -330,6 +266,7 @@ export function ChatView({
   const [shown, setShown] = useState(PAGE);
   const listRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
+  const untouched = useRef(true);
   const lastHeight = useRef(0);
   const lastTop = useRef(0); // scrollTop anterior: só a subida solta o fim
   const firstScroll = useRef(true);
@@ -340,6 +277,10 @@ export function ChatView({
   const [viewer, setViewer] = useState<{ images: ChatImage[]; start: number } | null>(null);
   const bubblePref = useChatBubble();
   const bubble = bubbleOverride ?? bubblePref;
+  const stylePref = useChatStyle();
+  const fluid = (styleOverride ?? stylePref) === "fluid";
+  const stepsPref = useChatSteps();
+  const alwaysOpen = (stepsOverride ?? stepsPref) === "open";
   const ctxWindow = useContextWindow();
   const [menuOpen, setMenuOpen] = useState(false);
   const [flash, setFlash] = useState("");
@@ -393,11 +334,12 @@ export function ChatView({
   }, [conn, pane]);
 
   const items = model.items;
-  // Janela de mensagens desenhadas. Seguindo o fim, são as últimas `shown`. Com a pessoa lendo mais acima,
+  const limit = fluid && !alwaysOpen ? shown * FLUID_PAGES : shown;
+  // Janela de mensagens desenhadas. Seguindo o fim, são as últimas `limit`. Com a pessoa lendo mais acima,
   // o começo fica ancorado no mesmo item: a janela não desliza (tirar itens de cima fazia a rolagem pular).
   const anchorId = useRef<string | null>(null);
   const visible = useMemo(() => {
-    const base = Math.max(0, items.length - shown);
+    const base = Math.max(0, items.length - limit);
     let start = base;
     if (!stickRef.current && anchorId.current) {
       const idx = items.findIndex((i) => i.id === anchorId.current);
@@ -406,8 +348,35 @@ export function ChatView({
     anchorId.current = items[start]?.id ?? null;
     return start > 0 ? items.slice(start) : items;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, shown, away]);
+  }, [items, limit, away]);
+  const phaseBusy = model.phase === "busy";
   const rows = useMemo(() => buildRows(visible), [visible]);
+  const cut = visible.length < items.length || model.hasOlder;
+  const turns = useMemo(() => (fluid ? fluidRows(rows, { busy: phaseBusy, cut }) : null), [fluid, rows, phaseBusy, cut]);
+  // Fluido: a entrada animada é só do que chega ao vivo (seq maior que o da primeira carga), uma vez por mensagem
+  const born = useRef({ epoch: -1, seq: 0, seen: new Set<string>() });
+  if (model.state === "ok" && born.current.epoch !== model.epoch) {
+    born.current = { epoch: model.epoch, seq: items[items.length - 1]?.seq ?? 0, seen: new Set() };
+  }
+  const fluidEnv = useMemo<FluidEnv>(
+    () => ({
+      isNew: (id, key) => !born.current.seen.has(key) && (modelRef.current.items.find((i) => i.id === id)?.seq ?? 0) > born.current.seq,
+      shown: (key) => void born.current.seen.add(key),
+      following: () => stickRef.current,
+      revealed: () => {
+        stickRef.current = false; // quem abriu os passos vai ler: não puxa para o fim
+        awayBase.current = modelRef.current.items.length;
+        window.setTimeout(() => {
+          const el = listRef.current;
+          if (!el || stickRef.current) return;
+          const near = isNearBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
+          stickRef.current = near;
+          setAway(!near);
+        }, 260);
+      },
+    }),
+    [],
+  );
   const hits = useMemo(() => (searchOpen ? findHits(items, qDeb) : []), [searchOpen, items, qDeb]);
   const active = searchOpen && hits.length > 0 ? hits[Math.min(cur, hits.length - 1)] : null;
   const searchState = useMemo(() => ({ query: searchOpen ? qDeb : "", active }), [searchOpen, qDeb, active]);
@@ -419,6 +388,7 @@ export function ChatView({
   // o resultado ativo precisa estar na janela de mensagens desenhadas; parar de seguir o fim não quebra a rolagem
   useEffect(() => {
     if (!active) return;
+    untouched.current = false;
     stickRef.current = false;
     setShown((n) => shownFor(items, active.itemId, n));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -445,7 +415,6 @@ export function ChatView({
     setFlash("Conversa exportada: veja o download");
     window.setTimeout(() => setFlash(""), 3500);
   };
-  const phaseBusy = model.phase === "busy";
   const onRootKey = (e: React.KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
@@ -462,6 +431,8 @@ export function ChatView({
     : undefined;
   const band = needsTerminal(waiting, screenPrompt);
   const typing = phaseBusy && !band;
+  // no Fluido a ação em curso já pulsa na linha dela: os três pontos ficam para quando não há nenhuma
+  const acting = fluid && !!items[items.length - 1]?.blocks?.some((b) => b.pending);
 
   const toEnd = (smooth: boolean) => {
     const el = listRef.current;
@@ -477,6 +448,35 @@ export function ChatView({
     toEnd(false); // sem rolagem suave: ela brigava com a mão da pessoa a cada consulta
     if (items.length > 0) firstScroll.current = false;
   }, [model.rev, shown, typing, items.length, away]);
+
+  // Fluido: imagem que carrega depois da mensagem também empurra o fim (na busca, quem manda é o resultado). Se a altura mudou por um clique da
+  // pessoa (abrir uma ação), não mexe: ela está lendo ali.
+  // Nos primeiros segundos, enquanto ninguém tocou na lista, ela fica no fim: o ajuste do próprio navegador não conta como "subiu".
+  const touched = useRef(-Infinity);
+  useEffect(() => {
+    untouched.current = true;
+    const t = window.setTimeout(() => (untouched.current = false), 10_000);
+    return () => window.clearTimeout(t);
+  }, [pane]);
+  useEffect(() => {
+    const list = listRef.current;
+    const col = list?.firstElementChild;
+    if (!fluid || searchOpen || !list || !col || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (untouched.current) stickRef.current = true;
+      if (stickRef.current && performance.now() - touched.current > 500) toEnd(false);
+    });
+    ro.observe(col);
+    ro.observe(list); // o campo que cresce encolhe a lista
+    return () => ro.disconnect();
+  }, [fluid, searchOpen]);
+  const onTouch = () => {
+    touched.current = performance.now();
+    untouched.current = false;
+  };
+  const onWheel = () => {
+    untouched.current = false;
+  };
 
   const onScroll = () => {
     const el = listRef.current;
@@ -521,7 +521,7 @@ export function ChatView({
   };
 
   const showOlder = () => {
-    if (items.length > shown) {
+    if (items.length > limit) {
       setShown((n) => n + PAGE);
       return;
     }
@@ -542,7 +542,7 @@ export function ChatView({
   const onResend = readOnly ? undefined : (t: string) => composer.current?.setText(t);
 
   return (
-    <div className={cn("bc-root", className)} data-own-wheel style={style} data-chat-pane={pane} data-chat-mode={mode} data-bubble={bubble} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()} onKeyDown={onRootKey}>
+    <div className={cn("bc-root", className)} data-own-wheel style={style} data-chat-pane={pane} data-chat-mode={mode} data-bubble={bubble} data-style={fluid ? "fluid" : undefined} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()} onKeyDown={onRootKey}>
       {band && (
         <div role="status" className="bc-band">
           <TerminalSquare size={15} aria-hidden />
@@ -581,8 +581,9 @@ export function ChatView({
             </div>
           )
         )}
-        <div ref={listRef} role="log" aria-label="Conversa com o agente" tabIndex={0} className="bc-scroll" onScroll={onScroll} onClick={onImgClick} onErrorCapture={onImgError}>
+        <div ref={listRef} role="log" aria-label="Conversa com o agente" tabIndex={0} className="bc-scroll" onScroll={onScroll} onPointerDownCapture={onTouch} onClickCapture={onTouch} onKeyDownCapture={onTouch} onWheelCapture={onWheel} onClick={onImgClick} onErrorCapture={onImgError}>
           <SearchCtx.Provider value={searchState}>
+          <KeepCtx.Provider value={fluid ? keptChoices : null}>
           <div className="bc-col">
             {model.state !== "ok" && (
               <div className="bc-empty">
@@ -591,7 +592,7 @@ export function ChatView({
               </div>
             )}
             {model.state === "ok" && model.switched && <div className="bc-note-center">O terminal começou outra sessão: esta é a conversa nova.</div>}
-            {model.state === "ok" && (items.length > shown || model.hasOlder) && (
+            {model.state === "ok" && (items.length > limit || model.hasOlder) && (
               <div className="bc-older">
                 <button type="button" onClick={showOlder}>
                   Mostrar anteriores
@@ -604,7 +605,28 @@ export function ChatView({
                 <p>Nenhuma mensagem ainda.</p>
               </div>
             )}
-            {rows.map((r) =>
+            {turns && (
+              <FluidCtx.Provider value={fluidEnv}>
+                {turns.map((r, i) =>
+                  r.type === "turn" ? (
+                    <TurnView key={r.key} row={r} conn={conn} last={i === turns.length - 1} always={alwaysOpen} />
+                  ) : r.type === "group" ? (
+                    <Enter key={r.key} id={r.key} itemId={r.key}>
+                      <GroupView row={r} conn={conn} onResend={onResend} />
+                    </Enter>
+                  ) : r.type === "day" ? (
+                    <div key={r.key} className="bc-day">
+                      <span>{r.label}</span>
+                    </div>
+                  ) : r.type === "sep" ? (
+                    <SepView key={r.key} it={r.item} />
+                  ) : (
+                    <NoteView key={r.key} note={r.note} />
+                  ),
+                )}
+              </FluidCtx.Provider>
+            )}
+            {!turns && rows.map((r) =>
               r.type === "day" ? (
                 <div key={r.key} className="bc-day">
                   <span>{r.label}</span>
@@ -617,7 +639,7 @@ export function ChatView({
                 <GroupView key={r.key} row={r} conn={conn} onResend={onResend} />
               ),
             )}
-            {typing && (
+            {typing && !acting && (
               <div className="bc-grp" data-side="agent">
                 <div className="bc-brow">
                   <div className="bc-b bc-typing" data-side="agent" data-join="one" aria-hidden>
@@ -631,6 +653,7 @@ export function ChatView({
               </div>
             )}
           </div>
+          </KeepCtx.Provider>
           </SearchCtx.Provider>
         </div>
         {away && (
@@ -659,6 +682,7 @@ export function ChatView({
         readOnly={readOnly}
         busy={phaseBusy}
         agent={AGENT}
+        fluid={fluid}
         usage={model.usage}
         ctxWindow={ctxWindow}
         queue={composerQueue}

@@ -1,0 +1,89 @@
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Connection } from "@/lib/connection";
+import { copyText } from "@/lib/clipboard";
+import { openExternal } from "@/lib/links";
+import { renderMarkdownSafe } from "@/lib/markdownSafe";
+import { decorateCode } from "@/lib/chatView";
+import { foldLabel, mayFold, overflowsFold } from "@/lib/chatFold";
+import { KeepCtx, useKept } from "./ChatKeep";
+import { SearchCtx } from "./ChatSearch";
+
+// Texto das mensagens do chat, comum aos estilos Balões e Fluido.
+
+export function Markdown({ text, conn }: { text: string; conn: Connection }) {
+  const html = useMemo(() => decorateCode(renderMarkdownSafe(text)), [text]);
+  return (
+    <div
+      className="md-view bc-md"
+      onClick={(e) => {
+        const t = e.target as Element;
+        const copy = t.closest?.("[data-bc-copy]");
+        if (copy) {
+          const code = copy.closest(".bc-code")?.querySelector("pre")?.textContent ?? "";
+          void copyText(code).then((ok) => {
+            copy.textContent = ok ? "Copiado" : "Falhou";
+            window.setTimeout(() => (copy.textContent = "Copiar"), 1400);
+          });
+          return;
+        }
+        if (t.closest?.("[data-local-href]")) {
+          e.preventDefault(); // o chat não abre arquivos do disco por link do agente
+          return;
+        }
+        const remote = t.closest?.(".md-remote-img");
+        if (remote) {
+          e.preventDefault();
+          const u = remote.getAttribute("data-href");
+          if (u) void openExternal(conn, u);
+        }
+      }}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+const FOLD_LINE_PX = 22.5; // 14,5px x 1,55 (o .bc-root)
+
+/** Mensagem longa: dobra em ~12 linhas com degradê e "Ver mais / Ver menos". A busca abre a que tem o resultado. `whole`: nasce inteira e não dobra. */
+export function Foldable({ segKey, text, whole = false, children }: { segKey: string; text: string; whole?: boolean; children: React.ReactNode }) {
+  const { active } = useContext(SearchCtx);
+  const store = useContext(KeepCtx);
+  const [keepWhole] = useState(() => whole || store?.get("whole", [segKey]) === true); // a que já se leu inteira não encolhe depois
+  useLayoutEffect(() => {
+    if (keepWhole) store?.set("whole", [segKey], true);
+  }, [store, keepWhole, segKey]);
+  const may = !keepWhole && mayFold(text);
+  const [kept, setExp] = useKept("fold", [segKey]);
+  const exp = kept ?? false;
+  const [over, setOver] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!may || !el) {
+      setOver(false);
+      return;
+    }
+    const measure = () => setOver(overflowsFold(el.scrollHeight, FOLD_LINE_PX));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [may, text]);
+  useEffect(() => {
+    if (active && active.key === segKey) setExp(true);
+  }, [active, segKey]);
+  if (!may) return <>{children}</>;
+  return (
+    <>
+      <div ref={ref} className="bc-fold" data-folded={(over && !exp) || undefined}>
+        {children}
+      </div>
+      {over && (
+        <button type="button" className="bc-fold-btn" aria-expanded={exp} onClick={() => setExp(!exp)}>
+          {foldLabel(exp)}
+        </button>
+      )}
+    </>
+  );
+}

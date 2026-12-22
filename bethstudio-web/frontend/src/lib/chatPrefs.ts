@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { parseChatBubble, type ChatBubble } from "./chat";
+import { parseChatBubble, parseChatSteps, parseChatStyle, type ChatBubble, type ChatSteps, type ChatStyle } from "./chat";
 import { parseContextWindow, type ContextWindow } from "./chatContext";
 
-// Preferências do chat que valem só nesta máquina (como a largura): cor dos balões e janela de contexto.
+// Preferências do chat que valem só nesta máquina (como a largura): estilo, passos, cor dos balões e janela de contexto.
 const EVT = "bethstudio:chatprefs";
 const BUBBLE_KEY = "bethstudio.chatBubble";
+const STYLE_KEY = "bethstudio.chatStyle";
+const STEPS_KEY = "bethstudio.chatSteps";
 const WINDOW_KEY = "bethstudio.chatContextWindow";
 
 function read<T>(key: string, parse: (v: string | null) => T): T {
@@ -38,5 +40,9 @@ function useChatPref<T>(key: string, parse: (v: string | null) => T): T {
 
 export const saveChatBubble = (v: ChatBubble) => save(BUBBLE_KEY, v);
 export const useChatBubble = (): ChatBubble => useChatPref(BUBBLE_KEY, parseChatBubble);
+export const saveChatStyle = (v: ChatStyle) => save(STYLE_KEY, v);
+export const useChatStyle = (): ChatStyle => useChatPref(STYLE_KEY, parseChatStyle);
+export const saveChatSteps = (v: ChatSteps) => save(STEPS_KEY, v);
+export const useChatSteps = (): ChatSteps => useChatPref(STEPS_KEY, parseChatSteps);
 export const saveContextWindow = (v: ContextWindow) => save(WINDOW_KEY, v);
 export const useContextWindow = (): ContextWindow => useChatPref(WINDOW_KEY, parseContextWindow);

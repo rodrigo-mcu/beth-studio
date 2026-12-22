@@ -67,13 +67,15 @@ export const ChatComposer = forwardRef<
     readOnly: boolean;
     busy: boolean;
     agent: string;
+    /** estilo Fluido: rodapé fora da caixa do campo */
+    fluid?: boolean;
     usage: ChatUsage | null;
     ctxWindow: ContextWindow;
     queue?: ComposerQueue;
     onSent: () => void;
     onViewImages?: (images: { src: string; name: string }[], start: number) => void;
   }
->(function ChatComposer({ conn, pane, session, readOnly, busy, agent, usage, ctxWindow, queue, onSent, onViewImages }, ref) {
+>(function ChatComposer({ conn, pane, session, readOnly, busy, agent, fluid = false, usage, ctxWindow, queue, onSent, onViewImages }, ref) {
   const key = draftKey(session, pane);
   const keyRef = useRef(key);
   const [draft, setDraft] = useState(() => readDraft(store, key));
@@ -277,6 +279,41 @@ export const ChatComposer = forwardRef<
 
   const ctx = contextLine(usage, ctxWindow);
   const badge = queue ? queueBadge(queue.count) : "";
+  // no estilo Fluido o rodapé fica fora da caixa do campo
+  const foot = (
+    <div className="bc-composer-foot">
+      <span className="bc-foot-l">
+        <span className="bc-state" data-busy={busy || undefined} role="status">
+          <span className="bc-state-dot" aria-hidden />
+          {busy ? (
+            <>
+              {agent} está trabalhando
+              <span className="bc-dots" aria-hidden>
+                <i />
+                <i />
+                <i />
+              </span>
+            </>
+          ) : (
+            `${agent} pronto`
+          )}
+        </span>
+        {ctx && (
+          <span className="bc-ctx" title="Tokens da última resposta do agente (entrada + cache), lidos da conversa gravada">
+            {ctx}
+          </span>
+        )}
+      </span>
+      <span className="bc-foot-r">
+        {badge && (
+          <button type="button" className="bc-qbadge" title="Abrir a fila de mensagens" onClick={() => queue?.open()}>
+            {badge}
+          </button>
+        )}
+        <span className="bc-hint">Enter envia · Shift/Alt+Enter quebra a linha</span>
+      </span>
+    </div>
+  );
 
   return (
     <div className="bc-composer-wrap" onDragOver={onDragOver} onDragLeave={() => setDragOver(false)} onDrop={onDrop}>
@@ -379,39 +416,9 @@ export const ChatComposer = forwardRef<
             </button>
           )}
         </div>
-        <div className="bc-composer-foot">
-          <span className="bc-foot-l">
-            <span className="bc-state" data-busy={busy || undefined} role="status">
-              <span className="bc-state-dot" aria-hidden />
-              {busy ? (
-                <>
-                  {agent} está trabalhando
-                  <span className="bc-dots" aria-hidden>
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                </>
-              ) : (
-                `${agent} pronto`
-              )}
-            </span>
-            {ctx && (
-              <span className="bc-ctx" title="Tokens da última resposta do agente (entrada + cache), lidos da conversa gravada">
-                {ctx}
-              </span>
-            )}
-          </span>
-          <span className="bc-foot-r">
-            {badge && (
-              <button type="button" className="bc-qbadge" title="Abrir a fila de mensagens" onClick={() => queue?.open()}>
-                {badge}
-              </button>
-            )}
-            <span className="bc-hint">Enter envia · Shift/Alt+Enter quebra a linha</span>
-          </span>
-        </div>
+        {!fluid && foot}
       </div>
+      {fluid && foot}
     </div>
   );
 });

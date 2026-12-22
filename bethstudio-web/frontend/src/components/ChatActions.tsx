@@ -1,9 +1,10 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect } from "react";
 import { ChevronRight, FileText, Globe, ListChecks, Pencil, Search, SquareTerminal, Wrench, Sparkles } from "lucide-react";
 import type { ChatBlock } from "@/lib/chat";
 import { actionsSummary, clipResult, editStat, shortArg, toolKind, toolStatus, type ToolKind, type ToolStatus } from "@/lib/chatView";
 import { CopyBtn } from "./ChatCopy";
 import { cn } from "@/lib/utils";
+import { KeepCtx, useKept } from "./ChatKeep";
 import { SearchCtx } from "./ChatSearch";
 
 // Ações do agente (arquivos lidos, comandos, buscas...) como "chips" de uma linha sob a bolha.
@@ -36,8 +37,9 @@ function Dot({ status }: { status: ToolStatus }) {
   return <span className="bc-dot" data-status={status} role="img" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]} />;
 }
 
-function Chip({ b }: { b: ChatBlock }) {
-  const [open, setOpen] = useState(false);
+function Chip({ b, k }: { b: ChatBlock; k?: string }) {
+  const [kept, setOpen] = useKept("chip", k ? [k] : undefined);
+  const open = kept ?? false;
   const { active } = useContext(SearchCtx);
   const kind = toolKind(b.tool);
   const Icon = ICON[kind];
@@ -82,14 +84,18 @@ function Chip({ b }: { b: ChatBlock }) {
   );
 }
 
-export function ActionRun({ blocks }: { blocks: ChatBlock[] }) {
-  const [open, setOpen] = useState(false);
+/** `keys`: a chave de cada ação (só o Fluido usa: guarda o que foi aberto à mão). */
+export function ActionRun({ blocks, keys }: { blocks: ChatBlock[]; keys?: string[] }) {
+  const [choice, setOpen] = useKept("run", keys);
+  const store = useContext(KeepCtx);
+  // uma ação aberta à mão que entrou num grupo "N ações" leva o grupo aberto junto
+  const open = choice ?? !!(store && keys?.some((k) => store.get("chip", [k]) === true));
   const { active } = useContext(SearchCtx);
   const hasHit = !!active?.block && blocks.includes(active.block);
   useEffect(() => {
     if (hasHit) setOpen(true); // a busca achou uma ação dentro do grupo: abre
   }, [hasHit]);
-  if (blocks.length === 1) return <Chip b={blocks[0]} />;
+  if (blocks.length === 1) return <Chip key={keys?.[0]} b={blocks[0]} k={keys?.[0]} />;
   const sum = actionsSummary(blocks);
   return (
     <div className="bc-chipwrap bc-run" data-status={sum.status}>
@@ -103,7 +109,7 @@ export function ActionRun({ blocks }: { blocks: ChatBlock[] }) {
       {open && (
         <div className="bc-run-list">
           {blocks.map((b, i) => (
-            <Chip key={i} b={b} />
+            <Chip key={i} b={b} k={keys?.[i]} />
           ))}
         </div>
       )}
@@ -111,8 +117,9 @@ export function ActionRun({ blocks }: { blocks: ChatBlock[] }) {
   );
 }
 
-export function Thinking({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
+export function Thinking({ text, k }: { text: string; k?: string }) {
+  const [kept, setOpen] = useKept("think", k ? [k] : undefined);
+  const open = kept ?? false;
   return (
     <div className="bc-think">
       <button type="button" className="bc-think-head" aria-expanded={open} onClick={() => setOpen(!open)}>

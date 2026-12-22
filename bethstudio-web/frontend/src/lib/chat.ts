@@ -236,3 +236,17 @@ export const CHAT_BUBBLE_LABEL: Record<ChatBubble, string> = { neutral: "Neutro"
 export function parseChatBubble(v: string | null | undefined): ChatBubble {
   return v === "accent" || v === "amber" ? v : "neutral";
 }
+
+export type ChatStyle = "bubbles" | "fluid";
+export const CHAT_STYLE_LABEL: Record<ChatStyle, string> = { bubbles: "Balões", fluid: "Fluido" };
+/** Estilo do chat: o padrão é Balões (o original). */
+export function parseChatStyle(v: string | null | undefined): ChatStyle {
+  return v === "fluid" ? "fluid" : "bubbles";
+}
+
+/** Passos do agente no estilo Fluido, depois que ele responde. */
+export type ChatSteps = "auto" | "open";
+export const CHAT_STEPS_LABEL: Record<ChatSteps, string> = { auto: "Recolher no fim", open: "Sempre abertos" };
+export function parseChatSteps(v: string | null | undefined): ChatSteps {
+  return v === "open" ? "open" : "auto";
+}

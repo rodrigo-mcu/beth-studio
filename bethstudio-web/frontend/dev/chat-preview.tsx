@@ -7,8 +7,9 @@ import { useState, type CSSProperties } from "react";
 import "../src/index.css";
 import { applyUI, LIGHT, NAVY_DARK, VSCODE_DARK } from "../src/lib/uiTheme.ts";
 import { ChatView } from "../src/components/ChatView.tsx";
+import { ChatSection } from "../src/components/ChatSection.tsx";
 import { ChatModeSwitch, useChatSplit } from "../src/components/ChatModeSwitch.tsx";
-import type { ChatBlock, ChatBubble, ChatItem, ChatMode, ChatPoll } from "../src/lib/chat.ts";
+import type { ChatBlock, ChatBubble, ChatItem, ChatMode, ChatPoll, ChatSteps, ChatStyle } from "../src/lib/chat.ts";
 
 const q = new URLSearchParams(location.search);
 const theme = q.get("theme") ?? "dark";
@@ -89,17 +90,75 @@ items.push(
 );
 items.push(U("img2", 99998, day(0, 10, 59), "olha o print ![image](C:/tmp/bethstudio/clipboard-images/clipboard-1866x885-1796418901218.png) e a pergunta continua aqui"));
 items.push(U("img1", 99999, day(0, 11, 0), "veja ![image](C:/tmp/bethstudio/clipboard-images/nao-existe.png) isto"));
+// ?style=fluid: o estilo Fluido. ?talk=work: conversa curta parecida com um dia de trabalho (narrações, ações, relatório).
+// Com busy=1 o último turno fica em andamento. window.__chat.push/finish simula mensagens chegando.
+const report = `Revisei três áreas no Dell, só com placa de vídeo e no local 4368: **cadastro, visitantes e encomendas**. Ainda não revi configuração de login nem cadastro de contas. Não mudei nada no app, e o MOBI do Dell está fechado.
+
+### Resultado dos testes
+
+- **Cadastro:** na repetição com os avisos fechados, 135 checagens passaram e 2 falharam, as duas no passo de colar foto.
+- **Colar foto copiada do Explorer:** continua **sem confirmação**. O teste entra sem aceitar os Termos de Uso novos (1.7), e o app fica achando que há uma janela aberta.
+- **Encomendas:** as listas e o formulário abriram. Não registrei nem dei retirada, porque isso envia e-mail de aviso.
+
+### Defeitos novos
+
+| Tela | Problema |
+| --- | --- |
+| Encomendas | "Exportar XLS" está com ícone de **telefone**; o código usa o ícone errado |
+| Encomendas | O log acusa conflito de posicionamento ao abrir a tela; não vi efeito nas fotos |
+| Mídia de acesso | A tela abre rolada, com o topo cortado |
+
+### Próximo passo
+
+Corrijo o ícone e o corte em \`Dashboard.qml\` na mesma rodada:
+
+\`\`\`qml
+anchors.top: header.bottom
+anchors.topMargin: 12
+\`\`\``;
+const sh = (brief: string, over: Partial<ChatBlock> = {}) => tool("Bash", brief, { input: brief, result: "ok", ...over });
+const work: ChatItem[] = [
+  U("w1", 1, day(0, 9, 2), "O contador do termo some depois do login. Descobre por quê."),
+  A("w2", 2, day(0, 9, 3), [{ kind: "text", text: "Vou procurar quem mexe no contador." }, tool("Grep", "termoAberto"), tool("Read", "C:/mobi/init.qml")]),
+  A("w3", 3, day(0, 9, 5), [{ kind: "text", text: "Achei: o login troca a tela com o termo ainda aberto. Ele é destruído sem avisar que fechou, e o contador fica em 1. A correção é baixar o contador em `Component.onDestruction`." }]),
+  U("w4", 4, day(0, 10, 12), "Boa. Agora revise as telas no Dell e me diga o que achou de defeito."),
+  A("w5", 5, day(0, 10, 13), [{ kind: "text", text: "Há mais cinco componentes no `mobi-plugin` que mexem no contador. Olho cada um." }, sh("rg -n termoAberto mobi-plugin"), sh("git log --oneline -5"), sh("ls qml/telas")]),
+  A("w6", 6, day(0, 10, 15), [{ kind: "text", text: "Candidato forte: há um **segundo** termo na tela inicial (`init.qml:187`). Se o login troca a tela com ele aberto, ele é destruído sem avisar que fechou." }, sh("mobi-test --tela cadastro"), sh("mobi-test --tela visitantes"), sh("mobi-test --tela encomendas", { err: true, result: "âncoras em conflito em Dashboard.qml" }), sh("mobi-test --fotos")]),
+  A("w7", 7, day(0, 10, 18), [{ kind: "text", text: "O app no Dell fechou, e apareceu um erro de tela real em encomendas. Vejo as fotos." }, tool("Read", "C:/fotos/encomendas-1.png"), tool("Read", "C:/fotos/encomendas-2.png")]),
+];
+const ed = (path: string, add: number, del: number) => tool("Edit", path, { input: JSON.stringify({ file_path: path, old_string: Array(del).fill("x").join("\n"), new_string: Array(add).fill("y").join("\n") }), result: "ok" });
+// ?edits=1: o último turno também altera arquivos
+if (q.get("edits") === "1") work.push(A("w7b", 7.5, day(0, 10, 18), [{ kind: "text", text: "Corrijo o ícone e o corte do topo." }, ed("C:/mobi/qml/telas/Dashboard.qml", 30, 8), ed("C:/mobi/qml/telas/Encomendas.qml", 12, 3), ed("C:/mobi/src/exportador.cpp", 6, 1)]));
+const workEnd: ChatItem = A("w8", 8, day(0, 10, 19), [{ kind: "text", text: report }]);
+if (q.get("talk") === "work") {
+  if (q.get("busy") === "1") work.push(A("w8", 8, day(0, 10, 19), [sh("mobi-test --tela acesso --placa-de-video", { pending: true, has_result: false, result: undefined })]));
+  else work.push(workEnd);
+  items.length = 0;
+  items.push(...work);
+}
+const styleParam = (q.get("style") as ChatStyle | null) ?? undefined;
+const stepsParam = (q.get("steps") as ChatSteps | null) ?? undefined;
+const pushed: ChatItem[] = [];
 const grow = q.get("grow") === "1";
 let rev = 1;
 const sentBy = new Map<number, number>();
-const busy = q.get("busy") === "1";
+let busy = q.get("busy") === "1";
+Object.assign(window, { __chat: { push: (it: ChatItem) => pushed.push(it), busy: (v: boolean) => (busy = v), report, A, U, tool, day, workEnd } });
 const conn = {
-  api: async (path: string, body?: { pane?: number }): Promise<unknown> => {
+  api: async (path: string, body?: { pane?: number; epoch?: number }): Promise<unknown> => {
     if (path === "/api/chat/poll") {
       const pn = body?.pane ?? 1;
       const sent = sentBy.get(pn) ?? 0;
-      const first = sent === 0;
-      const extra: ChatItem[] = [];
+      const first = sent === 0 || body?.epoch === 0; // janela nova (troca de modo) recebe tudo de novo
+      const extra: ChatItem[] = pushed.splice(0);
+      if (extra.length) {
+        rev++;
+        for (const it of extra) {
+          const i = items.findIndex((x) => x.id === it.id);
+          if (i < 0) items.push(it);
+          else items[i] = it;
+        }
+      }
       if (grow && !first) {
         rev++;
         extra.push(A(`g${rev}`, 200000 + rev, day(0, 12, 0), [{ kind: "text", text: `Mensagem nova ${rev}: ${md.slice(0, 200)}` }]));
@@ -132,7 +191,7 @@ function Tones() {
       {tones.map(([label, pct], i) => (
         <div key={label} style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
           <div style={{ padding: "4px 10px", fontSize: 12, background: "rgb(var(--bt-bg-panel))", color: "rgb(var(--bt-text-1))" }}>{label}</div>
-          <ChatView conn={conn} pane={i + 1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => undefined} bubbleOverride="neutral" className="flex-1" style={{ "--bc-user-mix": pct } as CSSProperties} />
+          <ChatView styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={i + 1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => undefined} bubbleOverride="neutral" className="flex-1" style={{ "--bc-user-mix": pct } as CSSProperties} />
         </div>
       ))}
     </div>
@@ -146,7 +205,7 @@ function Compare() {
       {kinds.map((b, i) => (
         <div key={b} style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
           <div style={{ padding: "4px 10px", fontSize: 12, background: "rgb(var(--bt-bg-panel))", color: "rgb(var(--bt-text-1))" }}>{b}</div>
-          <ChatView conn={conn} pane={i + 1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => undefined} queue={queueProp} bubbleOverride={b} className="flex-1" />
+          <ChatView styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={i + 1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => undefined} queue={queueProp} bubbleOverride={b} className="flex-1" />
         </div>
       ))}
     </div>
@@ -169,11 +228,12 @@ function Demo() {
             ● Lendo ChatView.tsx…
           </div>
         )}
-        {mode === "chat" && <ChatView conn={conn} pane={1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={queueProp} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
+        {mode === "chat" && <ChatView styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={queueProp} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
         {mode === "both" && (
           <>
             <div {...split.dividerProps} />
             <ChatView
+              styleOverride={styleParam} stepsOverride={stepsParam}
               conn={conn}
               pane={1}
               mode="both"
@@ -190,4 +250,4 @@ function Demo() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(q.get("tones") === "1" ? <Tones /> : q.get("compare") === "1" ? <Compare /> : <Demo />);
+createRoot(document.getElementById("root")!).render(q.get("settings") === "1" ? <div style={{ maxWidth: 760, margin: "24px auto" }}><ChatSection conn={conn} onMessage={() => undefined} /></div> : q.get("tones") === "1" ? <Tones /> : q.get("compare") === "1" ? <Compare /> : <Demo />);
