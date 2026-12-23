@@ -29,6 +29,7 @@ import { PANE_MIME, TAB_MIME, dragEndedOutside, draggedPane, endDrag, startTabDr
 import { ToolIcon } from "./ToolIcon";
 import { cn } from "@/lib/utils";
 import { useOriginalStyle } from "@/lib/uiStyle";
+import { useTabHighlight } from "@/lib/tabHighlight";
 import { sessionNameLabel, type SessionNameSuggestion } from "@/lib/tabSessionName";
 import { claudeIconClickable } from "@/lib/sessionRename";
 
@@ -156,6 +157,7 @@ export function TabBar({
   const macBar = isMacTitlebar();
   // Estilo Original (0.4.1): abas baixas e retas; Mac: abas em pílula.
   const orig = useOriginalStyle();
+  const strongTab = useTabHighlight() === "strong";
   // largura da barra -> quais acoes mostram texto / vao para o "…"
   const barRef = useRef<HTMLDivElement>(null);
   const [barW, setBarW] = useState(1400);
@@ -227,6 +229,7 @@ export function TabBar({
             "bt-tabstrip flex h-10 shrink-0 items-center overflow-visible px-1.5 select-none",
         macBar && sidebarCollapsed && "pl-8",
         macBar && "bt-tabstrip-mac",
+        strongTab && "bt-tabs-strong",
         frameless && !win.active && "opacity-75",
       )}
       onMouseDown={(e) => {

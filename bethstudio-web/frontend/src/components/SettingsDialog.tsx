@@ -34,6 +34,7 @@ import type { NotifyPrefs } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 import { KIND_LABEL, moveItem, visibleKindOrder } from "@/lib/kinds";
 import { homeOnStart, setHomeOnStart } from "@/lib/home";
+import { saveTabHighlight, useTabHighlight } from "@/lib/tabHighlight";
 import { GeneralAppearance } from "./GeneralAppearance";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { WslInitSettings } from "./WslInitSettings";
@@ -729,7 +730,27 @@ function InterfaceStyle({ sidebar, save }: { sidebar: SidebarPrefs; save: (p: Pa
           sub="barra lateral e terminal em cartões, vidro e Configurações no jeito do macOS"
         />
       </div>
+      <TabHighlightChoice />
       <EditorMode sidebar={sidebar} save={save} />
+    </div>
+  );
+}
+
+/** Quanto a aba selecionada se destaca das outras (lib/tabHighlight): só neste computador. */
+function TabHighlightChoice() {
+  const v = useTabHighlight();
+  return (
+    <div>
+      <SettingsSectionLabel>Aba selecionada</SettingsSectionLabel>
+      <div className="bt-settings-choice-grid mb-4">
+        <SettingsChoice
+          on={v === "strong"}
+          onClick={() => saveTabHighlight("strong")}
+          title="Destacada"
+          sub="uma linha no topo e um tom leve, na cor do tema (padrão)"
+        />
+        <SettingsChoice on={v === "soft"} onClick={() => saveTabHighlight("soft")} title="Discreta" sub="só o contorno, como era antes" />
+      </div>
     </div>
   );
 }

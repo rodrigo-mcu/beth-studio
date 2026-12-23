@@ -1060,6 +1060,19 @@ html:not(.dark) .bt-tab-active .bt-tab-close:hover {
   background: radial-gradient(circle at 100% 0, transparent 15.5px, rgb(var(--bt-tab-on)) 16px);
 }
 
+/* Aba selecionada "Destacada" (Configurações > Aparência, lib/tabHighlight):
+   linha no topo com a cor do tema. No estilo Beth Studio, também um tom leve
+   no fundo; no Mac o fundo fica igual ao do terminal, porque a aba emenda nele.
+   Enquanto algo é arrastado por cima, vale o visual de soltar. */
+.bt-tabs-strong [data-tab-active]:not(.bt-tab-over):not(.bg-accent-soft) {
+  border-color: rgb(var(--bt-accent-text) / 0.45);
+  border-top-color: rgb(var(--bt-accent-text));
+  box-shadow: inset 0 1px 0 rgb(var(--bt-accent-text));
+}
+.bt-tabs-strong [data-tab-active]:not(.bt-tab):not(.bg-accent-soft) {
+  background: linear-gradient(rgb(var(--bt-accent-text) / 0.14), rgb(var(--bt-accent-text) / 0.14)), rgb(var(--bt-bg-panel));
+}
+
 /* Alvo de soltar na aba: cartão pontilhado estilo kanban. */
 .bt-tab-over {
   position: relative;

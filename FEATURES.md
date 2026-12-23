@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-12-22.
+Atualizado: 2026-12-23.
 
 ---
 
@@ -1399,6 +1399,11 @@ ends the shell together with everything it started (patch 0203).
   choices) or **Mac** (sidebar and terminal as cards, pill tabs, glass
   buttons and menus, and Configurações in the macOS System Settings layout
   with grouped sidebar, large page titles, inset rows and switches).
+- 🟢 **Aba selecionada** (2026-12-23). Configurações > Aparência >
+  **Aba selecionada**: **Destacada** (the default, decided by Rodrigo: a line
+  in the theme's accent color on top of the selected tab, plus a light tint of
+  it in the Beth Studio style) or **Discreta** (the earlier look, outline
+  only). Remembered on this machine.
 - 🟢 **Editor de arquivos** (2026-11-27). Configurações > Aparência >
   **Editor de arquivos**: **Janela solta** (the file opens in a window over
   the Studio that you drag by its title and maximize with a double click, as
