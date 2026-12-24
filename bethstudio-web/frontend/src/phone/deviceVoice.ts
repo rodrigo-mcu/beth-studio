@@ -1,10 +1,10 @@
-import { groupChunks, parseReadingVoice, type CloudModel, type ReadingVoice } from "@/lib/readingVoice";
-import { cloudEngine, unlockAudio } from "./cloudVoice";
+import { groupChunks, parseReadingVoice, pickOf, type ReadingVoice } from "@/lib/readingVoice";
+import { cloudEngine, unlockAudio, type CloudPick } from "./cloudVoice";
 import { parseRate, Speaker, type VoiceEngine, type VoiceProblem } from "@/lib/speaker";
 
 // A voz do próprio aparelho (speechSynthesis): sem custo e sem mandar o texto para fora.
 // Por isso só vozes locais: o navegador também lista vozes que falam por um servidor.
-// Quem escolheu uma voz da ElevenLabs (VoicePicker.tsx) usa o motor de cloudVoice.ts.
+// Quem escolheu a voz de um serviço (VoicePicker.tsx) usa o motor de cloudVoice.ts.
 
 const RATE_KEY = "bethphone.speakrate";
 const AUTO_KEY = "bethphone.speakauto";
@@ -77,7 +77,7 @@ const write = (k: string, v: string) => {
 const VOICE_KEY = "bethphone.speakvoice";
 let voicePref: ReadingVoice = parseReadingVoice(read(VOICE_KEY));
 /** exemplo na tela de escolha: outra voz, sem trocar a escolhida */
-let sample: { voice: string; model: CloudModel } | null = null;
+let sample: CloudPick | null = null;
 
 export const getReadingVoice = () => voicePref;
 export function setReadingVoice(v: ReadingVoice) {
@@ -85,8 +85,15 @@ export function setReadingVoice(v: ReadingVoice) {
   write(VOICE_KEY, JSON.stringify(v));
 }
 
-const cloud = cloudEngine(() => sample ?? voicePref);
-const usesCloud = () => !!sample || voicePref.engine === "eleven";
+/** A voz de serviço escolhida; null = a do aparelho. */
+function chosen(): CloudPick | null {
+  if (voicePref.engine === "device") return null;
+  const { voice, model } = pickOf(voicePref, voicePref.engine);
+  return { provider: voicePref.engine, voice, model };
+}
+
+const usesCloud = () => !!(sample ?? chosen());
+const cloud = cloudEngine(() => (sample ?? chosen()) as CloudPick);
 const engine: VoiceEngine = {
   speak: (text, rate, on, next) => (usesCloud() ? cloud : device).speak(text, rate, on, next),
   cancel: () => {
@@ -103,19 +110,19 @@ const engine: VoiceEngine = {
 export function readAloud(key: string, chunks: string[], auto = false) {
   if (sample) speaker.stop();
   sample = null;
-  const list = voicePref.engine === "eleven" ? groupChunks(chunks) : chunks;
+  const list = chosen() ? groupChunks(chunks) : chunks;
   if (auto) speaker.enqueue(key, list);
   else speaker.play(key, list);
 }
 
-export function sampleVoice(voice: string, model: CloudModel) {
+export function sampleVoice(pick: CloudPick) {
   speaker.stop();
-  sample = { voice, model };
-  speaker.play(`sample:${voice}`, ["Olá! É com esta voz que eu vou ler as respostas do agente."]);
+  sample = pick;
+  speaker.play(`sample:${pick.voice}`, ["Olá! É com esta voz que eu vou ler as respostas do agente."]);
 }
 
-/** Há como falar: a voz do aparelho ou uma escolhida da ElevenLabs. */
-export const canSpeak = () => hasDeviceVoice() || voicePref.engine === "eleven";
+/** Há como falar: a voz do aparelho ou a de um serviço. */
+export const canSpeak = () => hasDeviceVoice() || !!chosen();
 
 export const speaker = new Speaker(engine, parseRate(read(RATE_KEY)));
 
@@ -142,6 +149,6 @@ export function unlockVoice() {
 export const PROBLEM_TEXT: Record<VoiceProblem, string> = {
   blocked: "O aparelho só fala depois de um toque. Toque em Continuar.",
   "no-voice": "Este aparelho não tem voz em português instalada.",
-  cloud: "A ElevenLabs não respondeu. Toque em Continuar para tentar de novo.",
+  cloud: "O serviço de voz não respondeu. Toque em Continuar para tentar de novo.",
   failed: "O aparelho não falou o texto. Toque em Continuar para tentar de novo.",
 };

@@ -28,7 +28,7 @@ export function useListen(conn: Connection, pane: number, menu: AgentMenu | null
   paneRef.current = pane;
 
   useEffect(() => {
-    setCloudFetcher(async (text, voice, model, signal) => (await conn.postBlob("/api/voice/tts", { text, voice, model }, signal)));
+    setCloudFetcher((text, pick, signal) => conn.postBlob("/api/voice/tts", { ...pick, text }, signal));
   }, [conn]);
 
   const poll = useCallback(async () => {

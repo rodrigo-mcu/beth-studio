@@ -47,6 +47,7 @@ type ProviderDef struct {
 	KeysURL   string   `json:"keys_url,omitempty"`
 	STT       bool     `json:"stt"`
 	LLM       bool     `json:"llm"`
+	TTS       bool     `json:"tts,omitempty"` // lê respostas no celular (voicetts.go)
 	STTModels []string `json:"stt_models,omitempty"`
 	LLMModels []string `json:"llm_models,omitempty"`
 	NeedsKey  bool     `json:"needs_key"`
@@ -87,9 +88,12 @@ var providerCatalog = []ProviderDef{
 		STT: true, LLM: true, NeedsKey: true, EditURL: true, Env: []string{"AZURE_OPENAI_API_KEY"},
 		Notes: "Informe o endpoint (https://<recurso>.openai.azure.com) e a api-version; o modelo é o nome do deployment."},
 	{ID: "elevenlabs", Name: "ElevenLabs", Kind: "elevenlabs", BaseURL: "https://api.elevenlabs.io/v1",
-		KeysURL: "https://elevenlabs.io/app/settings/api-keys", STT: true, NeedsKey: true,
+		KeysURL: "https://elevenlabs.io/app/settings/api-keys", STT: true, TTS: true, NeedsKey: true,
 		STTModels: []string{"scribe_v1"}, Env: []string{"ELEVENLABS_API_KEY"},
 		Notes: "Transcreve (Scribe) e lê as respostas do agente no celular (Texto e tema › Voz da leitura). A chave precisa das permissões Text to Speech e Voices (leitura)."},
+	{ID: "fishaudio", Name: "Fish Audio", Kind: "fish", BaseURL: "https://api.fish.audio",
+		KeysURL: "https://fish.audio/app/api-keys/", TTS: true, NeedsKey: true, Env: []string{"FISH_API_KEY"},
+		Notes: "Lê as respostas do agente no celular (Texto e tema › Voz da leitura)."},
 	{ID: "deepgram", Name: "Deepgram", Kind: "deepgram", BaseURL: "https://api.deepgram.com/v1",
 		KeysURL: "https://console.deepgram.com/", STT: true, NeedsKey: true,
 		STTModels: []string{"nova-3", "nova-2"}, Env: []string{"DEEPGRAM_API_KEY"}},
@@ -103,7 +107,7 @@ var providerCatalog = []ProviderDef{
 		KeysURL: "https://openrouter.ai/keys", LLM: true, NeedsKey: true, Models: true,
 		LLMModels: []string{"anthropic/claude-haiku-4.5", "openai/gpt-4.1-mini"}, Env: []string{"OPENROUTER_API_KEY"}},
 	{ID: "mistral", Name: "Mistral", Kind: "openai", BaseURL: "https://api.mistral.ai/v1",
-		KeysURL: "https://console.mistral.ai/api-keys", LLM: true, NeedsKey: true, Models: true,
+		KeysURL: "https://console.mistral.ai/api-keys", LLM: true, TTS: true, NeedsKey: true, Models: true,
 		LLMModels: []string{"mistral-small-latest"}, Env: []string{"MISTRAL_API_KEY"}},
 	{ID: "xai", Name: "xAI (Grok)", Kind: "openai", BaseURL: "https://api.x.ai/v1",
 		KeysURL: "https://console.x.ai/", LLM: true, NeedsKey: true, Models: true,
@@ -776,6 +780,12 @@ func (pc providerCall) test(ctx context.Context) (string, error) {
 	switch pc.def.Kind {
 	case "elevenlabs":
 		req, _ := http.NewRequest("GET", pc.base()+"/user", nil)
+		if _, err := pc.do(ctx, req); err != nil {
+			return "", err
+		}
+		return "chave aceita", nil
+	case "fish":
+		req, _ := http.NewRequest("GET", pc.base()+"/model?self=true&page_size=1", nil)
 		if _, err := pc.do(ctx, req); err != nil {
 			return "", err
 		}

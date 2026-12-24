@@ -2618,11 +2618,17 @@ button:disabled {
   padding: 4px 12px calc(16px + env(safe-area-inset-bottom));
 }
 
-.p-voices__src {
-  display: block;
-  width: 100%;
+.p-voices__srcs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
   margin-bottom: 8px;
-  padding: 12px 14px;
+}
+
+.p-voices__src {
+  min-height: 52px;
+  padding: 8px 14px;
+  font-weight: 600;
   border: 2px solid var(--line);
   border-radius: var(--radius-m);
   background: var(--surface);
@@ -2631,13 +2637,6 @@ button:disabled {
 
 .p-voices__src[aria-checked="true"] {
   border-color: var(--brand);
-}
-
-.p-voices__src span {
-  display: block;
-  margin-top: 2px;
-  font-size: 14px;
-  color: var(--muted);
 }
 
 .p-voices__msg {

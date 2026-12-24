@@ -1,18 +1,60 @@
-// "Voz da leitura" no celular: a do aparelho (padrão) ou uma da ElevenLabs, falada pelo PC
+// "Voz da leitura" no celular: a do aparelho (padrão) ou a de um serviço, falada pelo PC
 // (voicetts.go). A escolha fica no aparelho; a chave, só no PC. Testado em tests/readingVoice.test.ts.
 
-export type CloudModel = "eleven_flash_v2_5" | "eleven_v4";
+export type CloudId = "elevenlabs" | "fishaudio" | "mistral";
 
-export const CLOUD_MODELS: { id: CloudModel; label: string; hint: string }[] = [
-  { id: "eleven_flash_v2_5", label: "Rápida", hint: "Começa antes e gasta menos créditos." },
-  { id: "eleven_v4", label: "Mais natural", hint: "A melhor qualidade; pode demorar mais para começar e gastar mais créditos." },
+export interface CloudService {
+  id: CloudId;
+  name: string;
+  /** no cartão da tela de escolha */
+  about: string;
+  /** o que a chave precisa ter */
+  keyHint?: string;
+  /** o primeiro é o padrão; com um só, a tela não pergunta */
+  models: { id: string; label: string; hint: string }[];
+}
+
+// Os modelos são os mesmos de ttsModels (voicetts.go).
+export const CLOUD_SERVICES: CloudService[] = [
+  {
+    id: "elevenlabs",
+    name: "ElevenLabs",
+    about: "Muitas vozes. É a mais cara das três.",
+    keyHint: "A chave precisa das permissões Text to Speech e Voices (leitura).",
+    models: [
+      { id: "eleven_flash_v2_5", label: "Rápida", hint: "Começa antes e gasta menos créditos." },
+      { id: "eleven_v4", label: "Mais natural", hint: "A melhor qualidade; pode demorar mais para começar e gastar mais créditos." },
+    ],
+  },
+  {
+    id: "fishaudio",
+    name: "Fish Audio",
+    about: "Lê números e datas à moda do Brasil. Custa menos que a ElevenLabs.",
+    models: [{ id: "s3-pro", label: "S3 Pro", hint: "" }],
+  },
+  {
+    id: "mistral",
+    name: "Mistral",
+    about: "Poucas vozes em português. Custa menos que a ElevenLabs.",
+    models: [
+      { id: "voxtral-mini-tts-3-1", label: "Mais nova", hint: "Voxtral 3.1, ainda em prévia na Mistral." },
+      { id: "voxtral-mini-tts-3-0", label: "Estável", hint: "Voxtral 3." },
+    ],
+  },
 ];
 
-export interface ReadingVoice {
-  engine: "device" | "eleven";
+export const serviceOf = (id: CloudId) => CLOUD_SERVICES.find((s) => s.id === id) as CloudService;
+
+export interface VoicePick {
   voice: string;
   name: string;
-  model: CloudModel;
+  model: string;
+}
+
+export interface ReadingVoice {
+  engine: "device" | CloudId;
+  /** a voz escolhida em cada serviço: trocar de serviço e voltar não perde a escolha */
+  picks: Partial<Record<CloudId, VoicePick>>;
 }
 
 export interface CloudVoice {
@@ -22,30 +64,50 @@ export interface CloudVoice {
   accent?: string;
   portuguese?: boolean;
   own?: boolean;
+  community?: boolean;
 }
 
-export const DEVICE_VOICE: ReadingVoice = { engine: "device", voice: "", name: "", model: "eleven_flash_v2_5" };
+export const DEVICE_VOICE: ReadingVoice = { engine: "device", picks: {} };
+
+/** A escolha de um serviço; sem voz ainda, só o modelo padrão. */
+export const pickOf = (v: ReadingVoice, id: CloudId): VoicePick => v.picks[id] ?? { voice: "", name: "", model: serviceOf(id).models[0].id };
+
+function parsePick(id: CloudId, raw: unknown): VoicePick | undefined {
+  const p = raw as Partial<VoicePick> | null | undefined;
+  if (!p || typeof p !== "object") return undefined;
+  const models = serviceOf(id).models;
+  const voice = typeof p.voice === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$/.test(p.voice) ? p.voice : "";
+  return { voice, name: voice && typeof p.name === "string" ? p.name : "", model: models.find((m) => m.id === p.model)?.id ?? models[0].id };
+}
 
 export function parseReadingVoice(raw: string | null | undefined): ReadingVoice {
   try {
-    const v = JSON.parse(raw ?? "null") as Partial<ReadingVoice> | null;
+    const v = JSON.parse(raw ?? "null") as { engine?: string; picks?: Record<string, unknown> } | null;
     if (!v || typeof v !== "object") return DEVICE_VOICE;
-    const voice = typeof v.voice === "string" && /^[A-Za-z0-9]{8,64}$/.test(v.voice) ? v.voice : "";
-    return {
-      engine: v.engine === "eleven" && voice ? "eleven" : "device",
-      voice,
-      name: voice && typeof v.name === "string" ? v.name : "",
-      model: CLOUD_MODELS.find((m) => m.id === v.model)?.id ?? DEVICE_VOICE.model,
-    };
+    const picks: ReadingVoice["picks"] = {};
+    for (const { id } of CLOUD_SERVICES) {
+      const p = parsePick(id, v.picks?.[id]);
+      if (p) picks[id] = p;
+    }
+    // formato de quando só havia a ElevenLabs: { engine: "eleven", voice, name, model }
+    if (!v.picks) picks.elevenlabs = parsePick("elevenlabs", v);
+    const want = v.engine === "eleven" ? "elevenlabs" : v.engine;
+    const on = CLOUD_SERVICES.find((s) => s.id === want && picks[s.id]?.voice);
+    return { engine: on?.id ?? "device", picks };
   } catch {
     return DEVICE_VOICE;
   }
 }
 
-export const voiceLabel = (v: ReadingVoice) => (v.engine === "eleven" ? `${v.name || "ElevenLabs"} (ElevenLabs)` : "Do aparelho");
+export function voiceLabel(v: ReadingVoice): string {
+  if (v.engine === "device") return "Do aparelho";
+  const service = serviceOf(v.engine).name;
+  const { name } = pickOf(v, v.engine);
+  return name ? `${name} (${service})` : service;
+}
 
 /**
- * Frases -> blocos para a ElevenLabs: menos pedidos e entonação melhor. O primeiro bloco é curto,
+ * Frases -> blocos para um serviço de voz: menos pedidos e entonação melhor. O primeiro bloco é curto,
  * para a voz começar logo.
  */
 export function groupChunks(chunks: string[], max = 400, first = 120): string[] {
@@ -78,5 +140,5 @@ export function filterVoices(list: CloudVoice[], query: string, onlyPt: boolean)
 export function voiceDetail(v: CloudVoice): string {
   const g = v.gender === "female" ? "feminina" : v.gender === "male" ? "masculina" : "";
   const accent = /^brazil/i.test(v.accent ?? "") ? "Brasil" : (v.accent ?? "");
-  return [v.own ? "sua voz" : "", g, v.portuguese ? "português" : "", accent].filter(Boolean).join(", ");
+  return [v.own ? "sua voz" : "", g, v.portuguese ? "português" : "", accent, v.community ? "da comunidade" : ""].filter(Boolean).join(", ");
 }

@@ -132,6 +132,11 @@ function recommendedOf(p: ProviderView | undefined): string[] {
   return [...(p.prefs.stt_models ?? []), ...(p.stt_models ?? []), ...(p.prefs.llm_models ?? []), ...(p.llm_models ?? [])];
 }
 
+const READER_HINT: Record<string, string> = {
+  elevenlabs: "A chave precisa das permissões Text to Speech e Voices (leitura). É a mesma da transcrição.",
+  mistral: "A mesma chave da correção por IA.",
+};
+
 function VoiceTab({
   conn,
   snap,
@@ -161,7 +166,7 @@ function VoiceTab({
   const [prefix, setPrefix] = useState(v.prefix_text);
   const [picker, setPicker] = useState<ModelFunc | null>(null);
   const [showTech, setShowTech] = useState(false);
-  const reader = snap.providers.find((p) => p.id === "elevenlabs");
+  const readers = snap.providers.filter((p) => p.tts);
   const pickP = picker === "stt" ? sttP : llmP;
 
   return (
@@ -228,22 +233,25 @@ function VoiceTab({
         </SettingsGroup>
       </div>
 
-      {reader && (
+      {readers.length > 0 && (
         <div>
           <SettingsSectionLabel>Leitura das respostas (texto → voz)</SettingsSectionLabel>
           <SettingsHint className="mb-2">
-            No celular, o alto-falante lê a resposta do agente. A voz do aparelho não precisa de chave. Para usar uma voz da ElevenLabs, cadastre a chave aqui e escolha a voz no celular, em Aa › Voz da
-            leitura.
+            No celular, o alto-falante lê a resposta do agente. A voz do aparelho não precisa de chave. Para usar a voz de um serviço, cadastre a chave aqui e escolha a voz no celular, em Aa › Voz da
+            leitura. O texto lido vai para o serviço escolhido e gasta o saldo da conta.
           </SettingsHint>
           <SettingsGroup>
-            <SettingsRow label="ElevenLabs" hint="o texto lido vai para a ElevenLabs e gasta os créditos da conta">
-              {reader.configured ? <KeyStatus p={reader} onGo={goProviders} /> : <span className="text-[11px] text-text-3">sem chave</span>}
-            </SettingsRow>
-            <div className="px-3 py-3">
-              <KeyField conn={conn} p={reader} apply={apply} setMsg={setMsg} />
-            </div>
+            {readers.map((p) => (
+              <div key={p.id}>
+                <SettingsRow label={p.name} hint={READER_HINT[p.id]}>
+                  {p.configured ? <KeyStatus p={p} onGo={goProviders} /> : <span className="text-[11px] text-text-3">sem chave</span>}
+                </SettingsRow>
+                <div className="px-3 pb-3">
+                  <KeyField conn={conn} p={p} apply={apply} setMsg={setMsg} />
+                </div>
+              </div>
+            ))}
           </SettingsGroup>
-          <SettingsHint className="mt-1">A chave precisa das permissões Text to Speech e Voices (leitura). É a mesma da transcrição pela ElevenLabs.</SettingsHint>
         </div>
       )}
 
@@ -499,7 +507,7 @@ function ProviderCard({
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold text-text-1">{p.name}</div>
           <div className="text-[11px] text-text-3">
-            {[p.stt && "transcrição", p.llm && "correção"].filter(Boolean).join(" · ")}
+            {[p.stt && "transcrição", p.llm && "correção", p.tts && "leitura"].filter(Boolean).join(" · ")}
             {p.local && " · local, sem chave"}
           </div>
         </div>

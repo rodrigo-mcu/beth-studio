@@ -1,10 +1,11 @@
-import type { CloudModel } from "@/lib/readingVoice";
+import type { CloudId, VoicePick } from "@/lib/readingVoice";
 import type { VoiceEngine } from "@/lib/speaker";
 
-// Voz da ElevenLabs: cada bloco vira um áudio pedido ao PC (POST /api/voice/tts). Um só <audio>
+// Voz de um serviço: cada bloco vira um áudio pedido ao PC (POST /api/voice/tts). Um só <audio>
 // para tudo: o iPhone só deixa tocar sozinho o elemento que já tocou dentro de um toque.
 
-type Fetcher = (text: string, voice: string, model: CloudModel, signal: AbortSignal) => Promise<Blob>;
+export type CloudPick = Pick<VoicePick, "voice" | "model"> & { provider: CloudId };
+type Fetcher = (text: string, pick: CloudPick, signal: AbortSignal) => Promise<Blob>;
 
 let fetcher: Fetcher | null = null;
 /** Quem busca o áudio (a conexão da página). */
@@ -54,14 +55,14 @@ export function unlockAudio() {
 // Áudio já pago fica guardado nesta visita: continuar, repetir e mudar a velocidade não gastam de novo.
 const KEEP = 40;
 const kept = new Map<string, Promise<Blob>>();
-function fetchAudio(text: string, voice: string, model: CloudModel): Promise<Blob> {
-  const key = `${model}|${voice}|${text}`;
+function fetchAudio(text: string, pick: CloudPick): Promise<Blob> {
+  const key = `${pick.provider}|${pick.model}|${pick.voice}|${text}`;
   const old = kept.get(key);
   if (old) return old;
   if (!fetcher) return Promise.reject(new Error("Sem conexão com o PC."));
   const ac = new AbortController();
   const timer = window.setTimeout(() => ac.abort(), 50_000);
-  const p = fetcher(text, voice, model, ac.signal).finally(() => window.clearTimeout(timer));
+  const p = fetcher(text, pick, ac.signal).finally(() => window.clearTimeout(timer));
   kept.set(key, p);
   p.catch(() => kept.delete(key));
   if (kept.size > KEEP) kept.delete(kept.keys().next().value as string);
@@ -73,16 +74,16 @@ let current = "";
 /** ponto em que a pessoa pausou */
 let held: { text: string; at: number } | null = null;
 
-export function cloudEngine(pick: () => { voice: string; model: CloudModel }): VoiceEngine {
+export function cloudEngine(pick: () => CloudPick): VoiceEngine {
   return {
     speak(text, rate, on, next) {
       const mine = ++turn;
-      const { voice, model } = pick();
+      const chosen = pick();
       const live = () => mine === turn;
       const from = held?.text === text ? held.at : 0;
       held = null;
       current = "";
-      fetchAudio(text, voice, model)
+      fetchAudio(text, chosen)
         .then((blob) => {
           if (!live()) return;
           const a = load(blob);
@@ -93,14 +94,14 @@ export function cloudEngine(pick: () => { voice: string; model: CloudModel }): V
           if (from > 0) a.addEventListener("loadedmetadata", () => live() && (a.currentTime = from), { once: true });
           current = text;
           // o próximo bloco já vem enquanto este toca (um só, para não gastar à toa se a pessoa parar)
-          if (next) void fetchAudio(next, voice, model).catch(() => undefined);
+          if (next) void fetchAudio(next, chosen).catch(() => undefined);
           return a.play().catch((e: Error) => {
             if (live() && e.name !== "AbortError") on.fail(e.name === "NotAllowedError" ? "blocked" : "failed");
           });
         })
         .catch((e: Error & { status?: number }) => {
           if (!live()) return;
-          on.fail("cloud", e.status === 404 ? "O programa do PC ainda não tem esta função: reinicie o Studio." : e.name === "AbortError" ? "A ElevenLabs demorou demais." : e.message);
+          on.fail("cloud", e.status === 404 ? "O programa do PC ainda não tem esta função: reinicie o Studio." : e.name === "AbortError" ? "O serviço de voz demorou demais." : e.message);
         });
     },
     cancel() {

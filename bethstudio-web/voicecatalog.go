@@ -55,6 +55,7 @@ var pricingURLs = map[string]string{
 	"together":   "https://www.together.ai/pricing",
 	"fireworks":  "https://fireworks.ai/pricing",
 	"elevenlabs": "https://elevenlabs.io/pricing/api",
+	"fishaudio":  "https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits",
 	"deepgram":   "https://deepgram.com/pricing",
 	"anthropic":  "https://www.anthropic.com/pricing#api",
 	"gemini":     "https://ai.google.dev/gemini-api/docs/pricing",

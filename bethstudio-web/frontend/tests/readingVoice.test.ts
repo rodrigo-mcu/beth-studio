@@ -1,14 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEVICE_VOICE, filterVoices, groupChunks, parseReadingVoice, voiceLabel, type CloudVoice } from "../src/lib/readingVoice.ts";
+import { DEVICE_VOICE, filterVoices, groupChunks, pickOf, parseReadingVoice, voiceLabel, type CloudVoice } from "../src/lib/readingVoice.ts";
 
-test("escolha guardada: o padrão é a voz do aparelho; sem voz válida não usa a ElevenLabs", () => {
+test("escolha guardada: o padrão é a voz do aparelho; sem voz válida não usa serviço", () => {
   assert.deepEqual(parseReadingVoice(null), DEVICE_VOICE);
   assert.deepEqual(parseReadingVoice("{quebrado"), DEVICE_VOICE);
-  assert.equal(parseReadingVoice('{"engine":"eleven"}').engine, "device");
-  assert.equal(parseReadingVoice('{"engine":"eleven","voice":"../../user"}').engine, "device");
-  const v = parseReadingVoice('{"engine":"eleven","voice":"abcdefgh12","name":"Ana","model":"inventado"}');
-  assert.deepEqual([v.engine, v.model, voiceLabel(v)], ["eleven", "eleven_flash_v2_5", "Ana (ElevenLabs)"]);
+  assert.equal(parseReadingVoice('{"engine":"fishaudio","picks":{}}').engine, "device");
+  assert.equal(parseReadingVoice('{"engine":"outro","picks":{"outro":{"voice":"abcdefgh"}}}').engine, "device");
+  assert.equal(parseReadingVoice('{"engine":"mistral","picks":{"mistral":{"voice":"../../user"}}}').engine, "device");
+  const v = parseReadingVoice('{"engine":"mistral","picks":{"mistral":{"voice":"voice_480","name":"Gabriela","model":"s3-pro"},"fishaudio":{"voice":"abcd1234","name":"Bia"}}}');
+  assert.deepEqual([v.engine, pickOf(v, "mistral").model, voiceLabel(v)], ["mistral", "voxtral-mini-tts-3-1", "Gabriela (Mistral)"]);
+  assert.equal(pickOf(v, "fishaudio").name, "Bia");
+  assert.deepEqual(parseReadingVoice(JSON.stringify(v)), v);
+});
+
+test("escolha guardada quando só havia a ElevenLabs continua valendo", () => {
+  const v = parseReadingVoice('{"engine":"eleven","voice":"abcdefgh12","name":"Ana","model":"eleven_v4"}');
+  assert.deepEqual([v.engine, pickOf(v, "elevenlabs").model, voiceLabel(v)], ["elevenlabs", "eleven_v4", "Ana (ElevenLabs)"]);
+  assert.equal(parseReadingVoice('{"engine":"device","voice":"abcdefgh12","name":"Ana"}').picks.elevenlabs?.name, "Ana");
 });
 
 test("blocos: o primeiro é curto, nenhum passa do limite e nada se perde", () => {

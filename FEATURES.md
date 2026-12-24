@@ -1513,17 +1513,21 @@ ends the shell together with everything it started (patch 0203).
   badge. Badges follow the active tab live. The running terminals outside
   every open tab are the **Sem aba** filter (there is no separate "Fora da
   tela" filter).
-- 🟢 **Celular: voz da ElevenLabs na leitura** (2026-12-24) — asked by Rodrigo;
+- 🟢 **Celular: voz de um serviço na leitura (ElevenLabs, Fish Audio ou Mistral)** (2026-12-24) — asked by Rodrigo;
   optional, the default is still the device's voice. **Texto e tema > Voz da
-  leitura** lists the voices of the ElevenLabs account (Portuguese ones and
-  your own first, with search and an **Ouvir exemplo** button) and two
-  qualities, **Rápida** (Flash v2.5) and **Mais natural** (Eleven v4). The key
-  is set in **Configurações > Voz e IA > Leitura das respostas** (the same key as
-  the ElevenLabs provider): it stays encrypted on the PC, which asks for the
-  audio; it needs the Text to Speech and Voices (read) permissions. The text read is sent to ElevenLabs and spends
-  the account's credits, samples included. Audio already generated is reused
-  when you repeat, continue or change the speed. The choice is kept per device.
-  Needs the new `bethstudio-web.exe`.
+  leitura** picks where the voice comes from and lists its voices: your own
+  and Portuguese ones first, with search and an **Ouvir exemplo** button. The
+  chosen voice is kept per service and per device.
+  - ElevenLabs: **Rápida** (Flash v2.5) or **Mais natural** (Eleven v4).
+  - Fish Audio (S3 Pro): your voices and the public Portuguese ones; those
+    published by other users are marked "da comunidade".
+  - Mistral: **Mais nova** (Voxtral 3.1, a preview) or **Estável** (Voxtral 3).
+  - The keys are set in **Configurações > Voz e IA > Leitura das respostas**.
+    They stay encrypted on the PC, which asks for the audio. The ElevenLabs one
+    needs the Text to Speech and Voices (read) permissions.
+  - The text read is sent to the chosen service and spends that account's
+    balance, samples included. Audio already generated is reused when you
+    repeat, continue or change the speed. Needs the new `bethstudio-web.exe`.
 - 🟢 **Celular: ouvir a resposta do agente** (2026-12-24) — asked by Rodrigo.
   The speaker button at the top of a Claude terminal (and next to each answer
   in the chat view) reads the last answer aloud, then the question on screen

@@ -1,18 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, Play, Search, Square, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
-import { CLOUD_MODELS, filterVoices, voiceDetail, type CloudModel, type CloudVoice, type ReadingVoice } from "@/lib/readingVoice";
+import { CLOUD_SERVICES, filterVoices, pickOf, serviceOf, voiceDetail, type CloudId, type CloudVoice, type ReadingVoice, type VoicePick } from "@/lib/readingVoice";
 import { getReadingVoice, hasDeviceVoice, sampleVoice, setReadingVoice, speaker, unlockVoice } from "./deviceVoice";
 import { useSpeaker } from "./Listen";
 
-// Tela "Voz da leitura": a do aparelho ou uma da ElevenLabs (voicetts.go).
+// Tela "Voz da leitura": a do aparelho ou a de um serviço (voicetts.go).
 
-let cache: { configured: boolean; voices: CloudVoice[] } | null = null;
+interface VoiceList {
+  provider?: CloudId;
+  configured: boolean;
+  voices: CloudVoice[];
+}
+const cache: Partial<Record<CloudId, VoiceList>> = {};
+const OLD_PC = "O programa do PC ainda não tem esta função: reinicie o Studio.";
 
 export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () => void }) {
   const [pref, setPref] = useState(getReadingVoice);
-  const [cloud, setCloud] = useState(pref.engine === "eleven");
-  const [data, setData] = useState(cache);
+  const [cloud, setCloud] = useState<CloudId | null>(pref.engine === "device" ? null : pref.engine);
+  const [lists, setLists] = useState({ ...cache });
   const [err, setErr] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
   const [query, setQuery] = useState("");
@@ -20,18 +26,21 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
   const s = useSpeaker();
 
   useEffect(() => {
+    setErr(null);
+    setQuery("");
     if (!cloud) return;
     let alive = true;
-    setErr(null);
     conn
-      .api<{ configured: boolean; voices: CloudVoice[] }>("/api/voice/tts/voices")
+      .api<VoiceList>(`/api/voice/tts/voices?provider=${cloud}`)
       .then((r) => {
         if (!alive) return;
-        cache = r;
-        setData(r);
+        // o programa antigo só conhecia a ElevenLabs e responde as vozes dela para qualquer serviço
+        if (r.provider !== cloud) return setErr(OLD_PC);
+        cache[cloud] = r;
+        setLists({ ...cache });
       })
       .catch((e: Error & { status?: number }) => {
-        if (alive) setErr(e.status === 404 ? "O programa do PC ainda não tem esta função: reinicie o Studio." : e.message || "Não deu para buscar as vozes.");
+        if (alive) setErr(e.status === 404 ? OLD_PC : e.message || "Não deu para buscar as vozes.");
       });
     return () => {
       alive = false;
@@ -46,6 +55,14 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
     setPref(v);
     setReadingVoice(v);
   };
+  const service = cloud && serviceOf(cloud);
+  const pick = cloud && pickOf(pref, cloud);
+  /** muda a escolha do serviço aberto; ele só passa a ler quando tem voz */
+  const choose = (id: CloudId, change: Partial<VoicePick>) => {
+    const next = { ...pickOf(pref, id), ...change };
+    save({ engine: next.voice ? id : "device", picks: { ...pref.picks, [id]: next } });
+  };
+  const data = cloud ? lists[cloud] : undefined;
   const voices = data?.voices ?? [];
   const hasPt = voices.some((v) => v.portuguese || v.own);
   const shown = useMemo(() => filterVoices(voices, query, onlyPt && hasPt), [voices, query, onlyPt, hasPt]);
@@ -59,34 +76,42 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
         </button>
       </header>
       <div className="p-voices__body">
-        <div role="radiogroup" aria-label="De onde vem a voz">
+        <div className="p-voices__srcs" role="radiogroup" aria-label="De onde vem a voz">
           <button
             type="button"
             role="radio"
             aria-checked={!cloud}
             className="p-voices__src"
             onClick={() => {
-              setCloud(false);
+              setCloud(null);
               save({ ...pref, engine: "device" });
             }}
           >
-            <b>Do aparelho</b>
-            <span>{hasDeviceVoice() ? "Sem custo. O texto não vai para um serviço de voz." : "Este aparelho não oferece voz para esta página."}</span>
+            Do aparelho
           </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={cloud}
-            className="p-voices__src"
-            onClick={() => {
-              setCloud(true);
-              if (pref.voice) save({ ...pref, engine: "eleven" });
-            }}
-          >
-            <b>ElevenLabs</b>
-            <span>Mais natural. O texto lido vai para a ElevenLabs e gasta os créditos da sua conta.</span>
-          </button>
+          {CLOUD_SERVICES.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="radio"
+              aria-checked={cloud === c.id}
+              className="p-voices__src"
+              onClick={() => {
+                setCloud(c.id);
+                choose(c.id, {});
+              }}
+            >
+              {c.name}
+            </button>
+          ))}
         </div>
+        <p className="p-voices__hint">
+          {service
+            ? `${service.about} O texto lido vai para a ${service.name} e gasta o saldo da sua conta.`
+            : hasDeviceVoice()
+              ? "Sem custo. O texto não vai para um serviço de voz."
+              : "Este aparelho não oferece voz para esta página."}
+        </p>
         {cloud && err && (
           <div className="p-voices__msg" role="alert">
             <p>{err}</p>
@@ -100,27 +125,30 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
             <Loader2 size={18} className="p-spin" /> Buscando as vozes…
           </p>
         )}
-        {cloud && data && !data.configured && !err && (
+        {service && data && !data.configured && !err && (
           <div className="p-voices__msg">
             <p>
-              Falta a chave da ElevenLabs. No Studio do PC, abra <b>Configurações › Voz e IA › Leitura das respostas</b> e cole a chave da ElevenLabs. Ela precisa das permissões Text to Speech e Voices
-              (leitura).
+              Falta a chave da {service.name}. No Studio do PC, abra <b>Configurações › Voz e IA › Leitura das respostas</b> e cole a chave em {service.name}. {service.keyHint}
             </p>
             <button type="button" onClick={() => setTries((n) => n + 1)}>
               Já cadastrei
             </button>
           </div>
         )}
-        {cloud && data?.configured && !err && (
+        {cloud && service && pick && data?.configured && !err && (
           <>
-            <div className="p-seg" role="group" aria-label="Qualidade">
-              {CLOUD_MODELS.map((m) => (
-                <button key={m.id} type="button" aria-pressed={pref.model === m.id} onClick={() => save({ ...pref, model: m.id as CloudModel })}>
-                  {m.label}
-                </button>
-              ))}
-            </div>
-            <p className="p-voices__hint">{CLOUD_MODELS.find((m) => m.id === pref.model)?.hint}</p>
+            {service.models.length > 1 && (
+              <>
+                <div className="p-seg" role="group" aria-label="Qualidade">
+                  {service.models.map((m) => (
+                    <button key={m.id} type="button" aria-pressed={pick.model === m.id} onClick={() => choose(cloud, { model: m.id })}>
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="p-voices__hint">{service.models.find((m) => m.id === pick.model)?.hint}</p>
+              </>
+            )}
             <div className="p-voices__find">
               <Search size={18} aria-hidden />
               <input type="search" value={query} placeholder="Buscar voz" aria-label="Buscar voz" autoCorrect="off" spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
@@ -136,14 +164,15 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
                 {s.detail || "Não deu para tocar o exemplo."}
               </p>
             )}
-            {!pref.voice && <p className="p-voices__hint">Toque numa voz para escolher. Até lá, a leitura usa a voz do aparelho.</p>}
+            {voices.some((v) => v.community) && <p className="p-voices__hint">As vozes “da comunidade” foram publicadas por usuários da {service.name}.</p>}
+            {!pick.voice && <p className="p-voices__hint">Toque numa voz para escolher. Até lá, a leitura usa a voz do aparelho.</p>}
             <ul className="p-voices__list">
               {shown.map((v) => {
-                const on = pref.engine === "eleven" && pref.voice === v.id;
+                const on = pick.voice === v.id;
                 const playing = s.status === "playing" && s.key === `sample:${v.id}`;
                 return (
                   <li key={v.id}>
-                    <button type="button" className="p-voices__pick" aria-pressed={on} onClick={() => save({ ...pref, engine: "eleven", voice: v.id, name: v.name })}>
+                    <button type="button" className="p-voices__pick" aria-pressed={on} onClick={() => choose(cloud, { voice: v.id, name: v.name })}>
                       <span className="p-voices__ok">{on && <Check size={18} strokeWidth={3} aria-hidden />}</span>
                       <span className="p-voices__name">
                         {v.name}
@@ -157,7 +186,7 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
                       onClick={() => {
                         if (playing) return speaker.stop();
                         unlockVoice();
-                        sampleVoice(v.id, pref.model);
+                        sampleVoice({ provider: cloud, voice: v.id, model: pick.model });
                       }}
                     >
                       {playing ? <Square size={16} fill="currentColor" /> : <Play size={20} />}

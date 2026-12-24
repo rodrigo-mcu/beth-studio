@@ -1,22 +1,26 @@
 package main
 
-// voicetts.go — ler a resposta do agente com uma voz da ElevenLabs (celular, "Voz da leitura").
+// voicetts.go — ler a resposta do agente com a voz de um serviço (celular, "Voz da leitura").
 //
-//	GET  /api/voice/tts/voices            -> {"configured":bool,"voices":[ttsVoice]}
-//	POST /api/voice/tts {text,voice,model} -> audio/mpeg
+//	GET  /api/voice/tts/voices?provider=x            -> {"provider","configured","voices":[ttsVoice]}
+//	POST /api/voice/tts {provider,text,voice,model} -> audio/mpeg
 //
-// A chave é a do provedor ElevenLabs (Voz e IA › Provedores) e nunca sai do Go: quem fala com a
-// ElevenLabs é este PC. A voz escolhida fica no aparelho. Texto lido nunca vai a log.
+// Serviços: ElevenLabs, Fish Audio e Mistral. A chave é a do provedor (Configurações › Voz e IA)
+// e nunca sai do Go: quem fala com o serviço é este PC. A voz escolhida fica no aparelho. Texto
+// lido nunca vai a log.
 
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -24,16 +28,24 @@ import (
 )
 
 const (
-	ttsProvider = "elevenlabs"
-	ttsMaxRunes = 1200 // a página manda blocos de poucas frases
+	ttsDefault  = "elevenlabs" // página antiga não manda o provedor
+	ttsMaxRunes = 1200         // a página manda blocos de poucas frases
 	ttsMaxPages = 5
 	ttsFormat   = "mp3_44100_64"
 )
 
-// O celular escolhe entre estes; outro modelo é recusado.
-var ttsModels = map[string]bool{"eleven_flash_v2_5": true, "eleven_v4": true}
+// O celular escolhe entre estes; outro provedor ou modelo é recusado.
+var ttsModels = map[string][]string{
+	"elevenlabs": {"eleven_flash_v2_5", "eleven_v4"},
+	"fishaudio":  {"s3-pro"},
+	"mistral":    {"voxtral-mini-tts-3-1", "voxtral-mini-tts-3-0"},
+}
 
-var ttsVoiceID = regexp.MustCompile(`^[A-Za-z0-9]{8,64}$`)
+// ElevenLabs e Fish: letras e números; Mistral: voice_480, gb_jane_neutral ou uuid.
+var ttsVoiceID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$`)
+
+// Colchetes e <|...|> são comandos de emoção ou de locutor nesses serviços; no texto do agente, não.
+var ttsPlain = strings.NewReplacer("[", "(", "]", ")", "<|", " ", "|>", " ")
 
 type ttsVoice struct {
 	ID         string `json:"id"`
@@ -42,59 +54,117 @@ type ttsVoice struct {
 	Accent     string `json:"accent,omitempty"`
 	Portuguese bool   `json:"portuguese,omitempty"`
 	Own        bool   `json:"own,omitempty"` // clonada ou criada pelo dono da conta
+	Community  bool   `json:"community,omitempty"` // publicada por outro usuário do serviço
 }
 
-// ttsError traduz os erros que a ElevenLabs só distingue no corpo (a cota esgotada e a falta de
-// permissão chegam como 400, 401 ou 403).
-func ttsError(status int, body []byte) error {
+// ttsError traduz os erros que os serviços só distinguem no corpo (na ElevenLabs, a cota esgotada
+// e a falta de permissão chegam como 400, 401 ou 403).
+func ttsError(name string, status int, body []byte) error {
 	b := strings.ToLower(string(body))
 	switch {
 	case strings.Contains(b, "quota_exceeded"):
-		return errors.New("acabaram os créditos da ElevenLabs")
+		return fmt.Errorf("acabaram os créditos da %s", name)
 	case strings.Contains(b, "missing_permissions"):
-		return errors.New("a chave da ElevenLabs não tem permissão: libere Text to Speech e leitura de Voices")
-	case strings.Contains(b, "subscription_required"), strings.Contains(b, "paid_plan_required"), status == http.StatusPaymentRequired:
-		return errors.New("esta voz ou modelo pede um plano pago da ElevenLabs")
-	case strings.Contains(b, "voice_not_found"):
-		return errors.New("esta voz não existe mais na sua conta da ElevenLabs; escolha outra")
+		return fmt.Errorf("a chave da %s não tem permissão: libere Text to Speech e leitura de Voices", name)
+	case strings.Contains(b, "subscription_required"), strings.Contains(b, "paid_plan_required"):
+		return fmt.Errorf("esta voz ou modelo pede um plano pago da %s", name)
+	case status == http.StatusPaymentRequired:
+		return fmt.Errorf("falta saldo ou plano pago na conta da %s", name)
+	case strings.Contains(b, "voice_not_found"), strings.Contains(b, "reference not found"):
+		return fmt.Errorf("esta voz não existe mais na %s; escolha outra", name)
 	}
-	return friendlyError("ElevenLabs", status, body, nil)
+	return friendlyError(name, status, body, nil)
 }
 
 func (pc providerCall) ttsDo(ctx context.Context, req *http.Request) ([]byte, error) {
 	pc.auth(req)
 	resp, err := pc.client.Do(req.WithContext(ctx))
 	if err != nil {
-		return nil, friendlyError("ElevenLabs", 0, nil, err)
+		return nil, friendlyError(pc.def.Name, 0, nil, err)
 	}
 	defer resp.Body.Close()
 	var buf bytes.Buffer
 	if _, err := buf.ReadFrom(http.MaxBytesReader(nil, resp.Body, 16<<20)); err != nil {
-		return nil, friendlyError("ElevenLabs", 0, nil, err)
+		return nil, friendlyError(pc.def.Name, 0, nil, err)
 	}
 	if resp.StatusCode/100 != 2 {
-		return nil, ttsError(resp.StatusCode, buf.Bytes())
+		return nil, ttsError(pc.def.Name, resp.StatusCode, buf.Bytes())
 	}
 	return buf.Bytes(), nil
 }
 
-// ttsVoices: as vozes da conta, em português primeiro.
+// ttsGet: GET com resposta JSON.
+func (pc providerCall) ttsGet(ctx context.Context, target string, q url.Values, out any) error {
+	req, err := http.NewRequest(http.MethodGet, target+"?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	body, err := pc.ttsDo(ctx, req)
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(body, out) != nil {
+		return fmt.Errorf("a %s respondeu algo que não entendi", pc.def.Name)
+	}
+	return nil
+}
+
+func ttsPortuguese(langs ...string) bool {
+	for _, l := range langs {
+		if strings.HasPrefix(strings.ToLower(l), "pt") {
+			return true
+		}
+	}
+	return false
+}
+
+// ttsVoices: as vozes da conta; as do dono primeiro, depois as em português.
 func (pc providerCall) ttsVoices(ctx context.Context) ([]ttsVoice, error) {
-	base := strings.TrimSuffix(pc.base(), "/v1") + "/v2/voices"
-	out := []ttsVoice{}
+	list := map[string]func(context.Context) ([]ttsVoice, error){
+		"elevenlabs": pc.elevenVoices, "fishaudio": pc.fishVoices, "mistral": pc.mistralVoices,
+	}[pc.def.ID]
+	all, err := list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, seen := []ttsVoice{}, map[string]bool{}
+	for _, v := range all {
+		if ttsVoiceID.MatchString(v.ID) && !seen[v.ID] {
+			seen[v.ID] = true
+			out = append(out, v)
+		}
+	}
+	rank := func(v ttsVoice) int {
+		switch {
+		case v.Own:
+			return 0
+		case v.Portuguese && !v.Community:
+			return 1
+		case v.Portuguese:
+			return 2
+		}
+		return 3
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if rank(a) != rank(b) {
+			return rank(a) < rank(b)
+		}
+		if a.Community && b.Community { // já vêm por avaliação
+			return false
+		}
+		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+	})
+	return out, nil
+}
+
+func (pc providerCall) elevenVoices(ctx context.Context) ([]ttsVoice, error) {
+	var out []ttsVoice
 	next := ""
 	for page := 0; page < ttsMaxPages; page++ {
 		q := url.Values{"page_size": {"100"}, "include_total_count": {"false"}}
 		if next != "" {
 			q.Set("next_page_token", next)
-		}
-		req, err := http.NewRequest(http.MethodGet, base+"?"+q.Encode(), nil)
-		if err != nil {
-			return nil, err
-		}
-		body, err := pc.ttsDo(ctx, req)
-		if err != nil {
-			return nil, err
 		}
 		var r struct {
 			Voices []struct {
@@ -109,51 +179,141 @@ func (pc providerCall) ttsVoices(ctx context.Context) ([]ttsVoice, error) {
 			More bool   `json:"has_more"`
 			Next string `json:"next_page_token"`
 		}
-		if err := json.Unmarshal(body, &r); err != nil {
-			return nil, errors.New("a ElevenLabs respondeu algo que não entendi")
+		if err := pc.ttsGet(ctx, strings.TrimSuffix(pc.base(), "/v1")+"/v2/voices", q, &r); err != nil {
+			return nil, err
 		}
 		for _, v := range r.Voices {
-			if !ttsVoiceID.MatchString(v.ID) {
-				continue
-			}
-			pt := strings.HasPrefix(strings.ToLower(v.Labels["language"]), "pt")
+			langs := []string{v.Labels["language"]}
 			for _, l := range v.Verified {
-				pt = pt || strings.HasPrefix(strings.ToLower(l.Language), "pt")
+				langs = append(langs, l.Language)
 			}
 			out = append(out, ttsVoice{ID: v.ID, Name: v.Name, Gender: v.Labels["gender"], Accent: v.Labels["accent"],
-				Portuguese: pt, Own: v.Category == "cloned" || v.Category == "generated"})
+				Portuguese: ttsPortuguese(langs...), Own: v.Category == "cloned" || v.Category == "generated"})
 		}
 		if next = r.Next; !r.More || next == "" {
 			break
 		}
 	}
-	rank := func(v ttsVoice) int {
-		switch {
-		case v.Own:
-			return 0
-		case v.Portuguese:
-			return 1
-		}
-		return 2
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if a, b := rank(out[i]), rank(out[j]); a != b {
-			return a < b
-		}
-		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
-	})
 	return out, nil
 }
 
+// fishVoices: as da conta e as públicas em português (a biblioteca inteira é grande demais). As
+// públicas sem licença da Fish são da comunidade.
+func (pc providerCall) fishVoices(ctx context.Context) ([]ttsVoice, error) {
+	var out []ttsVoice
+	for _, src := range []url.Values{
+		{"self": {"true"}},
+		{"language": {"pt"}, "licensed": {"true"}},
+		{"language": {"pt"}},
+		{"language": {"pt"}, "page_number": {"2"}},
+	} {
+		own := src.Get("self") == "true"
+		src.Set("page_size", "100")
+		var r struct {
+			Items []struct {
+				ID        string   `json:"_id"`
+				Type      string   `json:"type"`
+				Title     string   `json:"title"`
+				State     string   `json:"state"`
+				Tags      []string `json:"tags"`
+				Languages []string `json:"languages"`
+				Licensed  bool     `json:"licensed"`
+			} `json:"items"`
+		}
+		if err := pc.ttsGet(ctx, pc.base()+"/model", src, &r); err != nil {
+			return nil, err
+		}
+		for _, v := range r.Items {
+			if v.Type != "tts" || v.State != "trained" {
+				continue
+			}
+			gender := ""
+			for _, t := range v.Tags {
+				if t = strings.ToLower(t); t == "male" || t == "female" {
+					gender = t
+				}
+			}
+			out = append(out, ttsVoice{ID: v.ID, Name: v.Title, Gender: gender, Portuguese: ttsPortuguese(v.Languages...),
+				Own: own, Community: !own && !v.Licensed})
+		}
+	}
+	return out, nil
+}
+
+func (pc providerCall) mistralVoices(ctx context.Context) ([]ttsVoice, error) {
+	var out []ttsVoice
+	next := ""
+	for page := 0; page < ttsMaxPages; page++ {
+		q := url.Values{"page_size": {"100"}}
+		if next != "" {
+			q.Set("page_token", next)
+		}
+		var r struct {
+			Data []struct {
+				ID        string   `json:"id"`
+				Name      string   `json:"name"`
+				Type      string   `json:"type"`
+				Gender    string   `json:"gender"`
+				Languages []string `json:"languages"`
+			} `json:"data"`
+			Next string `json:"next_page_token"`
+		}
+		if err := pc.ttsGet(ctx, strings.TrimSuffix(pc.base(), "/v1")+"/v2/audio/voices", q, &r); err != nil {
+			return nil, err
+		}
+		for _, v := range r.Data {
+			out = append(out, ttsVoice{ID: v.ID, Name: v.Name, Gender: strings.ToLower(v.Gender), Accent: strings.Join(v.Languages, ", "),
+				Portuguese: ttsPortuguese(v.Languages...), Own: v.Type == "custom"})
+		}
+		if next = r.Next; next == "" {
+			break
+		}
+	}
+	for i := range out {
+		if out[i].Portuguese { // "português" já diz
+			out[i].Accent = ""
+		}
+	}
+	return out, nil
+}
+
+// ttsSpeak devolve MP3.
 func (pc providerCall) ttsSpeak(ctx context.Context, text, voice, model string) ([]byte, error) {
-	payload, _ := json.Marshal(map[string]any{"text": text, "model_id": model, "language_code": "pt"})
-	req, err := http.NewRequest(http.MethodPost, pc.base()+"/text-to-speech/"+url.PathEscape(voice)+"?output_format="+ttsFormat, bytes.NewReader(payload))
+	var target string
+	var payload map[string]any
+	switch pc.def.ID {
+	case "fishaudio":
+		target = pc.base() + "/v1/tts"
+		payload = map[string]any{"text": text, "reference_id": voice, "language": "pt-BR", "format": "mp3", "mp3_bitrate": 64}
+	case "mistral":
+		target = pc.base() + "/audio/speech"
+		payload = map[string]any{"model": model, "input": text, "voice_id": voice, "language": "pt", "response_format": "mp3"}
+	default:
+		target = pc.base() + "/text-to-speech/" + url.PathEscape(voice) + "?output_format=" + ttsFormat
+		payload = map[string]any{"text": text, "model_id": model, "language_code": "pt"}
+	}
+	data, _ := json.Marshal(payload)
+	req, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "audio/mpeg")
-	return pc.ttsDo(ctx, req)
+	if pc.def.ID == "fishaudio" {
+		req.Header.Set("model", model)
+	}
+	body, err := pc.ttsDo(ctx, req)
+	if err != nil || pc.def.ID != "mistral" {
+		return body, err
+	}
+	var r struct {
+		Audio string `json:"audio_data"`
+	}
+	if json.Unmarshal(body, &r) == nil {
+		if mp3, err := base64.StdEncoding.DecodeString(r.Audio); err == nil && len(mp3) > 0 {
+			return mp3, nil
+		}
+	}
+	return nil, errors.New("a Mistral respondeu algo que não entendi")
 }
 
 func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
@@ -163,9 +323,17 @@ func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusMethodNotAllowed, errors.New("método não permitido"))
 			return
 		}
-		pc, err := settings.callFor(ttsProvider)
+		id := r.URL.Query().Get("provider")
+		if id == "" {
+			id = ttsDefault
+		}
+		if ttsModels[id] == nil {
+			fail(http.StatusBadRequest, errors.New("serviço de voz desconhecido"))
+			return
+		}
+		pc, err := settings.callFor(id)
 		if err != nil { // sem chave: a página explica onde cadastrar
-			writeJSON(w, http.StatusOK, map[string]any{"configured": false, "voices": []ttsVoice{}})
+			writeJSON(w, http.StatusOK, map[string]any{"provider": id, "configured": false, "voices": []ttsVoice{}})
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
@@ -175,7 +343,7 @@ func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusBadGateway, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"configured": true, "voices": vs})
+		writeJSON(w, http.StatusOK, map[string]any{"provider": id, "configured": true, "voices": vs})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -187,23 +355,27 @@ func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Text  string `json:"text"`
-		Voice string `json:"voice"`
-		Model string `json:"model"`
+		Provider string `json:"provider"`
+		Text     string `json:"text"`
+		Voice    string `json:"voice"`
+		Model    string `json:"model"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
 		fail(http.StatusBadRequest, errors.New("pedido inválido"))
 		return
 	}
-	req.Text = strings.TrimSpace(req.Text)
+	if req.Provider == "" {
+		req.Provider = ttsDefault
+	}
+	req.Text = strings.TrimSpace(ttsPlain.Replace(req.Text))
 	n := utf8.RuneCountInString(req.Text)
-	if n == 0 || n > ttsMaxRunes || !ttsVoiceID.MatchString(req.Voice) || !ttsModels[req.Model] {
+	if n == 0 || n > ttsMaxRunes || !ttsVoiceID.MatchString(req.Voice) || !slices.Contains(ttsModels[req.Provider], req.Model) {
 		fail(http.StatusBadRequest, errors.New("texto, voz ou modelo inválido"))
 		return
 	}
-	pc, err := settings.callFor(ttsProvider)
+	pc, err := settings.callFor(req.Provider)
 	if err != nil {
-		fail(http.StatusBadRequest, errors.New("falta a chave da ElevenLabs no PC"))
+		fail(http.StatusBadRequest, fmt.Errorf("falta a chave da %s no PC", pc.def.Name))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
@@ -212,12 +384,12 @@ func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
 	audio, err := pc.ttsSpeak(ctx, req.Text, req.Voice, req.Model)
 	if err != nil {
 		if r.Context().Err() == nil {
-			log.Printf("voz: leitura ElevenLabs falhou caracteres=%d: %v", n, err)
+			log.Printf("voz: leitura %s falhou caracteres=%d: %v", req.Provider, n, err)
 		}
 		fail(http.StatusBadGateway, err)
 		return
 	}
-	log.Printf("voz: leitura ElevenLabs caracteres=%d modelo=%s ms=%d", n, req.Model, time.Since(start).Milliseconds())
+	log.Printf("voz: leitura %s caracteres=%d modelo=%s ms=%d", req.Provider, n, req.Model, time.Since(start).Milliseconds())
 	w.Header().Set("Content-Type", "audio/mpeg")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(audio)

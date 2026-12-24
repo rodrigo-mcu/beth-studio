@@ -17,7 +17,7 @@ func ttsFixture(t *testing.T, h http.HandlerFunc) *server {
 	up := httptest.NewServer(h)
 	t.Cleanup(up.Close)
 	v := settings.voice()
-	v.Providers = map[string]ProviderPrefs{ttsProvider: {BaseURL: up.URL + "/v1"}}
+	v.Providers = map[string]ProviderPrefs{"elevenlabs": {BaseURL: up.URL + "/v1"}, "mistral": {BaseURL: up.URL + "/v1"}, "fishaudio": {BaseURL: up.URL}}
 	if err := settings.setVoice(v); err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestTTSVoicesOrderAndNoKey(t *testing.T) {
 	if rr := ttsCall(s, "GET", "/api/voice/tts/voices", ""); rr.Code != 200 || !strings.Contains(rr.Body.String(), `"configured":false`) {
 		t.Fatalf("sem chave: %d %s", rr.Code, rr.Body)
 	}
-	_ = secrets.set(ttsProvider, ttsFakeKey)
+	_ = secrets.set("elevenlabs", ttsFakeKey)
 	rr := ttsCall(s, "GET", "/api/voice/tts/voices", "")
 	var got struct{ Voices []ttsVoice }
 	_ = json.Unmarshal(rr.Body.Bytes(), &got)
@@ -72,7 +72,7 @@ func TestTTSSpeak(t *testing.T) {
 	if rr := ttsCall(s, "POST", "/api/voice/tts", ok); rr.Code != 400 || calls != 0 {
 		t.Fatalf("sem chave: %d", rr.Code)
 	}
-	_ = secrets.set(ttsProvider, ttsFakeKey)
+	_ = secrets.set("elevenlabs", ttsFakeKey)
 	if rr := ttsCall(s, "POST", "/api/voice/tts", ok); rr.Code != 200 || rr.Header().Get("Content-Type") != "audio/mpeg" || rr.Body.String() != "ID3audio" {
 		t.Fatalf("%d %s", rr.Code, rr.Body)
 	}
@@ -103,5 +103,86 @@ func TestTTSSpeak(t *testing.T) {
 	s.hub.readOnly = true
 	if rr := ttsCall(s, "POST", "/api/voice/tts", ok); rr.Code != 403 {
 		t.Fatalf("somente leitura: %d", rr.Code)
+	}
+}
+
+func TestTTSFishAndMistral(t *testing.T) {
+	s := ttsFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+ttsFakeKey {
+			t.Errorf("sem chave em %s", r.URL.Path)
+		}
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		q := r.URL.Query()
+		switch r.URL.Path {
+		case "/model":
+			switch {
+			case q.Get("self") == "true":
+				_, _ = io.WriteString(w, `{"items":[{"_id":"aaaa1111","type":"tts","state":"trained","title":"Minha"},{"_id":"aaaa2222","type":"tts","state":"training","title":"Treinando"}]}`)
+			case q.Get("language") != "pt":
+				t.Errorf("busca sem idioma: %v", q)
+			case q.Get("licensed") == "true":
+				_, _ = io.WriteString(w, `{"items":[{"_id":"cccc1111","type":"tts","state":"trained","title":"Oficial","languages":["pt"],"licensed":true,"tags":["Female"]}]}`)
+			case q.Get("page_number") == "2":
+				_, _ = io.WriteString(w, `{"items":[]}`)
+			default:
+				_, _ = io.WriteString(w, `{"items":[{"_id":"bbbb2222","type":"tts","state":"trained","title":"Zeca","languages":["pt"]},{"_id":"bbbb1111","type":"tts","state":"trained","title":"Bia","languages":["pt"]},{"_id":"cccc1111","type":"tts","state":"trained","title":"Oficial","languages":["pt"],"licensed":true}]}`)
+			}
+		case "/v2/audio/voices":
+			if q.Get("page_token") == "" {
+				_, _ = io.WriteString(w, `{"data":[{"id":"gb_jane_neutral","name":"Jane","type":"preset","languages":["en"]}],"next_page_token":"p2"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"data":[{"id":"voice_480","name":"Gabriela","type":"preset","gender":"female","languages":["pt"]}],"next_page_token":null}`)
+		case "/v1/tts":
+			if r.Header.Get("model") != "s3-pro" || b["reference_id"] != "aaaa1111" || b["text"] != "(rindo) Olá." {
+				t.Errorf("fish %s %v", r.Header.Get("model"), b)
+			}
+			_, _ = io.WriteString(w, "ID3fish")
+		case "/v1/audio/speech":
+			if b["model"] != "voxtral-mini-tts-3-0" || b["voice_id"] != "voice_480" || b["language"] != "pt" {
+				t.Errorf("mistral %v", b)
+			}
+			_, _ = io.WriteString(w, `{"audio_data":"SUQzbWlzdHJhbA=="}`)
+		default:
+			t.Errorf("pedido %s", r.URL.Path)
+		}
+	})
+	_ = secrets.set("fishaudio", ttsFakeKey)
+	_ = secrets.set("mistral", ttsFakeKey)
+	for id, want := range map[string]string{"fishaudio": "Minha Oficial Zeca Bia", "mistral": "Gabriela Jane"} {
+		rr := ttsCall(s, "GET", "/api/voice/tts/voices?provider="+id, "")
+		var got struct {
+			Provider string
+			Voices   []ttsVoice
+		}
+		_ = json.Unmarshal(rr.Body.Bytes(), &got)
+		names := []string{}
+		for _, v := range got.Voices {
+			names = append(names, v.Name)
+		}
+		if got.Provider != id || strings.Join(names, " ") != want {
+			t.Errorf("%s: %v %s", id, names, rr.Body)
+		}
+	}
+	for body, want := range map[string]string{
+		`{"provider":"fishaudio","text":"[rindo] Olá.","voice":"aaaa1111","model":"s3-pro"}`:         "ID3fish",
+		`{"provider":"mistral","text":"Olá.","voice":"voice_480","model":"voxtral-mini-tts-3-0"}`: "ID3mistral",
+	} {
+		if rr := ttsCall(s, "POST", "/api/voice/tts", body); rr.Code != 200 || rr.Body.String() != want {
+			t.Errorf("%s: %d %s", body, rr.Code, rr.Body)
+		}
+	}
+	// modelo de um serviço não vale no outro; provedor sem leitura é recusado
+	for _, bad := range []string{
+		`{"provider":"mistral","text":"a","voice":"voice_480","model":"s3-pro"}`,
+		`{"provider":"openai","text":"a","voice":"voice_480","model":"tts-1"}`,
+	} {
+		if rr := ttsCall(s, "POST", "/api/voice/tts", bad); rr.Code != 400 {
+			t.Errorf("aceitou %s", bad)
+		}
+	}
+	if rr := ttsCall(s, "GET", "/api/voice/tts/voices?provider=openai", ""); rr.Code != 400 {
+		t.Errorf("listou provedor sem leitura: %d", rr.Code)
 	}
 }

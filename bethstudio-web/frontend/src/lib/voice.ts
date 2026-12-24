@@ -53,6 +53,8 @@ export interface ProviderView {
   keys_url?: string;
   stt: boolean;
   llm: boolean;
+  /** lê respostas no celular */
+  tts?: boolean;
   stt_models?: string[];
   llm_models?: string[];
   needs_key: boolean;
