@@ -124,6 +124,15 @@ jobs:
           Copy-Item -Recurse -Force bethstudio-web/frontend/dist/* bethstudio-web/webui/dist
       - name: Go vet and tests
         working-directory: bethstudio-web
+        shell: pwsh
         run: |
           go vet -unsafeptr=false ./...
-          go test -count=1 ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # os testes que falharam viram anotação: dá para ver o nome sem entrar no GitHub
+          go test -count=1 ./... 2>&1 | Tee-Object -FilePath $env:RUNNER_TEMP/go-test.txt
+          $code = $LASTEXITCODE
+          if ($code) {
+            Select-String -Path $env:RUNNER_TEMP/go-test.txt -Pattern '--- FAIL|^panic|_test\.go:\d+:' |
+              Select-Object -First 10 | ForEach-Object { "::error::$($_.Line.Trim())" }
+          }
+          exit $code
