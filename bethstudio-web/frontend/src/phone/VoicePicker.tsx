@@ -103,7 +103,7 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
         {cloud && data && !data.configured && !err && (
           <div className="p-voices__msg">
             <p>
-              Falta a chave da ElevenLabs. No Studio do PC, abra <b>Configurações › Provedores de IA › ElevenLabs</b> e cole a chave. Ela precisa das permissões Text to Speech e Voices
+              Falta a chave da ElevenLabs. No Studio do PC, abra <b>Configurações › Voz e IA › Leitura das respostas</b> e cole a chave da ElevenLabs. Ela precisa das permissões Text to Speech e Voices
               (leitura).
             </p>
             <button type="button" onClick={() => setTries((n) => n + 1)}>

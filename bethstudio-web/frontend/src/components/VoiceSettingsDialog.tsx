@@ -94,7 +94,7 @@ export function VoiceSettingsDialog({
       {!snap || !v ? (
         <SettingsHint>Carregando…</SettingsHint>
       ) : tab === "voz" ? (
-        <VoiceTab conn={conn} snap={snap} v={v} patch={patch} goProviders={() => setTab("provedores")} />
+        <VoiceTab conn={conn} snap={snap} v={v} patch={patch} apply={apply} setMsg={setMsg} goProviders={() => setTab("provedores")} />
       ) : (
         <ProvidersTab conn={conn} snap={snap} v={v} save={save} apply={apply} setMsg={setMsg} />
       )}
@@ -137,12 +137,16 @@ function VoiceTab({
   snap,
   v,
   patch,
+  apply,
+  setMsg,
   goProviders,
 }: {
   conn: Connection;
   snap: VoiceSnapshot;
   v: VoiceSettings;
   patch: (p: Partial<VoiceSettings>) => void;
+  apply: (s: VoiceSnapshot) => void;
+  setMsg: (m: string) => void;
   goProviders: () => void;
 }) {
   const stt = snap.providers.filter((p) => p.stt);
@@ -157,6 +161,7 @@ function VoiceTab({
   const [prefix, setPrefix] = useState(v.prefix_text);
   const [picker, setPicker] = useState<ModelFunc | null>(null);
   const [showTech, setShowTech] = useState(false);
+  const reader = snap.providers.find((p) => p.id === "elevenlabs");
   const pickP = picker === "stt" ? sttP : llmP;
 
   return (
@@ -222,6 +227,25 @@ function VoiceTab({
           </SettingsRow>
         </SettingsGroup>
       </div>
+
+      {reader && (
+        <div>
+          <SettingsSectionLabel>Leitura das respostas (texto → voz)</SettingsSectionLabel>
+          <SettingsHint className="mb-2">
+            No celular, o alto-falante lê a resposta do agente. A voz do aparelho não precisa de chave. Para usar uma voz da ElevenLabs, cadastre a chave aqui e escolha a voz no celular, em Aa › Voz da
+            leitura.
+          </SettingsHint>
+          <SettingsGroup>
+            <SettingsRow label="ElevenLabs" hint="o texto lido vai para a ElevenLabs e gasta os créditos da conta">
+              {reader.configured ? <KeyStatus p={reader} onGo={goProviders} /> : <span className="text-[11px] text-text-3">sem chave</span>}
+            </SettingsRow>
+            <div className="px-3 py-3">
+              <KeyField conn={conn} p={reader} apply={apply} setMsg={setMsg} />
+            </div>
+          </SettingsGroup>
+          <SettingsHint className="mt-1">A chave precisa das permissões Text to Speech e Voices (leitura). É a mesma da transcrição pela ElevenLabs.</SettingsHint>
+        </div>
+      )}
 
       <div>
         <SettingsSectionLabel>Correção por IA (opcional)</SettingsSectionLabel>
@@ -447,8 +471,6 @@ function ProviderCard({
   apply: (s: VoiceSnapshot) => void;
   setMsg: (m: string) => void;
 }) {
-  const [editKey, setEditKey] = useState(false);
-  const [key, setKey] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [models, setModels] = useState<string[] | null>(null);
@@ -510,59 +532,8 @@ function ProviderCard({
       )}
 
       {p.needs_key && p.login !== "device" && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {editKey || !p.configured ? (
-            <>
-              <input
-                type="password"
-                autoComplete="off"
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
-                placeholder="Cole a chave de API"
-                className="h-7 min-w-0 flex-1 bt-field bg-bg-term px-2 text-[12px] text-text-1 outline-none"
-              />
-              <SettingsBtn
-                disabled={!key.trim()}
-                onClick={() =>
-                  void saveKey(conn, p.id, key)
-                    .then((s) => {
-                      apply(s);
-                      setKey("");
-                      setEditKey(false);
-                      setMsg(`Chave de ${p.name} salva`);
-                    })
-                    .catch((e: Error) => setMsg(`Erro: ${e.message}`))
-                }
-              >
-                Salvar
-              </SettingsBtn>
-              {p.configured && <SettingsBtn onClick={() => setEditKey(false)}>Cancelar</SettingsBtn>}
-            </>
-          ) : (
-            <>
-              <SettingsBtn onClick={() => setEditKey(true)}>Trocar chave</SettingsBtn>
-              {p.key_source === "salva" && (
-                <SettingsBtn
-                  onClick={() =>
-                    void saveKey(conn, p.id, "")
-                      .then(apply)
-                      .catch((e: Error) => setMsg(`Erro: ${e.message}`))
-                  }
-                >
-                  Apagar chave
-                </SettingsBtn>
-              )}
-            </>
-          )}
-          {p.keys_url && (
-            <button
-              className="flex items-center gap-1 text-[11px] text-accent-text hover:underline"
-              onClick={() => void openKeysPage(conn, p.id).catch((e: Error) => setMsg(`Erro: ${e.message}`))}
-              title={p.keys_url}
-            >
-              <ExternalLink size={11} /> Onde pego minha chave?
-            </button>
-          )}
+        <div className="mt-2">
+          <KeyField conn={conn} p={p} apply={apply} setMsg={setMsg} />
         </div>
       )}
 
@@ -673,6 +644,68 @@ function ProviderCard({
 }
 
 // --- pecas -------------------------------------------------------------
+
+/** Colar, trocar e apagar a chave de um provedor (ela nunca volta para a tela). */
+function KeyField({ conn, p, apply, setMsg }: { conn: Connection; p: ProviderView; apply: (s: VoiceSnapshot) => void; setMsg: (m: string) => void }) {
+  const [editKey, setEditKey] = useState(false);
+  const [key, setKey] = useState("");
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {editKey || !p.configured ? (
+        <>
+          <input
+            type="password"
+            autoComplete="off"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            placeholder="Cole a chave de API"
+            className="h-7 min-w-0 flex-1 bt-field bg-bg-term px-2 text-[12px] text-text-1 outline-none"
+          />
+          <SettingsBtn
+            disabled={!key.trim()}
+            onClick={() =>
+              void saveKey(conn, p.id, key)
+                .then((s) => {
+                  apply(s);
+                  setKey("");
+                  setEditKey(false);
+                  setMsg(`Chave de ${p.name} salva`);
+                })
+                .catch((e: Error) => setMsg(`Erro: ${e.message}`))
+            }
+          >
+            Salvar
+          </SettingsBtn>
+          {p.configured && <SettingsBtn onClick={() => setEditKey(false)}>Cancelar</SettingsBtn>}
+        </>
+      ) : (
+        <>
+          <SettingsBtn onClick={() => setEditKey(true)}>Trocar chave</SettingsBtn>
+          {p.key_source === "salva" && (
+            <SettingsBtn
+              onClick={() =>
+                void saveKey(conn, p.id, "")
+                  .then(apply)
+                  .catch((e: Error) => setMsg(`Erro: ${e.message}`))
+              }
+            >
+              Apagar chave
+            </SettingsBtn>
+          )}
+        </>
+      )}
+      {p.keys_url && (
+        <button
+          className="flex items-center gap-1 text-[11px] text-accent-text hover:underline"
+          onClick={() => void openKeysPage(conn, p.id).catch((e: Error) => setMsg(`Erro: ${e.message}`))}
+          title={p.keys_url}
+        >
+          <ExternalLink size={11} /> Onde pego minha chave?
+        </button>
+      )}
+    </div>
+  );
+}
 
 
 

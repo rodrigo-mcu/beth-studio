@@ -1518,9 +1518,9 @@ ends the shell together with everything it started (patch 0203).
   leitura** lists the voices of the ElevenLabs account (Portuguese ones and
   your own first, with search and an **Ouvir exemplo** button) and two
   qualities, **Rápida** (Flash v2.5) and **Mais natural** (Eleven v4). The key
-  is the one in **Configurações > Provedores de IA > ElevenLabs**: it stays
-  encrypted on the PC, which asks for the audio; it needs the Text to Speech
-  and Voices (read) permissions. The text read is sent to ElevenLabs and spends
+  is set in **Configurações > Voz e IA > Leitura das respostas** (the same key as
+  the ElevenLabs provider): it stays encrypted on the PC, which asks for the
+  audio; it needs the Text to Speech and Voices (read) permissions. The text read is sent to ElevenLabs and spends
   the account's credits, samples included. Audio already generated is reused
   when you repeat, continue or change the speed. The choice is kept per device.
   Needs the new `bethstudio-web.exe`.
