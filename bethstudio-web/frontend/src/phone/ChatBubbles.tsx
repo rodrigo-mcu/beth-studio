@@ -8,6 +8,8 @@ import { actionsSummary, buildRows, decorateCode, followEnd, isNearBottom, short
 import { extractUserImages, hideImageMarkdown } from "@/lib/chatImages";
 import { screenLooksLikePrompt } from "@/lib/msgQueue";
 import { phoneChatRoute } from "@/lib/phoneChat";
+import { canSpeak } from "./deviceVoice";
+import { ListenBubble } from "./Listen";
 
 // Chat do agente no celular: a mesma conversa do Studio (lib/chat.ts, lib/chatView.ts), desenhada
 // para tela estreita. Só leitura: quem manda mensagem é o campo do celular (Composer), que também
@@ -136,7 +138,10 @@ const Group = memo(function Group({ row }: { row: Extract<ChatRow, { type: "grou
           </div>
         ),
       )}
-      <div className="pc-meta">{row.time ? `Claude · ${row.time}` : "Claude"}</div>
+      <div className="pc-meta">
+        {row.time ? `Claude · ${row.time}` : "Claude"}
+        {canSpeak() && row.segments.some((s) => s.kind === "text") && <ListenBubble id={row.key} segments={row.segments} />}
+      </div>
     </div>
   );
 });

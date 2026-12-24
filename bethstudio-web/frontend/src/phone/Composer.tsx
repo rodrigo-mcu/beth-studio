@@ -22,6 +22,7 @@ import {
 } from "@/lib/phoneNative";
 import { correctStreaming, correctTimeoutMs, transcribe, VoiceError } from "@/lib/voicePipeline";
 import { appendDictation, clock } from "./audio";
+import { speaker } from "./deviceVoice";
 import { PhoneRecorder } from "./recorder";
 import { prepareImage } from "./image";
 import { pastedImages } from "./imageFit";
@@ -265,7 +266,15 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     return () => window.removeEventListener(NATIVE_TEXT_EVENT, onText);
   }, [readOnly]);
 
+  // gravando ou com o ditado na tela, o aparelho não lê em voz alta (entraria na gravação)
+  const micInUse = phase !== "idle" || stage !== null;
+  useEffect(() => {
+    speaker.setMuted(micInUse);
+    return () => speaker.setMuted(false);
+  }, [micInUse]);
+
   const talk = () => {
+    speaker.stop();
     if (mic === "native") {
       if (!readOnly) toggleNativeMic();
       return;

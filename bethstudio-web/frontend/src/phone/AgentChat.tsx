@@ -20,6 +20,8 @@ import { loadPcInputPref, savePcInputPref, type PcInput } from "@/lib/pcInput";
 import type { AgentMenu } from "@/lib/agentMenu";
 import { ChatBubbles } from "./ChatBubbles";
 import { Composer } from "./Composer";
+import { canSpeak } from "./deviceVoice";
+import { ListenBar, ListenButton, useListen } from "./Listen";
 import { ThemePicker } from "./theme";
 import { detectAgent, screenLines, waitedFor, type AgentKind } from "./text";
 import { cachedScreen, rememberScreen } from "./screenCache";
@@ -81,6 +83,10 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
     setAgentMenu(null);
     return conn.onAgentMenu(info.pane_id, setAgentMenu);
   }, [conn, info.pane_id]);
+
+  // Ouvir a resposta: só o Claude grava a conversa que o celular sabe ler (phone_chat.go).
+  const speech = useListen(conn, info.pane_id, agentMenu, view === "chat");
+  const canListen = agentKind === "claude" && canSpeak();
 
   const setView = (p: ViewPrefs) => {
     setPrefs(p);
@@ -197,6 +203,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
             {status}
           </div>
         </div>
+        {canListen && <ListenButton loading={speech.loading} onListen={() => void speech.listen()} />}
         <button
           type="button"
           className="p-icon-btn"
@@ -242,6 +249,15 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
                 }}
               />
             </label>
+            {canListen && (
+              <>
+                <label>
+                  Ler sozinho quando o agente terminar
+                  <input type="checkbox" checked={speech.auto} onChange={(e) => speech.setAuto(e.target.checked)} />
+                </label>
+                <div className="p-menu__hint">Usa a voz deste aparelho. Só lê com esta página aberta na tela.</div>
+              </>
+            )}
             <ThemePicker />
             {app.on && <NativeMenuItems queue={app.queue} onDone={() => setMenu(false)} />}
           </div>
@@ -280,6 +296,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
           </button>
         )}
       </div>
+      {canListen && <ListenBar note={speech.note} onClose={speech.clearNote} />}
       <Composer
         conn={conn}
         paneId={info.pane_id}

@@ -1513,6 +1513,18 @@ ends the shell together with everything it started (patch 0203).
   badge. Badges follow the active tab live. The running terminals outside
   every open tab are the **Sem aba** filter (there is no separate "Fora da
   tela" filter).
+- 🟢 **Celular: ouvir a resposta do agente** (2026-12-24) — asked by Rodrigo.
+  The speaker button at the top of a Claude terminal (and next to each answer
+  in the chat view) reads the last answer aloud, then the question on screen
+  and its options. A bar above the field has **Pausar** / **Continuar**, the
+  speed (0.8× to 2×, remembered) and **Parar**. Code blocks and tables are
+  announced, not read ("Trecho de código", "Tabela com 3 linhas"); paths become
+  the file name and links become "link". Optional, **off by default**: **Texto
+  e tema > Ler sozinho quando o agente terminar**, which works only while the
+  page is open on the screen. It uses the device's own voice in Portuguese:
+  no cost, and the text is not sent to a voice service. Recording stops the
+  reading. The button is hidden where the device offers no voice to the page
+  (Android's app WebView, for example).
 - 🟢 **Celular: gravação de áudio em tela cheia** (2026-12-24) — asked by
   Rodrigo; the default on the phone page. Tapping the microphone opens a
   full-screen recorder: large timer, the waveform of the **whole** recording
