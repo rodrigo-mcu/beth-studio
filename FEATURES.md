@@ -1517,12 +1517,14 @@ ends the shell together with everything it started (patch 0203).
   optional, the default is still the device's voice. **Texto e tema > Voz da
   leitura** picks where the voice comes from and lists its voices: your own
   and Portuguese ones first, with search and an **Ouvir exemplo** button. The
-  chosen voice is kept per service and per device.
+  choice is one for the PC and the phones: change it on the phone or on the PC,
+  in **Configurações > Voz e IA > Voz da leitura**. Each service remembers its
+  voice.
   - ElevenLabs: **Rápida** (Flash v2.5) or **Mais natural** (Eleven v4).
   - Fish Audio (S3 Pro): your voices and the public Portuguese ones; those
     published by other users are marked "da comunidade".
   - Mistral: **Mais nova** (Voxtral 3.1, a preview) or **Estável** (Voxtral 3).
-  - The keys are set in **Configurações > Voz e IA > Leitura das respostas** or
+  - The keys are set in **Configurações > Voz e IA > Voz da leitura** or
     pasted on the phone, on the same screen. The phone can only save or replace
     the keys of these three services, after the service accepts them; it never
     gets a key back.

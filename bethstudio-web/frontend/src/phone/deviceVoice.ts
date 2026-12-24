@@ -1,4 +1,4 @@
-import { groupChunks, parseReadingVoice, pickOf, type ReadingVoice } from "@/lib/readingVoice";
+import { groupChunks, parseReadingVoice, pickOf, SAMPLE_TEXT, type ReadingChoice, type ReadingVoice } from "@/lib/readingVoice";
 import { cloudEngine, unlockAudio, type CloudPick } from "./cloudVoice";
 import { parseRate, Speaker, type VoiceEngine, type VoiceProblem } from "@/lib/speaker";
 
@@ -80,9 +80,24 @@ let voicePref: ReadingVoice = parseReadingVoice(read(VOICE_KEY));
 let sample: CloudPick | null = null;
 
 export const getReadingVoice = () => voicePref;
+let changes = 0;
 export function setReadingVoice(v: ReadingVoice) {
+  changes++;
   voicePref = v;
   write(VOICE_KEY, JSON.stringify(v));
+}
+
+/**
+ * A escolha vale para o PC e os celulares e fica no PC; a cópia daqui serve sem conexão e com um
+ * PC antigo. Se ninguém escolheu ainda, a deste aparelho sobe.
+ */
+export async function syncReadingVoice(api: <T>(path: string, body?: unknown) => Promise<T>): Promise<void> {
+  const at = changes;
+  const r = await api<ReadingChoice>("/api/voice/tts/choice").catch(() => null);
+  // mudou aqui enquanto o PC respondia, ou está lendo agora: fica para a próxima
+  if (!r || at !== changes || speaker.getSnapshot().status !== "idle") return;
+  if (r.saved) setReadingVoice(parseReadingVoice(JSON.stringify(r.choice)));
+  else if (voicePref.engine !== "device") await api("/api/voice/tts/choice", voicePref).catch(() => undefined);
 }
 
 /** A voz de serviço escolhida; null = a do aparelho. */
@@ -118,7 +133,7 @@ export function readAloud(key: string, chunks: string[], auto = false) {
 export function sampleVoice(pick: CloudPick) {
   speaker.stop();
   sample = pick;
-  speaker.play(`sample:${pick.voice}`, ["Olá! É com esta voz que eu vou ler as respostas do agente."]);
+  speaker.play(`sample:${pick.voice}`, [SAMPLE_TEXT]);
 }
 
 /** Há como falar: a voz do aparelho ou a de um serviço. */

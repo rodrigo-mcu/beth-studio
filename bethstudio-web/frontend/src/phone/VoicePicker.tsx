@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, Play, Search, Square, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
-import { CLOUD_SERVICES, filterVoices, pickOf, serviceOf, voiceDetail, type CloudId, type CloudService, type CloudVoice, type ReadingVoice, type VoicePick } from "@/lib/readingVoice";
-import { getReadingVoice, hasDeviceVoice, sampleVoice, setReadingVoice, speaker, unlockVoice } from "./deviceVoice";
+import { CLOUD_SERVICES, filterVoices, pickOf, serviceOf, voiceDetail, withPick, type CloudId, type CloudService, type ReadingVoice, type VoiceList, type VoicePick } from "@/lib/readingVoice";
+import { getReadingVoice, hasDeviceVoice, sampleVoice, setReadingVoice, speaker, syncReadingVoice, unlockVoice } from "./deviceVoice";
 import { useSpeaker } from "./Listen";
 
 // Tela "Voz da leitura": a do aparelho ou a de um serviço (voicetts.go).
 
-interface VoiceList {
-  provider?: CloudId;
-  configured: boolean;
-  voices: CloudVoice[];
-}
 const cache: Partial<Record<CloudId, VoiceList>> = {};
 const OLD_PC = "O programa do PC ainda não tem esta função: reinicie o Studio.";
 
@@ -21,6 +16,7 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
   const [lists, setLists] = useState({ ...cache });
   const [err, setErr] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
+  const [unsaved, setUnsaved] = useState(false);
   const [newKey, setNewKey] = useState(false);
   const [query, setQuery] = useState("");
   const [onlyPt, setOnlyPt] = useState(true);
@@ -49,6 +45,15 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
     };
   }, [conn, cloud, tries]);
 
+  // a voz pode ter sido trocada no PC
+  useEffect(() => {
+    void syncReadingVoice((path, body) => conn.api(path, body)).then(() => {
+      const v = getReadingVoice();
+      setPref(v);
+      setCloud(v.engine === "device" ? null : v.engine);
+    });
+  }, [conn]);
+
   // sair da tela cala o exemplo
   useEffect(() => () => speaker.stop(), []);
 
@@ -56,13 +61,15 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
     speaker.stop();
     setPref(v);
     setReadingVoice(v);
+    setUnsaved(false);
+    // PC antigo (404) não guarda a escolha: vale só neste aparelho, como antes
+    conn.api("/api/voice/tts/choice", v).catch((e: Error & { status?: number }) => setUnsaved(e.status !== 404));
   };
   const service = cloud && serviceOf(cloud);
   const pick = cloud && pickOf(pref, cloud);
   /** muda a escolha do serviço aberto; ele só passa a ler quando tem voz */
   const choose = (id: CloudId, change: Partial<VoicePick>) => {
-    const next = { ...pickOf(pref, id), ...change };
-    save({ engine: next.voice ? id : "device", picks: { ...pref.picks, [id]: next } });
+    save(withPick(pref, id, change));
   };
   const data = cloud ? lists[cloud] : undefined;
   const voices = data?.voices ?? [];
@@ -114,6 +121,11 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
               ? "Sem custo. O texto não vai para um serviço de voz."
               : "Este aparelho não oferece voz para esta página."}
         </p>
+        {unsaved && (
+          <p className="p-note p-note--err" role="alert">
+            O PC não guardou a escolha. Confira a conexão e toque na voz de novo.
+          </p>
+        )}
         {cloud && err && (
           <div className="p-voices__msg" role="alert">
             <p>{err}</p>

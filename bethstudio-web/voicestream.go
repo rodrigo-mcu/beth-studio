@@ -536,7 +536,7 @@ func (s *server) transcribeAndLog(w http.ResponseWriter, r *http.Request, audio 
 		rec.Error = err.Error()
 		recordUsage(rec, price)
 		if !canceled {
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error(), "kind": kind})
+			writeJSON(w, ttsUpstream, map[string]string{"error": err.Error(), "kind": kind}) // 502 perderia o motivo no celular
 		}
 		return
 	}

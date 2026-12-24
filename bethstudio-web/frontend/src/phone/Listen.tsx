@@ -7,7 +7,7 @@ import { phoneChatRoute } from "@/lib/phoneChat";
 import { RATES } from "@/lib/speaker";
 import { afterLastAction, lastReply, menuChunks, menuSignature, speechChunks } from "@/lib/speakText";
 import { setCloudFetcher } from "./cloudVoice";
-import { loadAuto, PROBLEM_TEXT, readAloud, saveAuto, saveRate, speaker, unlockVoice } from "./deviceVoice";
+import { loadAuto, PROBLEM_TEXT, readAloud, saveAuto, saveRate, speaker, syncReadingVoice, unlockVoice } from "./deviceVoice";
 
 // "Ouvir": a resposta do agente na voz do aparelho. O texto vem da conversa gravada (a mesma do
 // chat, phone_chat.go), não da tela do terminal. Nada da conversa vai a log.
@@ -29,6 +29,13 @@ export function useListen(conn: Connection, pane: number, menu: AgentMenu | null
 
   useEffect(() => {
     setCloudFetcher((text, pick, signal) => conn.postBlob("/api/voice/tts", { ...pick, text }, signal));
+    // a voz pode ter sido trocada no PC: confere ao abrir e ao voltar para a página
+    const sync = () => {
+      if (document.visibilityState === "visible") void syncReadingVoice((path, body) => conn.api(path, body));
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
   }, [conn]);
 
   const poll = useCallback(async () => {
@@ -58,7 +65,7 @@ export function useListen(conn: Connection, pane: number, menu: AgentMenu | null
     setNote(null);
     setLoading(true);
     try {
-      const m = await poll();
+      const [m] = await Promise.all([poll(), syncReadingVoice((path, body) => conn.api(path, body))]);
       if (paneRef.current !== pane) return;
       const reply = m.state === "ok" ? lastReply(m.items) : null;
       const chunks = [...(reply ? speechChunks(reply.text) : []), ...(menuRef.current ? menuChunks(menuRef.current) : [])];

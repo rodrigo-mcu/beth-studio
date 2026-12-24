@@ -23,6 +23,7 @@ import { isMacOS } from "@/lib/windowFrame";
 import { MicPicker } from "./MicPicker";
 import { ModelPicker } from "./ModelPicker";
 import { PipelineTest } from "./PipelineTest";
+import { ReadingVoiceSettings } from "./ReadingVoiceSettings";
 import { TechVocabDialog } from "./TechVocabDialog";
 import type { ModelFunc } from "@/lib/modelCatalog";
 import {
@@ -132,11 +133,6 @@ function recommendedOf(p: ProviderView | undefined): string[] {
   return [...(p.prefs.stt_models ?? []), ...(p.stt_models ?? []), ...(p.prefs.llm_models ?? []), ...(p.llm_models ?? [])];
 }
 
-const READER_HINT: Record<string, string> = {
-  elevenlabs: "A chave precisa das permissões Text to Speech e Voices (leitura). É a mesma da transcrição.",
-  mistral: "A mesma chave da correção por IA.",
-};
-
 function VoiceTab({
   conn,
   snap,
@@ -166,7 +162,6 @@ function VoiceTab({
   const [prefix, setPrefix] = useState(v.prefix_text);
   const [picker, setPicker] = useState<ModelFunc | null>(null);
   const [showTech, setShowTech] = useState(false);
-  const readers = snap.providers.filter((p) => p.tts);
   const pickP = picker === "stt" ? sttP : llmP;
 
   return (
@@ -188,6 +183,14 @@ function VoiceTab({
           onClose={() => setPicker(null)}
         />
       )}
+      <ReadingVoiceSettings
+        conn={conn}
+        configured={(id) => !!snap.providers.find((p) => p.id === id)?.configured}
+        keyField={(id) => {
+          const p = snap.providers.find((x) => x.id === id);
+          return p && <KeyField key={id} conn={conn} p={p} apply={apply} setMsg={setMsg} />;
+        }}
+      />
       <div>
         <SettingsSectionLabel>Microfone</SettingsSectionLabel>
         <MicPicker
@@ -232,28 +235,6 @@ function VoiceTab({
           </SettingsRow>
         </SettingsGroup>
       </div>
-
-      {readers.length > 0 && (
-        <div>
-          <SettingsSectionLabel>Leitura das respostas (texto → voz)</SettingsSectionLabel>
-          <SettingsHint className="mb-2">
-            No celular, o alto-falante lê a resposta do agente. A voz do aparelho não precisa de chave. Para usar a voz de um serviço, cadastre a chave aqui e escolha a voz no celular, em Aa › Voz da
-            leitura. O texto lido vai para o serviço escolhido e gasta o saldo da conta.
-          </SettingsHint>
-          <SettingsGroup>
-            {readers.map((p) => (
-              <div key={p.id}>
-                <SettingsRow label={p.name} hint={READER_HINT[p.id]}>
-                  {p.configured ? <KeyStatus p={p} onGo={goProviders} /> : <span className="text-[11px] text-text-3">sem chave</span>}
-                </SettingsRow>
-                <div className="px-3 pb-3">
-                  <KeyField conn={conn} p={p} apply={apply} setMsg={setMsg} />
-                </div>
-              </div>
-            ))}
-          </SettingsGroup>
-        </div>
-      )}
 
       <div>
         <SettingsSectionLabel>Correção por IA (opcional)</SettingsSectionLabel>

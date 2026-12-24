@@ -4,10 +4,11 @@ package main
 //
 //	GET  /api/voice/tts/voices?provider=x            -> {"provider","configured","voices":[ttsVoice]}
 //	POST /api/voice/tts {provider,text,voice,model} -> audio/mpeg
+//	GET/POST /api/voice/tts/choice                   -> {"saved","choice":ReadingVoice}
 //	POST /api/voice/tts/key {provider,key}           -> {"provider","configured":true}
 //
 // Serviços: ElevenLabs, Fish Audio e Mistral. A chave é a do provedor (Configurações › Voz e IA)
-// e nunca sai do Go: quem fala com o serviço é este PC. A voz escolhida fica no aparelho. Texto
+// e nunca sai do Go: quem fala com o serviço é este PC. A voz escolhida é uma só para o PC e os celulares. Texto
 // lido nunca vai a log.
 
 import (
@@ -33,6 +34,9 @@ const (
 	ttsMaxRunes = 1200         // a página manda blocos de poucas frases
 	ttsMaxPages = 5
 	ttsFormat   = "mp3_44100_64"
+	// O serviço recusou. Não pode ser 502: a Cloudflare, no caminho do celular, troca a resposta
+	// pela página de erro dela e a pessoa só via "HTTP 502", sem o motivo.
+	ttsUpstream = http.StatusUnprocessableEntity
 )
 
 // O celular escolhe entre estes; outro provedor ou modelo é recusado.
@@ -70,7 +74,7 @@ func ttsError(name string, status int, body []byte) error {
 	case strings.Contains(b, "subscription_required"), strings.Contains(b, "paid_plan_required"):
 		return fmt.Errorf("esta voz ou modelo pede um plano pago da %s", name)
 	case status == http.StatusPaymentRequired:
-		return fmt.Errorf("falta saldo ou plano pago na conta da %s", name)
+		return fmt.Errorf("falta saldo ou plano pago na sua conta da %s; coloque crédito no site dela", name)
 	case strings.Contains(b, "voice_not_found"), strings.Contains(b, "reference not found"):
 		return fmt.Errorf("esta voz não existe mais na %s; escolha outra", name)
 	}
@@ -356,7 +360,7 @@ func (s *server) serveVoiceTTSKey(w http.ResponseWriter, r *http.Request) {
 	if _, err := pc.ttsVoices(ctx); err != nil {
 		log.Printf("voz: chave de %s enviada pelo celular não foi aceita", def.Name)
 		// a resposta do serviço pode repetir a chave
-		fail(http.StatusBadGateway, strings.ReplaceAll(err.Error(), req.Key, "***"))
+		fail(ttsUpstream, strings.ReplaceAll(err.Error(), req.Key, "***"))
 		return
 	}
 	if err := secrets.set(req.Provider, req.Key); err != nil {
@@ -367,8 +371,86 @@ func (s *server) serveVoiceTTSKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"provider": req.Provider, "configured": true})
 }
 
+// ReadingPick: a voz escolhida num serviço.
+type ReadingPick struct {
+	Voice string `json:"voice"`
+	Name  string `json:"name"`
+	Model string `json:"model"`
+}
+
+// ReadingVoice: quem lê ("device" = a voz de cada aparelho) e a voz guardada de cada serviço.
+type ReadingVoice struct {
+	Engine string                 `json:"engine"`
+	Picks  map[string]ReadingPick `json:"picks"`
+}
+
+func (v ReadingVoice) check() error {
+	for id, p := range v.Picks {
+		if !slices.Contains(ttsModels[id], p.Model) || (p.Voice != "" && !ttsVoiceID.MatchString(p.Voice)) || utf8.RuneCountInString(p.Name) > 200 {
+			return errors.New("voz ou modelo inválido")
+		}
+	}
+	if v.Engine != "device" && v.Picks[v.Engine].Voice == "" {
+		return errors.New("escolha uma voz deste serviço")
+	}
+	return nil
+}
+
+func (st *settingsStore) readingVoice() (v ReadingVoice, saved bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.s.ReadingVoice == nil {
+		return ReadingVoice{Engine: "device", Picks: map[string]ReadingPick{}}, false
+	}
+	return *st.s.ReadingVoice, true
+}
+
+func (st *settingsStore) setReadingVoice(v ReadingVoice) error {
+	if err := v.check(); err != nil {
+		return err
+	}
+	if v.Picks == nil {
+		v.Picks = map[string]ReadingPick{}
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.s.ReadingVoice = &v
+	return st.saveLocked()
+}
+
+func (s *server) serveReadingChoice(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		if s.hub.readOnly {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "modo somente leitura"})
+			return
+		}
+		var v ReadingVoice
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&v)
+		if err != nil {
+			err = errors.New("pedido inválido")
+		} else {
+			err = settings.setReadingVoice(v)
+		}
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "método não permitido"})
+		return
+	}
+	v, saved := settings.readingVoice()
+	writeJSON(w, http.StatusOK, map[string]any{"saved": saved, "choice": v})
+}
+
 func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
 	fail := func(code int, err error) { writeJSON(w, code, map[string]string{"error": err.Error()}) }
+	if r.URL.Path == "/api/voice/tts/choice" {
+		s.serveReadingChoice(w, r)
+		return
+	}
 	if r.URL.Path == "/api/voice/tts/voices" {
 		if r.Method != http.MethodGet {
 			fail(http.StatusMethodNotAllowed, errors.New("método não permitido"))
@@ -391,7 +473,10 @@ func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		vs, err := pc.ttsVoices(ctx)
 		if err != nil {
-			fail(http.StatusBadGateway, err)
+			if r.Context().Err() == nil {
+				log.Printf("voz: lista de vozes de %s falhou: %v", id, err)
+			}
+			fail(ttsUpstream, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"provider": id, "configured": true, "voices": vs})
@@ -437,7 +522,7 @@ func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
 		if r.Context().Err() == nil {
 			log.Printf("voz: leitura %s falhou caracteres=%d: %v", req.Provider, n, err)
 		}
-		fail(http.StatusBadGateway, err)
+		fail(ttsUpstream, err)
 		return
 	}
 	log.Printf("voz: leitura %s caracteres=%d modelo=%s ms=%d", req.Provider, n, req.Model, time.Since(start).Milliseconds())

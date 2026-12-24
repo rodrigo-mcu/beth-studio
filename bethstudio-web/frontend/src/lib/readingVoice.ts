@@ -1,5 +1,5 @@
 // "Voz da leitura" no celular: a do aparelho (padrão) ou a de um serviço, falada pelo PC
-// (voicetts.go). A escolha fica no aparelho; a chave, só no PC. Testado em tests/readingVoice.test.ts.
+// (voicetts.go). A escolha é uma só, guardada no PC e mudada no PC ou no celular; a chave, só no PC. Testado em tests/readingVoice.test.ts.
 
 export type CloudId = "elevenlabs" | "fishaudio" | "mistral";
 
@@ -73,6 +73,26 @@ export interface CloudVoice {
 }
 
 export const DEVICE_VOICE: ReadingVoice = { engine: "device", picks: {} };
+
+/** GET/POST /api/voice/tts/choice; saved false = ninguém escolheu ainda. */
+export interface ReadingChoice {
+  saved: boolean;
+  choice: ReadingVoice;
+}
+
+export interface VoiceList {
+  provider?: CloudId;
+  configured: boolean;
+  voices: CloudVoice[];
+}
+
+export const SAMPLE_TEXT = "Olá! É com esta voz que eu vou ler as respostas do agente.";
+
+/** Muda a escolha num serviço; ele só passa a ler quando tem voz. */
+export function withPick(v: ReadingVoice, id: CloudId, change: Partial<VoicePick>): ReadingVoice {
+  const next = { ...pickOf(v, id), ...change };
+  return { engine: next.voice ? id : "device", picks: { ...v.picks, [id]: next } };
+}
 
 /** A escolha de um serviço; sem voz ainda, só o modelo padrão. */
 export const pickOf = (v: ReadingVoice, id: CloudId): VoicePick => v.picks[id] ?? { voice: "", name: "", model: serviceOf(id).models[0].id };

@@ -96,7 +96,7 @@ func TestTTSSpeak(t *testing.T) {
 		`{"detail":"x"}`:                              "recusou a chave",
 	} {
 		status, reply = 401, body
-		if rr := ttsCall(s, "POST", "/api/voice/tts", ok); rr.Code != 502 || !strings.Contains(rr.Body.String(), want) {
+		if rr := ttsCall(s, "POST", "/api/voice/tts", ok); rr.Code != 422 || !strings.Contains(rr.Body.String(), want) {
 			t.Errorf("%s: %d %s", body, rr.Code, rr.Body)
 		}
 	}
@@ -205,7 +205,7 @@ func TestTTSKeyFromPhone(t *testing.T) {
 		return ttsCall(s, "POST", "/api/voice/tts/key", string(b))
 	}
 	saved := func(id string) string { k, _ := secrets.get(id, nil); return k }
-	if rr := post("mistral", bad); rr.Code != 502 || strings.Contains(rr.Body.String(), bad) || saved("mistral") != old {
+	if rr := post("mistral", bad); rr.Code != 422 || strings.Contains(rr.Body.String(), bad) || saved("mistral") != old {
 		t.Fatalf("recusada: %d %s", rr.Code, rr.Body)
 	}
 	for _, c := range [][2]string{{"mistral", ""}, {"mistral", "curta"}, {"mistral", "com espaço no meio dela"}, {"openai", ttsFakeKey}, {"outro", ttsFakeKey}} {
@@ -238,5 +238,43 @@ func TestTTSKeyNeedsPhoneLogin(t *testing.T) {
 	srv.servePhonePublic(rec, phoneReq(http.MethodPost, "/api/voice/tts/key", ""))
 	if rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
 		t.Fatalf("sem login: %d", rec.Code)
+	}
+}
+
+// A escolha da voz é uma só: gravada pelo PC ou pelo celular, vale para os dois.
+func TestReadingChoice(t *testing.T) {
+	dir := withVoiceStores(t)
+	s := newServer("tok", 5555, "", newHub(false)).(*server)
+	const path = "/api/voice/tts/choice"
+	if rr := ttsCall(s, "GET", path, ""); rr.Code != 200 || !strings.Contains(rr.Body.String(), `"saved":false`) || !strings.Contains(rr.Body.String(), `"engine":"device"`) {
+		t.Fatalf("vazia: %d %s", rr.Code, rr.Body)
+	}
+	for _, bad := range []string{
+		`{"engine":"mistral","picks":{}}`,
+		`{"engine":"openai","picks":{"openai":{"voice":"abcdefgh","model":"tts-1"}}}`,
+		`{"engine":"device","picks":{"mistral":{"voice":"../../x","model":"voxtral-mini-tts-3-0"}}}`,
+		`{"engine":"device","picks":{"mistral":{"voice":"voice_480","model":"s3-pro"}}}`,
+		`lixo`,
+	} {
+		if rr := ttsCall(s, "POST", path, bad); rr.Code != 400 {
+			t.Errorf("aceitou %s: %d", bad, rr.Code)
+		}
+	}
+	ok := `{"engine":"mistral","picks":{"mistral":{"voice":"voice_480","name":"Gabriela","model":"voxtral-mini-tts-3-0"}}}`
+	if rr := ttsCall(s, "POST", path, ok); rr.Code != 200 {
+		t.Fatalf("%d %s", rr.Code, rr.Body)
+	}
+	// salvar as outras opções de voz não mexe na escolha, e ela volta do disco
+	if err := settings.setVoice(settings.voice()); err != nil {
+		t.Fatal(err)
+	}
+	settings = &settingsStore{}
+	settings.load(dir)
+	if v, saved := settings.readingVoice(); !saved || v.Engine != "mistral" || v.Picks["mistral"].Name != "Gabriela" {
+		t.Fatalf("do disco: %+v", v)
+	}
+	s.hub.readOnly = true
+	if rr := ttsCall(s, "POST", path, ok); rr.Code != 403 {
+		t.Fatalf("somente leitura: %d", rr.Code)
 	}
 }

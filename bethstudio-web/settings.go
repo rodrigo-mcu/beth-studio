@@ -78,6 +78,8 @@ type webSettings struct {
 	// Microfone: provedores, modelos, prompt, vocabulario (sem chaves;
 	// as chaves ficam em secrets.dat com DPAPI).
 	Voice *VoiceSettings `json:"voice,omitempty"`
+	// Voz que lê as respostas do agente (voicetts.go). Ausente = ninguém escolheu ainda.
+	ReadingVoice *ReadingVoice `json:"reading_voice,omitempty"`
 	// Nome de aba dado pelo usuario, por pane (panenames.go).
 	PaneNames map[string]*PaneName `json:"pane_names,omitempty"`
 	// Comando de inicialização do WSL por distro (chave em minúsculas): wsl_init_cfg.go.

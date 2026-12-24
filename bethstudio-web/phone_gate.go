@@ -401,7 +401,7 @@ func (s *server) servePhoneVoice(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.serveVoice(w, r)
-	case "/api/voice/tts", "/api/voice/tts/voices":
+	case "/api/voice/tts", "/api/voice/tts/voices", "/api/voice/tts/choice":
 		s.serveVoiceTTS(w, r) // voicetts.go
 	case "/api/voice/tts/key":
 		s.serveVoiceTTSKey(w, r) // só grava; /api/voice/key continua fora do celular

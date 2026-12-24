@@ -82,7 +82,7 @@ func (s *server) serveLocal(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Content-Security-Policy", fmt.Sprintf(
 		"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "+
-			"font-src 'self' data:; connect-src 'self' ws://127.0.0.1:%d ws://localhost:%d; frame-ancestors 'none'",
+			"font-src 'self' data:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:%d ws://localhost:%d; frame-ancestors 'none'",
 		s.port, s.port))
 
 	if fromQuery {
@@ -231,6 +231,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		"/api/voice/open-keys", "/api/voice/correct", "/api/voice/transcribe",
 		"/api/voice/open-pricing", "/api/voice/catalog", "/api/voice/sample", "/api/voice/tech-vocab":
 		s.serveVoice(w, r)
+	case "/api/voice/tts", "/api/voice/tts/voices", "/api/voice/tts/choice":
+		s.serveVoiceTTS(w, r) // voicetts.go
 	case "/api/ai-usage", "/api/ai-usage/export", "/api/ai-usage/open":
 		serveAIUsage(w, r)
 	case "/api/usage-limits":
@@ -388,7 +390,7 @@ func (s *server) serveAsset(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", fmt.Sprintf(
 		"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "+
-			"font-src 'self' data:; connect-src 'self' ws://127.0.0.1:%d ws://localhost:%d; frame-ancestors 'none'",
+			"font-src 'self' data:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:%d ws://localhost:%d; frame-ancestors 'none'",
 		s.port, s.port))
 	if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 		// A página abre com ?t=<token>: é aqui que nasce o cookie da porta.

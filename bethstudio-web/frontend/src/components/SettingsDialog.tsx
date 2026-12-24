@@ -187,7 +187,7 @@ const PAGE_TITLE: Record<SettingsSection, { title: string; subtitle?: string }> 
   terminais: { title: "Terminais", subtitle: "Tamanho, colar imagem, avisos e desempenho." },
   wsl: { title: "WSL2", subtitle: "Estado de cada distro; iniciar, parar, desligar e reiniciar o WSL." },
   celular: { title: "Celular", subtitle: "Acesso remoto pelo telefone e Studio no navegador." },
-  voz: { title: "Voz e IA", subtitle: "Microfone, transcrição, correção e leitura das respostas." },
+  voz: { title: "Voz e IA", subtitle: "Voz da leitura, microfone, transcrição e correção." },
   provedores: { title: "Provedores de IA", subtitle: "Chaves e contas usadas pelo Studio." },
   "contas-ia": { title: "Contas de IA", subtitle: "Várias contas Claude logadas no Studio e o uso de cada uma." },
   chat: { title: "Chat do agente", subtitle: "A conversa do Claude Code em mensagens." },
