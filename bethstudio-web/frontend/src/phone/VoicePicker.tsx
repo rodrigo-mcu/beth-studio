@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, Play, Search, Square, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
-import { CLOUD_SERVICES, filterVoices, pickOf, serviceOf, voiceDetail, type CloudId, type CloudVoice, type ReadingVoice, type VoicePick } from "@/lib/readingVoice";
+import { CLOUD_SERVICES, filterVoices, pickOf, serviceOf, voiceDetail, type CloudId, type CloudService, type CloudVoice, type ReadingVoice, type VoicePick } from "@/lib/readingVoice";
 import { getReadingVoice, hasDeviceVoice, sampleVoice, setReadingVoice, speaker, unlockVoice } from "./deviceVoice";
 import { useSpeaker } from "./Listen";
 
@@ -21,6 +21,7 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
   const [lists, setLists] = useState({ ...cache });
   const [err, setErr] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
+  const [newKey, setNewKey] = useState(false);
   const [query, setQuery] = useState("");
   const [onlyPt, setOnlyPt] = useState(true);
   const s = useSpeaker();
@@ -28,6 +29,7 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
   useEffect(() => {
     setErr(null);
     setQuery("");
+    setNewKey(false);
     if (!cloud) return;
     let alive = true;
     conn
@@ -120,20 +122,14 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
             </button>
           </div>
         )}
+        {service && err && err !== OLD_PC && <KeyForm key={service.id} conn={conn} service={service} change onSaved={() => setTries((n) => n + 1)} />}
         {cloud && !data && !err && (
           <p className="p-voices__msg">
             <Loader2 size={18} className="p-spin" /> Buscando as vozes…
           </p>
         )}
         {service && data && !data.configured && !err && (
-          <div className="p-voices__msg">
-            <p>
-              Falta a chave da {service.name}. No Studio do PC, abra <b>Configurações › Voz e IA › Leitura das respostas</b> e cole a chave em {service.name}. {service.keyHint}
-            </p>
-            <button type="button" onClick={() => setTries((n) => n + 1)}>
-              Já cadastrei
-            </button>
-          </div>
+          <KeyForm key={service.id} conn={conn} service={service} onSaved={() => setTries((n) => n + 1)} />
         )}
         {cloud && service && pick && data?.configured && !err && (
           <>
@@ -196,9 +192,82 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
               })}
             </ul>
             {shown.length === 0 && <p className="p-voices__msg">{query ? `Nenhuma voz com “${query}”.` : "Sua conta não tem vozes salvas."}</p>}
+            {newKey ? (
+              <KeyForm conn={conn} service={service} change onSaved={() => setTries((n) => n + 1)} />
+            ) : (
+              <button type="button" className="p-voices__change" onClick={() => setNewKey(true)}>
+                Trocar a chave da {service.name}
+              </button>
+            )}
           </>
         )}
       </div>
     </div>
+  );
+}
+
+/** Colar a chave de um serviço: vai para o PC, que a testa e guarda cifrada. Ela nunca volta para cá. */
+function KeyForm({ conn, service, change, onSaved }: { conn: Connection; service: CloudService; change?: boolean; onSaved: () => void }) {
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await conn.api("/api/voice/tts/key", { provider: service.id, key: key.trim() });
+      setKey("");
+      onSaved();
+    } catch (e) {
+      const { status, message } = e as Error & { status?: number };
+      setErr(status === 404 ? OLD_PC : `A chave não foi salva: ${message || "sem conexão com o PC"}.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="p-voices__key"
+      autoComplete="off"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (key.trim() && !busy) void save();
+      }}
+    >
+      <p>
+        {change ? `Cole a chave nova da ${service.name}; ela substitui a atual.` : `Falta a chave da ${service.name}. `}
+        {!change && (
+          <>
+            <a href={service.keysUrl} target="_blank" rel="noreferrer">
+              Crie uma no site
+            </a>{" "}
+            e cole aqui.
+          </>
+        )}{" "}
+        {service.keyHint}
+      </p>
+      <div className="p-voices__find">
+        <input
+          type="password"
+          value={key}
+          placeholder="Colar chave"
+          aria-label={`Chave da ${service.name}`}
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          onChange={(e) => setKey(e.target.value)}
+        />
+      </div>
+      {err && (
+        <p className="p-note p-note--err" role="alert">
+          {err}
+        </p>
+      )}
+      <button type="submit" disabled={busy || !key.trim()}>
+        {busy ? "Conferindo a chave…" : "Salvar chave"}
+      </button>
+      <p className="p-voices__hint">A chave fica guardada no seu PC e não aparece mais aqui.</p>
+    </form>
   );
 }

@@ -1522,7 +1522,10 @@ ends the shell together with everything it started (patch 0203).
   - Fish Audio (S3 Pro): your voices and the public Portuguese ones; those
     published by other users are marked "da comunidade".
   - Mistral: **Mais nova** (Voxtral 3.1, a preview) or **Estável** (Voxtral 3).
-  - The keys are set in **Configurações > Voz e IA > Leitura das respostas**.
+  - The keys are set in **Configurações > Voz e IA > Leitura das respostas** or
+    pasted on the phone, on the same screen. The phone can only save or replace
+    the keys of these three services, after the service accepts them; it never
+    gets a key back.
     They stay encrypted on the PC, which asks for the audio. The ElevenLabs one
     needs the Text to Speech and Voices (read) permissions.
   - The text read is sent to the chosen service and spends that account's

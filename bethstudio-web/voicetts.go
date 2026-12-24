@@ -4,6 +4,7 @@ package main
 //
 //	GET  /api/voice/tts/voices?provider=x            -> {"provider","configured","voices":[ttsVoice]}
 //	POST /api/voice/tts {provider,text,voice,model} -> audio/mpeg
+//	POST /api/voice/tts/key {provider,key}           -> {"provider","configured":true}
 //
 // Serviços: ElevenLabs, Fish Audio e Mistral. A chave é a do provedor (Configurações › Voz e IA)
 // e nunca sai do Go: quem fala com o serviço é este PC. A voz escolhida fica no aparelho. Texto
@@ -314,6 +315,56 @@ func (pc providerCall) ttsSpeak(ctx context.Context, text, voice, model string) 
 		}
 	}
 	return nil, errors.New("a Mistral respondeu algo que não entendi")
+}
+
+// Chave de API: uma linha de ASCII visível.
+var ttsKeyRe = regexp.MustCompile(`^[!-~]{16,512}$`)
+
+// serveVoiceTTSKey: o celular cadastra ou troca a chave de um serviço de leitura. Só grava depois
+// que o serviço a aceita; não apaga, não devolve a chave nem parte dela, e ela nunca vai a log.
+func (s *server) serveVoiceTTSKey(w http.ResponseWriter, r *http.Request) {
+	fail := func(code int, msg string) { writeJSON(w, code, map[string]string{"error": msg}) }
+	if r.Method != http.MethodPost {
+		fail(http.StatusMethodNotAllowed, "método não permitido")
+		return
+	}
+	if s.hub.readOnly {
+		fail(http.StatusForbidden, "modo somente leitura")
+		return
+	}
+	var req struct {
+		Provider string `json:"provider"`
+		Key      string `json:"key"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		fail(http.StatusBadRequest, "pedido inválido")
+		return
+	}
+	def, ok := providerByID(req.Provider)
+	if !ok || ttsModels[req.Provider] == nil {
+		fail(http.StatusBadRequest, "serviço de voz desconhecido")
+		return
+	}
+	req.Key = strings.TrimSpace(req.Key)
+	if !ttsKeyRe.MatchString(req.Key) {
+		fail(http.StatusBadRequest, "isto não parece uma chave de API; copie a chave inteira e cole de novo")
+		return
+	}
+	pc := providerCall{def: def, prefs: settings.voice().Providers[req.Provider], client: &http.Client{}, key: req.Key}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	if _, err := pc.ttsVoices(ctx); err != nil {
+		log.Printf("voz: chave de %s enviada pelo celular não foi aceita", def.Name)
+		// a resposta do serviço pode repetir a chave
+		fail(http.StatusBadGateway, strings.ReplaceAll(err.Error(), req.Key, "***"))
+		return
+	}
+	if err := secrets.set(req.Provider, req.Key); err != nil {
+		fail(http.StatusInternalServerError, err.Error())
+		return
+	}
+	log.Printf("voz: chave de %s gravada pelo celular", def.Name)
+	writeJSON(w, http.StatusOK, map[string]any{"provider": req.Provider, "configured": true})
 }
 
 func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {

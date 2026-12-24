@@ -8,6 +8,8 @@ export interface CloudService {
   name: string;
   /** no cartão da tela de escolha */
   about: string;
+  /** onde criar a chave */
+  keysUrl: string;
   /** o que a chave precisa ter */
   keyHint?: string;
   /** o primeiro é o padrão; com um só, a tela não pergunta */
@@ -20,6 +22,7 @@ export const CLOUD_SERVICES: CloudService[] = [
     id: "elevenlabs",
     name: "ElevenLabs",
     about: "Muitas vozes. É a mais cara das três.",
+    keysUrl: "https://elevenlabs.io/app/developers/api-keys",
     keyHint: "A chave precisa das permissões Text to Speech e Voices (leitura).",
     models: [
       { id: "eleven_flash_v2_5", label: "Rápida", hint: "Começa antes e gasta menos créditos." },
@@ -30,12 +33,14 @@ export const CLOUD_SERVICES: CloudService[] = [
     id: "fishaudio",
     name: "Fish Audio",
     about: "Lê números e datas à moda do Brasil. Custa menos que a ElevenLabs.",
+    keysUrl: "https://fish.audio/app/developers/api-keys/",
     models: [{ id: "s3-pro", label: "S3 Pro", hint: "" }],
   },
   {
     id: "mistral",
     name: "Mistral",
     about: "Poucas vozes em português. Custa menos que a ElevenLabs.",
+    keysUrl: "https://console.mistral.ai/api-keys",
     models: [
       { id: "voxtral-mini-tts-3-1", label: "Mais nova", hint: "Voxtral 3.1, ainda em prévia na Mistral." },
       { id: "voxtral-mini-tts-3-0", label: "Estável", hint: "Voxtral 3." },
