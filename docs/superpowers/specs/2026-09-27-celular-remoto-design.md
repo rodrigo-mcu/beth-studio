@@ -71,3 +71,11 @@ App nativo, notificação com o celular bloqueado, várias pessoas no mesmo prox
 - Instalável na tela inicial. O service worker guarda só o app, nunca `/api` nem `/ws`.
 - Microfone: no iPhone o MediaRecorder entregou 1392 bytes para 8,3 s de fala (só o cabeçalho do MP4). O celular agora grava em paralelo PCM pelo Web Audio e sobe WAV 16 kHz quando o arquivo do MediaRecorder vem oco; silêncio total não sobe. O medidor de nível mostra o som real enquanto grava. O microfone escolhido no PC não é mais enviado ao celular.
 - O texto ditado sempre cai no campo para revisão. A correção por IA chega em streaming no próprio campo (antes era descartada: o celular lia NDJSON como JSON). Nada vai ao terminal antes de Enviar.
+
+## Revisão de 2026-12-24: voz da leitura e chave pelo celular
+
+- Exceção a "não há rota para configurações" e à chave que nunca passa pelo celular (acima): em `POST /api/voice/tts/key` o celular **grava ou troca** a chave dos três serviços de leitura (ElevenLabs, Fish Audio, Mistral). Decisão do Rodrigo, que estava longe do PC: "sim, cria o campo". O PC só grava depois que o serviço aceita a chave, nunca a devolve (nem parte), não apaga e não a escreve no log. `/api/voice/key` continua fora do celular. Risco aceito: quem estiver com o celular desbloqueado troca essas três chaves, mas não as lê.
+- A chave é uma por provedor, no PC (`secrets.dat`), e vale para o PC e os celulares. Rodrigo: "qdo configura no pc o celular tem que usar a mesma chave". A da Mistral é a mesma da correção por IA: gravar outra substitui.
+- A voz escolhida também é uma só (PC e celulares), em `reading_voice` do `web-settings.json` (`/api/voice/tts/choice`); o celular guarda uma cópia. Se ninguém escolheu ainda, a do celular sobe. O PC só escolhe e ouve exemplos; quem lê as respostas é o celular.
+- No PC, a configuração da fala fica em **Configurações > Voz e IA**, não em Provedores de IA (pedido do Rodrigo).
+- Recusa do serviço de voz responde **422** (`ttsUpstream`), nunca 502: a Cloudflare, no caminho do celular, troca o 502 pela página de erro dela e esconde o motivo.

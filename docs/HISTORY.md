@@ -819,3 +819,27 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
 - O que aprendemos: um recurso novo que muda a linha de comando do agente
   precisa passar pelas outras partes que leem essa linha (hibernação,
   retomada). Como a hibernação falha fechada, o efeito foi só não hibernar.
+
+## 2026-12-24 — Celular: botões mortos, "erro 502" na voz e CI vermelho
+
+- **Botões das perguntas sem resposta no iPhone.** Causa mais provável (não
+  provada: o toque não era registrado): o cartão travava os botões à espera do
+  PC, a conexão caía sem aviso e eles ficavam mortos. Agora voltam na queda da
+  conexão ou em 8 s (`MENU_REPLY_MS`, `MenuCard.tsx`). Na múltipla escolha, o
+  botão **Next** vem em negrito e era lido como título de grupo
+  (`claude_menu.go`).
+- **"HTTP 502" ao ouvir com um serviço de voz.** A Cloudflare trocava o 502 do
+  PC pela página dela, e o motivo sumia (Mistral e Fish Audio: falta de saldo ou
+  plano pago). A recusa do serviço passou a responder 422. Regra: erro que o
+  celular precisa mostrar não usa 502.
+- **ElevenLabs:** o erro visto no mesmo dia ficou sem causa conhecida. Hipótese,
+  não confirmada: chave sem Text to Speech ou leitura de Voices. Falhas da lista
+  de vozes passaram a ir ao log (`voz: lista de vozes de ... falhou`).
+- **CI dos testes Go vermelho duas vezes seguidas**, tratado no início como
+  falha intermitente. Era defeito antigo: a leitura do atalho usava COM sem
+  prender a goroutine à thread ("CoInitialize não foi chamado", "Função
+  incorreta"). Corrigido com `comInit` (`app_identity_windows.go`, teste
+  `TestShortcutAppIDKeepsThread`). O CI agora mostra o nome do teste que falha
+  como anotação, legível sem entrar no GitHub.
+- Para reproduzir o CI num clone limpo, copie antes a interface compilada, como
+  o CI faz; sem ela aparecem falhas que não são do código.
