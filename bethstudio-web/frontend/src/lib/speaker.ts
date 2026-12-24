@@ -1,12 +1,18 @@
 // Controle da fala do "Ouvir": fila de frases, pausar, continuar, parar, velocidade.
 // A voz em si é um "motor" (phone/deviceVoice.ts), para testar sem navegador.
-// Pausar cancela a frase e Continuar a repete do começo: o pause() do iPhone falha.
+// Pausar cancela a frase e Continuar a repete do começo (o pause() da voz do iPhone falha), a
+// não ser que o motor saiba guardar o ponto (hold).
 
-export type VoiceProblem = "blocked" | "no-voice" | "failed";
+export type VoiceProblem = "blocked" | "no-voice" | "failed" | "cloud";
 
 export interface VoiceEngine {
-  speak(text: string, rate: number, on: { end: () => void; fail: (p: VoiceProblem) => void }): void;
+  /** next: a frase seguinte, para quem precisa buscar o áudio antes */
+  speak(text: string, rate: number, on: { end: () => void; fail: (p: VoiceProblem, detail?: string) => void }, next?: string): void;
   cancel(): void;
+  /** guarda o ponto da frase para o próximo speak dela continuar dali (chamado depois do cancel) */
+  hold?(): void;
+  /** muda a velocidade sem recomeçar a frase; false = não sabe */
+  setRate?(rate: number): boolean;
 }
 
 export interface SpeakerState {
@@ -17,6 +23,8 @@ export interface SpeakerState {
   total: number;
   rate: number;
   problem: VoiceProblem | null;
+  /** motivo dito pelo serviço de voz */
+  detail?: string;
 }
 
 export const RATES = [1, 1.25, 1.5, 2, 0.8] as const;
@@ -70,6 +78,7 @@ export class Speaker {
   pause() {
     if (this.state.status !== "playing") return;
     this.halt();
+    this.engine.hold?.();
     this.set({ status: "paused" });
   }
 
@@ -88,7 +97,7 @@ export class Speaker {
 
   setRate(rate: number) {
     this.set({ rate });
-    if (this.state.status !== "playing") return;
+    if (this.state.status !== "playing" || this.engine.setRate?.(rate)) return;
     this.halt();
     this.say();
   }
@@ -114,11 +123,11 @@ export class Speaker {
         this.set({ index });
         this.say();
       },
-      fail: (problem) => {
+      fail: (problem, detail) => {
         if (turn !== this.turn) return;
         this.halt();
-        this.set({ status: "paused", problem });
+        this.set({ status: "paused", problem, detail });
       },
-    });
+    }, this.chunks[this.state.index + 1]);
   }
 }

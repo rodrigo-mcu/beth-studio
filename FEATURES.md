@@ -1513,6 +1513,17 @@ ends the shell together with everything it started (patch 0203).
   badge. Badges follow the active tab live. The running terminals outside
   every open tab are the **Sem aba** filter (there is no separate "Fora da
   tela" filter).
+- 🟢 **Celular: voz da ElevenLabs na leitura** (2026-12-24) — asked by Rodrigo;
+  optional, the default is still the device's voice. **Texto e tema > Voz da
+  leitura** lists the voices of the ElevenLabs account (Portuguese ones and
+  your own first, with search and an **Ouvir exemplo** button) and two
+  qualities, **Rápida** (Flash v2.5) and **Mais natural** (Eleven v4). The key
+  is the one in **Configurações > Provedores de IA > ElevenLabs**: it stays
+  encrypted on the PC, which asks for the audio; it needs the Text to Speech
+  and Voices (read) permissions. The text read is sent to ElevenLabs and spends
+  the account's credits, samples included. Audio already generated is reused
+  when you repeat, continue or change the speed. The choice is kept per device.
+  Needs the new `bethstudio-web.exe`.
 - 🟢 **Celular: ouvir a resposta do agente** (2026-12-24) — asked by Rodrigo.
   The speaker button at the top of a Claude terminal (and next to each answer
   in the chat view) reads the last answer aloud, then the question on screen

@@ -401,6 +401,8 @@ func (s *server) servePhoneVoice(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.serveVoice(w, r)
+	case "/api/voice/tts", "/api/voice/tts/voices":
+		s.serveVoiceTTS(w, r) // voicetts.go
 	case "/api/voice/settings":
 		s.servePhonePrivacy(w, r)
 	default:

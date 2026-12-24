@@ -20,7 +20,9 @@ import { loadPcInputPref, savePcInputPref, type PcInput } from "@/lib/pcInput";
 import type { AgentMenu } from "@/lib/agentMenu";
 import { ChatBubbles } from "./ChatBubbles";
 import { Composer } from "./Composer";
-import { canSpeak } from "./deviceVoice";
+import { canSpeak, getReadingVoice } from "./deviceVoice";
+import { VoicePicker } from "./VoicePicker";
+import { voiceLabel } from "@/lib/readingVoice";
 import { ListenBar, ListenButton, useListen } from "./Listen";
 import { ThemePicker } from "./theme";
 import { detectAgent, screenLines, waitedFor, type AgentKind } from "./text";
@@ -86,7 +88,9 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
 
   // Ouvir a resposta: só o Claude grava a conversa que o celular sabe ler (phone_chat.go).
   const speech = useListen(conn, info.pane_id, agentMenu, view === "chat");
-  const canListen = agentKind === "claude" && canSpeak();
+  const isClaude = agentKind === "claude";
+  const canListen = isClaude && canSpeak();
+  const [voices, setVoices] = useState(false);
 
   const setView = (p: ViewPrefs) => {
     setPrefs(p);
@@ -249,13 +253,25 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
                 }}
               />
             </label>
+            {isClaude && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenu(false);
+                  setVoices(true);
+                }}
+              >
+                Voz da leitura
+                <span className="p-menu__val">{voiceLabel(getReadingVoice())}</span>
+              </button>
+            )}
             {canListen && (
               <>
                 <label>
                   Ler sozinho quando o agente terminar
                   <input type="checkbox" checked={speech.auto} onChange={(e) => speech.setAuto(e.target.checked)} />
                 </label>
-                <div className="p-menu__hint">Usa a voz deste aparelho. Só lê com esta página aberta na tela.</div>
+                <div className="p-menu__hint">Só lê com esta página aberta na tela.</div>
               </>
             )}
             <ThemePicker />
@@ -296,7 +312,8 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
           </button>
         )}
       </div>
-      {canListen && <ListenBar note={speech.note} onClose={speech.clearNote} />}
+      {voices && <VoicePicker conn={conn} onClose={() => setVoices(false)} />}
+      {canListen && !voices && <ListenBar note={speech.note} onClose={speech.clearNote} />}
       <Composer
         conn={conn}
         paneId={info.pane_id}

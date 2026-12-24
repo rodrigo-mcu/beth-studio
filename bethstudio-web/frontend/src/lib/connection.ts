@@ -492,6 +492,18 @@ export class Connection {
     return { blob: await r.blob(), headers: r.headers };
   }
 
+  /** POST JSON que devolve um arquivo (ex. o áudio da leitura). */
+  async postBlob(path: string, body: unknown, signal?: AbortSignal): Promise<Blob> {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (this.token) headers["X-BethStudio-Token"] = this.token;
+    const r = await fetch(`${this.httpProto()}//${this.apiHost}${path}`, { method: "POST", headers, credentials: "include", body: JSON.stringify(body), signal });
+    if (!r.ok) {
+      const data = (await r.json().catch(() => ({}))) as { error?: string };
+      throw Object.assign(new Error(data.error || `HTTP ${r.status}`), { status: r.status });
+    }
+    return r.blob();
+  }
+
   /** POST JSON cuja resposta chega aos poucos (NDJSON): devolve o Response. */
   async postStream(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };

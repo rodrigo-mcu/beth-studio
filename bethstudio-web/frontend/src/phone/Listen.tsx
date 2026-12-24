@@ -6,7 +6,8 @@ import type { Connection } from "@/lib/connection";
 import { phoneChatRoute } from "@/lib/phoneChat";
 import { RATES } from "@/lib/speaker";
 import { afterLastAction, lastReply, menuChunks, menuSignature, speechChunks } from "@/lib/speakText";
-import { loadAuto, PROBLEM_TEXT, saveAuto, saveRate, speaker, unlockVoice } from "./deviceVoice";
+import { setCloudFetcher } from "./cloudVoice";
+import { loadAuto, PROBLEM_TEXT, readAloud, saveAuto, saveRate, speaker, unlockVoice } from "./deviceVoice";
 
 // "Ouvir": a resposta do agente na voz do aparelho. O texto vem da conversa gravada (a mesma do
 // chat, phone_chat.go), não da tela do terminal. Nada da conversa vai a log.
@@ -25,6 +26,10 @@ export function useListen(conn: Connection, pane: number, menu: AgentMenu | null
   chatOpenRef.current = chatOpen;
   const paneRef = useRef(pane);
   paneRef.current = pane;
+
+  useEffect(() => {
+    setCloudFetcher(async (text, voice, model, signal) => (await conn.postBlob("/api/voice/tts", { text, voice, model }, signal)));
+  }, [conn]);
 
   const poll = useCallback(async () => {
     const m = model.current;
@@ -57,7 +62,7 @@ export function useListen(conn: Connection, pane: number, menu: AgentMenu | null
       if (paneRef.current !== pane) return;
       const reply = m.state === "ok" ? lastReply(m.items) : null;
       const chunks = [...(reply ? speechChunks(reply.text) : []), ...(menuRef.current ? menuChunks(menuRef.current) : [])];
-      if (chunks.length) speaker.play("reply", chunks);
+      if (chunks.length) readAloud("reply", chunks);
       else setNote(m.state === "ok" ? "Ainda não há resposta para ler." : stateMessage(m.state));
     } catch {
       setNote("Sem conexão com o PC. Toque em Ouvir de novo.");
@@ -103,7 +108,7 @@ export function useListen(conn: Connection, pane: number, menu: AgentMenu | null
               if (reply && id !== seen.current.reply) chunks.push(...speechChunks(reply.text));
               if (menuRef.current && ask !== seen.current.menu) chunks.push(...menuChunks(menuRef.current));
               seen.current = { reply: id, menu: ask };
-              speaker.enqueue("reply", chunks);
+              readAloud("reply", chunks, true);
             } else if (!ask) seen.current.menu = "";
           }
         } catch {
@@ -144,7 +149,7 @@ export function ListenBubble({ id, segments }: { id: string; segments: { kind: s
       onClick={() => {
         if (active) return speaker.stop();
         unlockVoice();
-        speaker.play(id, speechChunks(afterLastAction(segments)));
+        readAloud(id, speechChunks(afterLastAction(segments)));
       }}
     >
       {active ? <Square size={12} fill="currentColor" /> : <Volume2 size={15} />}
@@ -176,7 +181,7 @@ export function ListenBar({ note, onClose }: { note: string | null; onClose: () 
         {playing ? "Pausar" : "Continuar"}
       </button>
       <span className="p-listen__t" role={s.problem ? "alert" : undefined}>
-        {s.problem ? PROBLEM_TEXT[s.problem] : <progress max={s.total} value={s.index + (playing ? 0.5 : 0)} aria-label="Quanto já foi lido" />}
+        {s.problem ? (s.detail ? `${s.detail.charAt(0).toUpperCase()}${s.detail.slice(1).replace(/\.$/, "")}. Toque em Continuar para tentar de novo.` : PROBLEM_TEXT[s.problem]) : <progress max={s.total} value={s.index + (playing ? 0.5 : 0)} aria-label="Quanto já foi lido" />}
       </span>
       <button type="button" aria-label={`Velocidade ${rateLabel(s.rate)}. Mudar para ${rateLabel(nextRate)}`} onClick={() => saveRate(nextRate)}>
         {rateLabel(s.rate)}
