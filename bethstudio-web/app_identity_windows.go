@@ -189,11 +189,16 @@ func openShortcut(lnk string, mode uintptr) (link, pf uintptr, err error) {
 	return link, pf, nil
 }
 
+// comInit inicia o COM e prende a goroutine à thread até o fim: o apartamento é da thread.
 func comInit() func() {
+	runtime.LockOSThread()
 	if r, _, _ := procCoInitializeEx.Call(0, 0x2); r == 0 || r == 1 {
-		return func() { procCoUninitialize.Call() }
+		return func() {
+			procCoUninitialize.Call()
+			runtime.UnlockOSThread()
+		}
 	}
-	return func() {}
+	return runtime.UnlockOSThread
 }
 
 // stampShortcutAppID põe o AppUserModelID no atalho lnk, se ele abre o Studio
@@ -227,6 +232,7 @@ func stampShortcutAppID(lnk, id string, isTarget func(string) bool) (bool, error
 	if hr := comCall(ps, 6, uintptr(unsafe.Pointer(&pkeyAppUserModelI)), uintptr(unsafe.Pointer(&v))); hr != 0 {
 		return false, syscall.Errno(hr)
 	}
+	runtime.KeepAlive(id16) // v.Val é só um número para o coletor
 	if hr := comCall(ps, 7); hr != 0 { // Commit
 		return false, syscall.Errno(hr)
 	}

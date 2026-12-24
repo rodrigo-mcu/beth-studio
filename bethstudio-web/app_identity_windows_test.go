@@ -7,7 +7,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows/registry"
 )
@@ -49,6 +51,49 @@ func TestStampShortcutAppID(t *testing.T) {
 	}
 	if id, _ := shortcutAppID(lnk2); id != "" {
 		t.Fatalf("outro: %q", id)
+	}
+}
+
+// Ler o atalho enquanto o Go troca goroutines de thread: sem prender a thread, o COM falhava às
+// vezes ("CoInitialize não foi chamado", "Função incorreta"). Uma leitura por vez, como no Studio.
+func TestShortcutAppIDKeepsThread(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "bethstudio-web.exe")
+	_ = os.WriteFile(exe, []byte("x"), 0o644)
+	lnk := filepath.Join(dir, "BethStudio.lnk")
+	makeShortcut(t, lnk, exe)
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ { // só para o agendador ter com quem trocar
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					time.Sleep(time.Microsecond)
+				}
+			}
+		}()
+	}
+	bad := 0
+	for i := 0; i < 1500; i++ {
+		done := make(chan error)
+		go func() { // goroutine nova: pilha pequena
+			_, err := shortcutAppID(lnk)
+			done <- err
+		}()
+		if err := <-done; err != nil {
+			bad++
+			t.Logf("leitura %d: %v", i, err)
+		}
+	}
+	close(stop)
+	wg.Wait()
+	if bad > 0 {
+		t.Fatalf("%d leituras falharam", bad)
 	}
 }
 

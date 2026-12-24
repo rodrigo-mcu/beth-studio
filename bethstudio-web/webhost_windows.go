@@ -160,7 +160,10 @@ func newComHandler(invoke func(sender, args uintptr) uintptr) *comHandler {
 	return h
 }
 
-// comCall chama o metodo `index` da vtable do objeto COM `obj`.
+// comCall chama o metodo `index` da vtable do objeto COM `obj`. uintptrescapes: o que os args
+// apontam vai para o heap; na pilha, ela poderia mudar de lugar antes de o COM escrever ali.
+//
+//go:uintptrescapes
 func comCall(obj uintptr, index int, args ...uintptr) uintptr {
 	vtbl := *(*uintptr)(unsafe.Pointer(obj))
 	fn := *(*uintptr)(unsafe.Pointer(vtbl + uintptr(index)*unsafe.Sizeof(uintptr(0))))
