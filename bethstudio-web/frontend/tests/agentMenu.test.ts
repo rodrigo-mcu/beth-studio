@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { commandDraft, filterCommands, menuHeading, menuKey, menuRows, type AgentCommand, type AgentMenu } from "../src/lib/agentMenu.ts";
+import { commandDraft, filterCommands, isWriteOption, menuHeading, menuKey, menuRows, optionCheck, type AgentCommand, type AgentMenu } from "../src/lib/agentMenu.ts";
 
 const mcp: AgentMenu = {
   kind: "menu",
@@ -40,6 +40,16 @@ test("menu: a chave muda com o cursor e com as opções", () => {
   assert.equal(menuKey({ ...mcp, context: ["outra"] }), k);
   assert.notEqual(menuKey({ ...mcp, selected: 2 }), k);
   assert.notEqual(menuKey({ ...mcp, options: mcp.options.slice(1) }), k);
+});
+
+test("menu: opção de escrever a resposta e caixas da múltipla escolha", () => {
+  assert.ok(isWriteOption({ label: "Type something else" }));
+  assert.ok(isWriteOption({ label: "[ ] Type something else" }));
+  assert.ok(isWriteOption({ label: "Type something." }));
+  assert.ok(!isWriteOption({ label: "Sim, só leitura" }));
+  assert.deepEqual(optionCheck({ label: "[ ] Visual" }), { checked: false, label: "Visual" });
+  assert.deepEqual(optionCheck({ label: "[✔] Visual" }), { checked: true, label: "Visual" });
+  assert.deepEqual(optionCheck({ label: "Next" }), { label: "Next" });
 });
 
 const cmds: AgentCommand[] = [

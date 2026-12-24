@@ -3,13 +3,16 @@ import assert from "node:assert/strict";
 import {
   announceCaps,
   announceNativeMic,
+  announceNativeRecUi,
   appStart,
   backToNativeList,
+  cancelNativeMic,
   nativeList,
   setCapsTheme,
   micMode,
   nativeMenu,
   nativeQueue,
+  nativeRecInfo,
   nativeRecording,
   openNativeServer,
   openNativeTakes,
@@ -151,4 +154,21 @@ test("caps leva o tema escolhido (para a lista nativa seguir), só com id válid
     ],
   );
   resetCapsForTest();
+});
+
+// --- gravação em tela cheia
+
+test("gravação em tela cheia: app antigo não sabe cancelar; o novo diz início, erro e aceita cancelar", () => {
+  const old = appWindow({ __bethAppMic: true, __bethAppRec: true });
+  assert.equal(nativeRecInfo(old.w), null);
+  assert.equal(cancelNativeMic(old.w), false);
+  assert.deepEqual(old.posted, []);
+  const app = appWindow({ __bethAppMic: true, __bethAppRec: true, __bethAppRecInfo: { startedAt: 1000, error: " " } });
+  assert.deepEqual(nativeRecInfo(app.w), { startedAt: 1000, error: null });
+  assert.equal(cancelNativeMic(app.w), true);
+  assert.equal(announceNativeRecUi(true, app.w), true);
+  assert.deepEqual(app.posted.map((m) => JSON.parse(m)), [{ beth: "mic-cancel" }, { beth: "rec-ui", on: true }]);
+  assert.deepEqual(nativeRecInfo(appWindow({ __bethAppMic: true, __bethAppRecInfo: { startedAt: "x", error: "sem som" } }).w), { startedAt: null, error: "sem som" });
+  assert.equal(nativeRecInfo({ __bethAppRecInfo: {} } as never), null, "fora do app não vale");
+  assert.equal(announceNativeRecUi(true, {}), false);
 });

@@ -69,6 +69,20 @@ export function menuKey(menu: AgentMenu | null): string {
   return JSON.stringify([menu.title, menu.question ?? "", menu.selected, menu.options.map((o) => o.label)]);
 }
 
+/** Quanto o cartão espera a resposta do PC antes de liberar os botões (a escolha no Go leva até ~6 s). */
+export const MENU_REPLY_MS = 8000;
+
+/** A opção de escrever a própria resposta ("Type something else"): o texto vem do campo do celular. */
+export function isWriteOption(o: AgentMenuOption): boolean {
+  return /^(?:\[.\]\s*)?type something\b/i.test(o.label);
+}
+
+/** Múltipla escolha: "[ ] Rótulo" / "[✔] Rótulo" vira caixa de marcar. checked undefined = não é de marcar. */
+export function optionCheck(o: AgentMenuOption): { checked?: boolean; label: string } {
+  const m = /^\[(.)\]\s+(.*)$/.exec(o.label);
+  return m ? { checked: m[1] !== " ", label: m[2] } : { label: o.label };
+}
+
 function norm(s: string): string {
   return s
     .toLowerCase()

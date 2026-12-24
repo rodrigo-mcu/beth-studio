@@ -17,7 +17,8 @@ package main
 // então manda o Enter. Se o cursor não chega lá, nada é confirmado. Não usa o número
 // da opção: no pedido de permissão e na pergunta de seleção o número confirma na hora,
 // mas em outros menus só move o cursor; setas + releitura valem para todos.
-// "kind":"more_down"/"more_up" só rola a lista (setas além da última/primeira opção).
+// "kind":"move" só leva o cursor, sem Enter (a opção de escrever a resposta: o texto vem do
+// campo do celular). "kind":"more_down"/"more_up" só rola a lista (setas além da última/primeira opção).
 // Resposta: {"ev":"menu_pick","pane_id":N,"ok":bool,"error":"…","label":"…"}.
 
 import (
@@ -168,6 +169,14 @@ func findOption(m *agentMenu, label string) int {
 // pick: leva o cursor até a opção com esse rótulo (até 3 rodadas, se a lista rolar ou
 // a primeira seta só tirar o foco da busca) e confirma com Enter.
 func (p menuPicker) pick(label string) error {
+	if err := p.moveTo(label); err != nil {
+		return err
+	}
+	return p.keys("\r")
+}
+
+// moveTo: só leva o cursor até a opção e confere na tela.
+func (p menuPicker) moveTo(label string) error {
 	m, err := p.menu()
 	if err != nil {
 		return err
@@ -211,7 +220,7 @@ func (p menuPicker) pick(label string) error {
 			break
 		}
 	}
-	return p.keys("\r")
+	return nil
 }
 
 // scroll: setas até passar da última (ou primeira) opção à vista e mais meia página,
@@ -284,6 +293,8 @@ func (h *hub) menuPick(pane int, kind, label string, keys func(string) error) er
 		return p.scroll(true)
 	case "more_up":
 		return p.scroll(false)
+	case "move":
+		return p.moveTo(label)
 	}
 	return p.pick(label)
 }

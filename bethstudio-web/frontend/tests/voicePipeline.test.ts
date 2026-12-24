@@ -134,6 +134,9 @@ test("transcribe: erros do Go (kind) chegam classificados na VoiceError", async 
 
   // erro sem "kind" (ex. rede local, JSON quebrado): cai em VoiceError generica
   await assert.rejects(transcribe(fakeConnUpload(new Error("HTTP 502")), new Blob()), (e: VoiceError) => e.kind === "" && !e.timeout && !e.canceled);
+
+  // rede fora: o fetch rejeita com TypeError, sem "kind" do Go; o celular tenta de novo sozinho
+  await assert.rejects(transcribe(fakeConnUpload(new TypeError("Failed to fetch")), new Blob()), (e: VoiceError) => e.kind === "network");
 });
 
 test("errorRecovery: chave invalida so' oferece configurar; senao, tenta de novo com o audio salvo", async () => {

@@ -279,3 +279,43 @@ export function takeNativeText(detail: unknown): string | null {
   d.taken = true;
   return text;
 }
+
+// --- Gravação em tela cheia (2026-12-24) --------------------------------------------------------
+//
+// A página mostra a gravação do app em tela cheia (src/phone/VoiceSheet.tsx). Com qualquer app ela
+// sabe só se está gravando (bethapp:rec). O app novo também:
+//  - põe window.__bethAppRecInfo = {startedAt, error} antes do "bethapp:rec" (startedAt em ms desde
+//    1970, null sem gravação; error: por que a gravação parou sem áudio). Ter esse objeto quer dizer
+//    que ele aceita {beth:"mic-cancel"} e manda o nível;
+//  - dispara "bethapp:level" (detail 0..1) enquanto grava;
+//  - com {beth:"rec-ui", on:true} esconde a barra vermelha dele; on:false a mostra de novo (a
+//    pessoa fechou a tela cheia ou saiu do terminal).
+// App antigo ignora as mensagens que não conhece e fica com a barra vermelha.
+
+export interface NativeRecInfo {
+  startedAt: number | null;
+  error: string | null;
+}
+
+export const NATIVE_LEVEL_EVENT = "bethapp:level";
+
+/** Detalhes da gravação do app; null = app antigo (só diz se está gravando). */
+export function nativeRecInfo(w?: NativeWindow | null): NativeRecInfo | null {
+  const v = (win(w) as { __bethAppRecInfo?: unknown } | null)?.__bethAppRecInfo;
+  if (micMode(w) !== "native" || !v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  return {
+    startedAt: num(o.startedAt) || null,
+    error: typeof o.error === "string" && o.error.trim() ? o.error.trim().slice(0, 300) : null,
+  };
+}
+
+/** Descarta a gravação em andamento. false = o app não sabe (o X da barra dele descarta). */
+export function cancelNativeMic(w?: NativeWindow | null): boolean {
+  return !!nativeRecInfo(w) && post({ beth: "mic-cancel" }, w);
+}
+
+/** Diz ao app se a gravação dele aparece em tela cheia nesta página. */
+export function announceNativeRecUi(on: boolean, w?: NativeWindow | null): boolean {
+  return micMode(w) === "native" && post({ beth: "rec-ui", on }, w);
+}

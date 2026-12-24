@@ -634,6 +634,17 @@ export class Connection {
     return this.raw({ op: "menu_pick", pane_id: paneId, data: label });
   }
 
+  /** Só leva o cursor até a opção, sem confirmar (a de escrever a própria resposta). */
+  menuMove(paneId: number, label: string) {
+    this.offsets.set(paneId, 0);
+    return this.raw({ op: "menu_pick", pane_id: paneId, kind: "move", data: label });
+  }
+
+  /** O PC não respondeu a um toque: confere se o socket está vivo e reconecta se não estiver. */
+  checkAlive() {
+    this.probe();
+  }
+
   /** Rola a lista do menu (mais opções abaixo ou acima). */
   menuScroll(paneId: number, down: boolean) {
     this.offsets.set(paneId, 0);

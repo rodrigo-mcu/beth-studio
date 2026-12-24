@@ -3,6 +3,7 @@ import {
   deliverTextScript,
   isAllowedNavigation,
   isLightColor,
+  levelScript,
   loginScript,
   nativeBar,
   pageTextScript,
@@ -231,6 +232,48 @@ describe("um microfone só (página e app)", () => {
     expect(parsePageMessage(JSON.stringify({ beth: "outra" }))).toBeNull();
     expect(parsePageMessage("lixo")).toBeNull();
     expect(parseAck(JSON.stringify({ beth: "mic" }))).toBeNull();
+  });
+});
+
+describe("gravação em tela cheia na página (2026-12-24)", () => {
+  class Ev {
+    detail: unknown;
+    constructor(
+      public type: string,
+      init?: { detail: unknown },
+    ) {
+      this.detail = init?.detail;
+    }
+  }
+  it("manda o início e o motivo da falha, e mantém o true/false da página antiga", () => {
+    const w: Record<string, unknown> = { dispatchEvent: () => true };
+    run(recStateScript(true, { startedAt: 1234, error: null }), { window: w, Event: Ev });
+    expect(w.__bethAppRec).toBe(true);
+    expect(w.__bethAppRecInfo).toEqual({ startedAt: 1234, error: null });
+    run(recStateScript(false, { startedAt: null, error: 'sem "som" </script>' }), { window: w, Event: Ev });
+    expect(w.__bethAppRec).toBe(false);
+    expect(w.__bethAppRecInfo).toEqual({ startedAt: null, error: 'sem "som" </script>' });
+  });
+  it("manda o nível do microfone, sempre entre 0 e 1", () => {
+    const got: unknown[] = [];
+    const w = { dispatchEvent: (e: Ev) => got.push([e.type, e.detail]) };
+    for (const v of [0.4567, 7, NaN]) run(levelScript(v), { window: w, CustomEvent: Ev });
+    expect(got).toEqual([
+      ["bethapp:level", 0.457],
+      ["bethapp:level", 1],
+      ["bethapp:level", 0],
+    ]);
+  });
+  it("entende cancelar e o aviso da tela cheia", () => {
+    expect(parsePageMessage(JSON.stringify({ beth: "mic-cancel" }))).toEqual({ kind: "mic-cancel" });
+    expect(parsePageMessage(JSON.stringify({ beth: "rec-ui", on: true }))).toEqual({ kind: "rec-ui", on: true });
+    expect(parsePageMessage(JSON.stringify({ beth: "rec-ui", on: "true" }))).toBeNull();
+  });
+  it("a barra vermelha some só enquanto a página mostra a gravação e está de pé", () => {
+    const base = { menu: true, settled: true, failed: false, recording: true };
+    expect(nativeBar({ ...base, pageRec: true })).toBe("none");
+    expect(nativeBar({ ...base, pageRec: false })).toBe("rec");
+    expect(nativeBar({ ...base, pageRec: true, failed: true })).toBe("rec");
   });
 });
 

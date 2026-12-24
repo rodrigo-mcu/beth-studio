@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-12-23.
+Atualizado: 2026-12-24.
 
 ---
 
@@ -1513,6 +1513,30 @@ ends the shell together with everything it started (patch 0203).
   badge. Badges follow the active tab live. The running terminals outside
   every open tab are the **Sem aba** filter (there is no separate "Fora da
   tela" filter).
+- 🟢 **Celular: gravação de áudio em tela cheia** (2026-12-24) — asked by
+  Rodrigo; the default on the phone page. Tapping the microphone opens a
+  full-screen recorder: large timer, the waveform of the **whole** recording
+  (real microphone levels) and **Parar** / **Cancelar**. After stopping, the
+  same screen shows "Transcrevendo…", "Corrigindo…" (**Pular correção**) and
+  then the text in large type, to read or tap and edit; the keyboard does not
+  open by itself. **Enviar** sends it, **Regravar** drops only this dictation
+  and records again, **Cancelar** restores what was in the field before, and
+  **Ver terminal** closes the screen and leaves the text in the field.
+  Failures (no sound, no speech, network, canceled) are explained there with
+  **Tentar de novo**, **Baixar** and **Descartar**; the saved audio is kept
+  until it is transcribed, discarded or replaced by a new recording. In the
+  installed app the screen shows the timer only; the next app version adds the
+  waveform, cancel from the page and hides its red bar while the screen is
+  open.
+- 🟢 **Celular: responder às perguntas do Claude pelos botões** (2026-12-24) —
+  the option buttons on the phone now cover the whole question flow. The full
+  question is shown, multiple choice has check boxes and its **Next** /
+  **Submit** button, and "Type something else" became **Escrever outra
+  resposta**, which moves the PC cursor there and opens the message field. A
+  tap lost because the connection dropped no longer leaves the buttons dead:
+  they come back at once (or after 8 s without an answer) with a message to
+  tap again. Multiple choice, the full question and **Escrever outra
+  resposta** need the new `bethstudio-web.exe`.
 - 🟢 **Phone web app: grid view** (button in the list header, remembered on the
   phone). Same cards as the Studio popup: screen print, name, folder, type and
   tab (or "Aba fechada"), with the same search as the desktop popup (name,

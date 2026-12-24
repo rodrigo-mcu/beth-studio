@@ -725,6 +725,36 @@ button:disabled {
   border-radius: var(--radius-m);
   background: var(--surface-2);
   border: 1px solid var(--line);
+  /* com o teclado aberto a área visível encolhe (--app-h): a lista rola e o campo fica à vista */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--app-h) * 0.68);
+  min-height: 150px;
+}
+
+/* a pergunta e as opções rolam juntas; o aviso e o Voltar ficam parados embaixo */
+.p-amenu__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* com faixa de aviso em cima, quem encolhe é o cartão: o campo e o microfone nunca saem da tela */
+.p-dock:has(> .p-amenu) {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 1;
+  min-height: 0;
+}
+
+.p-dock:has(> .p-amenu) > :not(.p-amenu) {
+  flex-shrink: 0;
+}
+
+.p-amenu__title.p-amenu__title--long {
+  font-weight: 500;
+  line-height: 1.45;
 }
 
 .p-amenu--perm {
@@ -733,7 +763,7 @@ button:disabled {
 }
 
 .p-amenu__head {
-  padding: 0 4px 6px;
+  padding: 0 4px 8px;
 }
 
 .p-amenu__title {
@@ -768,9 +798,6 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 46vh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .p-amenu__group {
@@ -822,6 +849,24 @@ button:disabled {
 }
 
 .p-amenu__opt--cur .p-amenu__num {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+
+/* múltipla escolha: caixa de marcar */
+.p-amenu__box {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 1px;
+  border-radius: 7px;
+  border: 2px solid var(--muted);
+}
+
+.p-amenu__box--on {
+  border-color: var(--brand);
   background: var(--brand);
   color: var(--brand-ink);
 }
@@ -2159,4 +2204,316 @@ button:disabled {
 
 .p-qs__note--err {
   color: var(--rec);
+}
+
+/* --- gravação em tela cheia (VoiceSheet.tsx) ---------------------------------------------------
+   Dentro do #root, que já acompanha a área visível com o teclado aberto. */
+
+.pv {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  padding: max(10px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background: var(--bg);
+  outline: none;
+  animation: pv-in 180ms ease-out;
+}
+
+@keyframes pv-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.pv > * {
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+}
+
+.pv-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+}
+
+.pv-head__t {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.pv-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--rec);
+  animation: p-blink 1.6s ease-in-out infinite;
+}
+
+.pv-min {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 4px 0 12px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.pv-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pv-rec {
+  align-items: center;
+  justify-content: center;
+  gap: clamp(16px, 5vh, 44px);
+}
+
+.pv-time {
+  font-size: clamp(56px, 22vw, 92px);
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pv-wave {
+  width: 100%;
+  height: clamp(90px, 24vh, 190px);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pv-wave span {
+  flex: 1;
+  min-width: 0;
+  min-height: 3px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.pv-wave span[data-on] {
+  background: var(--rec);
+}
+
+.pv-mic {
+  color: var(--rec);
+}
+
+.pv-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+}
+
+.pv-state {
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.pv-state__t {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.pv-state__d {
+  margin: 0;
+  max-width: 36ch;
+  color: var(--muted);
+}
+
+.pv-ico--err {
+  color: var(--rec);
+}
+
+.pv-ico--wait {
+  color: var(--wait);
+}
+
+.pv-spin {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid var(--line);
+  border-top-color: var(--brand);
+  animation: pv-turn 900ms linear infinite;
+}
+
+@keyframes pv-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.pv-read {
+  gap: 10px;
+  padding: 6px 0 12px;
+}
+
+.pv-text {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  padding: 18px;
+  resize: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  font-size: 20px;
+  line-height: 1.5;
+  overscroll-behavior: contain;
+  outline: none;
+  caret-color: var(--brand);
+}
+
+.pv-text:focus {
+  border-color: var(--brand);
+}
+
+.pv[data-view="correcting"] .pv-text {
+  color: var(--muted);
+}
+
+.pv-note {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.pv-note--err {
+  color: var(--rec);
+}
+
+.pv-foot-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.pv-link {
+  min-height: 44px;
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.pv-foot {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pv-row {
+  display: flex;
+  gap: 10px;
+}
+
+.pv-row:empty {
+  display: none;
+}
+
+.pv-btn {
+  flex: 1;
+  min-height: 50px;
+  padding: 0 12px;
+  border-radius: 25px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.pv-foot > .pv-btn {
+  flex: none;
+  min-height: 58px;
+  border-radius: 29px;
+  font-size: 18px;
+}
+
+.pv-btn--main {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+
+.pv-btn--main:active {
+  background: var(--brand-press);
+}
+
+.pv-btn--rec {
+  background: var(--rec);
+  /* mais escuro que o --rec dos temas escuros: o texto branco precisa de contraste */
+  background: color-mix(in srgb, var(--rec) 80%, #000);
+  color: #fff;
+}
+
+.pv-btn--soft {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.pv-btn--soft:active {
+  background: var(--line);
+}
+
+/* Editando com o teclado aberto: sobra o máximo para o texto. */
+:root[data-kb] .pv {
+  padding-bottom: 8px;
+}
+
+:root[data-kb] .pv-foot {
+  flex-direction: row-reverse;
+}
+
+:root[data-kb] .pv-foot > .pv-btn {
+  flex: 1.2;
+  min-height: 46px;
+  font-size: 16px;
+}
+
+:root[data-kb] .pv-row {
+  flex: 2;
+  gap: 6px;
+}
+
+:root[data-kb] .pv-row .pv-btn {
+  min-height: 46px;
+  padding: 0 6px;
+  font-size: 14px;
+}
+
+:root[data-kb] .pv-row .pv-btn svg {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv,
+  .pv-dot {
+    animation: none;
+  }
+
+  .pv-spin {
+    animation-duration: 4s;
+  }
 }

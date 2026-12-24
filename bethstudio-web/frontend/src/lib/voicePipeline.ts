@@ -88,7 +88,8 @@ export async function transcribe(
     return await conn.upload<TranscribeResult>("/api/voice/transcribe", audio, audio.type || "audio/webm", { signal: opts.signal, headers });
   } catch (e) {
     if (isAbort(e)) throw new VoiceError("transcrição cancelada", { canceled: true });
-    const kind = (e as { kind?: VoiceErrorKind }).kind;
+    // fetch sem resposta (TypeError): sem o motivo, o celular não tentava de novo sozinho
+    const kind = (e as { kind?: VoiceErrorKind }).kind ?? (e instanceof TypeError ? "network" : undefined);
     throw new VoiceError((e as Error).message, { kind });
   }
 }

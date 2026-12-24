@@ -13,6 +13,9 @@ package main
 //   - linhas mais para dentro continuam a opção de cima (descrição);
 //   - grupos com título em negrito (/mcp: "User MCPs", "claude.ai");
 //   - aviso que não é opção, todo na cor apagada do rodapé (/config: "Thinking can't…");
+//   - pergunta longa (AskUserQuestion, visto na 2.1.358): cada linha com a barra "│";
+//   - múltipla escolha: "1. [ ] Rótulo", e embaixo um botão sem número ("Next"/"Submit")
+//     alinhado com o texto das opções; com o cursor nele a linha é "❯    Next";
 //   - "↓ 15 more" / "↑ 3 more" quando a lista rola;
 //   - rodapé "↑/↓ to navigate · enter to select · esc to cancel".
 // O histórico da conversa também tem linhas "❯ /model" (o que a pessoa digitou): vale a
@@ -25,10 +28,11 @@ import (
 )
 
 var (
-	claudeMenuCursor  = regexp.MustCompile(`^(\s*)❯ (\S.*)$`)
+	claudeMenuCursor  = regexp.MustCompile(`^(\s*)❯( +)(\S.*)$`)
 	claudeMenuFooter  = regexp.MustCompile(`(?i)(?:to navigate|enter to|to select|to confirm|esc to|to cancel|to go back|to close)`)
 	claudeMenuMore    = regexp.MustCompile(`^\s*([↑↓])\s*(\d+)\s+more\b`)
 	claudeMenuNumber  = regexp.MustCompile(`^(\d{1,2})\.\s+(.*)$`)
+	claudeMenuCheck   = regexp.MustCompile(`^\[.\]\s`)
 	claudeMenuColumns = regexp.MustCompile(`\s{2,}`)
 	claudeMenuRule    = regexp.MustCompile(`^\s*[─━═╌┄]{6,}`)
 	claudeMenuPerm    = regexp.MustCompile(`(?i)do you want to (?:proceed|make|create|run|allow|edit|apply)|would you like to`)
@@ -52,8 +56,9 @@ func claudeMenuDetect(sgr string) *agentMenu {
 	}
 	sel := -1
 	for i := len(lines) - 1; i >= 0 && i >= len(lines)-60; i-- {
-		if !claudeMenuCursor.MatchString(plain[i]) {
-			continue
+		cur := claudeMenuCursor.FindStringSubmatch(plain[i])
+		if cur == nil || (len(cur[2]) > 1 && !cursorHighlighted(lines[i])) {
+			continue // recuado só vale como o botão da múltipla escolha, que vem destacado
 		}
 		if sel < 0 {
 			sel = i // a última, se nenhuma estiver destacada
@@ -69,7 +74,7 @@ func claudeMenuDetect(sgr string) *agentMenu {
 	cm := claudeMenuCursor.FindStringSubmatch(plain[sel])
 	col := len([]rune(cm[1]))
 	t := col + 2
-	glyph := startsWithGlyph(cm[2])
+	glyph := startsWithGlyph(cm[3])
 
 	// rodapé: a primeira linha abaixo que fala das teclas; a cor dele é a "apagada"
 	footer, subtle := "", ""
@@ -137,16 +142,18 @@ func claudeMenuDetect(sgr string) *agentMenu {
 			continue
 		}
 		if i == sel {
-			txt = strings.TrimSpace(cm[2])
+			txt = strings.TrimSpace(cm[3])
 		}
-		option := i == sel || ind == t || (glyph && ind == t+2)
+		// botão da múltipla escolha: sem número, na coluna do texto depois do "4. "
+		button := last != nil && last.Num > 0 && claudeMenuCheck.MatchString(last.Label) && ind == t+3
+		option := i == sel || ind == t || (glyph && ind == t+2) || button
 		if !option {
 			if last != nil && ind > t {
 				last.Detail = joinDetail(last.Detail, txt)
 			}
 			continue
 		}
-		if i != sel {
+		if i != sel && !button {
 			if c, ok := lines[i].firstCell(); ok && c.bold && !claudeMenuNumber.MatchString(txt) {
 				group = txt // título de grupo
 				last = nil
@@ -249,9 +256,13 @@ func claudeMenuHeader(lines []scrLine, plain []string, top int) (title, question
 		}
 		start--
 	}
-	var rest []string
+	var rest, quote []string
 	for i := start; i < top; i++ {
 		txt := strings.TrimSpace(plain[i])
+		if q, ok := strings.CutPrefix(txt, "│"); ok && !strings.HasSuffix(q, "│") {
+			quote = append(quote, strings.TrimSpace(q)) // pergunta longa, quebrada em linhas
+			continue
+		}
 		if txt == "" || claudeMenuRule.MatchString(plain[i]) || strings.HasPrefix(txt, "⌕") {
 			continue
 		}
@@ -266,7 +277,8 @@ func claudeMenuHeader(lines []scrLine, plain []string, top int) (title, question
 	if title == "" && len(rest) > 0 {
 		title, rest = rest[0], rest[1:]
 	}
-	for i := len(rest) - 1; i >= 0; i-- {
+	question = strings.Join(strings.Fields(strings.Join(quote, " ")), " ")
+	for i := len(rest) - 1; i >= 0 && question == ""; i-- {
 		if strings.HasSuffix(rest[i], "?") {
 			question = rest[i]
 			rest = append(rest[:i:i], rest[i+1:]...)

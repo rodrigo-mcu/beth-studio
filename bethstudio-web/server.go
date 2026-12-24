@@ -848,6 +848,12 @@ func (s *server) handle(c *client, req clientRequest, sendErr func(string)) {
 			err := s.hub.menuPick(pane, kind, label, func(data string) error {
 				return b.write(map[string]any{"op": "send", "pane_id": pane, "data": data})
 			})
+			res := "ok"
+			if err != nil {
+				res = fmt.Sprintf("falhou motivo=%q", err.Error())
+			}
+			// sem o rótulo: é conteúdo da conversa
+			actions.add(fmt.Sprintf("menu%d%s", pane, res), fmt.Sprintf("ACAO menu pane=%d tipo=%s %s", pane, orDash(kind), res), 0)
 			out := map[string]any{"ev": "menu_pick", "pane_id": pane, "ok": err == nil, "label": label}
 			if err != nil {
 				msg := err.Error()

@@ -16,6 +16,11 @@
 // menu=true, o app tira a barra de cima e pinta só a faixa do relógio com a
 // cor bg; menu=false (tela de entrar, PC desconectado), a barra volta. Página
 // antiga, que não manda "caps": a barra aparece depois de carregar (nativeBar).
+//
+// Gravação em tela cheia (2026-12-24): a página nova mostra a gravação do app na tela inteira. O app
+// manda o início (window.__bethAppRecInfo, recStateScript) e o nível do microfone (levelScript), e
+// aceita {beth:"mic-cancel"}. Enquanto a página diz {beth:"rec-ui", on:true}, a barra vermelha não
+// aparece; on:false (tela fechada, saiu do terminal) e página antiga: a barra vermelha, como antes.
 
 import type { PageVoiceState } from "@/voice/pageState";
 
@@ -191,20 +196,46 @@ export function queueScript(q: QueueCounts): string {
 true;`;
 }
 
-/** Estado da gravação do app para o botão da página (evento "bethapp:rec"). */
-export function recStateScript(recording: boolean): string {
+export interface RecInfo {
+  /** início da gravação em andamento, em ms desde 1970 */
+  startedAt: number | null;
+  /** a última gravação parou sem áudio para transcrever: por quê */
+  error: string | null;
+}
+
+/**
+ * Estado da gravação do app para a página (evento "bethapp:rec"). __bethAppRec continua sendo só
+ * true/false: é o que a página antiga entende. Sem `info` (demonstração) a página trata como app
+ * antigo: sem onda e sem o Cancelar dela.
+ */
+export function recStateScript(recording: boolean, info?: RecInfo): string {
+  const extra = info
+    ? `
+    window.__bethAppRecInfo = { startedAt: ${info.startedAt !== null && Number.isFinite(info.startedAt) ? info.startedAt : "null"}, error: ${info.error ? js(info.error) : "null"} };`
+    : "";
   return `(function(){
   try {
     window.__bethAppMic = true;
-    window.__bethAppRec = ${recording ? "true" : "false"};
+    window.__bethAppRec = ${recording ? "true" : "false"};${extra}
     window.dispatchEvent(new Event("bethapp:rec"));
   } catch (e) {}
 })();
 true;`;
 }
 
+/** Nível do microfone (0..1) para a onda da gravação na página (evento "bethapp:level"). */
+export function levelScript(level: number): string {
+  const v = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0;
+  return `try { window.dispatchEvent(new CustomEvent("bethapp:level", { detail: ${v.toFixed(3)} })); } catch (e) {}
+true;`;
+}
+
 export type PageMessage =
   | { kind: "mic" }
+  /** descartar a gravação em andamento */
+  | { kind: "mic-cancel" }
+  /** a página mostra (ou deixou de mostrar) a gravação em tela cheia */
+  | { kind: "rec-ui"; on: boolean }
   | { kind: "mic-ready" }
   | { kind: "caps"; menu: boolean; bg: string | null; theme?: string }
   | { kind: "takes" }
@@ -249,8 +280,10 @@ export function isLightColor(c: string): boolean {
 /** Pedidos da página: microfone do app, capacidades (menu do app no ⋮) e ações do menu. */
 export function parsePageMessage(raw: string): PageMessage | null {
   try {
-    const v = JSON.parse(raw) as { beth?: unknown; menu?: unknown; bg?: unknown; theme?: unknown; id?: unknown };
+    const v = JSON.parse(raw) as { beth?: unknown; menu?: unknown; bg?: unknown; theme?: unknown; id?: unknown; on?: unknown };
     if (v.beth === "mic") return { kind: "mic" };
+    if (v.beth === "mic-cancel") return { kind: "mic-cancel" };
+    if (v.beth === "rec-ui" && typeof v.on === "boolean") return { kind: "rec-ui", on: v.on };
     if (v.beth === "mic-ready") return { kind: "mic-ready" };
     if (v.beth === "takes") return { kind: "takes" };
     if (v.beth === "server") return { kind: "server" };
@@ -277,15 +310,17 @@ export interface BarInput {
   /** a página não carregou (sem rede, servidor fora): tela de erro do app */
   failed: boolean;
   recording: boolean;
+  /** a página mostra a gravação em tela cheia, com Parar e Cancelar */
+  pageRec?: boolean;
 }
 
 /**
  * Barra nativa de cima: some quando a página leva o menu do app. Volta na
- * gravação (tempo, parar, descartar), na tela de erro, nas telas da página
+ * gravação (tempo, parar, descartar) se a página não a mostra em tela cheia, na tela de erro, nas telas da página
  * sem ⋮ e com página antiga, para nada ficar sem acesso.
  */
 export function nativeBar(i: BarInput): "full" | "rec" | "none" {
-  if (i.recording) return "rec";
+  if (i.recording) return i.pageRec && !i.failed ? "none" : "rec";
   if (i.failed || i.menu === false) return "full";
   if (i.menu === null && i.settled) return "full";
   return "none";

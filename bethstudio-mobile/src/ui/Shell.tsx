@@ -17,6 +17,7 @@ import {
   deliverTextScript,
   isAllowedNavigation,
   isLightColor,
+  levelScript,
   loginScript,
   nativeBar,
   pageTextScript,
@@ -38,7 +39,8 @@ import { C } from "./theme";
 // página nova, o menu do app (lista de áudios e textos, trocar servidor) fica
 // no ⋮ da página e a barra nativa de cima some; sobra a faixa do relógio,
 // pintada com a cor do topo da página. A barra volta enquanto grava (tempo,
-// parar, descartar), na tela de erro, nas telas da página sem ⋮ e com página
+// parar, descartar) se a página não mostra a gravação em tela cheia, na tela
+// de erro, nas telas da página sem ⋮ e com página
 // antiga (web/inject.ts, nativeBar). O microfone é UM só: o botão da página,
 // embaixo, grava pelo app. Só com uma página antiga, que não avisa
 // "mic-ready", o microfone fica na barra.
@@ -93,6 +95,10 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
   useEffect(() => {
     pageVoiceRef.current = pageVoice;
   }, [pageVoice]);
+  // a página mostra a gravação em tela cheia: a barra vermelha não aparece
+  const [pageRec, setPageRec] = useState(false);
+  // por que a última gravação parou sem áudio (sem som, microfone ocupado): a página mostra
+  const [recError, setRecError] = useState<string | null>(null);
   // o áudio que acabou de ser gravado nesta tela: é dele que a página mostra o estado
   const [watch, setWatch] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
@@ -210,6 +216,8 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
     const msg = parsePageMessage(e.nativeEvent.data);
     if (msg?.kind === "mic-ready") return setPageMic(true);
     if (msg?.kind === "mic") return void onMic();
+    if (msg?.kind === "mic-cancel") return void voice.cancelRecording();
+    if (msg?.kind === "rec-ui") return setPageRec(msg.on);
     if (msg?.kind === "takes") return setPanel(true);
     if (msg?.kind === "server") return changeServer();
     if (msg?.kind === "list") return onList?.();
@@ -242,23 +250,30 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
     if (snap.recording) {
       const id = await voice.stopRecording();
       if (id) setWatch(id);
+      else setRecError(voice.getSnapshot().notice?.text ?? null);
       return;
     }
+    setRecError(null);
     if (!(await voice.ensurePrivacy(askPrivacy))) return;
     await voice.startRecording();
   };
 
   // botão da página mostra "parar" enquanto o app grava
   const recording = !!snap.recording;
+  const recJs = recStateScript(recording, { startedAt: snap.recording?.startedAt ?? null, error: recording ? null : recError });
   useEffect(() => {
-    web.current?.injectJavaScript(recStateScript(recording));
-  }, [recording]);
+    web.current?.injectJavaScript(recJs);
+  }, [recJs]);
+  // o medidor muda o snap a cada leitura: um nível por leitura para a onda da página
+  useEffect(() => {
+    if (snap.recording && pageRec) web.current?.injectJavaScript(levelScript(snap.level));
+  }, [snap, pageRec]);
 
   const waiting = snap.takes.filter((t) => t.status !== "recording" || t.parts.length > 0);
   const ready = snap.takes.filter((t) => t.status === "ready").length;
   const failedTakes = snap.takes.filter((t) => t.status === "failed").length;
   const elapsed = snap.recording ? now - snap.recording.startedAt : 0;
-  const bar = nativeBar({ menu: pageMenu, settled, failed, recording });
+  const bar = nativeBar({ menu: pageMenu, settled, failed, recording, pageRec });
   const band = pageBg ?? C.bgPanel;
 
   // estado do áudio recém-gravado para a barra de voz da página (some quando o texto entra ou o áudio é descartado)
@@ -348,6 +363,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
             pageTheme.current = null;
             setPageMic(false);
             setPageVoice(false);
+            setPageRec(false);
             setPageMenu(null);
             setSettled(false);
           }}
@@ -360,7 +376,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
             const url = e.nativeEvent.url;
             if (!url.startsWith("https://") || !isAllowedNavigation(url, host)) return;
             // de novo depois de carregar: no Android o script de antes da página pode chegar tarde
-            web.current?.injectJavaScript(recStateScript(recording));
+            web.current?.injectJavaScript(recJs);
             web.current?.injectJavaScript(queue);
             web.current?.injectJavaScript(voiceJs);
             setLoadedAt(Date.now());

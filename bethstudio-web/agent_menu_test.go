@@ -221,6 +221,14 @@ func TestMenuPickArrowsThenEnter(t *testing.T) {
 	}
 }
 
+// "Escrever outra resposta": o cursor vai até a opção e nada é confirmado.
+func TestMenuMoveWithoutEnter(t *testing.T) {
+	f := &fakeMenuTerm{labels: []string{"a", "b", "Type something else"}, sel: 0, lag: 2}
+	if err := f.picker().moveTo("Type something else"); err != nil || !reflect.DeepEqual(f.keys, []string{keyDown, keyDown}) {
+		t.Fatalf("%v %q", err, f.keys)
+	}
+}
+
 func TestMenuPickNoEnterWhenStuckOrChanged(t *testing.T) {
 	f := &fakeMenuTerm{labels: []string{"a", "b", "c"}, sel: 0, frozen: true}
 	if err := f.picker().pick("c"); !errors.Is(err, errMenuStuck) {

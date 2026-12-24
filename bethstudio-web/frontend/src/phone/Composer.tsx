@@ -6,9 +6,13 @@ import { phonePaste } from "@/lib/phoneScreen";
 import { clearPcInputKeys, pcInputLabel, pcInputOffer, pcInputPreview, type PcInput } from "@/lib/pcInput";
 import {
   micMode,
+  announceNativeRecUi,
+  cancelNativeMic,
+  nativeRecInfo,
   nativeRecording,
   nativeVoice,
   nativeVoiceAction,
+  NATIVE_LEVEL_EVENT,
   NATIVE_REC_EVENT,
   NATIVE_TEXT_EVENT,
   NATIVE_VOICE_EVENT,
@@ -27,6 +31,8 @@ import { AGENT_NAMES, QUICK_KEYS, modelCommands, type AgentKind } from "./text";
 import { ACTION_LABEL, nativeVoiceStatus, webVoiceStatus, type VoiceAction, type VoiceStatus } from "./voiceStatus";
 import type { AgentCommand, AgentMenu } from "@/lib/agentMenu";
 import { MenuCard } from "./MenuCard";
+import { VoiceSheet } from "./VoiceSheet";
+import { EMPTY_WAVE, isThisTake, pushLevel, sheetView, withoutTitle, type SheetStage } from "./dictation";
 import { CommandSheet } from "./CommandSheet";
 import { PhoneQuestions } from "./PhoneQuestions";
 
@@ -70,6 +76,15 @@ interface Attachment {
 const attachmentsByPane = new Map<number, Attachment[]>();
 let nextAttachment = 1;
 const BARS = 36;
+/** O app parou de gravar e não disse nada do áudio: depois disto, a tela avisa. */
+const NATIVE_SILENCE_MS = 6000;
+
+/** Um ditado na tela cheia: o rascunho de antes dele (Cancelar e Regravar voltam para cá). */
+interface Dictation {
+  base: Draft;
+  /** cancelado: o que ainda chegar da correção é ignorado */
+  dropped: boolean;
+}
 
 /** Pausa entre colar e mandar o Enter (ver send). */
 export const enterDelayMs = (text: string) => Math.min(1500, 400 + Math.floor(text.length / 10));
@@ -136,7 +151,27 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     setPcOpen(false);
   }, [pcKey]);
 
+  // Tela cheia da gravação (VoiceSheet.tsx); null = fechada, o ditado segue na barra e no campo.
+  const [stage, setStageState] = useState<SheetStage>(null);
+  const stageRef = useRef<SheetStage>(null);
+  const setStage = (s: SheetStage) => {
+    stageRef.current = s;
+    setStageState(s);
+  };
+  const dictRef = useRef<Dictation | null>(null);
+  const [wave, setWave] = useState(EMPTY_WAVE);
+  const [problem, setProblem] = useState({ title: "", text: "" });
+  const [sending, setSending] = useState(false);
+
+  /** Falha do ditado: na tela cheia, se estiver aberta, e na nota do campo. */
+  const fail = (title: string, text: string) => {
+    setProblem({ title, text: withoutTitle(title, text) });
+    setNote({ text, err: true });
+    if (stageRef.current) setStage("problem");
+  };
+
   const setDraft = (d: Draft) => {
+    draftRef.current = d;
     drafts.set(paneId, d);
     setDraftState(d);
   };
@@ -153,14 +188,46 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
   // Um microfone só (lib/phoneNative.ts): no app, o botão daqui grava pelo app ou some.
   const [mic, setMic] = useState<MicMode>(() => micMode());
   const [nativeRec, setNativeRec] = useState(() => nativeRecording());
+  const [recInfo, setRecInfo] = useState(() => nativeRecInfo());
+  const nativeRecRef = useRef(nativeRec);
+  const nativeStart = useRef(0);
+  const [noNews, setNoNews] = useState(false);
   useEffect(() => {
     const sync = () => {
+      const rec = nativeRecording();
+      const info = nativeRecInfo();
       setMic(micMode());
-      setNativeRec(nativeRecording());
+      setNativeRec(rec);
+      setRecInfo(info);
+      // O app começou a gravar com este terminal aberto: abre a tela cheia.
+      if (rec && !nativeRecRef.current && !readOnly) {
+        nativeStart.current = info?.startedAt ?? Date.now();
+        dictRef.current = { base: draftRef.current, dropped: false };
+        setWave(EMPTY_WAVE);
+        setElapsed(0);
+        setNote(null);
+        setStage("capture");
+      }
+      nativeRecRef.current = rec;
+    };
+    const onLevel = (e: Event) => {
+      const level = (e as CustomEvent).detail;
+      if (typeof level === "number" && nativeRecRef.current) setWave((w) => pushLevel(w, level));
     };
     window.addEventListener(NATIVE_REC_EVENT, sync);
-    return () => window.removeEventListener(NATIVE_REC_EVENT, sync);
-  }, []);
+    window.addEventListener(NATIVE_LEVEL_EVENT, onLevel);
+    return () => {
+      window.removeEventListener(NATIVE_REC_EVENT, sync);
+      window.removeEventListener(NATIVE_LEVEL_EVENT, onLevel);
+    };
+  }, [readOnly]);
+  // Diz ao app se a gravação dele aparece aqui em tela cheia (ele esconde a barra vermelha).
+  const showsNativeRec = mic === "native" && !readOnly && !(nativeRec && !stage);
+  useEffect(() => {
+    if (!showsNativeRec) return;
+    announceNativeRecUi(true);
+    return () => void announceNativeRecUi(false);
+  }, [showsNativeRec]);
   // Voz do app (lib/phoneNative.ts): o estado do áudio que acabou de ser gravado, e o texto pronto.
   const [nv, setNv] = useState(() => nativeVoice());
   const [clockNow, setClockNow] = useState(() => Date.now());
@@ -178,12 +245,21 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     const t = window.setInterval(() => setClockNow(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, [nv?.phase]);
-  const placeHeardRef = useRef<(heard: string) => void>(() => undefined);
+  // Parou de gravar e o app não disse nada do áudio (descartado na barra dele, sem som, app antigo).
+  const waitingNative = stage === "capture" && mic === "native" && !nativeRec && !nv;
+  useEffect(() => {
+    setNoNews(false);
+    if (!waitingNative) return;
+    const t = window.setTimeout(() => setNoNews(true), NATIVE_SILENCE_MS);
+    return () => window.clearTimeout(t);
+  }, [waitingNative]);
+  const placeHeardRef = useRef<(heard: string, id?: unknown) => void>(() => undefined);
   useEffect(() => {
     const onText = (e: Event) => {
       if (readOnly) return;
-      const heard = takeNativeText((e as CustomEvent).detail);
-      if (heard) placeHeardRef.current(heard);
+      const detail = (e as CustomEvent).detail;
+      const heard = takeNativeText(detail);
+      if (heard) placeHeardRef.current(heard, (detail as { id?: unknown }).id);
     };
     window.addEventListener(NATIVE_TEXT_EVENT, onText);
     return () => window.removeEventListener(NATIVE_TEXT_EVENT, onText);
@@ -290,19 +366,27 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
   }, [draft.text, phase]);
 
   useEffect(() => {
-    if (phase !== "recording") return;
-    const t = window.setInterval(() => setElapsed(recRef.current?.elapsedMs ?? 0), 250);
+    if (phase !== "recording" && !nativeRec) return;
+    const tick = () => setElapsed(nativeRec ? Date.now() - nativeStart.current : (recRef.current?.elapsedMs ?? 0));
+    tick();
+    const t = window.setInterval(tick, 250);
     return () => window.clearInterval(t);
-  }, [phase]);
+  }, [phase, nativeRec]);
 
   const busy = phase !== "idle" && phase !== "privacy";
 
   const startRecording = () => {
     setNote(null);
     setLevels(new Array(BARS).fill(0));
+    setWave(EMPTY_WAVE);
     setElapsed(0);
+    dictRef.current = { base: draftRef.current, dropped: false };
+    setStage("capture");
     // Criado aqui, dentro do toque: o iPhone só libera o áudio assim.
-    const rec = new PhoneRecorder((level) => setLevels((prev) => [...prev.slice(1), level]));
+    const rec = new PhoneRecorder((level) => {
+      setLevels((prev) => [...prev.slice(1), level]);
+      setWave((w) => pushLevel(w, level));
+    });
     recRef.current = rec;
     setPhase("starting");
     rec
@@ -313,9 +397,10 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
         setPhase("recording");
       })
       .catch((e: Error) => {
+        if (recRef.current !== rec) return;
         recRef.current = null;
         setPhase("idle");
-        setNote({ text: e.message, err: true });
+        fail("Não deu para gravar", e.message);
       });
   };
 
@@ -329,6 +414,13 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
       setPhase("privacy");
       return;
     }
+    // Um áudio guardado por terminal: gravar outro por cima apagaria o que ainda não virou texto.
+    if (pending) {
+      dictRef.current = { base: draftRef.current, dropped: false };
+      setProblem({ title: "Há um áudio guardado", text: "Ele ainda não virou texto. Tente de novo, baixe, ou regrave para trocá-lo por outro." });
+      setStage("problem");
+      return;
+    }
     startRecording();
   };
 
@@ -336,6 +428,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     recRef.current?.cancel();
     recRef.current = null;
     setPhase("idle");
+    setStage(null);
     setNote({ text: "Gravação descartada." });
   };
 
@@ -344,23 +437,23 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     if (!rec) return;
     recRef.current = null;
     setPhase("transcribing");
+    // Já aqui, para o Cancelar valer enquanto o arquivo da gravação fecha.
+    const ac = new AbortController();
+    abortRef.current = ac;
     const take = await rec.stop();
     if (take.choice === "silent") {
       setPhase("idle");
-      setNote({
-        text: "O microfone não captou som. Veja se outro app está usando o microfone ou se o som do site está bloqueado, e tente de novo.",
-        err: true,
-      });
+      fail("O microfone não captou som", "O microfone não captou som. Veja se outro app está usando o microfone ou se o som do site está bloqueado, e tente de novo.");
       return;
     }
     if (take.choice === "empty") {
       setPhase("idle");
-      setNote({ text: "Este navegador não entregou o áudio gravado. Tente de novo; se repetir, atualize o navegador.", err: true });
+      fail("O áudio não chegou", "Este navegador não entregou o áudio gravado. Tente de novo; se repetir, atualize o navegador.");
       return;
     }
     setPending({ blob: take.blob, seconds: take.seconds });
     await saveTake({ paneId, blob: take.blob, seconds: take.seconds, savedAt: Date.now() }).catch(() => undefined);
-    await transcribeSaved(take.blob, take.seconds);
+    await transcribeSaved(take.blob, take.seconds, ac);
   };
 
   /** Texto pronto (cursor no fim): o campo recebe o foco para revisar e tocar em Enviar. */
@@ -379,6 +472,9 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
    */
   const placeHeard = async (heard: string, ac: AbortController) => {
     const base = draftRef.current;
+    const own = stageRef.current ? dictRef.current : null;
+    // Na tela cheia, o texto aparece ali para ler e editar.
+    if (stageRef.current) setStage("review");
     const raw = appendDictation(base.text, heard);
     setDraft({ text: raw, voice: true, raw: null, fromPc: base.fromPc });
     if (voice?.settings.llm_enabled) {
@@ -388,21 +484,34 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
           signal: ac.signal,
           timeoutMs: correctTimeoutMs(voice.settings.correct_timeout_sec),
           pane: paneId,
-          onDelta: (soFar) => setDraft({ text: appendDictation(base.text, soFar), voice: true, raw, fromPc: base.fromPc }),
+          onDelta: (soFar) => {
+            if (!own?.dropped) setDraft({ text: appendDictation(base.text, soFar), voice: true, raw, fromPc: base.fromPc });
+          },
         });
+        if (own?.dropped) return;
         const fixed = c.text.trim() ? appendDictation(base.text, c.text) : raw;
         setDraft({ text: fixed, voice: true, raw: fixed !== raw ? raw : null, fromPc: base.fromPc });
       } catch (e) {
+        if (own?.dropped) return;
         setDraft({ text: raw, voice: true, raw: null, fromPc: base.fromPc });
         if (!(e instanceof VoiceError && e.canceled)) setNote({ text: `Correção não aplicada: ${(e as Error).message}` });
       }
     }
     setPhase("idle");
-    focusEnd();
+    // Na tela cheia o teclado não abre sozinho: primeiro a pessoa lê.
+    if (!stageRef.current) focusEnd();
   };
 
   // Texto do microfone do app: mesma entrada e correção do microfone da página.
-  placeHeardRef.current = (heard: string) => {
+  placeHeardRef.current = (heard: string, id?: unknown) => {
+    if (stage && !isThisTake({ stage, nativeRec, voiceId: nv?.id, textId: id })) {
+      // Texto da fila antiga com um ditado na tela: entra no campo e fica, mesmo se este for cancelado.
+      const add = (d: Draft): Draft => ({ ...d, text: appendDictation(d.text, heard), voice: true, raw: null });
+      if (dictRef.current) dictRef.current.base = add(dictRef.current.base);
+      abortRef.current?.abort();
+      setDraft(add(draftRef.current));
+      return;
+    }
     if (phase === "transcribing" || phase === "correcting") {
       // a página está ocupada com outro ditado: só acrescenta, sem corrigir
       const cur = draftRef.current;
@@ -418,10 +527,9 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
   };
 
   /** Envia o áudio guardado (tenta de novo sozinho se a rede ou o PC falharem). O áudio só some depois de dar certo. */
-  const transcribeSaved = async (blob: Blob, seconds: number) => {
+  const transcribeSaved = async (blob: Blob, seconds: number, ac = new AbortController()) => {
     setNote(null);
     setPhase("transcribing");
-    const ac = new AbortController();
     abortRef.current = ac;
     try {
       const tr = await runWithRetry(() => transcribe(conn, blob, { signal: ac.signal, audioMs: seconds * 1000, pane: paneId }), {
@@ -437,7 +545,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
       const heard = tr.text.trim();
       if (!heard) {
         setPhase("idle");
-        setNote({ text: "Não reconheci fala nesse áudio. Tente de novo ou descarte.", err: true });
+        fail("Não reconheci fala", "Não reconheci fala nesse áudio. Tente de novo ou descarte.");
         return;
       }
       await clearTake(paneId);
@@ -447,17 +555,25 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     } catch (e) {
       setPhase("idle");
       if ((e as Error).name === "AbortError" || (e instanceof VoiceError && e.canceled)) {
-        setNote({ text: "Transcrição cancelada. O áudio continua guardado.", err: true });
+        fail("Transcrição cancelada", "Transcrição cancelada. O áudio continua guardado.");
         return;
       }
-      setNote({ text: `Não deu para transcrever: ${(e as Error).message}. O áudio está guardado: toque em Tentar de novo.`, err: true });
+      fail("Não deu para transcrever", `Não deu para transcrever: ${(e as Error).message}. O áudio está guardado: toque em Tentar de novo.`);
     } finally {
-      abortRef.current = null;
+      if (abortRef.current === ac) abortRef.current = null;
     }
+  };
+
+  const retryPending = () => {
+    if (!pending) return;
+    dictRef.current = { base: draftRef.current, dropped: false };
+    setStage("capture");
+    void transcribeSaved(pending.blob, pending.seconds);
   };
 
   const discardPending = () => {
     setPending(null);
+    setStage(null);
     setNote({ text: "Áudio descartado." });
     void clearTake(paneId);
   };
@@ -484,8 +600,8 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
   const uploading = attachments.some((a) => a.text == null && !a.error);
   const ready = attachments.filter((a) => a.text).map((a) => a.text as string);
 
-  const send = async () => {
-    if (readOnly || busy || uploading || savingRef.current) return;
+  const send = async (): Promise<boolean> => {
+    if (readOnly || busy || uploading || savingRef.current) return false;
     let body = message();
     if (body && isLongPaste(body)) {
       savingRef.current = true;
@@ -504,7 +620,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     }
     // Imagens primeiro, uma por linha; depois o texto.
     const m = [...ready, ...(body ? [body] : [])].join("\n");
-    if (!m) return;
+    if (!m) return false;
     // Texto trazido da caixa do PC (Editar): apaga a de lá antes, para não duplicar.
     const pcNow = pcInputRef.current;
     if (draft.fromPc && pcNow?.kind === "draft") {
@@ -514,12 +630,12 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
       savingRef.current = false;
       if (!cleared) {
         setNote({ text: "Não consegui limpar a caixa do PC. Nada foi enviado; o texto continua aqui.", err: true });
-        return;
+        return false;
       }
     }
     if (!conn.paste(paneId, m)) {
       setNote({ text: "Sem conexão com o PC. O texto continua aqui; envie quando voltar.", err: true });
-      return;
+      return false;
     }
     // O Enter vai depois de uma pausa. No WSL a colagem chega marcada
     // (bracketed paste) e o agente sabe onde ela acaba. No PowerShell/cmd a
@@ -533,6 +649,64 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
     setAttachments(() => []);
     setNote({ text: "Enviado." });
     conn.scroll(paneId, 0);
+    return true;
+  };
+
+  // --- tela cheia da gravação
+
+  const editText = (text: string) => {
+    const d = draftRef.current;
+    setDraft({ text, voice: d.voice && text.trim() !== "", raw: d.raw, fromPc: d.fromPc && text.trim() !== "" });
+    if (note) setNote(null);
+  };
+
+  const backToRaw = () => setDraft({ text: draft.raw ?? draft.text, voice: true, raw: null, fromPc: draft.fromPc });
+
+  /** Tira da caixa só o ditado que está na tela: o que havia antes dele volta. */
+  const dropDictation = () => {
+    const d = dictRef.current;
+    if (!d) return;
+    d.dropped = true;
+    dictRef.current = null;
+    abortRef.current?.abort();
+    setDraft(d.base);
+    setPhase("idle");
+  };
+
+  const sheetSend = async () => {
+    setSending(true);
+    try {
+      if (await send()) setStage(null);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const sheetRedo = () => {
+    dropDictation();
+    if (mic === "native") {
+      // a tela abre de novo quando o app avisa que está gravando
+      setStage(null);
+      toggleNativeMic();
+    } else startRecording();
+  };
+
+  const sheetCancel = () => {
+    if (sheet === "recording") {
+      if (mic === "native") {
+        cancelNativeMic();
+        setStage(null);
+      } else cancelRecording();
+    } else if (sheet === "working") {
+      // Só para de transcrever: o áudio fica guardado e a tela oferece o que fazer com ele.
+      if (mic === "native") {
+        if (nv) nativeVoiceAction("cancel", nv.id);
+      } else abortRef.current?.abort();
+    } else {
+      dropDictation();
+      setStage(null);
+      setNote({ text: "Ditado descartado." });
+    }
   };
 
   // Sugestão: cola o texto e manda Enter (a caixa do PC está vazia). Rascunho: o texto
@@ -589,6 +763,20 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
 
   // Barra de voz depois de parar: o ditado da página (transcrevendo/corrigindo) vem antes do do app.
   const voiceBar: VoiceStatus | null = webVoiceStatus(phase) ?? (mic === "native" && !readOnly ? nativeVoiceStatus(nv, clockNow) : null);
+  const native = mic === "native";
+  const nativeError = recInfo?.error ?? (noNews ? "O app não disse se o áudio foi para a transcrição. Se foi, o texto aparece aqui. Se a gravação foi descartada ou saiu sem som, grave de novo." : null);
+  const sheet = sheetView({ stage, phase, native, nativeRec, voice: nv, nativeError });
+  const nvStatus = native && stage === "capture" ? nativeVoiceStatus(nv, clockNow) : null;
+  const sheetTitle =
+    nvStatus?.title ?? (stage === "problem" ? problem.title : sheet === "problem" ? "Nenhum áudio para transcrever" : note ? "Esperando a conexão" : "Transcrevendo…");
+  const sheetDetail =
+    sheet === "recording"
+      ? native && !recInfo
+        ? "Para descartar, use o X da barra vermelha, em cima."
+        : dictRef.current?.base.text.trim()
+          ? "Entra depois do texto que já está no campo."
+          : undefined
+      : (nvStatus?.detail ?? (stage === "problem" ? problem.text : sheet === "problem" ? (nativeError ?? undefined) : note?.text));
   const voiceAct = (a: VoiceAction) => {
     if (a === "cancel" || a === "skip") {
       if (webVoiceStatus(phase)) abortRef.current?.abort();
@@ -628,7 +816,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
 
   return (
     <div className="p-dock">
-      {menuShown && menu && <MenuCard conn={conn} paneId={paneId} menu={menu} fontSize={fontSize} />}
+      {menuShown && menu && <MenuCard conn={conn} paneId={paneId} menu={menu} fontSize={fontSize} onWrite={() => fieldRef.current?.focus()} />}
       {phase === "idle" && !hasText && !readOnly && !menuShown && (
         <div className={agentKind ? (slash ? "p-keys p-keys--model p-keys--slash" : "p-keys p-keys--model") : "p-keys"} role="toolbar" aria-label="Teclas rápidas">
           {slash && (
@@ -697,7 +885,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
           {showPrefix && <div className="p-prefix">Vai com o aviso de ditado por voz na primeira linha.</div>}
           <div className="p-review__row">
             {draft.raw != null && (
-              <button type="button" className="p-link" onClick={() => setDraft({ text: draft.raw ?? draft.text, voice: true, raw: null })}>
+              <button type="button" className="p-link" onClick={backToRaw}>
                 Voltar ao que foi transcrito
               </button>
             )}
@@ -770,7 +958,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
       {pending && phase === "idle" && (
         <div className="p-busy" role="group" aria-label="Áudio guardado">
           <span className="p-busy__txt">Áudio guardado ({clock(pending.seconds * 1000)})</span>
-          <button type="button" className="p-btn" onClick={() => void transcribeSaved(pending.blob, pending.seconds)}>
+          <button type="button" className="p-btn" onClick={retryPending}>
             Tentar de novo
           </button>
           <button type="button" className="p-btn p-btn--quiet" onClick={downloadPending}>
@@ -834,7 +1022,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
           <button type="button" className="p-round p-round--soft" aria-label="Descartar gravação" onClick={cancelRecording}>
             <X size={22} />
           </button>
-          <div className="p-rec__meter" aria-label={phase === "starting" ? "Abrindo o microfone" : `Gravando, ${clock(elapsed)}`}>
+          <button type="button" className="p-rec__meter" aria-label={`Gravando, ${clock(elapsed)}. Abrir em tela cheia`} onClick={() => setStage("capture")}>
             <span className="p-rec__dot" aria-hidden="true" />
             <span className="p-rec__time">{phase === "starting" ? "0:00" : clock(elapsed)}</span>
             <span className="p-rec__bars" aria-hidden="true">
@@ -842,7 +1030,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
                 <span key={i} style={{ height: `${Math.max(3, Math.round(l * 26))}px` }} />
               ))}
             </span>
-          </div>
+          </button>
           <button
             type="button"
             className="p-round p-round--rec"
@@ -893,8 +1081,13 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
             }}
             onChange={(e) => {
               const text = e.target.value;
-              setDraft({ text, voice: draft.voice && text.trim() !== "", raw: draft.raw, fromPc: draft.fromPc && text.trim() !== "" });
-              if (note) setNote(null);
+              // App sem o evento "bethapp:text": ele escreve direto neste campo, por baixo da tela cheia.
+              if (stage === "capture" && native && !nativeRec) {
+                setDraft({ ...draftRef.current, text, voice: true, raw: null });
+                setStage("review");
+                return;
+              }
+              editText(text);
             }}
           />
           {hasText ? (
@@ -932,6 +1125,50 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
             </button>
           ) : null}
         </div>
+      )}
+
+      {sheet && (
+        <VoiceSheet
+          view={sheet}
+          starting={phase === "starting"}
+          elapsedMs={elapsed}
+          wave={native && !recInfo ? null : wave}
+          title={sheetTitle}
+          detail={sheetDetail}
+          waiting={nvStatus ? nvStatus.tone === "wait" : !!note}
+          text={draft.text}
+          note={note}
+          extras={[
+            ...(showPrefix ? ["Vai com o aviso de ditado por voz."] : []),
+            ...(ready.length ? [ready.length === 1 ? "1 imagem vai junto." : `${ready.length} imagens vão junto.`] : []),
+            ...(uploading ? ["Subindo imagem…"] : []),
+            ...(attachments.some((a) => a.error) ? ["Uma imagem falhou e não vai."] : []),
+          ]}
+          sending={sending}
+          canSend={hasText && !uploading && !sending && !readOnly}
+          onText={editText}
+          onSend={() => void sheetSend()}
+          onStop={() => (native ? toggleNativeMic() : void finishRecording())}
+          onCancel={(sheet === "recording" && native && !recInfo) || (sheet === "working" && native && !nv) ? undefined : sheetCancel}
+          onRedo={sheet === "problem" && native && nv ? undefined : sheetRedo}
+          onSkip={() => abortRef.current?.abort()}
+          onRaw={sheet === "review" && draft.raw != null && !sending ? backToRaw : undefined}
+          onRetry={native ? (nv ? () => nativeVoiceAction("retry", nv.id) : undefined) : pending ? retryPending : undefined}
+          onDownload={!native && pending ? downloadPending : undefined}
+          onDiscard={
+            native
+              ? nv
+                ? () => {
+                    nativeVoiceAction("discard", nv.id);
+                    setStage(null);
+                  }
+                : undefined
+              : pending
+                ? discardPending
+                : undefined
+          }
+          onMinimize={sending ? undefined : () => setStage(null)}
+        />
       )}
     </div>
   );
