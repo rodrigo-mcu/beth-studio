@@ -178,6 +178,7 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
       <div className="p-col">
         {paneId != null && info ? (
           <AgentChat
+            key={info.pane_id}
             conn={conn}
             info={info}
             agent={snap.agents[info.pane_id]}

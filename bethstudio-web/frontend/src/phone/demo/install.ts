@@ -4,6 +4,7 @@
 // nunca carrega este arquivo.
 
 import type { DemoLang } from "./content.ts";
+import { PHONE_CHAT_PANES_KEY } from "../../lib/phoneChat.ts";
 import { DemoServer, type Emit } from "./server.ts";
 
 interface DemoWindow {
@@ -103,7 +104,7 @@ export function installDemo(): DemoServer {
 function driveShot(shot: unknown) {
   if (shot !== "terminal" && shot !== "chat") return;
   try {
-    localStorage.setItem("bethphone.chatview", shot === "chat" ? "chat" : "terminal");
+    localStorage.setItem(PHONE_CHAT_PANES_KEY, shot === "chat" ? "[1,2,3,4]" : "[]"); // os terminais de content.ts
   } catch {
     /* sem storage */
   }

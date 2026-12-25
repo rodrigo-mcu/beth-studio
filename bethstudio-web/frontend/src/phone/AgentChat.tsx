@@ -50,11 +50,12 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
   const [prefs, setPrefs] = useState(() => loadViewPrefs());
   const [menu, setMenu] = useState(false);
   const app = useNativeMenu();
-  const [view, setViewMode] = useState<PhoneView>(() => loadPhoneView());
+  const [view, setViewMode] = useState<PhoneView>(() => loadPhoneView(info.pane_id));
   const switchView = () => {
     const next = otherView(view);
     setViewMode(next);
-    savePhoneView(next);
+    const panes = conn.getSnapshot().panes;
+    savePhoneView(info.pane_id, next, panes ? new Set(panes.map((p) => p.pane_id)) : undefined);
   };
   const screenRef = useRef<HTMLDivElement>(null);
   const offsetRef = useRef(0);

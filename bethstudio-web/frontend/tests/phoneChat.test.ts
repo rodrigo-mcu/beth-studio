@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CHAT_BASE_PX, CHAT_SCALE, fieldPx, loadViewPrefs, parseViewPrefs, saveViewPrefs, stepText, TERM_SIZE, textLimits } from "../src/lib/phoneChat.ts";
-import { loadPhoneView, otherView, parsePhoneView, phoneChatRoute, savePhoneView, PHONE_VIEW_KEY } from "../src/lib/phoneChat.ts";
+import { loadPhoneView, otherView, parseChatPanes, phoneChatRoute, savePhoneView, PHONE_CHAT_PANES_KEY } from "../src/lib/phoneChat.ts";
 
 function memStore() {
   const m = new Map<string, string>();
@@ -9,19 +9,32 @@ function memStore() {
 }
 
 test("o padrão do celular continua sendo a tela do terminal", () => {
-  assert.equal(parsePhoneView(null), "terminal");
-  assert.equal(parsePhoneView(""), "terminal");
-  assert.equal(parsePhoneView("lixo"), "terminal");
-  assert.equal(loadPhoneView(memStore()), "terminal");
+  for (const v of [null, "", "lixo", "{}", "3", '["3",null,1.5]']) assert.deepEqual(parseChatPanes(v), []);
+  assert.equal(loadPhoneView(7, memStore()), "terminal");
 });
 
-test("a escolha é lembrada e o botão alterna as duas visões", () => {
+test("a escolha é de cada terminal: ligar o chat em um não muda os outros", () => {
   const s = memStore();
-  savePhoneView(otherView(loadPhoneView(s)), s);
-  assert.equal(s.m.get(PHONE_VIEW_KEY), "chat");
-  assert.equal(loadPhoneView(s), "chat");
-  savePhoneView(otherView(loadPhoneView(s)), s);
-  assert.equal(loadPhoneView(s), "terminal");
+  savePhoneView(7, otherView(loadPhoneView(7, s)), undefined, s);
+  assert.equal(loadPhoneView(7, s), "chat");
+  assert.equal(loadPhoneView(8, s), "terminal");
+  savePhoneView(8, "chat", undefined, s);
+  savePhoneView(7, otherView(loadPhoneView(7, s)), undefined, s);
+  assert.equal(loadPhoneView(7, s), "terminal");
+  assert.equal(loadPhoneView(8, s), "chat");
+});
+
+test("a escolha única antiga não liga o chat em todos os terminais", () => {
+  const s = memStore();
+  s.setItem("bethphone.chatview", "chat");
+  assert.equal(loadPhoneView(7, s), "terminal");
+});
+
+test("terminais fechados saem da lista ao gravar", () => {
+  const s = memStore();
+  savePhoneView(7, "chat", undefined, s);
+  savePhoneView(8, "chat", new Set([8, 9]), s);
+  assert.deepEqual(parseChatPanes(s.m.get(PHONE_CHAT_PANES_KEY)), [8]);
 });
 
 test("sem armazenamento o celular fica no terminal e não quebra", () => {
@@ -33,8 +46,8 @@ test("sem armazenamento o celular fica no terminal e não quebra", () => {
       throw new Error("negado");
     },
   };
-  assert.equal(loadPhoneView(broken), "terminal");
-  assert.doesNotThrow(() => savePhoneView("chat", broken));
+  assert.equal(loadPhoneView(7, broken), "terminal");
+  assert.doesNotThrow(() => savePhoneView(7, "chat", undefined, broken));
 });
 
 test("as rotas do celular são só de leitura e ficam em /api/phone/chat", () => {

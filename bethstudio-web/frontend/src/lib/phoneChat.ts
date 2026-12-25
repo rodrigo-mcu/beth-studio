@@ -1,16 +1,23 @@
 // Chat nativo no celular (phone/ChatBubbles.tsx): a escolha entre a tela do terminal e o chat
 // e as rotas que o celular usa. Sem React, testado em tests/phoneChat.test.ts.
 //
-// A escolha é GLOBAL (vale para todos os terminais) e fica no próprio aparelho (localStorage):
-// é o mais simples e o que a pessoa espera de um botão de "modo de leitura". O padrão é a tela
-// do terminal; o chat é opcional. A visão do Studio no PC (por sessão do agente) não é tocada.
+// A escolha é de cada terminal e fica no próprio aparelho (localStorage): a lista dos terminais
+// abertos como chat. Até 24/12/2026 era uma só para todos (chave "bethphone.chatview", hoje
+// ignorada), e ligar o chat em um terminal mudava os outros. O padrão é a tela do terminal; o chat
+// é opcional. A visão do Studio no PC (por sessão do agente) não é tocada.
 
 export type PhoneView = "terminal" | "chat";
 
-export const PHONE_VIEW_KEY = "bethphone.chatview";
+export const PHONE_CHAT_PANES_KEY = "bethphone.chatpanes";
 
-export function parsePhoneView(v: string | null | undefined): PhoneView {
-  return v === "chat" ? "chat" : "terminal";
+/** Terminais que este aparelho mostra como chat. */
+export function parseChatPanes(v: string | null | undefined): number[] {
+  try {
+    const ids: unknown = JSON.parse(v ?? "[]");
+    return Array.isArray(ids) ? ids.filter((x): x is number => Number.isInteger(x)) : [];
+  } catch {
+    return [];
+  }
 }
 
 export function otherView(v: PhoneView): PhoneView {
@@ -22,19 +29,23 @@ interface Store {
   setItem(k: string, v: string): void;
 }
 
-export function loadPhoneView(store?: Store | null): PhoneView {
+export function loadPhoneView(pane: number, store?: Store | null): PhoneView {
   try {
-    return parsePhoneView((store ?? localStorage).getItem(PHONE_VIEW_KEY));
+    return parseChatPanes((store ?? localStorage).getItem(PHONE_CHAT_PANES_KEY)).includes(pane) ? "chat" : "terminal";
   } catch {
     return "terminal";
   }
 }
 
-export function savePhoneView(v: PhoneView, store?: Store | null): void {
+/** Grava a escolha deste terminal. Com `alive`, os terminais que já fecharam saem da lista. */
+export function savePhoneView(pane: number, v: PhoneView, alive?: ReadonlySet<number>, store?: Store | null): void {
   try {
-    (store ?? localStorage).setItem(PHONE_VIEW_KEY, v);
+    const s = store ?? localStorage;
+    const ids = parseChatPanes(s.getItem(PHONE_CHAT_PANES_KEY)).filter((id) => id !== pane && (!alive || alive.has(id)));
+    if (v === "chat") ids.push(pane);
+    s.setItem(PHONE_CHAT_PANES_KEY, JSON.stringify(ids));
   } catch {
-    /* sem armazenamento: vale até recarregar */
+    /* sem armazenamento: vale até sair do terminal */
   }
 }
 
