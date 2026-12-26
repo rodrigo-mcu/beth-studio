@@ -13,6 +13,7 @@ export default defineConfig({
   css: { postcss: { plugins: [] } },
   resolve: {
     alias: {
+      "@/phone/pdfLib": path.resolve(__dirname, "./src/phone/demo/pdfLib.ts"),
       "@": path.resolve(__dirname, "./src"),
     },
   },

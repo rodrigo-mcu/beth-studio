@@ -91,7 +91,10 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
 
   // Voltar do Android/gesto do iPhone fecha o terminal em vez de sair do app.
   useEffect(() => {
-    const onPop = () => setPaneId(null);
+    const onPop = (e: PopStateEvent) => {
+      // voltou de um arquivo aberto na conversa (Files.tsx): o terminal continua aberto
+      if ((e.state as { file?: boolean } | null)?.file !== false) setPaneId(null);
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);

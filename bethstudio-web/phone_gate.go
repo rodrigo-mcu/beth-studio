@@ -5,12 +5,17 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"bethstudio-web/phonelink"
 )
+
+// O registro do Windows pode dizer que .mjs é text/plain (editores fazem isso) e, com nosniff,
+// o navegador recusa o módulo do leitor de PDF.
+func init() { _ = mime.AddExtensionType(".mjs", "text/javascript; charset=utf-8") }
 
 func phoneOpAllowed(op string) bool {
 	switch op {
@@ -337,6 +342,9 @@ func (s *server) servePhoneAuthed(w http.ResponseWriter, r *http.Request, device
 	case strings.HasPrefix(r.URL.Path, "/api/phone/chat/"):
 		// chat nativo (phone_chat.go): só leitura da conversa de um terminal
 		s.servePhoneChat(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api/phone/file/"):
+		// arquivo que o agente citou na conversa (phone_files.go): só leitura
+		servePhoneFile(w, r)
 	default:
 		http.NotFound(w, r)
 	}

@@ -2796,3 +2796,176 @@ button:disabled {
   font-weight: 400;
   color: var(--muted);
 }
+
+/* Arquivos citados pelo agente (Files.tsx) */
+.pf-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  max-width: 480px;
+}
+
+.pf-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+
+.pf-ico {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.pf-t {
+  flex: 1 1 150px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pf-t b {
+  font-size: calc(14.5px * var(--chat-scale, 1));
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.pf-t small {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-t small[data-err] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pf-acts {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.pf-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.pf-btn--main {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+
+.pf-more {
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--brand);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.pf-view {
+  gap: 10px;
+}
+
+.pf-view.pv > * {
+  max-width: 900px;
+}
+
+.pf-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pf-video {
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  border-radius: var(--radius-s);
+}
+
+.pf-audio {
+  width: 100%;
+}
+
+.pf-img {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  overflow: auto;
+}
+
+.pf-img img {
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+
+.pf-img[data-big] img {
+  max-width: none;
+  max-height: none;
+  min-width: 200%;
+}
+
+.pf-text,
+.pf-pdf {
+  align-self: flex-start;
+  width: 100%;
+}
+
+.pf-text pre {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pf-pdf {
+  display: grid;
+  gap: 10px;
+}
+
+.pf-page {
+  width: 100%;
+  background: #fff;
+}
+
+.pf-page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pf-save.pv-btn {
+  flex: none;
+}

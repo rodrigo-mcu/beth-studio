@@ -49,8 +49,8 @@ export function savePhoneView(pane: number, v: PhoneView, alive?: ReadonlySet<nu
   }
 }
 
-/** Rotas do chat para o celular (phone_chat.go): só ler a conversa. */
-export function phoneChatRoute(op: "poll" | "older" | "close"): string {
+/** Rotas do chat para o celular (phone_chat.go): só ler a conversa e os arquivos citados nela. */
+export function phoneChatRoute(op: "poll" | "older" | "close" | "files"): string {
   return `/api/phone/chat/${op}`;
 }
 

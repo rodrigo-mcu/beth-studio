@@ -1,8 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowDown, Check, ChevronRight, Copy, MessageSquareDashed, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
 import { renderMarkdownSafe } from "@/lib/markdownSafe";
+import { FileCards, FilesProvider } from "./Files";
 import { applyPoll, EMPTY_CHAT, needsTerminal, pollDelayMs, stateMessage, type ChatBlock, type ChatModel, type ChatPoll } from "@/lib/chat";
 import { actionsSummary, buildRows, decorateCode, followEnd, isNearBottom, shortArg, toolKind, type ChatRow } from "@/lib/chatView";
 import { extractUserImages, hideImageMarkdown } from "@/lib/chatImages";
@@ -56,7 +57,7 @@ function Md({ text }: { text: string }) {
           });
           return;
         }
-        // links do agente: nada de abrir arquivos do PC; imagens do disco não existem no celular
+        // links do agente para arquivos do PC: quem abre é o cartão embaixo do balão (Files.tsx)
         if (t.closest?.("[data-local-href]")) e.preventDefault();
       }}
       dangerouslySetInnerHTML={{ __html: html }}
@@ -130,12 +131,15 @@ const Group = memo(function Group({ row }: { row: Extract<ChatRow, { type: "grou
         s.kind === "actions" ? (
           <Actions key={s.key} blocks={s.blocks} />
         ) : s.kind === "thinking" ? null : (
-          <div className="pc-brow" key={s.key}>
-            <div className="pc-b" data-side="agent">
-              <Md text={s.text} />
+          <Fragment key={s.key}>
+            <div className="pc-brow">
+              <div className="pc-b" data-side="agent">
+                <Md text={s.text} />
+              </div>
+              <CopyButton text={s.text} label="Copiar resposta" />
             </div>
-            <CopyButton text={s.text} label="Copiar resposta" />
-          </div>
+            <FileCards text={s.text} />
+          </Fragment>
         ),
       )}
       <div className="pc-meta">
@@ -284,21 +288,23 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
               <p>Nenhuma mensagem ainda.</p>
             </div>
           )}
-          {rows.map((r) =>
-            r.type === "day" ? (
-              <div key={r.key} className="pc-day">
-                <span>{r.label}</span>
-              </div>
-            ) : r.type === "sep" ? (
-              <div key={r.key} className="pc-center">
-                {r.item.text}
-              </div>
-            ) : r.type === "note" ? (
-              <Note key={r.key} title={r.note.title} raw={r.note.raw} />
-            ) : (
-              <Group key={r.key} row={r} />
-            ),
-          )}
+          <FilesProvider conn={conn} pane={pane} rev={model.rev}>
+            {rows.map((r) =>
+              r.type === "day" ? (
+                <div key={r.key} className="pc-day">
+                  <span>{r.label}</span>
+                </div>
+              ) : r.type === "sep" ? (
+                <div key={r.key} className="pc-center">
+                  {r.item.text}
+                </div>
+              ) : r.type === "note" ? (
+                <Note key={r.key} title={r.note.title} raw={r.note.raw} />
+              ) : (
+                <Group key={r.key} row={r} />
+              ),
+            )}
+          </FilesProvider>
           {typing && (
             <div className="pc-grp" data-side="agent" aria-hidden>
               <div className="pc-b pc-typing" data-side="agent">

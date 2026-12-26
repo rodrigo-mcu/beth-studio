@@ -1,7 +1,8 @@
 package main
 
 // phone_chat.go — chat nativo para o celular. O celular já está autenticado (servePhoneAuthed);
-// aqui só se libera a LEITURA da conversa de um terminal: poll, older e close. Trocar a visão
+// aqui só se libera a LEITURA da conversa de um terminal: poll, older e close, e dos arquivos
+// que o agente citou nela (files, phone_files.go). Trocar a visão
 // (/api/chat/view, padrão, mostrar pensamento) continua só no Studio do PC: o celular guarda a
 // escolha dele no próprio aparelho. Nunca vai caminho de arquivo nem texto da conversa a log.
 
@@ -18,6 +19,10 @@ func (s *server) servePhoneChat(w http.ResponseWriter, r *http.Request) {
 	h := s.hub
 	if h == nil || h.chat == nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "esta janela não supervisiona o host"})
+		return
+	}
+	if r.URL.Path == "/api/phone/chat/files" {
+		s.servePhoneFiles(w, r)
 		return
 	}
 	var body chatPollReq
