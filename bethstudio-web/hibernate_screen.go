@@ -19,8 +19,8 @@ package main
 // Privacidade: a tela nunca vai para log; só o resultado (parado ou não).
 
 import (
-	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -149,34 +149,74 @@ func hibFooterBusy(footer string) bool {
 	return hibBusyFooter.MatchString(hibAgentsShortcut.ReplaceAllString(footer, " ")) || hibSubagentRow.MatchString(footer)
 }
 
-// hibSGRDim: o SGR liga ou desliga o esmaecido (2 liga; 0, 22 e vazio desligam).
-func hibSGRDim(params string, dim bool) bool {
-	ps := strings.Split(params, ";")
-	if params == "" {
-		ps = []string{"0"}
+// hibMuted: texto "apagado". É como o Claude Code mostra, na caixa de entrada, a sugestão
+// que a pessoa ainda não digitou: antes vinha esmaecida (SGR 2); a 2.1.356 manda só uma
+// cor cinza (38:2::95:95:95). Mesma regra de frontend/src/lib/sgrMuted.ts.
+type hibMuted struct{ faint, gray bool }
+
+// hibIsGray: cinza de verdade, sem matiz, e longe do preto e do branco (texto normal dos temas).
+func hibIsGray(r, g, b int) bool {
+	lo, hi := min(r, g, b), max(r, g, b)
+	return hi-lo <= 8 && lo >= 48 && hi <= 207
+}
+
+// hibIsGray256: na paleta 256, o 8 (cinza escuro) e a rampa 232-255.
+func hibIsGray256(n int) bool {
+	v := 8 + 10*(n-232)
+	return n == 8 || (n >= 232 && n <= 255 && hibIsGray(v, v, v))
+}
+
+// hibSGRMuted: aplica um SGR (os parâmetros entre "ESC [" e "m") ao estado.
+func hibSGRMuted(params string, m hibMuted) hibMuted {
+	num := func(s string) int {
+		n, _ := strconv.Atoi(s) // vazio = 0
+		return n
 	}
+	ps := strings.Split(params, ";")
 	for k := 0; k < len(ps); k++ {
-		n := 0
-		fmt.Sscan(strings.Split(ps[k], ":")[0], &n)
+		sub := strings.Split(ps[k], ":")
+		n := num(sub[0])
 		switch {
-		case n == 0 || n == 22:
-			dim = false
+		case n == 0:
+			m = hibMuted{}
 		case n == 2:
-			dim = true
-		case (n == 38 || n == 48 || n == 58) && !strings.Contains(ps[k], ":") && k+1 < len(ps):
-			switch ps[k+1] {
-			case "5":
-				k += 2
-			case "2":
-				k += 4
+			m.faint = true
+		case n == 22:
+			m.faint = false
+		case n == 90:
+			m.gray = true
+		case n == 39 || (n >= 30 && n <= 37) || (n >= 91 && n <= 97):
+			m.gray = false
+		case n == 38 || n == 48 || n == 58:
+			// 38:5:N, 38:2::r:g:b e 38:2:r:g:b num parâmetro só; 38;5;N e 38;2;r;g;b em vários
+			c := sub[1:]
+			if len(c) == 0 && k+1 < len(ps) {
+				size := map[string]int{"5": 2, "2": 4}[ps[k+1]]
+				end := min(k+1+size, len(ps))
+				c = ps[k+1 : end]
+				k += size
+			}
+			if n != 38 {
+				continue
+			}
+			switch {
+			case len(c) >= 2 && c[0] == "5":
+				m.gray = hibIsGray256(num(c[1]))
+			case len(c) >= 5 && c[0] == "2":
+				m.gray = hibIsGray(num(c[2]), num(c[3]), num(c[4]))
+			case len(c) == 4 && c[0] == "2":
+				m.gray = hibIsGray(num(c[1]), num(c[2]), num(c[3]))
+			default:
+				m.gray = false
 			}
 		}
 	}
-	return dim
+	return m
 }
 
-// hibDropDimInput: tira o texto esmaecido (SGR 2) da linha da caixa de entrada: é a
+// hibDropDimInput: tira o texto apagado (hibMuted) da linha da caixa de entrada: é a
 // sugestão de prompt que o Claude Code mostra na caixa vazia, não texto digitado.
+// O cinza só vale se vier depois do ❯: com o turno rodando, o próprio ❯ é cinza.
 // Igual a hibDropDimInput do frontend.
 func hibDropDimInput(raw string) string {
 	lines := strings.Split(raw, "\n")
@@ -185,21 +225,25 @@ func hibDropDimInput(raw string) string {
 			continue
 		}
 		var b strings.Builder
-		dim := false
+		var mut hibMuted
+		prompt := false
 		for i := 0; i < len(line); {
 			if line[i] == 0x1b {
 				if m := hibEscape.FindStringSubmatch(line[i:]); m != nil {
 					if m[2] == "m" {
-						dim = hibSGRDim(m[1], dim)
+						mut = hibSGRMuted(m[1], mut)
 					}
 					b.WriteString(m[0])
 					i += len(m[0])
 					continue
 				}
 			}
-			_, size := utf8.DecodeRuneInString(line[i:])
-			if !dim || line[i] == '\r' {
+			r, size := utf8.DecodeRuneInString(line[i:])
+			if !(mut.faint || mut.gray) || !prompt || r == '\r' {
 				b.WriteString(line[i : i+size])
+			}
+			if !prompt && (r == '>' || r == '❯') {
+				prompt, mut.gray = true, false
 			}
 			i += size
 		}

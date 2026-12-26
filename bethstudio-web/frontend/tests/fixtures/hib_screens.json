@@ -153,5 +153,40 @@
   "name": "turno rodando com rótulo",
   "screen": "● Pronto.\r\n\r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────── minha-sessao ─\r\n\u001b[39m❯ \r\n\u001b[38;2;136;136;136m────────────────────────────────────────────────────────────────\r\n  Modelo 5.5 agents-projeto (main) ctx 20%\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\r\n✻ Pondering… (esc to interrupt)",
   "idle": false
+ },
+ {
+  "name": "real (2.1.356): sugestão em cinza, sem esmaecido",
+  "screen": "\u001b[39m● Pronto.\n\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m❯ \u001b[38:2::95:95:95mpode publicar a versão nova\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m  ⏵⏵ auto mode on (shift+tab to cycle)",
+  "idle": true
+ },
+ {
+  "name": "cinza do tema claro em 38;2",
+  "screen": "\u001b[39m● Pronto.\n\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m❯ \u001b[38;2;175;175;175mpode seguir\u001b[39m\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m  ⏵⏵ auto mode on (shift+tab to cycle)",
+  "idle": true
+ },
+ {
+  "name": "cinza da paleta 256",
+  "screen": "\u001b[39m● Pronto.\n\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m❯ \u001b[38:5:242mpode seguir\u001b[39m\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m  ⏵⏵ auto mode on (shift+tab to cycle)",
+  "idle": true
+ },
+ {
+  "name": "rascunho com sugestão em cinza depois",
+  "screen": "\u001b[39m● Pronto.\n\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m❯ sim\u001b[38:2::95:95:95m, pode publicar\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m  ⏵⏵ auto mode on (shift+tab to cycle)",
+  "idle": false
+ },
+ {
+  "name": "prompt cinza (turno rodando) e texto digitado sem trocar de cor",
+  "screen": "\u001b[39m● Pronto.\n\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[38:2::95:95:95m❯ meu texto\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m  ⏵⏵ auto mode on (shift+tab to cycle)",
+  "idle": false
+ },
+ {
+  "name": "comando colorido digitado",
+  "screen": "\u001b[39m● Pronto.\n\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m❯ \u001b[38:2::87:105:247m/clear\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m  ⏵⏵ auto mode on (shift+tab to cycle)",
+  "idle": false
+ },
+ {
+  "name": "cinza no fundo não é sugestão",
+  "screen": "\u001b[39m● Pronto.\n\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m❯ \u001b[48:2::95:95:95mmeu texto\n\u001b[38:2::138:138:138m────────────────────────────────────────────────────────────\n\u001b[39m  ⏵⏵ auto mode on (shift+tab to cycle)",
+  "idle": false
  }
 ]

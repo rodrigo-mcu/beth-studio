@@ -3,7 +3,7 @@ package main
 // claude_input.go — o que está na caixa de entrada do Claude Code, para o celular.
 //
 // O Claude Code mostra na caixa ("❯ …" entre as bordas ─) ou uma sugestão de próximo
-// prompt esmaecida (SGR 2; no PC se aceita com Tab), ou o que a pessoa já digitou
+// prompt apagada (esmaecida ou em cinza: hibMuted; no PC se aceita com Tab), ou o que a pessoa já digitou
 // (texto normal). O celular mostra isso acima do campo de digitar para enviar com um
 // toque (Composer.tsx).
 //

@@ -120,6 +120,10 @@ test("caixa de entrada: texto digitado conta; sugestão esmaecida não", () => {
   assert.equal(inputBoxText(scr(...box("> faz o deploy"))), "faz o deploy");
   assert.equal(inputBoxText(scr(...box(`> \x1b[2mTry "refactor"\x1b[22m`))), "");
   assert.equal(inputBoxText(scr(...box(`> \x1b[90mTry "x"\x1b[39m`))), "");
+  // Claude Code 2.1.356: a sugestão vem em cinza, sem o esmaecido
+  assert.equal(inputBoxText(scr(...box("\x1b[39m> \x1b[38:2::95:95:95mpode publicar\x1b[39m"))), "");
+  assert.equal(inputBoxText(scr(...box("\x1b[38:2::95:95:95m> meu texto"))), "meu texto");
+  assert.equal(inputBoxText(scr(...box("> \x1b[38:2::2:2:2mmeu texto"))), "meu texto");
   assert.equal(inputBoxText(scr(`\x1b[1m›\x1b[0m oi`, "", "  ⏎ send")), "oi");
   assert.equal(inputBoxText(scr("$ ")), "");
 });

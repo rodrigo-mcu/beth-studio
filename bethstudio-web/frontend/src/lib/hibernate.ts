@@ -4,6 +4,7 @@
 import { screenLooksWorking } from "./agents.ts";
 import { queuePhase, screenLooksLikePrompt } from "./msgQueue.ts";
 import { stripAnsi } from "./search.ts";
+import { sgrMuted, type Muted } from "./sgrMuted.ts";
 import type { PaneInfo } from "./types.ts";
 
 export interface HibernateSettings {
@@ -139,25 +140,11 @@ export function claudeInputText(screen: string | undefined): { text: string; foo
 const ESCAPE = /^\x1b(?:\[([0-9;:?<=>!]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()*+][0-9A-Za-z]|[@-Z\\-_=>78])/u;
 const PROMPT_START = /^\s*[│|]?\s*[>❯]/u;
 
-/** O SGR liga ou desliga o esmaecido (2 liga; 0, 22 e vazio desligam; cores puladas). */
-function sgrDim(params: string, dim: boolean): boolean {
-  const ps = params === "" ? ["0"] : params.split(";");
-  for (let k = 0; k < ps.length; k++) {
-    const n = Number(ps[k].split(":")[0] || "0");
-    if (n === 0 || n === 22) dim = false;
-    else if (n === 2) dim = true;
-    else if ((n === 38 || n === 48 || n === 58) && !ps[k].includes(":")) {
-      const t = Number(ps[k + 1]);
-      k += t === 5 ? 2 : t === 2 ? 4 : 0;
-    }
-  }
-  return dim;
-}
-
 /**
- * Tira o texto esmaecido (SGR 2) da linha da caixa de entrada: é a sugestão de prompt
+ * Tira o texto apagado (esmaecido ou cinza, sgrMuted.ts) da linha da caixa: é a sugestão
  * que o Claude Code mostra na caixa vazia, não texto digitado. Só nessa linha; o estado
- * no começo da linha conta como normal (na dúvida, o texto fica e não hiberna).
+ * no começo da linha conta como normal (na dúvida, o texto fica e não hiberna). O cinza só vale
+ * se vier depois do ❯: com o turno rodando, o próprio ❯ é cinza.
  */
 export function hibDropDimInput(raw: string): string {
   return raw
@@ -165,18 +152,23 @@ export function hibDropDimInput(raw: string): string {
     .map((line) => {
       if (!PROMPT_START.test(stripAnsi(line))) return line;
       let out = "";
-      let dim = false;
+      let mut: Muted = { faint: false, gray: false };
+      let prompt = false;
       for (let i = 0; i < line.length; ) {
         if (line[i] === "\x1b") {
           const m = ESCAPE.exec(line.slice(i));
           if (m) {
-            if (m[2] === "m") dim = sgrDim(m[1] ?? "", dim);
+            if (m[2] === "m") mut = sgrMuted(m[1] ?? "", mut);
             out += m[0];
             i += m[0].length;
             continue;
           }
         }
-        if (!dim || line[i] === "\r") out += line[i];
+        if (!(mut.faint || mut.gray) || !prompt || line[i] === "\r") out += line[i];
+        if (!prompt && (line[i] === ">" || line[i] === "❯")) {
+          prompt = true;
+          mut = { ...mut, gray: false };
+        }
         i++;
       }
       return out;

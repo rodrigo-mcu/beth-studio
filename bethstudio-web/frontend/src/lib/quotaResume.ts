@@ -7,6 +7,7 @@
 
 import { queuePhase } from "./msgQueue.ts";
 import { detectQuotaStop, type QuotaStop } from "./quotaStop.ts";
+import { sgrMuted, type Muted } from "./sgrMuted.ts";
 import type { LimitEntry } from "./usageLimits.ts";
 
 // --- preferências ------------------------------------------------------------
@@ -196,36 +197,22 @@ export function isUserTyping(data: string): boolean {
   return rest.length > 0;
 }
 
-/** Caracteres visíveis de uma linha SGR, com a marca de esmaecido (SGR 2 / 90). */
+/** Caracteres visíveis de uma linha SGR, com a marca de apagado (sgrMuted.ts). */
 function visibleChars(raw: string): { ch: string; dim: boolean }[] {
   const out: { ch: string; dim: boolean }[] = [];
-  let faint = false;
-  let gray = false;
+  let mut: Muted = { faint: false, gray: false };
+  let prompt = false;
   const re = /\x1b\[([\d;:]*)m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[\d;?]*[A-Za-z]|([\s\S])/gu;
   for (const m of raw.matchAll(re)) {
-    if (m[2] !== undefined) {
-      if (m[2] !== "\r") out.push({ ch: m[2], dim: faint || gray });
+    if (m[2] === undefined) {
+      if (m[1] !== undefined) mut = sgrMuted(m[1], mut);
       continue;
     }
-    if (m[1] === undefined) continue;
-    const ps = m[1] === "" ? [0] : m[1].split(/[;:]/).map(Number);
-    for (let i = 0; i < ps.length; i++) {
-      const p = ps[i];
-      if (p === 0) faint = gray = false;
-      else if (p === 2) faint = true;
-      else if (p === 22) faint = false;
-      else if (p === 90) gray = true;
-      else if (p === 39 || (p >= 30 && p <= 37) || (p >= 91 && p <= 97)) gray = false;
-      else if (p === 38) {
-        // 38;5;N (cinzas 240-246 contam como esmaecido) ou 38;2;r;g;b
-        if (ps[i + 1] === 5) {
-          gray = ps[i + 2] >= 240 && ps[i + 2] <= 246;
-          i += 2;
-        } else if (ps[i + 1] === 2) {
-          gray = false;
-          i += 4;
-        }
-      }
+    if (m[2] !== "\r") out.push({ ch: m[2], dim: mut.faint || mut.gray });
+    // o cinza do próprio ❯ (turno rodando) não vale para o que vem depois dele
+    if (!prompt && /[>›❯]/u.test(m[2])) {
+      prompt = true;
+      mut = { ...mut, gray: false };
     }
   }
   return out;
