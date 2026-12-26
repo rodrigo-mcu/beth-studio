@@ -62,6 +62,9 @@ interface PonteView {
   enabled: boolean;
   /** aviso na aba Início: mensagem lida, sem resposta, destino esperando você (ponte_destino.go) */
   aviso_sem_resposta?: boolean;
+  /** "leia a ponte" sozinho, e os ids dos agentes fora dele */
+  leia?: boolean;
+  leia_fora?: string[];
   agents: PonteAgent[];
   tool_path: string;
   distros: string[];
@@ -264,6 +267,13 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
       .catch((e) => onMessage(`Não consegui mudar o aviso: ${(e as Error).message}`));
   };
 
+  const toggleLeia = (on: boolean, id = "") => {
+    void conn
+      .api("/api/ponte/leia", { id, on })
+      .then(load)
+      .catch((e) => onMessage(`Não consegui mudar o "leia a ponte": ${(e as Error).message}`));
+  };
+
   const run = (target: LocalSide, action: "add" | "check" | "remove") => {
     setBusy(target);
     setRes((r) => ({ ...r, [target]: null }));
@@ -357,6 +367,8 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
   const sides = ponteLocalSides(platform, view.distros);
   const needs = ponteNeedsSetup(st, sides);
   const counts = ponteCountsText(view.agents);
+  const leiaAgents = online.filter((a) => a.side !== "rede" && a.id.startsWith("cc-"));
+  const leiaOff = leiaAgents.filter((a) => view.leia_fora?.includes(a.id)).length;
 
   const distroPicker =
     view.distros.length > 1 ? (
@@ -528,6 +540,22 @@ export function PonteSection({ conn, onMessage }: { conn: Connection; onMessage:
                 >
                   <SettingsSwitch on={!!view.aviso_sem_resposta} onChange={toggleAviso} label="Avisar quando um agente leu e não respondeu" />
                 </SettingsRow>
+                <SettingsRow
+                  label="Escrever “leia a ponte” sozinho"
+                  hint="Quando um agente Claude parado tem mensagem sem ler há 2 minutos, o Studio escreve “leia a ponte” no terminal dele. Só com a caixa de texto vazia e sem pergunta na tela. No máximo 3 vezes; depois, um aviso na aba Início."
+                >
+                  <SettingsSwitch on={view.leia !== false} onChange={(on) => toggleLeia(on)} label="Escrever leia a ponte sozinho" />
+                </SettingsRow>
+                {view.leia !== false && leiaAgents.length > 0 && (
+                  <details className="px-3 pb-3 text-[12px] text-text-2">
+                    <summary className="cursor-pointer text-text-1">Escolher os agentes{leiaOff > 0 ? ` (${leiaOff} fora)` : ""}</summary>
+                    {leiaAgents.map((a) => (
+                      <SettingsRow key={a.id} label={<span className="font-mono">{a.name}</span>}>
+                        <SettingsSwitch on={!view.leia_fora?.includes(a.id)} onChange={(on) => toggleLeia(on, a.id)} label={`Escrever leia a ponte em ${a.name}`} />
+                      </SettingsRow>
+                    ))}
+                  </details>
+                )}
               </SettingsGroup>
             </div>
 

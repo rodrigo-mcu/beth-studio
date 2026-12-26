@@ -196,6 +196,7 @@ func main() {
 		// Ponte: o estado do terminal de quem leu e não respondeu (ponte_destino.go).
 		ponte.setDest(hub.ponteDest)
 		go hub.runPonteUnanswered(ctx) // opcional, desligado por padrão
+		go hub.runPonteLeia(ctx)       // "leia a ponte" sozinho (ponte_leia.go)
 		// Automações agendadas (automations.go): opcional, desligadas por padrão.
 		hub.autos = newHubAutomations(hub)
 		// Ponte que abre e comanda agentes (ponte_comanda.go): opcional, desligada por padrão.

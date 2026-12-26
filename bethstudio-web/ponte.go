@@ -51,6 +51,10 @@ type PonteSettings struct {
 	// da ponte, não respondeu e está esperando o usuário (ponte_destino.go).
 	// Desligado por padrão.
 	AvisoSemResposta bool `json:"aviso_sem_resposta,omitempty"`
+	// "leia a ponte" sozinho (ponte_leia.go): ligado junto com a ponte; LeiaFora
+	// são os ids dos agentes em que o Studio não escreve.
+	LeiaDesligado bool     `json:"leia_desligado,omitempty"`
+	LeiaFora      []string `json:"leia_fora,omitempty"`
 	// Ponte entre PCs na rede local (ponte_rede.go), desligada por padrão:
 	// a porta (RedePort, padrão 47931) só escuta com Enabled e Rede ligados.
 	// RedeNome: como este PC aparece para os outros ("Rodrigo (Windows)").
@@ -1819,6 +1823,9 @@ type ponteView struct {
 	Enabled bool `json:"enabled"`
 	// AvisoSemResposta: a opção do aviso "leu e não respondeu" (ponte_destino.go)
 	AvisoSemResposta bool `json:"aviso_sem_resposta"`
+	// "leia a ponte" sozinho (ponte_leia.go) e os agentes fora dele
+	Leia     bool     `json:"leia"`
+	LeiaFora []string `json:"leia_fora"`
 	// ponte dos agentes do WSL pelo Linux (ponte_wsl_listen.go)
 	WSLLinux     bool              `json:"wsl_linux"`
 	WSLLinuxPath string            `json:"wsl_linux_path,omitempty"`
@@ -1863,7 +1870,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		writeJSON(w, http.StatusOK, ponteView{
 			Platform: runtime.GOOS, MacToolPath: macTool,
 			WSLLinux: settings.ponte().WSLLinux, WSLLinuxPath: ponteLinuxPath(), WSLURL: wurl, WSLError: werr,
-			Enabled: settings.ponte().Enabled, AvisoSemResposta: settings.ponte().AvisoSemResposta, Agents: ponte.list(), ToolPath: tool, Distros: distros,
+			Enabled: settings.ponte().Enabled, AvisoSemResposta: settings.ponte().AvisoSemResposta, Leia: !settings.ponte().LeiaDesligado, LeiaFora: append([]string{}, settings.ponte().LeiaFora...), Agents: ponte.list(), ToolPath: tool, Distros: distros,
 			Commands: map[string]string{"windows": win, "wsl": wsl, "windows_push": winPush, "wsl_push": wslPush, "mac": ponteMacCommand(macTool), "linux": ponteLinuxSelfCommand()},
 			Tools:    ponteOtherTools, Manual: manual, Snippets: map[string]string{"windows": ponteToolSnippet("windows", tool), "wsl": ponteToolSnippet("wsl", tool)},
 		})
@@ -1888,6 +1895,9 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 			ponteRedeSvc.apply(ponteRedeCfgFromSettings())
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"enabled": body.Enabled})
+		return
+	case "/leia":
+		s.servePonteLeia(w, r)
 		return
 	case "/aviso-sem-resposta":
 		// POST {on}: aviso na aba Início de mensagem lida, sem resposta, com o
