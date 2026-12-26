@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { Connection } from "@/lib/connection";
 import { hogWhere, memLeakText, orphanText, type CpuHog } from "@/lib/cpuHogs";
+import { hideAlerts, isHidden, phoneHogs } from "@/lib/hiddenAlerts";
+import { setAlertPref, useAlertPref } from "./alertPref";
 
 /**
  * Celular: fuga de memória no PC (mem_leak.go), com Encerrar, e muitas cópias
@@ -8,16 +10,19 @@ import { hogWhere, memLeakText, orphanText, type CpuHog } from "@/lib/cpuHogs";
  * comando acumulando (proc_orphans.go), com Encerrar os órfãos (pede
  * confirmação). Em 2026-11-29 o
  * PC travou duas vezes com o Rodrigo fora do escritório; daqui dá para agir
- * de longe.
+ * de longe. "Esconder" tira estes avisos deste celular por 12 h; o menu da lista desliga todos.
  */
 export function MemAlert({ conn, items }: { conn: Connection; items: CpuHog[] }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const leaks = items.filter((h) => h.kind === "mem" && !h.name.startsWith("bethstudio"));
-  const storms = items.filter((h) => h.kind === "storm" && !h.name.startsWith("bethstudio"));
-  const orphans = items.filter((h) => h.kind === "orphans" && !h.name.startsWith("bethstudio"));
-  if (leaks.length === 0 && storms.length === 0 && orphans.length === 0) return null;
+  const pref = useAlertPref();
+  const now = Date.now();
+  const shown = phoneHogs(items).filter((h) => !isHidden(pref, h, now));
+  const leaks = shown.filter((h) => h.kind === "mem");
+  const storms = shown.filter((h) => h.kind === "storm");
+  const orphans = shown.filter((h) => h.kind === "orphans");
+  if (shown.length === 0) return null;
   const kill = (h: CpuHog) => {
     setBusy(h.id);
     setErr(null);
@@ -31,6 +36,9 @@ export function MemAlert({ conn, items }: { conn: Connection; items: CpuHog[] })
   };
   return (
     <div className="p-banner p-banner--bad" role="alert">
+      <button type="button" className="p-banner__hide" onClick={() => setAlertPref(hideAlerts(pref, shown, Date.now()))}>
+        Esconder
+      </button>
       {storms.length > 0 && <div>PC: muitas cópias do mesmo programa abrindo sem parar.</div>}
       {storms.map((h) => (
         <div key={h.id} style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}>

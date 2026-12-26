@@ -453,6 +453,12 @@ epo`) and the build caches of Go, npm, pnpm and Rust;
   starts a short worker for each vmbus/hv_sock channel that `wsl.exe` opens
   and closes (about 288 per minute with a healthy WSL), so "64 cópias de
   (udev-worker)" was a false alarm.
+- 🟢 **Celular: esconder os avisos de processos do PC** (2026-12-26) — asked by
+  Rodrigo. The red banner on the phone page (many copies, orphans, memory leak)
+  has **Esconder**: it hides the programs listed there for 12 h on that phone;
+  another program still shows. In the list's ⋮ menu, **Avisos de processos do
+  PC** turns them all off (on by default) and **Voltar a mostrar os escondidos**
+  undoes it. The PC keeps its own notices and automatic protection.
 - 🟢 **Processos órfãos acumulando** (2026-12-15). In the same 15 s reading
   (no extra scan), the Studio groups the Windows processes whose parent
   already exited by program + command line. 5 or more orphan copies of the

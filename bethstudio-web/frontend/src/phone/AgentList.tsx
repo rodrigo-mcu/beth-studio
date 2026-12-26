@@ -8,6 +8,7 @@ import { orderPhonePanes } from "@/lib/phoneScreen";
 import { Mark } from "./Mark";
 import { logout } from "./session";
 import { ThemePicker } from "./theme";
+import { setAlertPref, useAlertPref } from "./alertPref";
 import { PaneGrid } from "./PaneGrid";
 import { LaunchScreen } from "./LaunchScreen";
 import { AgentChip } from "./AgentChip";
@@ -67,6 +68,7 @@ interface Props {
 }
 
 export function AgentList({ conn, panes, agents, recent, nameOf, online, gone, banner, canLogout, kindOrder, onOpen, onLogout, startLaunch, startGrid, onAppBack }: Props) {
+  const alertPref = useAlertPref();
   const [menu, setMenu] = useState(false);
   // dentro do app novo, o menu do app vem para cá (uma tarja só)
   const app = useNativeMenu();
@@ -236,6 +238,15 @@ export function AgentList({ conn, panes, agents, recent, nameOf, online, gone, b
             {scale !== 100 && (
               <button type="button" onClick={() => setScale(100)}>
                 Voltar ao tamanho normal ({scale}%)
+              </button>
+            )}
+            <label>
+              Avisos de processos do PC
+              <input type="checkbox" checked={!alertPref.off} onChange={(e) => setAlertPref({ off: !e.target.checked, until: {} })} />
+            </label>
+            {!alertPref.off && Object.values(alertPref.until).some((t) => t > Date.now()) && (
+              <button type="button" onClick={() => setAlertPref({ off: false, until: {} })}>
+                Voltar a mostrar os escondidos
               </button>
             )}
             <ThemePicker />

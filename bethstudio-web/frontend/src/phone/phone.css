@@ -261,6 +261,24 @@ button:disabled {
   background: var(--rec-soft);
 }
 
+/* no canto, ao lado do título do aviso; a área do toque passa do texto */
+.p-banner__hide {
+  float: right;
+  min-height: 44px;
+  margin: -8px -16px 0 0;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.p-banner__hide:active {
+  opacity: 0.6;
+}
+
 /* --- lista ------------------------------------------------------------ */
 
 .p-scroll {
