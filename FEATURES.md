@@ -1261,6 +1261,9 @@ ends the shell together with everything it started (patch 0203).
   them. The folder path in the terminal header
   does the same (2026-10-15); click it to type another path — **Tab**
   completes folder names (2026-11-25).
+  A relative path with a folder in it (`acesso/src/x.c`) that does not exist
+  in the terminal's folder is looked for in the folders above, nearest first,
+  because agents often cite another repository that way (2026-12-27).
   Right-click on **selected** text that is a link, a folder or a file adds
   the matching items at the top of the terminal menu: **Abrir link no
   navegador**, **Abrir no Explorer** (folder), **Abrir arquivo** and

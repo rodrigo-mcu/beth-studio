@@ -60,6 +60,7 @@ import { MOUSE_OFF, MOUSE_ON, parseSgrMouse, wantMouse } from "@/lib/termMouse";
 import { type PaneLinkCtx } from "@/lib/localFile";
 import { markScreen } from "@/lib/startup";
 import { fallbackLinksTouching, linkHoverHint, routeActions, routeSelection, routeTermLink, shouldActivateLink, suppressAppMouseDown, type CellLike, type LinkRoute, type LinkRow } from "@/lib/termLinks";
+import { firstExisting, upPaths } from "@/lib/upPaths";
 import { reasonLabel, screenLooksWorking, type AgentInfo } from "@/lib/agents";
 import { agentTitle, canHandoff, clearHistory, isHeavy, type PaneUsage } from "@/lib/paneUsage";
 import { PaneUsageBadge, RestartSessionDialog } from "./PaneUsageBadge";
@@ -534,8 +535,27 @@ export function TerminalView({
     flash((await copyText(sel)) ? "Copiado" : "Não foi possível copiar");
   }, [flash]);
 
+  /** Relativo que não existe na pasta do terminal: usa o que existir nas pastas de cima. */
+  const locate = useCallback(
+    async <R extends LinkRoute>(r: R, raw: string): Promise<R> => {
+      if (r.kind === "http") return r;
+      const up = upPaths(raw, r.path, paneCtxRef.current);
+      if (up.length === 0) return r;
+      const list = (path: string) =>
+        conn.api<{ entries: { name: string }[] | null }>("/api/local-fs/list", { path }).then((x) => (x.entries ?? []).map((e) => e.name));
+      // o WSL visto pelo Windows às vezes trava alguns segundos
+      const slow = window.setTimeout(() => flash("Procurando o arquivo…"), 600);
+      const path = await firstExisting([r.path, ...up], list).finally(() => window.clearTimeout(slow));
+      return path ? { ...r, path } : r;
+    },
+    [conn, flash],
+  );
+  const locateRef = useRef(locate);
+  locateRef.current = locate;
+
   /** Item do menu do botão direito sobre um link, pasta ou arquivo selecionado. */
-  const runMenuLink = (r: LinkRoute, action: string) => {
+  const runMenuLink = async (route: LinkRoute, action: string, raw: string) => {
+    const r = await locate(route, raw);
     const note = (m: string) => void conn.api("/api/log", { msg: `menu: ${m}` }).catch(() => undefined);
     note(`clique ${action} ${r.kind}`);
     const fail = (e: Error) => {
@@ -844,7 +864,7 @@ export function TerminalView({
         // sem isso o xterm ignora alvos que nao sao http(s) (file://, caminho
         // do WSL...) — routeTermLink decide o que e' clicavel de verdade
         allowNonHttpProtocols: true,
-        activate: (event, uri) => followLink(event, uri, true),
+        activate: (event, uri) => void followLink(event, uri, true),
         hover: (event, uri) => showLinkTip(event, uri),
         leave: () => hideLinkTip(),
       },
@@ -897,20 +917,21 @@ export function TerminalView({
       linkTip.style.left = `${Math.max(4, event.clientX - box.left + 12)}px`;
       linkTip.style.top = `${Math.max(4, event.clientY - box.top + 16)}px`;
     };
-    const followLink = (event: MouseEvent, uri: string, log = false) => {
+    const followLink = async (event: MouseEvent, uri: string, log = false) => {
       if (!shouldActivateLink(trackingOn(), { ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey })) return;
-      const r = routeTermLink(uri, paneCtxRef.current);
+      const route = routeTermLink(uri, paneCtxRef.current);
       // o tipo do primeiro clique num OSC 8 (e todos com ?diag=1) vai para o log, sem o alvo
       if (log && (DIAG || !osc8Logged)) {
         osc8Logged = true;
         const c = paneCtxRef.current;
         void conn
           .api("/api/log", {
-            msg: `link osc8: kind=${c.paneKind ?? ""} wsl=${!!c.paneWsl} -> ${r ? r.kind : "não clicável"}`,
+            msg: `link osc8: kind=${c.paneKind ?? ""} wsl=${!!c.paneWsl} -> ${route ? route.kind : "não clicável"}`,
           })
           .catch(() => undefined);
       }
-      if (!r) return;
+      if (!route) return;
+      const r = await locateRef.current(route, uri);
       if (r.kind === "http") {
         void openExternal(conn, r.url);
         return;
@@ -959,7 +980,7 @@ export function TerminalView({
             {
               range: { start: { x: s.x1, y: s.y1 }, end: { x: s.x2, y: s.y2 } },
               text: s.uri,
-              activate: (event: MouseEvent) => followLink(event, s.uri, false),
+              activate: (event: MouseEvent) => void followLink(event, s.uri, false),
               hover: (event: MouseEvent) => showLinkTip(event, s.uri),
               leave: () => hideLinkTip(),
             },
@@ -2091,7 +2112,7 @@ Arraste para outra aba ou para a borda de outro terminal`
                   onClick={() => {
                     const r = menuRoute;
                     setMenu(null);
-                    runMenuLink(r, a.action);
+                    void runMenuLink(r, a.action, termRef.current?.getSelection() ?? "");
                   }}
                 />
               ))}
