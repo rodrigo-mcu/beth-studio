@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -506,5 +509,145 @@ func TestOpencodeErrorsExplainAndKeepLastReading(t *testing.T) {
 	a := read(now.Add(150 * time.Minute))
 	if *calls != 1 || !a.Windows[0].Expired || a.Windows[0].UsedPct != 0 || a.Windows[1].Expired {
 		t.Fatalf("chamadas=%d %+v", *calls, a)
+	}
+}
+
+// ocPost chama a rota da chave do OpenCode Go como a página faz.
+func ocPost(t *testing.T, path, body, remoteKey string) (int, string) {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	serveAIAccountsHidden(w, r, remoteKey)
+	if strings.Contains(w.Body.String(), "chave-") {
+		t.Fatalf("a chave voltou na resposta: %s", w.Body)
+	}
+	return w.Code, w.Body.String()
+}
+
+func TestOpencodeStudioKeyConnectShowsUsageAtOnce(t *testing.T) {
+	v := caTestSetup(t)
+	calls := ocFake(t, func(tok string) (int, []byte, time.Duration, error) {
+		if tok != "chave-nova" {
+			t.Errorf("chave trocada")
+		}
+		return 200, []byte(ocUsageBody), 0, nil
+	})
+	home := t.TempDir()
+	t.Setenv("BETHSTUDIO_AI_ACCOUNTS_HOME", home)
+	aaInvalidate()
+	t.Cleanup(aaInvalidate)
+	code, body := ocPost(t, "/api/ai-accounts/opencode/key", `{"key":"  chave-nova\n"}`, "")
+	var r aaResp
+	if code != 200 || json.Unmarshal([]byte(body), &r) != nil || len(r.Accounts) != 1 {
+		t.Fatalf("%d %s", code, body)
+	}
+	a := r.Accounts[0]
+	if a.Tool != "opencode" || !a.Stored || a.StoredID == "" || len(a.Windows) != 3 || a.NoData != "" {
+		t.Fatalf("%+v", a)
+	}
+	if v.m[ocVaultID] != "chave-nova" {
+		t.Fatal("não guardou no cofre")
+	}
+	if *calls != 1 {
+		t.Fatal("a leitura da conexão tem de servir para o cartão:", *calls)
+	}
+	// remover apaga do cofre e tira o cartão
+	code, body = ocPost(t, "/api/ai-accounts/opencode/remove", `{}`, "")
+	if code != 200 || strings.Contains(body, `"opencode"`) || len(v.m) != 0 {
+		t.Fatalf("%d %s %d", code, body, len(v.m))
+	}
+}
+
+func TestOpencodeStudioKeyRejectedIsNotStored(t *testing.T) {
+	v := caTestSetup(t)
+	v.m[ocVaultID] = "chave-antiga"
+	code, netErr, resp := 0, error(nil), `{"error":{"message":"detalhe-do-servidor"}}`
+	calls := ocFake(t, func(string) (int, []byte, time.Duration, error) { return code, []byte(resp), 0, netErr })
+	for _, c := range []struct {
+		code int
+		err  error
+		body string
+		want string
+	}{
+		{401, nil, "", "recusada ou vencida"},
+		{403, nil, "", "assinatura Go"},
+		{429, nil, "", "esperar"},
+		{500, nil, "", "500"},
+		{200, nil, `{}`, "formato"},
+		{0, errors.New("dial chave-nova"), "", "conexão"},
+	} {
+		code, netErr, resp = c.code, c.err, c.body
+		st, body := ocPost(t, "/api/ai-accounts/opencode/key", `{"key":"chave-nova"}`, "")
+		if st != 400 || !strings.Contains(body, c.want) || strings.Contains(body, "detalhe") {
+			t.Fatalf("%d: %d %s", c.code, st, body)
+		}
+		if v.m[ocVaultID] != "chave-antiga" {
+			t.Fatal("a recusada trocou a chave boa")
+		}
+	}
+	*calls = 0
+	for _, bad := range []string{``, `{`, `{"key":""}`, `{"key":"a b"}`, `{"key":"a\r\nX: y"}`, `{"key":"ção"}`, `{"key":"` + strings.Repeat("a", 600) + `"}`} {
+		if st, _ := ocPost(t, "/api/ai-accounts/opencode/key", bad, ""); st != 400 {
+			t.Fatalf("aceitou %q: %d", bad, st)
+		}
+	}
+	if *calls != 0 {
+		t.Fatal("consultou com chave inválida")
+	}
+}
+
+func TestOpencodeStudioKeyOnlyOnThisPC(t *testing.T) {
+	v := caTestSetup(t)
+	v.m[ocVaultID] = "chave-antiga"
+	calls := ocFake(t, func(string) (int, []byte, time.Duration, error) { return 200, []byte(ocUsageBody), 0, nil })
+	for _, p := range []string{"key", "remove"} {
+		if st, _ := ocPost(t, "/api/ai-accounts/opencode/"+p, `{"key":"chave-nova"}`, "celular"); st != 403 {
+			t.Fatal(p, st)
+		}
+		w := httptest.NewRecorder()
+		serveAIAccountsHidden(w, httptest.NewRequest(http.MethodGet, "/api/ai-accounts/opencode/"+p, nil), "")
+		if w.Code != http.StatusMethodNotAllowed {
+			t.Fatal("GET", p, w.Code)
+		}
+	}
+	if *calls != 0 || v.m[ocVaultID] != "chave-antiga" {
+		t.Fatal("mudou de fora do PC")
+	}
+}
+
+// A chave guardada no Studio vale no lugar da do auth.json, que não é alterado.
+func TestOpencodeStudioKeyWinsOverAuthFile(t *testing.T) {
+	v := caTestSetup(t)
+	seen := map[string]int{}
+	ocFake(t, func(tok string) (int, []byte, time.Duration, error) {
+		seen[tok]++
+		return 200, []byte(ocUsageBody), 0, nil
+	})
+	home := t.TempDir()
+	ocWrite(t, home, ocAuth("chave-arquivo"))
+	homes := []aaHome{{home, "Windows", true}}
+	read := func() aaAccount {
+		t.Helper()
+		r := collectAIAccounts(homes, t.TempDir(), time.Now(), false)
+		if len(r.Accounts) != 1 {
+			t.Fatalf("%+v", r.Accounts)
+		}
+		return r.Accounts[0]
+	}
+	if a := read(); a.Stored {
+		t.Fatal("do arquivo não é do Studio")
+	}
+	v.m[ocVaultID] = "chave-studio"
+	if a := read(); !a.Stored || a.AlsoStored || seen["chave-studio"] != 1 {
+		t.Fatalf("%+v %v", a, seen)
+	}
+	v.m[ocVaultID] = "chave-arquivo" // a mesma nos dois
+	if a := read(); !a.Stored || !a.AlsoStored {
+		t.Fatalf("%+v", a)
+	}
+	b, _ := os.ReadFile(filepath.Join(home, ".local", "share", "opencode", "auth.json"))
+	if string(b) != ocAuth("chave-arquivo") {
+		t.Fatal("alterou o auth.json")
 	}
 }

@@ -35,7 +35,7 @@ export interface AiAccount {
   at?: number;
   source?: string;
   no_data?: string;
-  /** conta Claude logada no Studio (Configurações › Contas de IA) */
+  /** conta Claude ou chave do OpenCode Go guardada no Studio (Configurações › Provedores de IA) */
   stored?: boolean;
   /** leitura do uso em andamento */
   pending?: boolean;
@@ -131,6 +131,7 @@ export function windowRenew(w: AiWindow | undefined, now: number): string {
 }
 
 export function profileText(a: AiAccount): string {
+  if (a.stored && a.tool === "opencode") return `chave guardada no Studio${a.also_stored ? ` · a mesma do OpenCode (${a.where})` : ""}`;
   if (a.stored) return "conta guardada no Studio";
   const base = a.profile === "padrão" ? `perfil padrão, ${a.where}` : `perfil ${a.profile}, ${a.where}`;
   return a.also_stored ? `${base} · também guardada no Studio` : base;
@@ -139,6 +140,36 @@ export function profileText(a: AiAccount): string {
 /** O que "Remover da lista" faz no cartão: ocultar o perfil e/ou apagar a conta guardada. */
 export function removeActions(a: AiAccount): { hide: boolean; removeStored: boolean } {
   return { hide: !a.stored, removeStored: !!a.stored_id };
+}
+
+/** A chamada que apaga do cofre a conta (Claude) ou a chave (OpenCode Go) do cartão. */
+export function removeStoredCall(a: AiAccount): { path: string; body: Record<string, string> } {
+  if (a.tool === "opencode") return { path: "/api/ai-accounts/opencode/remove", body: {} };
+  return { path: "/api/claude-accounts/remove", body: { id: a.stored_id ?? "" } };
+}
+
+function fold(s: string): string {
+  return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+/** Busca sem acento nem maiúsculas; busca vazia aceita tudo. */
+export function textMatches(hay: string, q: string): boolean {
+  return fold(hay).includes(fold(q.trim()));
+}
+
+/** A conta bate com a busca de Provedores de IA. */
+export function accountMatches(a: AiAccount, q: string): boolean {
+  const go = a.tool === "opencode" ? "OpenCode Go" : "";
+  return textMatches([AI_TOOL_NAME[a.tool] ?? a.tool, go, a.label, a.email, a.name, a.plan, profileText(a)].filter(Boolean).join(" "), q);
+}
+
+/**
+ * O campo da chave no cartão do OpenCode Go: "connect" sem conta, "retry" quando
+ * a conta não tem leitura nenhuma (chave vencida, sem assinatura), "ok" fechado.
+ */
+export function goKeyMode(a: AiAccount | undefined): "connect" | "retry" | "ok" {
+  if (!a) return "connect";
+  return !a.windows?.length && !a.pending ? "retry" : "ok";
 }
 
 /** Separa os perfis sem login (rodapé recolhido) das contas que aparecem. */
@@ -194,4 +225,12 @@ export function groupByTool(accounts: AiAccount[]): AiGroup[] {
     out.push({ tool, name: AI_TOOL_NAME[tool], accounts: list });
   }
   return out;
+}
+
+/** Ordem em Provedores de IA: com consumo, OpenCode Go (onde se cola a chave) e, no fim, quem não informa. */
+export function subscriptionOrder(accounts: AiAccount[]): AiAccount[] {
+  const rank = (a: AiAccount) => (a.windows?.length || a.pending ? 0 : a.tool === "opencode" ? 1 : 2);
+  return groupByTool(accounts)
+    .flatMap((g) => g.accounts)
+    .sort((x, y) => rank(x) - rank(y));
 }

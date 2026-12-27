@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, ChevronRight, MoreHorizontal, RefreshCw, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
@@ -13,7 +13,9 @@ import {
   pctText,
   profileText,
   removeActions,
+  removeStoredCall,
   splitNoLogin,
+  AI_TOOL_NAME,
   windowLevel,
   windowPct,
   windowRenew,
@@ -26,7 +28,7 @@ import {
 import { ToolIcon } from "./ToolIcon";
 
 /**
- * "Contas de IA" (opção em Configurações › Aparência, desligada por padrão):
+ * "Contas de IA" (opção em Configurações › Provedores de IA, desligada por padrão):
  * a cota de cada conta Claude, Codex, Cursor, Grok, Gemini e OpenCode Go deste PC.
  * - lateral aberta: um bloco no pé da lista, agrupado por ferramenta, uma
  *   linha por conta com as barrinhas de 5 h e da semana (e do mês, no OpenCode Go);
@@ -52,7 +54,16 @@ const RING: Record<Level, string> = {
 };
 const FOLD_KEY = "bethstudio.aiAccounts.folded";
 
-function useAiAccounts(conn: Connection) {
+const CHANGED_EVT = "bethstudio:aiaccounts-changed";
+
+/** Uma conta entrou, saiu ou mudou: a lateral e as Configurações releem. */
+export function aiAccountsChanged() {
+  window.dispatchEvent(new Event(CHANGED_EVT));
+}
+
+export type AiAccountsState = ReturnType<typeof useAiAccounts>;
+
+export function useAiAccounts(conn: Connection) {
   const [v, setV] = useState<AiAccountsResp | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -78,11 +89,23 @@ function useAiAccounts(conn: Connection) {
       if (document.visibilityState !== "hidden") void load(false);
       t = window.setTimeout(tick, POLL_MS);
     };
-    tick();
+    // a primeira leitura vale mesmo com a janela escondida; ao voltar, relê
+    void load(false);
+    t = window.setTimeout(tick, POLL_MS);
+    const back = () => {
+      if (document.visibilityState !== "hidden") void load(false);
+    };
+    document.addEventListener("visibilitychange", back);
     return () => {
       stop = true;
+      document.removeEventListener("visibilitychange", back);
       window.clearTimeout(t);
     };
+  }, [load]);
+  useEffect(() => {
+    const f = () => void load(false);
+    window.addEventListener(CHANGED_EVT, f);
+    return () => window.removeEventListener(CHANGED_EVT, f);
   }, [load]);
   // conta guardada no Studio sendo lida: pergunta de novo em seguida
   const pending = !!v && anyPending(v.accounts);
@@ -95,7 +118,7 @@ function useAiAccounts(conn: Connection) {
 }
 
 /** Marca da ferramenta; a do OpenCode só existe aqui (não é um AgentTool). */
-function AccountIcon({ tool, size }: { tool: AccountTool; size: number }) {
+export function AccountIcon({ tool, size }: { tool: AccountTool; size: number }) {
   if (tool !== "opencode") return <ToolIcon tool={tool} size={size} />;
   return (
     <svg viewBox="0 0 24 24" aria-hidden width={size} height={size} className="bt-tool-icon shrink-0">
@@ -303,7 +326,7 @@ function WindowLine({ w, now }: { w: AiWindow; now: number }) {
 const MENU_ITEM = "flex w-full flex-col items-start rounded px-2 py-1 text-left hover:bg-bg-hover disabled:opacity-60";
 
 /** "Remover da lista": ⋯ no hover do card, menu e a confirmação no próprio card. */
-function RemoveMenu({ a, s }: { a: AiAccount; s: ReturnType<typeof useAiAccounts> }) {
+function RemoveMenu({ a, s }: { a: AiAccount; s: AiAccountsState }) {
   const [mode, setMode] = useState<"" | "menu" | "confirm">("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -316,13 +339,15 @@ function RemoveMenu({ a, s }: { a: AiAccount; s: ReturnType<typeof useAiAccounts
       .api(path, body)
       .then(() => {
         setMode("");
-        return s.load(false);
+        aiAccountsChanged();
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false));
   };
   const hide = () => run("/api/ai-accounts/hide", { id: a.id });
-  const removeStored = () => run("/api/claude-accounts/remove", { id: a.stored_id });
+  const stored = removeStoredCall(a);
+  const removeStored = () => run(stored.path, stored.body);
+  const isKey = a.tool === "opencode";
   return (
     <>
       <button
@@ -345,19 +370,23 @@ function RemoveMenu({ a, s }: { a: AiAccount; s: ReturnType<typeof useAiAccounts
               {acts.hide && (
                 <button type="button" role="menuitem" className={MENU_ITEM} disabled={busy} onClick={hide}>
                   <span className="text-text-1">{both ? "Ocultar o perfil" : "Remover da lista"}</span>
-                  <span className="text-[10.5px] text-text-3">Só esconde; nada é apagado do disco. Volta em Configurações › Contas de IA.</span>
+                  <span className="text-[10.5px] text-text-3">Só esconde; nada é apagado do disco. Volta em Configurações › Provedores de IA.</span>
                 </button>
               )}
               {acts.removeStored && (
                 <button type="button" role="menuitem" className={MENU_ITEM} disabled={busy} onClick={() => setMode("confirm")}>
                   <span className="text-status-err">{both ? "Remover a conta guardada no Studio" : "Remover da lista"}</span>
-                  <span className="text-[10.5px] text-text-3">Apaga o token desta conta do cofre do Studio.</span>
+                  <span className="text-[10.5px] text-text-3">{isKey ? "Apaga a chave do cofre do Studio; a do OpenCode não muda." : "Apaga o token desta conta do cofre do Studio."}</span>
                 </button>
               )}
             </>
           ) : (
             <div className="flex flex-col gap-1.5 p-1">
-              <span className="text-text-1">Remover a conta guardada? O token dela é apagado do cofre do Studio; para usar de novo, faça o login outra vez.</span>
+              <span className="text-text-1">
+                {isKey
+                  ? "Remover a chave guardada? Ela é apagada do cofre do Studio; a chave do próprio OpenCode não muda."
+                  : "Remover a conta guardada? O token dela é apagado do cofre do Studio; para usar de novo, faça o login outra vez."}
+              </span>
               <span className="flex gap-1.5">
                 <button type="button" className="rounded bg-status-err/15 px-2 py-0.5 font-semibold text-status-err hover:bg-status-err/25 disabled:opacity-60" disabled={busy} onClick={removeStored}>
                   Remover
@@ -375,15 +404,26 @@ function RemoveMenu({ a, s }: { a: AiAccount; s: ReturnType<typeof useAiAccounts
   );
 }
 
-function Card({ a, now, s }: { a: AiAccount; now: number; s: ReturnType<typeof useAiAccounts> }) {
+/** Cartão de uma conta. showTool: com a marca da ferramenta (lista sem grupos). */
+export function AccountCard({ a, now, s, showTool, children }: { a: AiAccount; now: number; s: AiAccountsState; showTool?: boolean; children?: ReactNode }) {
   const has = !!a.windows?.length;
   return (
     <div className={cn("group relative rounded-md border bg-bg-panel p-2.5", a.active ? "border-accent/60" : "border-border")}>
       <div className="flex items-start gap-2">
+        {showTool && (
+          <span className="mt-0.5 shrink-0">
+            <AccountIcon tool={a.tool} size={16} />
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold text-text-1" title={a.email}>
-            {a.email || a.label}
+            {showTool && a.tool !== "opencode" ? AI_TOOL_NAME[a.tool] : a.email || a.label}
           </div>
+          {showTool && a.email && (
+            <div className="truncate text-[12px] text-text-2" title={a.email}>
+              {a.email}
+            </div>
+          )}
           <div className="truncate text-[11px] text-text-3">
             {profileText(a)}
             {a.name ? `, ${a.name}` : ""}
@@ -421,12 +461,13 @@ function Card({ a, now, s }: { a: AiAccount; now: number; s: ReturnType<typeof u
           {a.no_data ? `. Última tentativa: ${a.no_data}` : ""}
         </div>
       )}
+      {children}
     </div>
   );
 }
 
 /** Rodapé recolhido: os perfis detectados sem login nenhum. */
-function NoLoginFooter({ accounts, now, s }: { accounts: AiAccount[]; now: number; s: ReturnType<typeof useAiAccounts> }) {
+export function NoLoginFooter({ accounts, now, s }: { accounts: AiAccount[]; now: number; s: AiAccountsState }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="mt-3 border-t border-border pt-2">
@@ -437,7 +478,7 @@ function NoLoginFooter({ accounts, now, s }: { accounts: AiAccount[]; now: numbe
       {open && (
         <div className="mt-1.5 grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}>
           {accounts.map((a) => (
-            <Card key={a.id} a={a} now={now} s={s} />
+            <AccountCard key={a.id} a={a} now={now} s={s} />
           ))}
         </div>
       )}
@@ -453,7 +494,7 @@ function AccountsPopover({
 }: {
   anchor: DOMRect;
   side: "right";
-  s: ReturnType<typeof useAiAccounts>;
+  s: AiAccountsState;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -490,7 +531,7 @@ function AccountsPopover({
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-semibold">Contas de IA</div>
-          <div className="text-[11px] text-text-3">Uso das janelas de cada conta deste PC. Atenção a partir de 70%, urgente a partir de 90%. Mais contas Claude: Configurações › Contas de IA.</div>
+          <div className="text-[11px] text-text-3">Uso das janelas de cada conta deste PC. Atenção a partir de 70%, urgente a partir de 90%. Conectar contas: Configurações › Provedores de IA.</div>
         </div>
         <button
           type="button"
@@ -516,7 +557,7 @@ function AccountsPopover({
             </div>
             <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}>
               {g.accounts.map((a) => (
-                <Card key={a.id} a={a} now={now} s={s} />
+                <AccountCard key={a.id} a={a} now={now} s={s} />
               ))}
             </div>
           </section>

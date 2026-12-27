@@ -100,7 +100,7 @@ export function NewTerminalDialog({ conn, shells, focused, readOnly, onEmptyTab,
   const papeis = usePapeis(conn, readOnly);
   const [role, setRole] = useState("");
   const pickRole = showPapelPicker(papeis, agent?.command);
-  // "Abrir o Claude com uma conta guardada" (opção em Contas de IA, desligada por padrão)
+  // "Abrir o Claude com uma conta guardada" (opção em Provedores de IA, desligada por padrão)
   const acctPref = useClaudeAccountTerminalPref();
   const canAcct = acctPref && !readOnly && !!shell && !asAdmin && !isRemote() && !isMacOS() && agent?.id === "claude" && (shellKind(shell.id) === "powershell" || shell.id === "cmd");
   const [claudeAccts, setClaudeAccts] = useState<ClaudeStoredAccount[] | null>(null);

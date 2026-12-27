@@ -2,8 +2,8 @@ package main
 
 // ai_accounts.go — "Contas de IA": as cotas de TODAS as contas das ferramentas
 // de agente deste PC (Claude, Codex, Cursor, Grok, Gemini, OpenCode Go), para a lateral
-// (opção em Configurações › Aparência, desligada por padrão; sem a página
-// pedindo, nada aqui roda).
+// (opção desligada por padrão) e para Configurações › Provedores de IA; sem a
+// página pedindo, nada aqui roda.
 //
 // Uma conta = um perfil de configuração da ferramenta:
 //   - Claude: ~/.claude (o `claude` sem CLAUDE_CONFIG_DIR) e cada ~/.claude-*,
@@ -29,7 +29,9 @@ package main
 //     ~/.local/share/opencode/auth.json (Windows e WSL; a mesma chave nos dois
 //     é um cartão só) e as janelas de 5 h, semana e mês da API oficial de uso
 //     (GET opencode.ai/inference/go/v1/usage). A chave só vai no cabeçalho
-//     Authorization; nunca é copiada, gravada, registrada nem enviada à página.
+//     Authorization; nunca é registrada nem enviada à página. Uma chave colada
+//     em Provedores de IA (/api/ai-accounts/opencode/key) é conferida na API,
+//     fica no cofre do sistema e vale no lugar da do auth.json, que não muda.
 //
 // Leve: a página pede a cada 5 min (e ao abrir o popover); cada conta Claude
 // ou OpenCode Go consulta a API no máximo a cada aaClaudeEvery (aaClaudeForce com "Atualizar")
@@ -41,6 +43,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -869,9 +872,67 @@ func aaExpireWins(wins []aaWin, now int64) []aaWin {
 	return out
 }
 
-// aaOpencodeAccounts: um cartão por chave do plano Go. O arquivo não traz
-// e-mail; com mais de uma chave, o rótulo diz de onde ela é.
+// ocVaultID: a chave do OpenCode Go colada no Studio, no mesmo cofre das contas
+// Claude guardadas (caTokens).
+const ocVaultID = "opencode-go"
+
+func ocStudioKey() string {
+	k, err := caTokens.Get(ocVaultID)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(k)
+}
+
+const (
+	ocForbidden = "esta chave não tem assinatura Go ativa: confira em opencode.ai/console"
+	ocRefused   = "chave recusada ou vencida: crie outra em opencode.ai/console"
+)
+
+// ocStateKey: o hash da chave só identifica o estado em memória.
+func ocStateKey(key string) string {
+	return fmt.Sprintf("opencode:%x", sha256.Sum256([]byte(key)))
+}
+
+// ocCard lê o uso da chave e devolve o cartão, sem dizer de onde ela veio.
+func ocCard(key, logName, unauthorized string, now time.Time, force bool) aaAccount {
+	wins, at, why := aaAPIRead(ocStateKey(key), aaAPISource{
+		tool: "opencode", logName: logName, token: key, fetch: aaOpencodeFetch, parse: parseOpencodeUsage,
+		unauthorized: unauthorized, forbidden: ocForbidden,
+	}, now, force)
+	a := aaAccount{Tool: "opencode", Profile: "padrão", NoData: why}
+	if len(wins) > 0 {
+		a.Windows, a.At, a.Source = aaExpireWins(wins, now.Unix()), at, "API de uso do OpenCode Go"
+		for _, w := range a.Windows {
+			if w.Limited {
+				a.Status = "exhausted"
+			}
+		}
+	}
+	return a
+}
+
+// aaOpencodeAccounts: um cartão por chave do plano Go. Com uma chave guardada
+// no Studio só ela conta. O auth.json não traz e-mail; com mais de uma chave, o
+// rótulo diz de onde ela é.
 func aaOpencodeAccounts(homes []aaHome, now time.Time, force bool) []aaAccount {
+	if key := ocStudioKey(); key != "" {
+		a := ocCard(key, "studio", ocRefused, now, force)
+		a.ID, a.Label, a.Active = "opencode/studio", "OpenCode Go", true
+		a.Stored, a.StoredID = true, ocVaultID
+		for _, h := range homes {
+			if aaOpencodeKey(h.Path) != key {
+				continue
+			}
+			a.AlsoStored = true
+			if a.Where == "" {
+				a.Where = h.Where
+			} else if !strings.Contains(a.Where, h.Where) {
+				a.Where += ", " + h.Where
+			}
+		}
+		return []aaAccount{a}
+	}
 	var out []aaAccount
 	byKey := map[string]int{}
 	for _, h := range homes {
@@ -889,21 +950,8 @@ func aaOpencodeAccounts(homes []aaHome, now time.Time, force bool) []aaAccount {
 		if !h.Primary { // uma distro pode ter mais de um usuário
 			place += "/" + filepath.Base(h.Path)
 		}
-		// o hash da chave só identifica o estado em memória
-		wins, at, why := aaAPIRead(fmt.Sprintf("opencode:%x", sha256.Sum256([]byte(key))), aaAPISource{
-			tool: "opencode", logName: strings.ReplaceAll(h.Where, " ", "-"), token: key, fetch: aaOpencodeFetch, parse: parseOpencodeUsage,
-			unauthorized: "chave recusada ou vencida: crie outra em opencode.ai/console e troque com opencode auth login",
-			forbidden:    "esta chave não tem assinatura Go ativa: confira em opencode.ai/console",
-		}, now, force)
-		a := aaAccount{Tool: "opencode", ID: "opencode/" + place, Profile: "padrão", Where: h.Where, Label: place, Active: h.Primary, NoData: why}
-		if len(wins) > 0 {
-			a.Windows, a.At, a.Source = aaExpireWins(wins, now.Unix()), at, "API de uso do OpenCode Go"
-			for _, w := range a.Windows {
-				if w.Limited {
-					a.Status = "exhausted"
-				}
-			}
-		}
+		a := ocCard(key, strings.ReplaceAll(h.Where, " ", "-"), ocRefused+" e cole em Provedores de IA", now, force)
+		a.ID, a.Where, a.Label, a.Active = "opencode/"+place, h.Where, place, h.Primary
 		byKey[key] = len(out)
 		out = append(out, a)
 	}
@@ -911,6 +959,53 @@ func aaOpencodeAccounts(homes []aaHome, now time.Time, force bool) []aaAccount {
 		out[0].Label = "OpenCode Go"
 	}
 	return out
+}
+
+// ocConnect confere a chave na API de uso e só a guarda se for aceita; a mesma
+// leitura já serve para o cartão.
+func ocConnect(key string, now time.Time) error {
+	key = strings.TrimSpace(key)
+	if key == "" || len(key) > 512 || strings.ContainsFunc(key, func(r rune) bool { return r <= 0x20 || r >= 0x7f }) {
+		return errors.New("cole a chave inteira, sem espaços")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	code, body, _, err := aaOpencodeFetch(ctx, key)
+	switch {
+	case err != nil: // sem o texto do erro
+		return errors.New("sem conexão com o OpenCode; a chave não foi guardada")
+	case code == http.StatusUnauthorized:
+		return errors.New(ocRefused)
+	case code == http.StatusForbidden:
+		return errors.New(ocForbidden)
+	case code == http.StatusTooManyRequests:
+		return errors.New("o OpenCode pediu para esperar; tente de novo em alguns minutos")
+	case code != http.StatusOK:
+		return fmt.Errorf("o OpenCode respondeu %d; a chave não foi guardada", code)
+	}
+	wins, ok := parseOpencodeUsage(body, now.Unix())
+	if !ok {
+		return errors.New("resposta do OpenCode em formato desconhecido; a chave não foi guardada")
+	}
+	if err := caTokens.Set(ocVaultID, key); err != nil {
+		return fmt.Errorf("não consegui guardar a chave: %w", err)
+	}
+	aaAPI.mu.Lock()
+	aaAPI.m[ocStateKey(key)] = &aaAPIState{last: now, wins: wins, at: now.Unix()}
+	aaAPI.mu.Unlock()
+	eventsLog.note("studio", "CONTAS opencode chave guardada")
+	return nil
+}
+
+func ocDisconnect() error {
+	if ocStudioKey() == "" {
+		return nil
+	}
+	if err := caTokens.Delete(ocVaultID); err != nil {
+		return err
+	}
+	eventsLog.note("studio", "CONTAS opencode chave removida")
+	return nil
 }
 
 // --- montagem ---------------------------------------------------------------------
@@ -1190,7 +1285,7 @@ func aaFindCached(id string) (aaAccount, bool) {
 }
 
 // serveAIAccountsHidden: /api/ai-accounts/hidden (GET), /hide e /unhide (POST
-// {"id"}). Só no computador.
+// {"id"}), /opencode/key (POST {"key"}) e /opencode/remove (POST). Só no computador.
 func serveAIAccountsHidden(w http.ResponseWriter, r *http.Request, remoteKey string) {
 	if remoteKey != "" {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "contas de IA só no computador"})
@@ -1212,6 +1307,10 @@ func serveAIAccountsHidden(w http.ResponseWriter, r *http.Request, remoteKey str
 	}
 	if r.Method != http.MethodPost || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use POST application/json"})
+		return
+	}
+	if op, ok := strings.CutPrefix(r.URL.Path, "/api/ai-accounts/opencode/"); ok {
+		serveOpencodeKey(w, r, op)
 		return
 	}
 	var body struct {
@@ -1238,6 +1337,34 @@ func serveAIAccountsHidden(w http.ResponseWriter, r *http.Request, remoteKey str
 	}
 	aaInvalidate()
 	list()
+}
+
+// serveOpencodeKey guarda ou remove a chave do OpenCode Go e devolve a lista de
+// contas já com o resultado. A chave nunca volta na resposta.
+func serveOpencodeKey(w http.ResponseWriter, r *http.Request, op string) {
+	var err error
+	switch op {
+	case "key":
+		var body struct {
+			Key string `json:"key"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body) != nil {
+			err = errors.New("JSON inválido")
+		} else {
+			err = ocConnect(body.Key, time.Now())
+		}
+	case "remove":
+		err = ocDisconnect()
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	aaInvalidate()
+	writeJSON(w, http.StatusOK, cachedAIAccounts(time.Now(), false))
 }
 
 func serveAIAccounts(w http.ResponseWriter, r *http.Request) {

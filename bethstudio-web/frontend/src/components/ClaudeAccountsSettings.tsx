@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, ExternalLink, Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
@@ -16,12 +16,12 @@ import {
   type ClaudeAccountsResp,
   type ClaudeStoredAccount,
 } from "@/lib/claudeAccounts";
-import { saveAiAccountsPref, useAiAccountsPref } from "@/lib/aiAccountsPref";
+import { aiAccountsChanged } from "./AiAccounts";
 import { saveClaudeAccountTerminalPref, useClaudeAccountTerminalPref } from "@/lib/claudeAccountsPref";
 import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
 /**
- * Configurações › Contas de IA: as contas Claude logadas no Studio (adicionar com
+ * Parte recolhida de Configurações › Provedores de IA: as contas Claude logadas no Studio (adicionar com
  * o login do próprio Claude, apelido, remover) e o uso de cada uma.
  */
 
@@ -276,7 +276,7 @@ function AddAccount({
   );
 }
 
-/** Perfis detectados que a pessoa tirou da lista de Contas de IA (nada foi apagado). */
+/** Perfis detectados que a pessoa tirou da lista de contas (nada foi apagado). */
 function HiddenProfiles({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
   const [list, setList] = useState<AiHiddenProfile[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -293,7 +293,8 @@ function HiddenProfiles({ conn, onMessage }: { conn: Connection; onMessage: (m: 
       .api<{ hidden: AiHiddenProfile[] }>("/api/ai-accounts/unhide", { id: h.id })
       .then((r) => {
         setList(r.hidden);
-        onMessage(`${h.label} volta a aparecer em Contas de IA.`);
+        onMessage(`${h.label} volta a aparecer na lista.`);
+        aiAccountsChanged();
       })
       .catch((e: Error) => onMessage(e.message))
       .finally(() => setBusy(false));
@@ -303,7 +304,7 @@ function HiddenProfiles({ conn, onMessage }: { conn: Connection; onMessage: (m: 
       <SettingsSectionLabel>Perfis ocultos</SettingsSectionLabel>
       <SettingsGroup>
         {list.map((h) => (
-          <SettingsRow key={h.id} label={hiddenText(h)} hint="Tirado da lista de Contas de IA. Nada do perfil foi apagado.">
+          <SettingsRow key={h.id} label={hiddenText(h)} hint="Tirado da lista de contas. Nada do perfil foi apagado.">
             <SettingsBtn disabled={busy} onClick={() => show(h)}>
               Mostrar de novo
             </SettingsBtn>
@@ -317,7 +318,6 @@ function HiddenProfiles({ conn, onMessage }: { conn: Connection; onMessage: (m: 
 export function ClaudeAccountsSettings({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
   const [v, setV] = useState<ClaudeAccountsResp | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const sidebarOn = useAiAccountsPref();
   const terminalOn = useClaudeAccountTerminalPref();
   const load = useCallback(
     (probe: boolean) =>
@@ -341,6 +341,15 @@ export function ClaudeAccountsSettings({ conn, onMessage }: { conn: Connection; 
     return () => window.clearTimeout(t);
   }, [busy, v, load]);
 
+  // contas ou leituras novas: os cartões de cima e a lateral releem
+  const mark = v ? v.accounts.map((a) => `${a.id}:${a.nick}:${a.usage?.at ?? 0}`).join("|") : null;
+  const last = useRef<string | null>(null);
+  useEffect(() => {
+    if (mark === null) return;
+    if (last.current !== null && last.current !== mark) aiAccountsChanged();
+    last.current = mark;
+  }, [mark]);
+
   if (err && !v) return <SettingsHint className="text-status-err">Não consegui ler as contas: {err}</SettingsHint>;
   if (!v) return <SettingsHint>Carregando…</SettingsHint>;
   return (
@@ -354,7 +363,7 @@ export function ClaudeAccountsSettings({ conn, onMessage }: { conn: Connection; 
             ))}
           </SettingsGroup>
         ) : (
-          <SettingsHint>Nenhuma conta guardada. A conta em que o Claude Code deste PC está logado já aparece na lateral sem precisar adicionar.</SettingsHint>
+          <SettingsHint>Nenhuma conta guardada. A conta em que o Claude Code deste PC está logado já aparece acima sem precisar adicionar.</SettingsHint>
         )}
         <div className="mt-2">
           <AddAccount conn={conn} v={v} onChanged={() => void load(false)} onMessage={onMessage} />
@@ -366,25 +375,19 @@ export function ClaudeAccountsSettings({ conn, onMessage }: { conn: Connection; 
         </SettingsHint>
       </div>
       <HiddenProfiles conn={conn} onMessage={onMessage} />
-      <div>
-        <SettingsSectionLabel>Onde aparecem</SettingsSectionLabel>
-        <SettingsGroup>
-          <SettingsRow
-            label="Mostrar as cotas das contas de IA na lateral"
-            hint="O mesmo interruptor de Aparência › Avisos de agente: um bloco Contas de IA na barra lateral com todas as contas, as guardadas aqui e as dos perfis do Claude Code, Codex, Cursor, Grok, Gemini e OpenCode Go deste PC."
-          >
-            <SettingsSwitch on={sidebarOn} onChange={saveAiAccountsPref} label="Mostrar as cotas das contas de IA na lateral" />
-          </SettingsRow>
-          {v.terminal && (
+      {v.terminal && (
+        <div>
+          <SettingsSectionLabel>Novo terminal</SettingsSectionLabel>
+          <SettingsGroup>
             <SettingsRow
               label="Abrir o Claude com uma conta guardada"
               hint="No Novo terminal, com o agente Claude e um PowerShell ou Prompt de comando, aparece a escolha da conta. O token vai só para o ambiente daquele Claude, lido do cofre na hora; a linha digitada no terminal não tem o token."
             >
               <SettingsSwitch on={terminalOn} onChange={saveClaudeAccountTerminalPref} label="Abrir o Claude com uma conta guardada" />
             </SettingsRow>
-          )}
-        </SettingsGroup>
-      </div>
+          </SettingsGroup>
+        </div>
+      )}
     </div>
   );
 }

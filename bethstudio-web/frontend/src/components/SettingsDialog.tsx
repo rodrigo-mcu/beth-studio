@@ -12,7 +12,6 @@ import {
   Info,
   Keyboard,
   KeyRound,
-  UserRound,
   LayoutGrid,
   MessageSquare,
   Mic,
@@ -26,7 +25,6 @@ import {
   X,
 } from "lucide-react";
 import type { Connection } from "@/lib/connection";
-import { ClaudeAccountsSettings } from "./ClaudeAccountsSettings";
 import type { PaneInfo, SettingsEvent } from "@/lib/types";
 import { setDefault, type Catalog } from "@/lib/appearance";
 import type { UIColors } from "@/lib/uiTheme";
@@ -88,7 +86,6 @@ export type SettingsSection =
   | "celular"
   | "voz"
   | "provedores"
-  | "contas-ia"
   | "ponte"
   | "ponte-rede"
   | "retomar"
@@ -158,7 +155,6 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { id: "voz", label: "Voz e IA", icon: <Mic size={14} /> },
       { id: "provedores", label: "Provedores de IA", icon: <KeyRound size={14} /> },
-      { id: "contas-ia", label: "Contas de IA", icon: <UserRound size={14} /> },
       { id: "chat", label: "Chat do agente", icon: <MessageSquare size={14} /> },
       { id: "ponte", label: "Ponte de agentes", icon: <Cable size={14} /> },
       { id: "ponte-rede", label: "Ponte entre PCs", icon: <Network size={14} /> },
@@ -188,8 +184,7 @@ const PAGE_TITLE: Record<SettingsSection, { title: string; subtitle?: string }> 
   wsl: { title: "WSL2", subtitle: "Estado de cada distro; iniciar, parar, desligar e reiniciar o WSL." },
   celular: { title: "Celular", subtitle: "Acesso remoto pelo telefone e Studio no navegador." },
   voz: { title: "Voz e IA", subtitle: "Voz da leitura, microfone, transcrição e correção." },
-  provedores: { title: "Provedores de IA", subtitle: "Chaves e contas usadas pelo Studio." },
-  "contas-ia": { title: "Contas de IA", subtitle: "Várias contas Claude logadas no Studio e o uso de cada uma." },
+  provedores: { title: "Provedores de IA", subtitle: "Suas assinaturas e o consumo de cada uma, e as chaves usadas pelo Studio." },
   chat: { title: "Chat do agente", subtitle: "A conversa do Claude Code em mensagens." },
   ponte: { title: "Ponte de agentes", subtitle: "Os agentes deste computador conversando entre si." },
   "ponte-rede": { title: "Ponte entre PCs", subtitle: "Os agentes deste PC e os de outro PC da rede local." },
@@ -226,6 +221,7 @@ export function SettingsDialog(p: Props) {
     onMessage: p.onMessage,
     notify: p.notify,
     onNotify: p.onNotify,
+    onProviders: () => setSec("provedores"),
     embedded: true as const,
   };
   const remoteOnly = (msg: string) => (
@@ -334,14 +330,6 @@ export function SettingsDialog(p: Props) {
                 <VoiceSettingsDialog key="prov" conn={p.conn} onClose={p.onClose} initialTab="provedores" embedded />
               </SettingsPage>
             )}
-            {sec === "contas-ia" &&
-              (isRemote() ? (
-                remoteOnly("As contas de IA se configuram só no Studio do PC.")
-              ) : (
-                <SettingsPage title={page.title} subtitle={page.subtitle}>
-                  <ClaudeAccountsSettings conn={p.conn} onMessage={p.onMessage} />
-                </SettingsPage>
-              ))}
             {sec === "chat" &&
               (isRemote() ? (
                 remoteOnly("O chat do agente se configura só no Studio do PC.")

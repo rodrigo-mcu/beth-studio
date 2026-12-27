@@ -1,5 +1,5 @@
 /**
- * Contas Claude logadas no Studio (Configurações › Contas de IA,
+ * Contas Claude logadas no Studio (Configurações › Provedores de IA,
  * /api/claude-accounts, claude_accounts.go). O token fica no cofre do sistema e
  * nunca chega à página: aqui só apelido, estado do login e o uso.
  * Funções puras (textos e validação); a tela é ClaudeAccountsSettings.tsx.

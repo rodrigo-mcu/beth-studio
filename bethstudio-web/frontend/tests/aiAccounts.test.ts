@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  accountMatches,
   accountPeak,
+  goKeyMode,
+  removeStoredCall,
+  textMatches,
   accountTitle,
   groupByTool,
   hiddenText,
@@ -9,6 +13,7 @@ import {
   profileText,
   removeActions,
   splitNoLogin,
+  subscriptionOrder,
   pctText,
   resetClock,
   windowLevel,
@@ -181,4 +186,37 @@ test("janela do mês: só em quem tem, e não ocupa o lugar da semana", () => {
   assert.equal(mainWindows(opencode).month?.used_pct, 93);
   assert.equal(mainWindows(claude).month, undefined);
   assert.equal(mainWindows({ ...opencode, windows: [opencode.windows![2]] }).week, undefined);
+});
+
+const goStudio: AiAccount = { tool: "opencode", id: "opencode/studio", profile: "padrão", where: "", label: "OpenCode Go", stored: true, stored_id: "opencode-go", windows: [{ key: "5h", label: "5 horas", used_pct: 10 }] };
+
+test("OpenCode Go com chave do Studio: diz de onde vem e remove só a do Studio", () => {
+  assert.equal(profileText(goStudio), "chave guardada no Studio");
+  assert.equal(profileText({ ...goStudio, where: "Windows", also_stored: true }), "chave guardada no Studio · a mesma do OpenCode (Windows)");
+  assert.deepEqual(removeActions(goStudio), { hide: false, removeStored: true });
+  assert.deepEqual(removeStoredCall(goStudio), { path: "/api/ai-accounts/opencode/remove", body: {} });
+  assert.deepEqual(removeStoredCall({ ...trabalho, stored_id: "abc" }), { path: "/api/claude-accounts/remove", body: { id: "abc" } });
+});
+
+test("busca em Provedores: ferramenta, e-mail, perfil e plano, sem acento", () => {
+  assert.ok(accountMatches(claude, ""));
+  for (const q of ["claude", "EXEMPLO.com", "max 20", "padrao", " windows "]) assert.ok(accountMatches(claude, q), q);
+  assert.ok(!accountMatches(claude, "opencode"));
+  assert.ok(accountMatches(goStudio, "opencode go"));
+  assert.ok(textMatches("OpenCode Go assinatura", "assin"));
+});
+
+test("OpenCode Go em Provedores: a chave é pedida sem conta ou quando a leitura falhou", () => {
+  assert.equal(goKeyMode(undefined), "connect");
+  assert.equal(goKeyMode(goStudio), "ok");
+  assert.equal(goKeyMode({ ...goStudio, windows: undefined, no_data: "chave recusada" }), "retry");
+  // leitura antiga ainda boa: não abre o campo
+  assert.equal(goKeyMode({ ...goStudio, no_data: "sem conexão" }), "ok");
+  assert.equal(goKeyMode({ ...goStudio, windows: undefined, pending: true }), "ok");
+});
+
+test("Provedores: contas com consumo primeiro, depois as que não informam", () => {
+  assert.deepEqual(subscriptionOrder([cursor, goStudio, claude]).map((a) => a.tool), ["claude", "opencode", "cursor"]);
+  // o OpenCode Go sem leitura fica antes das sem dados: é onde se cola a chave
+  assert.deepEqual(subscriptionOrder([cursor, { ...goStudio, windows: undefined }]).map((a) => a.tool), ["opencode", "cursor"]);
 });

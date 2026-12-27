@@ -23,6 +23,7 @@ import { isMacOS } from "@/lib/windowFrame";
 import { MicPicker } from "./MicPicker";
 import { ModelPicker } from "./ModelPicker";
 import { PipelineTest } from "./PipelineTest";
+import { AiSubscriptions } from "./AiSubscriptions";
 import { ReadingVoiceSettings } from "./ReadingVoiceSettings";
 import { TechVocabDialog } from "./TechVocabDialog";
 import type { ModelFunc } from "@/lib/modelCatalog";
@@ -427,13 +428,15 @@ function ProvidersTab({
           )}
         </div>
       </div>
+      <AiSubscriptions conn={conn} q={q} onMessage={setMsg} />
+      <SettingsSectionLabel>Provedores por chave</SettingsSectionLabel>
       <p className="text-[12px] text-text-2">
         {isMacOS()
           ? "As chaves ficam guardadas só neste Mac e nunca voltam para a tela. Todas as chamadas aos provedores passam pelo Studio. Uma chave serve para transcrição e correção no mesmo provedor."
           : "As chaves ficam cifradas neste computador (DPAPI do Windows) e nunca voltam para a tela. Todas as chamadas aos provedores passam pelo Studio. Uma chave serve para transcrição e correção no mesmo provedor."}
       </p>
       {list.length === 0 ? (
-        <p className="text-[12px] text-text-3">Nenhum provedor com “{q.trim()}”.</p>
+        <p className="text-[12px] text-text-3">Nenhum provedor por chave com “{q.trim()}”.</p>
       ) : (
         <div className="grid gap-2 md:grid-cols-2">
           {list.map((p) => (
