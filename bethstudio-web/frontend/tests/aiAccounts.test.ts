@@ -152,3 +152,33 @@ test("texto do perfil oculto", () => {
   assert.equal(hiddenText({ id: "x", tool: "claude", label: "claude-muse", where: "WSL Debian", at: 1 }), "Claude: claude-muse, WSL Debian");
   assert.equal(hiddenText({ id: "y", tool: "claude", label: "claude-max3", email: "c3@exemplo.com", at: 1 }), "Claude: c3@exemplo.com (claude-max3)");
 });
+
+const opencode: AiAccount = {
+  tool: "opencode",
+  id: "opencode/Windows",
+  profile: "padrão",
+  where: "Windows",
+  label: "OpenCode Go",
+  windows: [
+    { key: "5h", label: "5 horas", used_pct: 10, resets_at: at(2026, 12, 15, 17, 0) },
+    { key: "semana", label: "Semana", used_pct: 40, resets_at: at(2026, 12, 21, 0, 0) },
+    { key: "mes", label: "Mês", used_pct: 93, resets_at: at(2027, 1, 1, 0, 0) },
+  ],
+  at: NOW - 60,
+};
+
+test("OpenCode Go: grupo próprio, depois das outras ferramentas", () => {
+  const g = groupByTool([opencode, cursor, claude]);
+  assert.deepEqual(g.map((x) => x.name), ["Claude", "Cursor", "OpenCode"]);
+});
+
+test("OpenCode Go: o mês conta na pior janela e aparece no hover", () => {
+  assert.deepEqual(accountPeak(opencode), { pct: 93, level: "err" });
+  assert.match(accountTitle(opencode, NOW), /Mês: 93%, renova em .*01\/01 00:00/);
+});
+
+test("janela do mês: só em quem tem, e não ocupa o lugar da semana", () => {
+  assert.equal(mainWindows(opencode).month?.used_pct, 93);
+  assert.equal(mainWindows(claude).month, undefined);
+  assert.equal(mainWindows({ ...opencode, windows: [opencode.windows![2]] }).week, undefined);
+});

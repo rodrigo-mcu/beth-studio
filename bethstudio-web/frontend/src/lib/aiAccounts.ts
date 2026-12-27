@@ -6,8 +6,14 @@
 import { limitLevel, resetText, ageText } from "./usageLimits.ts";
 import type { AgentTool } from "../shared/paneIdentity.ts";
 
+/**
+ * As ferramentas com conta aqui. O OpenCode fica fora de AgentTool: lá ele
+ * mudaria a detecção do agente e o ícone das abas.
+ */
+export type AccountTool = AgentTool | "opencode";
+
 export interface AiWindow {
-  key: "5h" | "semana" | "outro" | string;
+  key: "5h" | "semana" | "mes" | "outro" | string;
   label: string;
   used_pct: number;
   resets_at?: number; // unix s
@@ -16,7 +22,7 @@ export interface AiWindow {
 }
 
 export interface AiAccount {
-  tool: AgentTool;
+  tool: AccountTool;
   id: string;
   profile: string;
   where: string;
@@ -33,7 +39,7 @@ export interface AiAccount {
   stored?: boolean;
   /** leitura do uso em andamento */
   pending?: boolean;
-  /** contas guardadas: "exhausted" (cota acabou) ou "warning" (perto do limite) */
+  /** contas guardadas e OpenCode Go: "exhausted" (cota acabou) ou "warning" (perto do limite) */
   status?: "exhausted" | "warning" | string;
   /** perfil detectado sem login nenhum: vai para o rodapé recolhido */
   no_login?: boolean;
@@ -46,7 +52,7 @@ export interface AiAccount {
 /** Perfil detectado que a pessoa tirou da lista (/api/ai-accounts/hidden). */
 export interface AiHiddenProfile {
   id: string;
-  tool: AgentTool;
+  tool: AccountTool;
   label: string;
   where?: string;
   email?: string;
@@ -60,13 +66,13 @@ export interface AiAccountsResp {
 
 export type Level = "ok" | "warn" | "err" | "none";
 
-export const AI_TOOL_NAME: Record<AgentTool, string> = { claude: "Claude", codex: "Codex", cursor: "Cursor", grok: "Grok", gemini: "Gemini" };
-const TOOL_ORDER: AgentTool[] = ["claude", "codex", "cursor", "grok", "gemini"];
+export const AI_TOOL_NAME: Record<AccountTool, string> = { claude: "Claude", codex: "Codex", cursor: "Cursor", grok: "Grok", gemini: "Gemini", opencode: "OpenCode" };
+const TOOL_ORDER: AccountTool[] = ["claude", "codex", "cursor", "grok", "gemini", "opencode"];
 
-/** A janela de 5 h e a semanal (ou as duas primeiras que a ferramenta expõe). */
-export function mainWindows(a: AiAccount): { short?: AiWindow; week?: AiWindow } {
+/** A janela de 5 h, a semanal (ou a primeira longa que a ferramenta expõe) e a do mês, se houver. */
+export function mainWindows(a: AiAccount): { short?: AiWindow; week?: AiWindow; month?: AiWindow } {
   const ws = a.windows ?? [];
-  return { short: ws.find((w) => w.key === "5h"), week: ws.find((w) => w.key === "semana") ?? ws.find((w) => w.key !== "5h") };
+  return { short: ws.find((w) => w.key === "5h"), week: ws.find((w) => w.key === "semana") ?? ws.find((w) => w.key !== "5h" && w.key !== "mes"), month: ws.find((w) => w.key === "mes") };
 }
 
 /** Percentual mostrado; null = sem leitura válida (renovou e ainda não leu de novo). */
@@ -168,7 +174,7 @@ export function accountTitle(a: AiAccount, now: number): string {
 }
 
 export interface AiGroup {
-  tool: AgentTool;
+  tool: AccountTool;
   name: string;
   accounts: AiAccount[];
 }
@@ -178,7 +184,7 @@ export function anyPending(accounts: AiAccount[]): boolean {
   return accounts.some((a) => a.pending);
 }
 
-/** Agrupa por ferramenta, na ordem Claude, Codex, Cursor, Grok, Gemini; a conta em uso primeiro. */
+/** Agrupa por ferramenta, na ordem Claude, Codex, Cursor, Grok, Gemini, OpenCode; a conta em uso primeiro. */
 export function groupByTool(accounts: AiAccount[]): AiGroup[] {
   const out: AiGroup[] = [];
   for (const tool of TOOL_ORDER) {

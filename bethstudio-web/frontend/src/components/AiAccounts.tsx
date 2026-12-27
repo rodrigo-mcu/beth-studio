@@ -17,6 +17,7 @@ import {
   windowLevel,
   windowPct,
   windowRenew,
+  type AccountTool,
   type AiAccount,
   type AiAccountsResp,
   type AiWindow,
@@ -26,9 +27,9 @@ import { ToolIcon } from "./ToolIcon";
 
 /**
  * "Contas de IA" (opção em Configurações › Aparência, desligada por padrão):
- * a cota de cada conta Claude, Codex, Cursor, Grok e Gemini deste PC.
+ * a cota de cada conta Claude, Codex, Cursor, Grok, Gemini e OpenCode Go deste PC.
  * - lateral aberta: um bloco no pé da lista, agrupado por ferramenta, uma
- *   linha por conta com as barrinhas de 5 h e da semana;
+ *   linha por conta com as barrinhas de 5 h e da semana (e do mês, no OpenCode Go);
  * - lateral recolhida: um anel por conta com a pior janela;
  * - passar o mouse: e-mail, perfil, plano, limites e renovação;
  * - clique: popover com um card por conta e o botão Atualizar; cada card tem
@@ -93,6 +94,17 @@ function useAiAccounts(conn: Connection) {
   return { v, busy, err, load, conn };
 }
 
+/** Marca da ferramenta; a do OpenCode só existe aqui (não é um AgentTool). */
+function AccountIcon({ tool, size }: { tool: AccountTool; size: number }) {
+  if (tool !== "opencode") return <ToolIcon tool={tool} size={size} />;
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden width={size} height={size} className="bt-tool-icon shrink-0">
+      <path fill="currentColor" fillRule="evenodd" d="M4 2h16v20H4zM8 6v12h8V6z" />
+      <path fill="currentColor" opacity="0.45" d="M8 11h8v7H8z" />
+    </svg>
+  );
+}
+
 /** Barrinha fina de uma janela; tracejada quando não há leitura. */
 function MiniBar({ w, className }: { w?: AiWindow; className?: string }) {
   const pct = windowPct(w);
@@ -112,9 +124,11 @@ function ActiveDot({ on }: { on?: boolean }) {
   );
 }
 
-/** Linha de uma conta na lateral aberta: rótulo e as duas janelas empilhadas. */
+/** Linha de uma conta na lateral aberta: rótulo e as janelas empilhadas. */
 function Row({ a, now, onOpen }: { a: AiAccount; now: number; onOpen: (el: HTMLElement) => void }) {
-  const { short, week } = mainWindows(a);
+  const { short, week, month } = mainWindows(a);
+  const bars: [string, AiWindow | undefined][] = [["5h", short], ["sem", week]];
+  if (month) bars.push(["mês", month]);
   const title = accountTitle(a, now);
   const empty = !a.windows?.length;
   return (
@@ -131,7 +145,7 @@ function Row({ a, now, onOpen }: { a: AiAccount; now: number; onOpen: (el: HTMLE
         <span className="shrink-0 text-[10px] text-text-3">{a.pending ? "lendo…" : "sem dados"}</span>
       ) : (
         <span className="grid shrink-0 grid-cols-[auto_44px_28px] items-center gap-x-1 gap-y-[2px] text-[9.5px] leading-[10px]">
-          {[["5h", short] as const, ["sem", week] as const].map(([k, w]) => (
+          {bars.map(([k, w]) => (
             <span key={k} className="contents">
               <span className="text-text-3">{k}</span>
               <MiniBar w={w} />
@@ -198,7 +212,7 @@ export function AiAccountsPanel({ conn }: { conn: Connection }) {
           {groups.map((g) => (
             <div key={g.tool} className="mt-1 first:mt-0">
               <div className="flex items-center gap-1.5 px-1.5 pb-[1px] text-[10.5px] text-text-3">
-                <ToolIcon tool={g.tool} size={11} />
+                <AccountIcon tool={g.tool} size={11} />
                 {g.name}
               </div>
               {g.accounts.map((a) => (
@@ -239,7 +253,7 @@ function Ring({ a, now, onOpen }: { a: AiAccount; now: number; onOpen: () => voi
         }
       />
       <span className={cn(pct === null && "opacity-50")}>
-        <ToolIcon tool={a.tool} size={10} />
+        <AccountIcon tool={a.tool} size={10} />
       </span>
       {a.active && <span className="absolute -right-[1px] top-[1px] h-1.5 w-1.5 rounded-full bg-accent ring-2 ring-bg-panel" />}
     </button>
@@ -496,7 +510,7 @@ function AccountsPopover({
         {groupByTool(shown).map((g) => (
           <section key={g.tool} className="mt-2 first:mt-0">
             <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-text-2">
-              <ToolIcon tool={g.tool} size={13} />
+              <AccountIcon tool={g.tool} size={13} />
               {g.name}
               <span className="font-normal text-text-3">{g.accounts.length === 1 ? "1 conta" : `${g.accounts.length} contas`}</span>
             </div>

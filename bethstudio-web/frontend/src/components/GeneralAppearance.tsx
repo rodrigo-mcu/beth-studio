@@ -330,7 +330,7 @@ export function GeneralAppearance({
             </SettingsRow>
             <SettingsRow
               label="Mostrar as cotas das contas de IA na lateral"
-              hint="Um bloco Contas de IA na barra lateral com cada conta Claude, Codex, Cursor, Grok e Gemini deste PC (um perfil, uma conta): as janelas de 5 horas e da semana em percentual, a conta em uso marcada. Passe o mouse para ver o e-mail; clique para os detalhes. O Claude usa o login que o próprio Claude Code guardou, sem copiar nada; quem não informa a cota aparece como sem dados, com o motivo."
+              hint="Um bloco Contas de IA na barra lateral com cada conta Claude, Codex, Cursor, Grok, Gemini e OpenCode Go deste PC (um perfil, uma conta): as janelas de 5 horas e da semana (e do mês, no OpenCode Go) em percentual, a conta em uso marcada. Passe o mouse para ver o e-mail; clique para os detalhes. O Claude e o OpenCode Go usam o login que a própria ferramenta guardou, sem copiar nada; quem não informa a cota aparece como sem dados, com o motivo."
             >
               <SettingsSwitch on={aiAccountsOn} onChange={saveAiAccountsPref} label="Mostrar as cotas das contas de IA na lateral" />
             </SettingsRow>

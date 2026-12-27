@@ -371,7 +371,7 @@ export function ClaudeAccountsSettings({ conn, onMessage }: { conn: Connection; 
         <SettingsGroup>
           <SettingsRow
             label="Mostrar as cotas das contas de IA na lateral"
-            hint="O mesmo interruptor de Aparência › Avisos de agente: um bloco Contas de IA na barra lateral com todas as contas, as guardadas aqui e as dos perfis do Claude Code, Codex, Cursor, Grok e Gemini deste PC."
+            hint="O mesmo interruptor de Aparência › Avisos de agente: um bloco Contas de IA na barra lateral com todas as contas, as guardadas aqui e as dos perfis do Claude Code, Codex, Cursor, Grok, Gemini e OpenCode Go deste PC."
           >
             <SettingsSwitch on={sidebarOn} onChange={saveAiAccountsPref} label="Mostrar as cotas das contas de IA na lateral" />
           </SettingsRow>

@@ -1,7 +1,7 @@
 package main
 
 // ai_accounts.go — "Contas de IA": as cotas de TODAS as contas das ferramentas
-// de agente deste PC (Claude, Codex, Cursor, Grok, Gemini), para a lateral
+// de agente deste PC (Claude, Codex, Cursor, Grok, Gemini, OpenCode Go), para a lateral
 // (opção em Configurações › Aparência, desligada por padrão; sem a página
 // pedindo, nada aqui roda).
 //
@@ -25,13 +25,19 @@ package main
 //     auth.json (só as claims; o token não sai daqui).
 //   - Cursor, Grok, Gemini: só e-mail e plano locais. Nenhum grava a cota no
 //     PC, então a conta aparece com "sem dados" e o motivo.
+//   - OpenCode Go: a chave `opencode-go` que o OpenCode guardou em
+//     ~/.local/share/opencode/auth.json (Windows e WSL; a mesma chave nos dois
+//     é um cartão só) e as janelas de 5 h, semana e mês da API oficial de uso
+//     (GET opencode.ai/inference/go/v1/usage). A chave só vai no cabeçalho
+//     Authorization; nunca é copiada, gravada, registrada nem enviada à página.
 //
 // Leve: a página pede a cada 5 min (e ao abrir o popover); cada conta Claude
-// consulta a API no máximo a cada aaClaudeEvery (aaClaudeForce com "Atualizar")
+// ou OpenCode Go consulta a API no máximo a cada aaClaudeEvery (aaClaudeForce com "Atualizar")
 // e, depois de 429/erro, espera o Retry-After ou aaBackoff.
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -49,16 +55,17 @@ import (
 )
 
 type aaWin struct {
-	Key      string  `json:"key"`   // 5h | semana | outro
+	Key      string  `json:"key"`   // 5h | semana | mes | outro
 	Label    string  `json:"label"` // "5 horas", "Semana", "Semana (Opus)"
 	UsedPct  float64 `json:"used_pct"`
 	ResetsAt int64   `json:"resets_at,omitempty"`
 	Idle     bool    `json:"idle,omitempty"`    // janela ainda não começou (0%)
 	Expired  bool    `json:"expired,omitempty"` // renovou desde a leitura
+	Limited  bool    `json:"limited,omitempty"` // a API diz que este limite acabou
 }
 
 type aaAccount struct {
-	Tool    string  `json:"tool"`              // claude | codex | cursor | grok | gemini
+	Tool    string  `json:"tool"`              // claude | codex | cursor | grok | gemini | opencode
 	ID      string  `json:"id"`                // estável: ferramenta/onde/perfil
 	Profile string  `json:"profile"`           // "padrão" ou o nome da pasta do perfil
 	Where   string  `json:"where"`             // Windows, WSL Ubuntu, Mac, Linux
@@ -73,7 +80,7 @@ type aaAccount struct {
 	NoData  string  `json:"no_data,omitempty"` // motivo de não haver cota
 	Stored  bool    `json:"stored,omitempty"`  // conta logada no Studio (claude_accounts.go)
 	Pending bool    `json:"pending,omitempty"` // leitura em andamento
-	Status  string  `json:"status,omitempty"`  // exhausted | warning (contas guardadas)
+	Status  string  `json:"status,omitempty"`  // exhausted | warning (contas guardadas e OpenCode Go)
 	// NoLogin: perfil detectado sem login nenhum (sem token e sem statusline).
 	// A página recolhe esses num rodapé "N perfis sem login".
 	NoLogin bool `json:"no_login,omitempty"`
@@ -105,8 +112,13 @@ var aaFetch = func(ctx context.Context, token string) (int, []byte, time.Duratio
 	if err != nil {
 		return 0, nil, 0, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
+	return aaDo(req, token)
+}
+
+// aaDo faz a consulta com o token no cabeçalho Authorization.
+func aaDo(req *http.Request, token string) (int, []byte, time.Duration, error) {
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "bethstudio")
 	resp, err := (&http.Client{Timeout: 12 * time.Second}).Do(req)
@@ -372,6 +384,31 @@ func aaClaudeAPI(key, dir string, now time.Time, force bool) (wins []aaWin, at i
 		}
 		return nil, 0, "sem login de conta Claude neste perfil (chave de API ou login nunca feito)"
 	}
+	src := aaAPISource{
+		tool: "claude", logName: aaSafeKey(key), token: tok, fetch: aaFetch, parse: parseClaudeUsage,
+		unauthorized: "a API recusou o login guardado: abra o Claude desta conta",
+		forbidden:    "a API recusou o login guardado: abra o Claude desta conta",
+	}
+	if !exp.IsZero() && now.After(exp.Add(-30*time.Second)) {
+		src.expired = "login vencido: abra o Claude desta conta para renovar"
+	}
+	return aaAPIRead(key, src, now, force)
+}
+
+// aaAPISource: o que muda de uma API de uso para outra.
+type aaAPISource struct {
+	tool, logName string // para o log (nunca o token nem algo derivado dele)
+	token         string
+	expired       string // não vazio: o login já venceu, nem consulta
+	fetch         func(context.Context, string) (int, []byte, time.Duration, error)
+	parse         func([]byte, int64) ([]aaWin, bool)
+	unauthorized  string // motivo do 401
+	forbidden     string // motivo do 403
+}
+
+// aaAPIRead consulta a API de uso respeitando o intervalo mínimo e a espera
+// depois de erro; a última leitura boa continua valendo, junto com o motivo.
+func aaAPIRead(key string, src aaAPISource, now time.Time, force bool) (wins []aaWin, at int64, why string) {
 	aaAPI.mu.Lock()
 	st := aaAPI.m[key]
 	if st == nil {
@@ -397,16 +434,16 @@ func aaClaudeAPI(key, dir string, now time.Time, force bool) (wins []aaWin, at i
 	st.last = now
 	aaAPI.mu.Unlock()
 
-	if !exp.IsZero() && now.After(exp.Add(-30*time.Second)) {
+	if src.expired != "" {
 		aaAPI.mu.Lock()
-		st.lastErr = "login vencido: abra o Claude desta conta para renovar"
+		st.lastErr = src.expired
 		w, a, e := cached()
 		aaAPI.mu.Unlock()
 		return w, a, e
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	code, body, ra, err := aaFetch(ctx, tok)
+	code, body, ra, err := src.fetch(ctx, src.token)
 	aaAPI.mu.Lock()
 	defer aaAPI.mu.Unlock()
 	switch {
@@ -419,14 +456,17 @@ func aaClaudeAPI(key, dir string, now time.Time, force bool) (wins []aaWin, at i
 		}
 		st.until = now.Add(ra)
 		st.lastErr = fmt.Sprintf("a API de uso pediu para esperar (tenta de novo em %d min)", int((ra+time.Minute-1)/time.Minute))
-	case code == http.StatusUnauthorized || code == http.StatusForbidden:
+	case code == http.StatusUnauthorized:
 		st.until = now.Add(aaBackoff)
-		st.lastErr = "a API recusou o login guardado: abra o Claude desta conta"
+		st.lastErr = src.unauthorized
+	case code == http.StatusForbidden:
+		st.until = now.Add(aaBackoff)
+		st.lastErr = src.forbidden
 	case code != http.StatusOK:
 		st.until = now.Add(aaBackoff)
 		st.lastErr = fmt.Sprintf("a API de uso respondeu %d", code)
 	default:
-		if w, ok := parseClaudeUsage(body, now.Unix()); ok {
+		if w, ok := src.parse(body, now.Unix()); ok {
 			st.wins, st.at, st.lastErr = w, now.Unix(), ""
 		} else {
 			st.until = now.Add(aaBackoff)
@@ -434,7 +474,7 @@ func aaClaudeAPI(key, dir string, now time.Time, force bool) (wins []aaWin, at i
 		}
 	}
 	if st.lastErr != "" {
-		eventsLog.note("studio", "COTAS claude conta=%s erro=%q", aaSafeKey(key), st.lastErr)
+		eventsLog.note("studio", "COTAS %s conta=%s erro=%q", src.tool, src.logName, st.lastErr)
 	}
 	w, a, e := cached()
 	return w, a, e
@@ -752,6 +792,127 @@ func aaOtherAccounts(h aaHome) []aaAccount {
 	return out
 }
 
+// --- OpenCode Go -------------------------------------------------------------------
+
+var aaOpencodeURL = "https://opencode.ai/inference/go/v1/usage"
+
+// aaOpencodeFetch busca a API de uso do OpenCode Go. Trocável nos testes.
+var aaOpencodeFetch = func(ctx context.Context, key string) (int, []byte, time.Duration, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, aaOpencodeURL, nil)
+	if err != nil {
+		return 0, nil, 0, err
+	}
+	return aaDo(req, key)
+}
+
+// aaOpencodeKey: a chave do plano Go guardada pelo OpenCode; "" se não há.
+func aaOpencodeKey(home string) string {
+	var all map[string]json.RawMessage
+	b := aaReadSmall(filepath.Join(home, ".local", "share", "opencode", "auth.json"), 256<<10)
+	if b == nil || json.Unmarshal(b, &all) != nil {
+		return ""
+	}
+	var c struct {
+		Type string `json:"type"`
+		Key  string `json:"key"`
+	}
+	if json.Unmarshal(all["opencode-go"], &c) != nil || c.Type != "api" {
+		return ""
+	}
+	return strings.TrimSpace(c.Key)
+}
+
+// parseOpencodeUsage: a resposta de /inference/go/v1/usage. Janela que não veio
+// (ou veio sem percentual) fica de fora; sem nenhuma, o formato é desconhecido.
+func parseOpencodeUsage(b []byte, now int64) ([]aaWin, bool) {
+	type meter struct {
+		Status  string   `json:"status"`
+		Percent *float64 `json:"percent"`
+		Resets  string   `json:"resetsAt"`
+	}
+	var r struct {
+		Usage struct {
+			Rolling *meter `json:"rolling"`
+			Weekly  *meter `json:"weekly"`
+			Monthly *meter `json:"monthly"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(b, &r) != nil {
+		return nil, false
+	}
+	var wins []aaWin
+	add := func(key, label string, m *meter) {
+		if m == nil || m.Percent == nil {
+			return
+		}
+		w := aaWin{Key: key, Label: label, UsedPct: *m.Percent, Limited: m.Status == "rate-limited"}
+		if t, err := time.Parse(time.RFC3339Nano, m.Resets); err == nil {
+			w.ResetsAt = t.Unix()
+		}
+		wins = append(wins, w)
+	}
+	add("5h", "5 horas", r.Usage.Rolling)
+	add("semana", "Semana", r.Usage.Weekly)
+	add("mes", "Mês", r.Usage.Monthly)
+	return aaExpireWins(wins, now), len(wins) > 0
+}
+
+// aaExpireWins devolve uma cópia com as janelas que já renovaram marcadas: a
+// leitura guardada pode ser antiga quando a API está em espera.
+func aaExpireWins(wins []aaWin, now int64) []aaWin {
+	out := append([]aaWin(nil), wins...)
+	for i := range out {
+		if w := &out[i]; w.ResetsAt > 0 && now >= w.ResetsAt {
+			w.Expired, w.UsedPct, w.Limited = true, 0, false
+		}
+	}
+	return out
+}
+
+// aaOpencodeAccounts: um cartão por chave do plano Go. O arquivo não traz
+// e-mail; com mais de uma chave, o rótulo diz de onde ela é.
+func aaOpencodeAccounts(homes []aaHome, now time.Time, force bool) []aaAccount {
+	var out []aaAccount
+	byKey := map[string]int{}
+	for _, h := range homes {
+		key := aaOpencodeKey(h.Path)
+		if key == "" {
+			continue
+		}
+		if i, ok := byKey[key]; ok {
+			if !strings.Contains(out[i].Where, h.Where) {
+				out[i].Where += ", " + h.Where
+			}
+			continue
+		}
+		place := h.Where
+		if !h.Primary { // uma distro pode ter mais de um usuário
+			place += "/" + filepath.Base(h.Path)
+		}
+		// o hash da chave só identifica o estado em memória
+		wins, at, why := aaAPIRead(fmt.Sprintf("opencode:%x", sha256.Sum256([]byte(key))), aaAPISource{
+			tool: "opencode", logName: strings.ReplaceAll(h.Where, " ", "-"), token: key, fetch: aaOpencodeFetch, parse: parseOpencodeUsage,
+			unauthorized: "chave recusada ou vencida: crie outra em opencode.ai/console e troque com opencode auth login",
+			forbidden:    "esta chave não tem assinatura Go ativa: confira em opencode.ai/console",
+		}, now, force)
+		a := aaAccount{Tool: "opencode", ID: "opencode/" + place, Profile: "padrão", Where: h.Where, Label: place, Active: h.Primary, NoData: why}
+		if len(wins) > 0 {
+			a.Windows, a.At, a.Source = aaExpireWins(wins, now.Unix()), at, "API de uso do OpenCode Go"
+			for _, w := range a.Windows {
+				if w.Limited {
+					a.Status = "exhausted"
+				}
+			}
+		}
+		byKey[key] = len(out)
+		out = append(out, a)
+	}
+	if len(out) == 1 {
+		out[0].Label = "OpenCode Go"
+	}
+	return out
+}
+
 // --- montagem ---------------------------------------------------------------------
 
 type aaHome struct {
@@ -792,7 +953,7 @@ func aaHomes(now time.Time) []aaHome {
 // aaStoredClaude: as contas Claude logadas no Studio. Trocável nos testes.
 var aaStoredClaude = caSidebarAccounts
 
-var aaToolOrder = map[string]int{"claude": 0, "codex": 1, "cursor": 2, "grok": 3, "gemini": 4}
+var aaToolOrder = map[string]int{"claude": 0, "codex": 1, "cursor": 2, "grok": 3, "gemini": 4, "opencode": 5}
 
 func collectAIAccounts(homes []aaHome, tapDir string, now time.Time, force bool) aaResp {
 	taps := map[string]ulEntry{}
@@ -823,6 +984,7 @@ func collectAIAccounts(homes []aaHome, tapDir string, now time.Time, force bool)
 			r.Accounts = append(r.Accounts, a)
 		}
 	}
+	r.Accounts = append(r.Accounts, aaDropHidden(aaOpencodeAccounts(homes, now, force), hidden)...)
 	sort.SliceStable(r.Accounts, func(i, j int) bool {
 		a, b := r.Accounts[i], r.Accounts[j]
 		if aaToolOrder[a.Tool] != aaToolOrder[b.Tool] {

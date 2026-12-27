@@ -331,3 +331,180 @@ func TestAAEmailKey(t *testing.T) {
 		}
 	}
 }
+
+const ocUsageBody = `{"usage":{"rolling":{"status":"ok","percent":30,"resetsAt":"2026-12-15T20:00:00.000Z"},"weekly":{"status":"ok","percent":55,"resetsAt":"2026-12-21T00:00:00.000Z"},"monthly":{"status":"rate-limited","percent":100,"resetsAt":"2027-01-01T00:00:00.000Z"}}}`
+
+func ocAuth(key string) string {
+	return `{"opencode-go":{"type":"api","key":"` + key + `"},"nvidia":{"type":"api","key":"outra-falsa"}}`
+}
+
+func ocWrite(t *testing.T, home, body string) {
+	aaWrite(t, filepath.Join(home, ".local", "share", "opencode", "auth.json"), body)
+}
+
+// ocFake troca a busca da API e conta as chamadas.
+func ocFake(t *testing.T, fn func(tok string) (int, []byte, time.Duration, error)) *int32 {
+	t.Helper()
+	aaReset()
+	t.Setenv("BETHSTUDIO_DATA_DIR", t.TempDir())
+	var calls int32
+	old, oldStored := aaOpencodeFetch, aaStoredClaude
+	t.Cleanup(func() { aaOpencodeFetch, aaStoredClaude = old, oldStored; aaReset() })
+	aaStoredClaude = func(bool) []aaAccount { return nil }
+	aaOpencodeFetch = func(_ context.Context, tok string) (int, []byte, time.Duration, error) {
+		atomic.AddInt32(&calls, 1)
+		return fn(tok)
+	}
+	return &calls
+}
+
+func TestParseOpencodeUsage(t *testing.T) {
+	now := time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC).Unix()
+	w, ok := parseOpencodeUsage([]byte(ocUsageBody), now)
+	if !ok || len(w) != 3 {
+		t.Fatalf("%+v %v", w, ok)
+	}
+	for i, want := range []aaWin{{Key: "5h", Label: "5 horas", UsedPct: 30}, {Key: "semana", Label: "Semana", UsedPct: 55}, {Key: "mes", Label: "Mês", UsedPct: 100, Limited: true}} {
+		got := w[i]
+		if got.ResetsAt <= now {
+			t.Fatalf("sem renovação: %+v", got)
+		}
+		got.ResetsAt = 0
+		if got != want {
+			t.Fatalf("%+v, esperava %+v", got, want)
+		}
+	}
+	// janela ausente, nula ou sem percentual fica de fora
+	w, ok = parseOpencodeUsage([]byte(`{"usage":{"rolling":null,"weekly":{"status":"ok"},"monthly":{"status":"ok","percent":5,"resetsAt":"x"}}}`), now)
+	if !ok || len(w) != 1 || w[0].Key != "mes" || w[0].ResetsAt != 0 {
+		t.Fatalf("%+v %v", w, ok)
+	}
+	for _, bad := range []string{``, `{}`, `[1]`, `{"usage":{}}`, `{"usage":"x"}`, `{"error":{"code":"x"}}`} {
+		if _, ok := parseOpencodeUsage([]byte(bad), now); ok {
+			t.Fatalf("aceitou %q", bad)
+		}
+	}
+}
+
+func TestOpencodeAccountSharedKeyIsOneCard(t *testing.T) {
+	calls := ocFake(t, func(tok string) (int, []byte, time.Duration, error) {
+		if tok != "chave-falsa" {
+			t.Errorf("chave trocada")
+		}
+		return 200, []byte(ocUsageBody), 0, nil
+	})
+	win, wsl := t.TempDir(), t.TempDir()
+	ocWrite(t, win, ocAuth("chave-falsa"))
+	ocWrite(t, wsl, ocAuth(" chave-falsa "))
+	aaWrite(t, filepath.Join(win, ".gemini", "google_accounts.json"), `{"active":"g@exemplo.com"}`)
+	now := time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)
+	homes := []aaHome{{win, "Windows", true}, {wsl, "WSL Debian", false}}
+	r := collectAIAccounts(homes, t.TempDir(), now, false)
+	if len(r.Accounts) != 2 || r.Accounts[0].Tool != "gemini" {
+		t.Fatalf("%+v", r.Accounts)
+	}
+	a := r.Accounts[1]
+	if a.Tool != "opencode" || a.Where != "Windows, WSL Debian" || a.Label != "OpenCode Go" || !a.Active || len(a.Windows) != 3 || a.Status != "exhausted" || a.NoData != "" || a.At != now.Unix() || a.Source == "" {
+		t.Fatalf("%+v", a)
+	}
+	if *calls != 1 {
+		t.Fatal("consultas:", *calls)
+	}
+	// dentro do intervalo não consulta de novo
+	collectAIAccounts(homes, t.TempDir(), now.Add(3*time.Minute), false)
+	if *calls != 1 {
+		t.Fatal("ignorou o intervalo", *calls)
+	}
+	b, _ := json.Marshal(r)
+	if strings.Contains(string(b), "chave-falsa") {
+		t.Fatal("a chave saiu na resposta")
+	}
+	// ocultar tira o cartão inteiro; mostrar de novo traz de volta
+	if err := aaHide(a, now); err != nil {
+		t.Fatal(err)
+	}
+	if r = collectAIAccounts(homes, t.TempDir(), now, false); len(r.Accounts) != 1 {
+		t.Fatalf("não ocultou %+v", r.Accounts)
+	}
+	if err := aaUnhide(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r = collectAIAccounts(homes, t.TempDir(), now, false); len(r.Accounts) != 2 {
+		t.Fatal("não voltou")
+	}
+}
+
+func TestOpencodeAccountsWithDifferentKeysStaySeparate(t *testing.T) {
+	calls := ocFake(t, func(string) (int, []byte, time.Duration, error) { return 200, []byte(ocUsageBody), 0, nil })
+	win, ana, bia := t.TempDir(), filepath.Join(t.TempDir(), "ana"), filepath.Join(t.TempDir(), "bia")
+	ocWrite(t, win, ocAuth("k1"))
+	ocWrite(t, ana, ocAuth("k2"))
+	ocWrite(t, bia, ocAuth("k3"))
+	r := collectAIAccounts([]aaHome{{win, "Windows", true}, {ana, "WSL Debian", false}, {bia, "WSL Debian", false}}, t.TempDir(), time.Now(), false)
+	ids, labels := map[string]bool{}, map[string]bool{}
+	for _, a := range r.Accounts {
+		ids[a.ID], labels[a.Label] = true, true
+	}
+	if len(r.Accounts) != 3 || len(ids) != 3 || len(labels) != 3 || *calls != 3 {
+		t.Fatalf("%+v chamadas=%d", r.Accounts, *calls)
+	}
+}
+
+func TestOpencodeWithoutGoKeyHasNoCard(t *testing.T) {
+	calls := ocFake(t, func(string) (int, []byte, time.Duration, error) { return 200, []byte(ocUsageBody), 0, nil })
+	for _, body := range []string{`{"nvidia":{"type":"api","key":"x"}}`, `{"opencode-go":{"type":"api","key":" "}}`, `{"opencode-go":{"type":"oauth","key":"x"}}`, `{"opencode-go":"x"}`, `quebrado`} {
+		home := t.TempDir()
+		ocWrite(t, home, body)
+		if r := collectAIAccounts([]aaHome{{home, "Windows", true}}, t.TempDir(), time.Now(), false); len(r.Accounts) != 0 {
+			t.Fatalf("%s: %+v", body, r.Accounts)
+		}
+	}
+	if *calls != 0 {
+		t.Fatal("consultou sem chave")
+	}
+}
+
+func TestOpencodeErrorsExplainAndKeepLastReading(t *testing.T) {
+	code, ra := 200, time.Duration(0)
+	calls := ocFake(t, func(string) (int, []byte, time.Duration, error) {
+		if code != 200 {
+			return code, []byte(`{"error":{"message":"detalhe-do-servidor"}}`), ra, nil
+		}
+		return 200, []byte(ocUsageBody), 0, nil
+	})
+	home := t.TempDir()
+	ocWrite(t, home, ocAuth("chave-falsa"))
+	now := time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)
+	read := func(at time.Time) aaAccount {
+		t.Helper()
+		r := collectAIAccounts([]aaHome{{home, "Windows", true}}, t.TempDir(), at, true)
+		if len(r.Accounts) != 1 {
+			t.Fatalf("%+v", r.Accounts)
+		}
+		return r.Accounts[0]
+	}
+	for _, c := range []struct {
+		code int
+		want string
+	}{{401, "crie outra"}, {403, "assinatura"}, {500, "500"}} {
+		aaReset()
+		code = c.code
+		if a := read(now); a.Windows != nil || !strings.Contains(a.NoData, c.want) || strings.Contains(a.NoData, "detalhe") || a.NoLogin {
+			t.Fatalf("%d: %+v", c.code, a)
+		}
+	}
+	// leitura boa, depois 429: fica a leitura e o motivo; respeita o Retry-After
+	aaReset()
+	code = 200
+	read(now)
+	code, ra = 429, 3*time.Hour
+	*calls = 0
+	if a := read(now.Add(5 * time.Minute)); len(a.Windows) != 3 || !strings.Contains(a.NoData, "esperar") {
+		t.Fatalf("%+v", a)
+	}
+	// a janela de 5 h renovou durante a espera: não mostra o número velho
+	a := read(now.Add(150 * time.Minute))
+	if *calls != 1 || !a.Windows[0].Expired || a.Windows[0].UsedPct != 0 || a.Windows[1].Expired {
+		t.Fatalf("chamadas=%d %+v", *calls, a)
+	}
+}
