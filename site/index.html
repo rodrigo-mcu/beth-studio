@@ -488,9 +488,9 @@
 
   <section id="whats-new" aria-labelledby="h-new">
     <div class="wrap">
-      <p class="sec-label">what’s new / after v0.4.1</p>
+      <p class="sec-label">what’s new / version 0.5.0</p>
       <h2 class="title" id="h-new">What’s new</h2>
-      <p class="sub">What came in since version 0.4.1. It is already in the code and ships with the next installer. Almost everything that touches the agents is optional and off by default: turn on in Settings only what you want.</p>
+      <p class="sub">What version 0.5.0 brings since 0.4.1. Almost everything that touches the agents is optional and off by default: turn on in Settings only what you want.</p>
       <p class="legend"><span><span class="tag">Optional</span> off by default; nothing changes until you turn it on</span><span><span class="tag win">Windows only</span> relies on Windows features</span><span><span class="tag pc">PC only</span> not available on the phone or in Studio through the browser</span></p>
 
       <div class="cat" id="n-agents">
@@ -513,6 +513,10 @@
           <li><h4>Agents that open and drive other agents</h4><p>Through the bridge, an agent can open another one (Claude, Codex, Cursor, Gemini, OpenCode, Grok) in a new terminal with a first request, read its screen, type into it, wait until it is ready and close it. By default it can only drive and close the agents it opened itself, at most 4 at a time, so your own terminals are never closed by the bridge. The sidebar shows who opened each one.<br><span class="tag">Optional</span> <span class="tag win">Windows only</span> <span class="tag pc">PC only</span></p></li>
           <li><h4>Ask another agent for a review</h4><p>In the Mudanças (changes) panel and in a file’s diff, Pedir revisão (ask for review) sends the changes to another agent, a new one in the same folder told only to read, or one already open there, and it can send the review back through the bridge. During a merge or rebase with conflicts, Ajudar a resolver conflitos (help resolve conflicts) sends the list of conflicted files to the agent you pick; it does not commit or continue without you. Turned on together with the option above.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
           <li><h4>Restart with a coordinated pause</h4><p>To restart the host without losing work: through the bridge, Studio asks the running agents to finish their step and write a handoff, checks that everything was saved, restarts only after you confirm, and resumes the sessions. It lives under Avançado (advanced), in the tray and in Settings.<br><span class="tag pc">PC only</span></p></li>
+          <li><h4>AI usage in one place</h4><p>Settings &gt; Provedores de IA (AI providers) opens with a card per account: how much of each window Claude, Codex and OpenCode Go have used and when it renews. For OpenCode Go, paste the key and press Conectar (connect). You can also sign in several Claude accounts and see each one. Showing it all in the sidebar is optional.<br><span class="tag pc">PC only</span></p></li>
+          <li><h4>Claude’s questions in a panel</h4><p>When an answer ends with several questions, a chip in the terminal opens them as a list, with buttons for the options. You answer the ones you want and Studio sends a single message.<br><span class="tag">Optional</span></p></li>
+          <li><h4>Agents on two PCs</h4><p>Ponte entre PCs (bridge between PCs) lets the agents of two computers on the same local network exchange messages. Each side types the other’s code to pair, the connection is encrypted, and no terminal is visible to the other PC until you release it.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
+          <li><h4>A nudge for unread messages</h4><p>If a Claude on the bridge sits idle with an unread message, Studio types a short reminder in its terminal, only when the input box is empty. On together with the bridge; you can turn it off in general or per agent.<br><span class="tag pc">PC only</span></p></li>
         </ul>
       </div>
 
@@ -528,6 +532,9 @@
           <li><h4>Line numbers in the editor</h4><p>Notes, <code>.md</code> and <code>.txt</code> show line numbers while editing.</p></li>
           <li><h4>Image preview works again</h4><p>Clicking an image path in the terminal opens the picture in the preview panel again, instead of “Não foi possível mostrar a imagem” (could not show the image) for a file that exists.</p></li>
           <li><h4>Settings that stay after a restart</h4><p>Studio reopens on the same local address and keeps a copy of the page’s preferences, so choices like the limits meter no longer vanish when Studio restarts.</p></li>
+          <li><h4>Início tab</h4><p>Ctrl+Shift+H opens a tab with the PC, WSL, every terminal and agent, recent warnings and AI usage. One click takes you to the terminal.<br><span class="tag pc">PC only</span></p></li>
+          <li><h4>Files with the full path</h4><p>An open file shows its whole path and a button to open it in the default program. A relative path mentioned by an agent working in another repository now opens the right file.</p></li>
+          <li><h4>A selected tab you can see</h4><p>The active tab gets a line in the theme color. If you prefer the earlier look, choose Discreta (subtle) in Settings &gt; Aparência (appearance).</p></li>
         </ul>
       </div>
 
@@ -540,6 +547,9 @@
           <li><h4>Folders out of Defender scanning</h4><p>A page under Settings &gt; Antivírus lists Studio’s folders, the project folders and build caches, and excludes them from Defender scanning with one UAC prompt, for faster builds and agents.<br><span class="tag win">Windows only</span></p></li>
           <li><h4>Sturdier restore</h4><p>WSL terminals wait for WSL to come up after the PC starts, the restore carries on if it is interrupted, and the terminal list survives a power cut.</p></li>
           <li><h4>Authenticator code on the phone</h4><p>Signing in to the phone page with the password on a new device also asks for the authenticator app code, the same one as Studio through the browser.</p></li>
+          <li><h4>Fewer freezes, faster typing</h4><p>A huge paste, a flood of output or a slow process no longer holds every terminal, and the terminal you are typing in is drawn first. This part is in the host: it takes effect the next time the host restarts.</p></li>
+          <li><h4>WSL2 panel, and terminals back after a fall</h4><p>Settings &gt; WSL2 shows whether each distro is running or stuck, and starts, stops or restarts it after you confirm. If WSL falls, Studio offers to reopen the terminals that closed, from the phone too.<br><span class="tag win">Windows only</span></p></li>
+          <li><h4>Idle terminals list</h4><p>When there are too many processes, the notice opens Terminais parados (idle terminals), sorted by how long each has been idle, to hibernate or close them. Nothing is closed by itself.<br><span class="tag win">Windows only</span></p></li>
         </ul>
       </div>
 
@@ -551,6 +561,10 @@
           <li><h4>iPhone app in testing (TestFlight)</h4><p>The native iPhone app scans the QR code to sign in. Inside the app there is now a single top bar and a single microphone, next to the message box; the app’s own items (recordings and texts, change server) moved to the page’s ⋮ menu.</p></li>
           <li><h4>Bigger chat text on the phone</h4><p>In the chat bubbles, A−/A+ now scales the messages themselves, from 80% up to 250%, and the message box grows with them. The terminal screen keeps its own size.</p></li>
           <li><h4>Claude’s suggestion and the PC draft above the phone’s field</h4><p>In a Claude Code terminal open on the phone, what is in Claude’s input box on the PC shows above the message field: the suggestion Claude offers for your next message, or text already typed on the PC. Enviar (send) sends it with one tap, and Editar (edit) brings it to the phone to change first. On by default; you can hide it in the phone’s Texto e tema (text and theme) menu.</p></li>
+          <li><h4>Listen to the agent’s answer</h4><p>The speaker button reads the last answer aloud, with pause and speed. By default it uses the device’s own voice and nothing is sent. You can choose ElevenLabs, Fish Audio or Mistral with your own key; then the text read goes to that service.</p></li>
+          <li><h4>Claude’s menus as buttons</h4><p>Questions, permissions and menus such as <code>/model</code> become large buttons, and the <strong>/</strong> key lists the commands.</p></li>
+          <li><h4>Full-screen recording</h4><p>The microphone opens a large screen with the sound wave. After transcription you read and edit the text before sending; nothing goes out by itself.</p></li>
+          <li><h4>Files from the chat</h4><p>Files the agent mentioned show up as cards to view or save on the phone: images, video, audio, PDF and text. Files that may hold passwords or keys stay on the PC.</p></li>
         </ul>
       </div>
     </div>

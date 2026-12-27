@@ -45,9 +45,13 @@ How the Studio knows "once per boot": it reads the distro's `/proc/sys/kernel/ra
 2. If the distro was stopped, wait: the terminal appears when it responds. You do not need to open the distro first.
 3. For an init command, create or edit `%APPDATA%\bethstudio\wsl-distros.json` using the format above. The file is read when the Studio starts; reopen the Studio after changing it.
 
+**Configurações → WSL2** shows each distro as stopped, starting, running or stuck, with memory and disks, and can start, stop or restart it. Stopping and restarting ask first and say how many WSL terminals will close. Reading the state never starts a stopped distro. The memory limit of WSL is in **Configurações → Terminais → Memória do WSL**.
+
+If WSL falls while the Studio is open, a banner offers **Reabrir** (Reopen) for the terminals that closed. The paired phone shows the same question.
+
 ## Limits and behaviors to know
 
-- **A distro that does not start within 60 seconds:** its terminals do not open. For a new terminal, the reason appears as an error; during a restore, the terminal counts as "não voltou" (did not come back) in the summary, with the reason.
+- **A distro that does not start within 60 seconds** (5 minutes if Windows started less than 10 minutes ago): for a new terminal, the reason appears as an error. During a restore, the other terminals open and the banner offers **Tentar de novo** (Try again) or **Desistir** (Give up); the WSL terminals stay saved.
 - **A folder that does not appear within 30 seconds:** the terminal opens in the distro's home. For an empty folder or `~`, the Studio does not wait at all.
 - **A failing init command:** becomes a warning (in the restore summary) and the terminal opens anyway.
 - **An invalid `wsl-distros.json`** is ignored, with a line in the Studio log. The file accepts a UTF-8 BOM (Notepad and Windows PowerShell 5.1 write one).

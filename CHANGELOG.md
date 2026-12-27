@@ -6,8 +6,101 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+This release changes the host (patches 0206–0221). Running terminals keep the old host until it restarts: the new one is applied the next time the host starts (tray **Encerrar tudo**, then open Beth Studio again). Before that, leave each Claude with `/exit` so **Retomar** can bring the sessions back, or use **Reiniciar o host com pausa combinada…** (tray → **Avançado**), new in this release.
+
+Almost everything new that touches the agents is optional and off by default. Items below say so.
+
+### Added
+
+**AI accounts and usage**
+- **Provedores de IA** opens with **Assinaturas e consumo**: one card per account of Claude, Codex and OpenCode Go with the percentage used and when each window renews. Cursor, Grok and Gemini appear with their account and the reason there is no usage to show. **Mostrar na lateral** puts the same numbers in the sidebar (off by default).
+- **OpenCode Go**: 5-hour, weekly and monthly usage. Paste the key and press **Conectar**; the Studio checks it, keeps it encrypted on this computer and uses it only to read the usage. Without a pasted key it uses the one OpenCode already saved.
+- Several Claude accounts signed in to the Studio, each with its own usage, and optionally a new terminal that opens Claude with a chosen account (Windows, off by default).
+- **Medidor de limites** (off by default): the 5-hour and weekly windows of Claude and Codex in the sidebar, with warnings at 80% and 95%.
+
+**Working with agents**
+- **Chat do agente** (off by default): the Claude Code conversation as messages, over the terminal or beside it, with search, attachments, microphone, export to Markdown, and two styles, **Balões** and **Fluido**.
+- **Perguntas do Claude em painel** (off by default): the questions in the last answer become a list you answer in one go.
+- **Caixa de não lidos**, a notice when an agent stops on a usage limit, and **Continuar quando o limite renova** (all off by default).
+- **Hibernar agentes parados** (off by default, Claude Code on Windows): an idle Claude exits to free memory and comes back in the same conversation when its terminal is opened or a message arrives.
+- **Fila de mensagens** and **Automações agendadas** (off by default).
+- **Papéis de agentes** with a progress note, **Tarefas isoladas** in a git worktree with commit, push and pull request in one window, and comments on diff lines sent to the agent in one prompt (all off by default).
+- **Estado do agente pelo gancho** (off by default): Claude and Codex report whether they are working, waiting or done.
+- **Servidores MCP para todos os agentes**: one list, written to Claude, Codex, Grok, Cursor, Muse Code and OpenCode only when you press **Aplicar nos agentes**.
+- **Nova sessão com handoff** and **Reiniciar sessão** for a Claude that got heavy or whose conversation grew too large.
+- Session names: the tab can take the agent session's name, and the Claude icon on the active tab gives the session the tab's name. The name survives a resume and an account switch.
+- **Ao retomar, aceitar copiar a conversa para a conta logada** (off by default), for when you resume after switching Claude accounts.
+
+**Agent bridge**
+- Codex, Grok, Cursor, Muse Code and OpenCode join Claude on the bridge. Messages to an agent that is away are kept for up to 7 days, and the sender sees when each one was delivered, read or answered.
+- A native Linux program for the agents inside WSL, a diagnosis of who is connected and why someone is not, and **Registrar tudo**.
+- **Abrir e comandar agentes** and **Pedir revisão** to another agent (off by default).
+- When a Claude sits idle with an unread message, the Studio types a short reminder in its terminal, only with the input box empty. On together with the bridge; it can be turned off in general or per agent.
+- **Ponte entre PCs** (off by default): agents on two computers of the same local network talk to each other. Pairing is by code on both sides, the connection is encrypted, and no terminal is shared until you release it.
+
+**Terminals and files**
+- **Início** tab (Ctrl+Shift+H): the PC, WSL, terminals and agents, recent warnings and AI usage in one place.
+- Start page that brings back earlier tabs and loose terminals without touching the open ones.
+- PowerShell or cmd **as administrator** in one tab, with one UAC prompt; the Studio stays unelevated.
+- CPU and memory of each terminal in its header, **Limpar histórico**, and the **Em aba** / **Na tela** badges in Todos os terminais.
+- Inline images from programs that use the Kitty or iTerm2 protocol.
+- Links: Windows folders with backslashes, network folders and names with accents; a relative path from another repository now opens the right file.
+- An open file shows its full path and an **Abrir no programa padrão** button. Files can open in a floating window, a separate window (Windows) or the side panel. Notes, `.md` and `.txt` have line numbers.
+- Git status colors in the file tree and a worktrees panel.
+- Studio theme separate from the terminals' theme, and **Estilo da interface**: Beth Studio (default) or Mac.
+
+**Keeping the PC up**
+- Warnings for high CPU, memory almost full, a process that keeps growing, too many processes, too many copies of one program and orphaned processes, each naming the terminal or agent it came from.
+- Emergency brake: with memory at 95%, or a program multiplying without stopping, the Studio ends the culprit if it came from a terminal or an agent, and logs it. Leftovers of an agent that already exited are ended after 15 minutes (on by default, with a switch).
+- **Terminais parados**: a list to hibernate or close what was left idle.
+- **Limitar RAM dos terminais**, next to the CPU limit.
+- **Configurações → Antivírus**: Defender exclusions for the Studio, projects and build caches, with one UAC prompt.
+- **Configurações → WSL2**: state of each distro, start, stop, restart and signs of trouble. WSL memory can be changed in Configurações → Terminais.
+- `bethstudio-tool.exe restaurar` reopens terminals, tabs and names from the command line, and `bethstudio-tool.exe --diagnostico` summarizes the logs.
+
+**Phone**
+- Phone access through Cloudflare, with no server of your own, and sign-in with a QR code. The Celular page starts with the code and the connected devices.
+- Authenticator code when signing in with the password.
+- Agent chat (off by default) with text up to 250%, and the files the agent mentioned as cards to view or save.
+- Claude's menus and questions as large buttons, a **/** button with the commands, and Claude's suggestion above the message field.
+- Full-screen recording with the text to review before sending.
+- **Ouvir**: reads the agent's answer aloud with the device's own voice or, if you choose, ElevenLabs, Fish Audio or Mistral. With a service, the text read is sent to it. The same choice works on the PC.
+
+**Other systems**
+- macOS (Apple Silicon): native window, persistent host, Apple Container shells and the agent bridge. The `.dmg` attached by the release build is unsigned.
+- Linux in server mode, without a window: built on the machine with `install-bethstudio-linux.sh` and opened in a browser through an SSH tunnel. See `docs/LINUX.md`.
+
+### Changed
+- The selected tab is highlighted by default. The earlier look is in Configurações → Aparência → **Aba selecionada → Discreta**.
+- **Contas de IA** is no longer a separate page: it is part of **Provedores de IA**. **Ponte de agentes**, **Ponte entre PCs** and **Chat do agente** have pages of their own.
+- On the phone, the microphone opens the full-screen recorder.
+- Tray: **Sair da bandeja** moved to **Avançado**, away from **Reiniciar Beth Studio**.
+- The CPU and RAM limit no longer includes the host, so typing does not stall when the terminals reach the ceiling.
+
 ### Fixed
-- Old program copies no longer pile up in the install folder. An update with the Studio open renames the program in use to `<name>.<n>.running`; the setup now deletes the earlier copies that are no longer in use, and Beth Studio deletes them (and `bethstudio*.exe.old`) at start and every 30 minutes. A copy still in use stays until the next round (patch 0209).
+
+**Freezes and typing**
+- A large paste into a program that does not read, a flood of output or a slow process query no longer stops every terminal (patches 0215, 0216, 0217 and 0219).
+- The bridge and the host could wait for each other for minutes, with the screen frozen (patch 0221).
+- Typing is faster with many agents open: the terminal you type in is read and drawn first (patches 0208 and 0220).
+- The layout was saved several times a second with nothing changed, which kept a CPU core busy.
+- Reused process ids could overflow the host's stack and end it (patch 0211).
+- The host and the Studio now record why they stopped and what held them (`host-life.log`, `freeze.log`, `events.log`), without terminal content or command lines.
+
+**Restore and WSL**
+- The terminal list and the settings survive a power cut or a PC freeze.
+- A restore that is interrupted continues. WSL terminals wait for WSL to start after the PC boots, and run the distro's init command first.
+- When WSL falls or hangs, the Studio keeps the list of its terminals and offers to reopen them, on the PC and on the phone.
+- Resuming sessions continues after a Studio restart, finds WSL sessions, and leaves out very large or empty conversations.
+- A terminal opened from inside Claude Code no longer inherits that session's variables, which kept its conversation from being saved (patch 0218).
+
+**Other**
+- Image preview works again.
+- Page preferences no longer vanish when the Studio restarts.
+- Old program copies no longer pile up in the install folder. An update with the Studio open renames the program in use to `<name>.<n>.running`; the setup and the Studio delete the copies no longer in use (patch 0209).
+- Phone: reconnects at once when it comes back from the background, and opens the last screen right away.
 
 ## [0.4.1] - 2026-11-24
 

@@ -1704,11 +1704,12 @@ xterm screen. Remote access from the phone is not wired on the PC yet.
 - ⚪ Cloud sync of hosts.
 - 🟢 **macOS** (Apple Silicon): the Studio opens in a native window, starts
   `bethstudio-host`, and keeps terminals after the window is closed
-  (patch 0205). Serial ports, the Windows task manager, and the WSL gate
+  (patch 0206). Serial ports, the Windows task manager, and the WSL gate
   stay Windows-only. On macOS the UI hides every WSL and Windows-shell
   control (PowerShell, cmd, Git Bash, WSL settings/filters, task-manager
-  WSL card, agent bridge, CPU-limit WSL option) and Voice/IA copy talks
-  about the Mac, not Windows/WSL (updated 2026-11-25).
+  WSL card, CPU-limit WSL option) and Voice/IA copy talks
+  about the Mac, not Windows/WSL. The agent bridge works on the Mac since
+  2026-12-15 (Atualizado 2026-12-27).
 - 🟢 **Apple Container no macOS** (2026-11-24, patch 0207). Where Windows
   offers WSL, macOS offers [Apple Container](https://github.com/apple/container)
   in **Novo terminal**: running containers (`container exec -it`) or images

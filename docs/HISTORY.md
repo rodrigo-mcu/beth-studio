@@ -843,3 +843,16 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
   como anotação, legível sem entrar no GitHub.
 - Para reproduzir o CI num clone limpo, copie antes a interface compilada, como
   o CI faz; sem ela aparecem falhas que não são do código.
+
+## 2026-12-27 — Consumo das contas em Provedores de IA e versão 0.5.0
+
+- O consumo das contas nasceu espalhado: um interruptor em Aparência, uma página
+  Contas de IA e as chaves em Provedores de IA. Ao entrar o OpenCode Go, o
+  Rodrigo pediu um lugar só. Agora tudo começa em **Provedores de IA >
+  Assinaturas e consumo** (`90765fc`, `a8187c4`).
+- OpenCode Go tem API oficial de uso, com a mesma chave do plano. Uma chave
+  vencida responde 401 `api_key_expired`: entrar de novo com ela não renova, é
+  preciso criar outra no console.
+- Página aberta com a janela escondida não lia as contas por até 5 minutos.
+  Agora lê ao abrir e quando a janela volta a aparecer.
+- A 0.5.0 reúne o trabalho desde a 0.4.1, com o host novo (patches 0206 a 0221).

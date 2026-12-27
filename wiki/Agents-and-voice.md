@@ -37,9 +37,11 @@ The alert also clears when you send something to the terminal. On the phone, wai
 
 ## Talking to the agent from the phone
 
-The phone app (see [Phone and remote access](Phone-and-remote-access)) has a list of terminals and a chat screen per terminal (`AgentList` and `AgentChat` in the code). You read the agent's text in large type, write in the message field and tap **Enviar** (Send), which pastes the text and presses Enter. There are quick keys (1, 2, 3, arrows, Enter and Esc) for agent menus, and **Falar** (Speak) for dictation. This screen does not exist in the PC Studio: there you type into the terminal itself.
+The phone app (see [Phone and remote access](Phone-and-remote-access)) has a list of terminals and a chat screen per terminal (`AgentList` and `AgentChat` in the code). You read the agent's text in large type, write in the message field and tap **Enviar** (Send), which pastes the text and presses Enter. There are quick keys (1, 2, 3, arrows, Enter and Esc) for agent menus, and **Falar** (Speak) for dictation. On the PC, the similar view is the optional agent chat (below).
 
 **Claude's suggestion on the phone** (on by default). In a Claude Code terminal, what is in Claude's input box on the PC shows above the phone's field: the dimmed next-prompt suggestion as "Sugestão: …" (Suggestion), or text already typed on the PC as "Na caixa do PC: …" (In the PC box). **Enviar** sends it; **Editar** (Edit) brings it into the phone field. Before sending an edited PC draft, the Studio clears the PC box with Ctrl+E Ctrl+U, Delete and Backspace (never Esc or Ctrl+C, so a running turn is not interrupted) and waits until the PC shows it empty. The Studio reads this from the screen it already sends to the phone, so there is no extra screen reading. Turn it off in the phone's **Texto e tema** (Text and theme) menu.
+
+**Listening to the answer.** The speaker button at the top of a Claude terminal reads the last answer aloud, with pause and speed. By default it uses the device's own voice and no text leaves for a voice service. In **Texto e tema > Voz da leitura** (Text and theme > Reading voice), or on the PC in **Configurações > Voz e IA**, you can choose ElevenLabs, Fish Audio or Mistral with your own key; the text read is then sent to that service.
 
 **Text size.** In the bubble chat, **A−/A+** goes from 80% to 250%; on the terminal screen it stays 10 to 20 px.
 
@@ -85,9 +87,19 @@ Dictation only works by sending data to a provider, unless you use a local provi
 
 ## AI providers
 
-Open **Configurações** and click **Provedores de IA** (AI providers). A search box at the top filters by name, identifier, notes and model. For each provider, the screen shows whether it is used for transcription, correction or both.
+Open **Configurações** and click **Provedores de IA** (AI providers). A search box at the top filters by name, identifier, notes and model. The page starts with subscriptions and usage (below); under **Provedores por chave** (Providers by key), the screen shows for each provider whether it is used for transcription, correction or both.
 
-Providers implemented in the code:
+### Subscriptions and usage
+
+**Assinaturas e consumo** (Subscriptions and usage), at the top of the page, has one card per account found on this computer (Windows and the WSL distros already running):
+
+- **Claude** and **Codex**: the 5-hour and weekly windows, with the percentage used and when each renews.
+- **OpenCode Go**: 5 hours, week and month. If OpenCode is already signed in, its key is used. Otherwise, or if that key expired, paste one in the card and click **Conectar** (Connect). The Studio checks the key first and saves it only if it is accepted. It is used only to read the usage: OpenCode's own sign-in does not change. **Trocar chave** (Change key) and **Remover chave** (Remove key) are in the same card.
+- **Cursor**, **Grok** and **Gemini**: only the account, because they do not store their usage on the computer.
+
+**Mostrar na lateral** (Show in the sidebar), off by default, puts the same numbers at the bottom of the sidebar. **Adicionar outra conta Claude e opções avançadas** (Add another Claude account and advanced options) signs in more Claude accounts, brings back hidden profiles and, on Windows, lets a new terminal open Claude with a chosen account.
+
+Providers by key, implemented in the code:
 
 | Provider | Transcription | Correction |
 |---|---|---|
@@ -182,6 +194,16 @@ The tool names are in [CLI and API reference](CLI-and-API-reference#agent-bridge
 
 In the folder panel (**Mudanças**, Changes) and in a file diff, **Pedir revisão** (Ask for review) sends the changes to another agent, told only to read, and can have the review sent back through the bridge. When the repository is in a merge, rebase or cherry-pick with conflicts, **Ajudar a resolver conflitos** (Help resolve conflicts) sends the conflicted files to the chosen agent, which must not commit, push or `--continue` without you.
 
+### Agents on two PCs
+
+**Configurações > Ponte entre PCs** (Bridge between PCs) connects the agents of two computers on the same local network. On one PC click **Mostrar código** (Show code); on the other, find it with **Procurar na rede** (Search the network) or type its address, type the code and click **Parear** (Pair). Then do the same the other way round. The connection is encrypted and each Studio accepts only the PC it paired with. No terminal is visible to the other PC until you release it. Agents of the other PC appear as `person/NAME`, and their messages never count as your authorization.
+
+### Agent chat and Claude's questions
+
+**Configurações > Chat do agente** (Agent chat). A Claude Code terminal can show the conversation as messages, over the terminal or beside it (**Ctrl+Shift+K**), in the **Balões** (Bubbles) or **Fluido** (Fluid) style. The chat only reads the conversation; what you send is typed into the terminal.
+
+On the same page, **Perguntas do Claude em painel** (Claude's questions in a panel) turns the questions at the end of an answer into a list. You answer the ones you want and the Studio sends one message.
+
 ### Hibernating idle agents
 
 **Configurações > Sessões e processos > Hibernar agentes parados** (Hibernate idle agents). A Claude Code that finished its turn, waits for nothing and nobody is looking at exits with `/exit` after N minutes (default 30). The terminal stays, with the strip "Hibernado — volta ao abrir" (Hibernated, comes back when opened). When the terminal is shown again, or a message arrives for it, the Studio types `claude --resume <session>` with the original options and only then accepts typing. It hibernates only when every check passes; "Por que não hibernaram" (Why they did not hibernate) under the switch and a `HIBERNA resumo` line in `events.log` say what blocked. A Claude opened with a role also hibernates. Codex does not hibernate.
@@ -189,7 +211,7 @@ In the folder panel (**Mudanças**, Changes) and in a file diff, **Pedir revisã
 ## Details and limits
 
 - The agent waiting alert counts only alerts received while the Studio is running. It cannot query a terminal's current state.
-- The agent chat screen belongs to the phone app.
+- The agent chat exists on the PC (off by default) and on the phone.
 - Dictation needs microphone permission in the Studio window. Microphone names appear after the first permission is granted.
 - Voice settings (without keys) are stored in `%APPDATA%\bethstudio\web-settings.json`.
 

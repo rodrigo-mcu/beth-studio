@@ -51,6 +51,10 @@ Right-click the terminal and choose **Organizar este terminal…** (Organize thi
 
 Without a name of its own, a tab shows the title of the focused terminal (and follows its changes). With no live terminal, it shows "Aba N" (Tab N).
 
+### Início tab
+
+**Ctrl+Shift+H**, or **Início** (Home) in Nova aba, opens a tab with the PC, WSL, terminals and agents, recent warnings and AI usage. Click an agent to go to its terminal. The tab is not saved with the others.
+
 ### Sidebar and tool buttons
 
 The sidebar lists your terminals. It has four views: **Minha organização** (My organization), **Como no Beth Studio** (As in Beth Studio), **Por tipo** (By type) and **Por pasta** (By folder). There is a search box at the top and type filters right below it.

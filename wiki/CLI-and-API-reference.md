@@ -115,7 +115,20 @@ bethstudio-tool.exe --ssh <id>       SSH session of a saved host
 bethstudio-tool.exe --serial <id>    session of a saved serial port
 ```
 
-You do not usually call it by hand: the Studio opens it with the `spawn_tool` request. See [SSH, serial and SFTP](SSH-serial-and-SFTP).
+You do not usually call these two by hand: the Studio opens them with the `spawn_tool` request. See [SSH, serial and SFTP](SSH-serial-and-SFTP).
+
+Commands made to be typed:
+
+```
+bethstudio-tool.exe restaurar listar                  saved lists of terminals and tabs
+bethstudio-tool.exe restaurar terminais --queda       reopen the terminals of the last fall
+bethstudio-tool.exe restaurar abas --layout <id>      bring back a saved set of tabs
+bethstudio-tool.exe restaurar nomes --queda           put the names back
+bethstudio-tool.exe restaurar ajuda                   everything, including --simular (dry run)
+bethstudio-tool.exe --diagnostico [--desde 2h]        summary of the logs, in time order
+```
+
+`restaurar` talks to the running Studio through a local pipe that only the same Windows user can open. `--diagnostico` only reads files.
 
 ## Agent bridge (`ponte`)
 

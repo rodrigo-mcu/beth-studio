@@ -488,9 +488,9 @@
 
   <section id="novidades" aria-labelledby="h-novidades">
     <div class="wrap">
-      <p class="sec-label">novidades / depois da v0.4.1</p>
+      <p class="sec-label">novidades / versão 0.5.0</p>
       <h2 class="title" id="h-novidades">Novidades</h2>
-      <p class="sub">O que entrou desde a versão 0.4.1. Já está no código e vai no próximo instalador. Quase tudo que mexe com os agentes é opcional e vem desligado: ligue em Configurações só o que quiser.</p>
+      <p class="sub">O que a versão 0.5.0 traz desde a 0.4.1. Quase tudo que mexe com os agentes é opcional e vem desligado: ligue em Configurações só o que quiser.</p>
       <p class="legend"><span><span class="tag">Opcional</span> vem desligado; nada muda até você ligar</span><span><span class="tag win">Só Windows</span> depende de recursos do Windows</span><span><span class="tag pc">Só no PC</span> não existe no celular nem no Studio pelo navegador</span></p>
 
       <div class="cat" id="n-agentes">
@@ -513,6 +513,10 @@
           <li><h4>Agentes que abrem e comandam outros agentes</h4><p>Pela ponte, um agente pode abrir outro (Claude, Codex, Cursor, Gemini, OpenCode, Grok) num terminal novo com um primeiro pedido, ler a tela dele, escrever nele, esperar até ele ficar pronto e fechá-lo. Por padrão, ele só comanda e fecha os agentes que ele mesmo abriu, no máximo 4 de cada vez, então os seus terminais nunca são fechados pela ponte. A lista lateral mostra quem abriu cada um.<br><span class="tag">Opcional</span> <span class="tag win">Só Windows</span> <span class="tag pc">Só no PC</span></p></li>
           <li><h4>Pedir revisão a outro agente</h4><p>No painel Mudanças e no diff de um arquivo, Pedir revisão manda as mudanças para outro agente, um novo na mesma pasta, instruído a só ler, ou um que já está aberto ali, e ele pode devolver a revisão pela ponte. Durante um merge ou rebase com conflitos, Ajudar a resolver conflitos manda a lista dos arquivos em conflito para o agente que você escolher; ele não faz commit nem continua sem você. Liga junto com a opção acima.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
           <li><h4>Reiniciar com pausa combinada</h4><p>Para reiniciar o host sem perder o trabalho: o Studio pede pela ponte que os agentes em andamento terminem o passo e escrevam um handoff, confere que tudo foi salvo, reinicia só depois da sua confirmação e retoma as sessões. Fica em Avançado, na bandeja e em Configurações.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Consumo de IA num lugar só</h4><p>Configurações &gt; Provedores de IA abre com um cartão por conta: quanto de cada janela o Claude, o Codex e o OpenCode Go já usaram e quando renova. No OpenCode Go, cole a chave e aperte Conectar. Também dá para entrar com várias contas Claude e ver cada uma. Mostrar tudo na lateral é opcional.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Perguntas do Claude em painel</h4><p>Quando a resposta termina com várias perguntas, um selo no terminal abre a lista, com botões para as opções. Você responde as que quiser e o Studio manda uma mensagem só.<br><span class="tag">Opcional</span></p></li>
+          <li><h4>Agentes em dois PCs</h4><p>A Ponte entre PCs deixa os agentes de dois computadores da mesma rede local trocarem mensagens. Cada lado digita o código do outro para parear, a conexão é cifrada, e nenhum terminal aparece para o outro PC antes de você liberar.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Lembrete de mensagem sem ler</h4><p>Se um Claude da ponte fica parado com uma mensagem sem ler, o Studio digita um lembrete curto no terminal dele, só com a caixa de mensagem vazia. Vem ligado junto com a ponte; dá para desligar no geral ou por agente.<br><span class="tag pc">Só no PC</span></p></li>
         </ul>
       </div>
 
@@ -528,6 +532,9 @@
           <li><h4>Números de linha no editor</h4><p>Notas, <code>.md</code> e <code>.txt</code> mostram números de linha ao editar.</p></li>
           <li><h4>Pré-visualização de imagem de volta</h4><p>Clicar no caminho de uma imagem no terminal volta a abrir a figura no painel de pré-visualização, em vez de “Não foi possível mostrar a imagem” para um arquivo que existe.</p></li>
           <li><h4>Preferências que ficam depois de reiniciar</h4><p>O Studio reabre no mesmo endereço local e guarda uma cópia das preferências da página, então escolhas como o medidor de limites não somem mais quando o Studio reinicia.</p></li>
+          <li><h4>Aba Início</h4><p>Ctrl+Shift+H abre uma aba com o PC, o WSL, os terminais e agentes, os avisos recentes e o uso de IA. Um clique leva ao terminal.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Arquivo com o caminho completo</h4><p>O arquivo aberto mostra o caminho inteiro e um botão para abrir no programa padrão. Um caminho relativo citado por um agente que trabalha em outro repositório agora abre o arquivo certo.</p></li>
+          <li><h4>Aba selecionada fácil de achar</h4><p>A aba ativa ganha uma linha na cor do tema. Se preferir o visual anterior, escolha Discreta em Configurações &gt; Aparência.</p></li>
         </ul>
       </div>
 
@@ -540,6 +547,9 @@
           <li><h4>Pastas fora do exame do Defender</h4><p>Uma página em Configurações &gt; Antivírus lista as pastas do Studio, dos projetos e dos caches de build e as tira do exame do Defender com um UAC, para builds e agentes mais rápidos.<br><span class="tag win">Só Windows</span></p></li>
           <li><h4>Restauração mais firme</h4><p>Os terminais WSL esperam o WSL subir depois de ligar o PC, a restauração continua se for interrompida e a lista de terminais sobrevive a uma queda de energia.</p></li>
           <li><h4>Código do autenticador no celular</h4><p>Entrar na página do celular com senha num aparelho novo também pede o código do app autenticador, o mesmo do Studio pelo navegador.</p></li>
+          <li><h4>Menos travamentos, digitação mais rápida</h4><p>Uma colagem enorme, uma enxurrada de saída ou um processo lento não segura mais todos os terminais, e o terminal em que você digita é desenhado primeiro. Essa parte fica no host: vale a partir do próximo reinício dele.</p></li>
+          <li><h4>Painel do WSL2 e terminais de volta depois de uma queda</h4><p>Configurações &gt; WSL2 mostra se cada distro está ligada ou travada e inicia, para ou reinicia depois da sua confirmação. Se o WSL cair, o Studio oferece reabrir os terminais que fecharam, também pelo celular.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Lista de terminais parados</h4><p>Com processos demais, o aviso abre Terminais parados, em ordem de quem está parado há mais tempo, para hibernar ou fechar. Nada é fechado sozinho.<br><span class="tag win">Só Windows</span></p></li>
         </ul>
       </div>
 
@@ -551,6 +561,10 @@
           <li><h4>App do iPhone em teste (TestFlight)</h4><p>O app nativo do iPhone entra escaneando o QR code. Dentro do app agora há uma barra só no topo e um microfone só, junto ao campo de mensagem; os itens do próprio app (áudios e textos, trocar servidor) foram para o menu ⋮ da página.</p></li>
           <li><h4>Texto maior no chat do celular</h4><p>Nos balões do chat, o A−/A+ agora aumenta as próprias mensagens, de 80% até 250%, e o campo de mensagem cresce junto. A tela do terminal continua com o tamanho dela.</p></li>
           <li><h4>Sugestão do Claude e rascunho do PC acima do campo do celular</h4><p>Num terminal do Claude Code aberto no celular, o que está na caixa de mensagem do Claude no PC aparece acima do campo: a sugestão que o Claude oferece para a sua próxima mensagem, ou um texto já digitado no PC. Enviar manda com um toque, e Editar traz o texto para o celular para mudar antes. Vem ligado; dá para esconder no menu Texto e tema do celular.</p></li>
+          <li><h4>Ouvir a resposta do agente</h4><p>O botão de alto-falante lê a última resposta em voz alta, com pausa e velocidade. Por padrão usa a voz do próprio aparelho e nada é enviado. Você pode escolher ElevenLabs, Fish Audio ou Mistral com a sua chave; nesse caso, o texto lido vai para esse serviço.</p></li>
+          <li><h4>Menus do Claude viram botões</h4><p>Perguntas, permissões e menus como o <code>/model</code> viram botões grandes, e a tecla <strong>/</strong> lista os comandos.</p></li>
+          <li><h4>Gravação em tela cheia</h4><p>O microfone abre uma tela grande com a onda do som. Depois da transcrição, você lê e edita o texto antes de enviar; nada vai sozinho.</p></li>
+          <li><h4>Arquivos do chat</h4><p>Os arquivos que o agente citou aparecem como cartões para ver ou salvar no celular: imagem, vídeo, áudio, PDF e texto. Arquivos que podem ter senha ou chave não saem do PC.</p></li>
         </ul>
       </div>
     </div>

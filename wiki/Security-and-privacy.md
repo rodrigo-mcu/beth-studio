@@ -39,6 +39,8 @@ Nothing, by default. These are the exceptions, all triggered by you:
 |---|---|---|
 | Voice and AI correction | Recorded audio (transcription) and the text (optional correction) | The provider you chose and configured. Beth Studio does not keep the audio or the text; only the cost of each call is kept, in `ai-usage.jsonl`. On the first recording the Studio says where the audio goes and asks for confirmation (**Entendi, gravar**, Got it, record). |
 | Model and price list | A catalog request, with none of your data | Public provider pages, when looking up models |
+| Reading answers aloud with a voice service (optional; the default is the device's own voice) | The text that is read | The service you chose (ElevenLabs, Fish Audio or Mistral) |
+| AI usage (the Provedores de IA page, the sidebar option) | A usage request with the account's own sign-in or key; for Claude accounts added in the Studio, a minimal call with the text "ok" | The account's provider (Claude, OpenCode Go) |
 | Account login (Grok Build, Codex) | OAuth device flow | The provider's authentication servers |
 | Themes | Nothing: the Studio does not download themes, it only reads the files in `%APPDATA%\bethstudio\themes` | Does not leave your computer |
 | SSH, serial, database | The traffic of the connection you configured | The host or database you chose |
