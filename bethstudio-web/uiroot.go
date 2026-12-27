@@ -17,7 +17,7 @@ import (
 // interface de override só é usada se o manifesto dela pedir um nível <= este.
 // Suba o número quando uma mudança na API ou no WebSocket quebrar UIs antigas
 // OU quando a UI passar a depender de algo novo daqui.
-const apiLevel = 1
+const apiLevel = 2
 
 // uiManifestName fica na raiz de <dados>\ui\current\ e descreve o pacote.
 const uiManifestName = "ui.json"
