@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -108,6 +109,7 @@ func phoneFileCandidates(raw string, dirs []commandDir, running func() []string)
 	}
 	win := strings.ReplaceAll(raw, "/", `\`)
 	var out string
+	var up []string
 	switch {
 	case strings.HasPrefix(win, `\\`):
 		d := wslDistroFromUNC(win)
@@ -145,15 +147,41 @@ func phoneFileCandidates(raw string, dirs []commandDir, running func() []string)
 		if project == "" {
 			return nil
 		}
-		out = strings.TrimRight(project, `\/`) + string(filepath.Separator) + strings.TrimPrefix(strings.TrimPrefix(raw, "./"), `.\`)
+		rel := strings.TrimPrefix(strings.TrimPrefix(raw, "./"), `.\`)
+		out = strings.TrimRight(project, `\/`) + string(filepath.Separator) + rel
+		up = phoneFileUp(project, rel)
 	}
-	list := []string{out}
-	if strings.Contains(out, "%") { // link em Markdown: "meu%20video.mp4"
-		if u, err := url.PathUnescape(out); err == nil && u != out {
-			list = append(list, u)
+	var list []string
+	for _, p := range append([]string{out}, up...) {
+		list = append(list, p)
+		if strings.Contains(p, "%") { // link em Markdown: "meu%20video.mp4"
+			if u, err := url.PathUnescape(p); err == nil && u != p {
+				list = append(list, u)
+			}
 		}
 	}
 	return list
+}
+
+// phoneFileUp: o mesmo relativo visto das pastas de cima, da mais perto para a
+// mais longe. O agente cita "acesso/src/x.c" com o terminal em
+// repo/mobi-lab/neurotec. Só com pasta no nome: um "README.md" solto na pasta
+// de cima seria outro arquivo. No PC é frontend/src/lib/upPaths.ts.
+func phoneFileUp(base, rel string) []string {
+	parts := strings.FieldsFunc(rel, func(r rune) bool { return r == '/' || r == '\\' })
+	if len(parts) < 2 || slices.Contains(parts, "..") {
+		return nil
+	}
+	var out []string
+	for dir := filepath.Clean(base); len(out) < 8; {
+		next := filepath.Dir(dir)
+		if next == dir {
+			break
+		}
+		dir = next
+		out = append(out, strings.TrimRight(dir, `\/`)+string(filepath.Separator)+rel)
+	}
+	return out
 }
 
 var (

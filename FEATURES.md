@@ -1263,7 +1263,8 @@ ends the shell together with everything it started (patch 0203).
   completes folder names (2026-11-25).
   A relative path with a folder in it (`acesso/src/x.c`) that does not exist
   in the terminal's folder is looked for in the folders above, nearest first,
-  because agents often cite another repository that way (2026-12-27).
+  because agents often cite another repository that way (2026-12-27). The file
+  cards on the phone chat follow the same rule.
   Right-click on **selected** text that is a link, a folder or a file adds
   the matching items at the top of the terminal menu: **Abrir link no
   navegador**, **Abrir no Explorer** (folder), **Abrir arquivo** and

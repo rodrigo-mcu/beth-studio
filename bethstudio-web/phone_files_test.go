@@ -67,6 +67,48 @@ func TestPhoneFileCandidates(t *testing.T) {
 	}
 }
 
+func TestPhoneFileUp(t *testing.T) {
+	root := t.TempDir()
+	work := filepath.Join(root, "lab", "neuro")
+	for _, p := range []string{"acesso/src/x.c", "acesso/chave.pem", "README.md", "lab/neuro/docs/a.md", "docs/a.md"} {
+		f := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dirs := []commandDir{{work, "project"}}
+	none := func() []string { return nil }
+	for _, c := range []struct{ raw, state, want string }{
+		{"acesso/src/x.c", "ok", "acesso/src/x.c"}, // outro repositório, duas pastas acima
+		{"docs/a.md", "ok", "lab/neuro/docs/a.md"}, // a pasta do terminal ganha
+		{"README.md", "missing", ""},               // nome solto: seria outro arquivo
+		{"acesso/../README.md", "missing", ""},     // nada de sair da pasta
+		{"acesso/chave.pem", "blocked", ""},        // chave não sai nem por aqui
+		{"acesso/nao-existe.md", "missing", ""},
+	} {
+		info, path := phoneFileLook(c.raw, dirs, none)
+		want := ""
+		if c.want != "" {
+			want = filepath.Join(root, filepath.FromSlash(c.want))
+		}
+		if info.State != c.state || (want != "" && filepath.Clean(path) != want) || (want == "" && path != "") {
+			t.Errorf("%s: %s %q, esperava %s %q", c.raw, info.State, path, c.state, want)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		got := phoneFileUp(`\\wsl.localhost\Debian\repo\lab`, "a/b.c")
+		if len(got) != 2 || got[1] != `\\wsl.localhost\Debian\a/b.c` {
+			t.Errorf("raiz do WSL: %q", got)
+		}
+	}
+}
+
 // Percurso inteiro: só o que o agente citou, com senha, com Range, sem arquivo de chave.
 func TestPhoneFilesServe(t *testing.T) {
 	tok := withPhoneSession(t)
