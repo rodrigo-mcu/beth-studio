@@ -423,7 +423,11 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
     const r = await api<{ path?: string; canceled?: boolean }>("/api/local-file/save-as");
     if (r?.path) flash(`Salvo em ${r.path}`);
   };
-  const openDefault = () => void api("/api/local-file/open-default");
+  const openDefault = () => {
+    // o outro programa lê o arquivo do disco, sem o que ainda não foi salvo aqui
+    if (dirty) flash("Aberto sem as alterações que você ainda não salvou");
+    void api("/api/local-file/open-default");
+  };
 
   // --- editar -----------------------------------------------------------------
   const canEdit = doc.phase === "text" && !doc.truncated;
@@ -737,6 +741,30 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
           </IconButton>
         </div>
 
+        {/* caminho completo (quebra a linha, nunca corta) e abrir fora do Studio */}
+        {!untitled && (
+          <div className="bt-preview-tools flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5">
+            <span className="min-w-[200px] flex-1 cursor-text select-text break-all font-mono text-[11px] leading-snug text-text-2" data-bt-path>
+              {path}
+            </span>
+            <IconButton label="Copiar o caminho" onClick={() => void copyPath()}>
+              <Link size={15} />
+            </IconButton>
+            {!REMOTE && (
+              <button
+                type="button"
+                className="flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-[12px] font-medium text-text-1 ring-1 ring-border hover:bg-bg-hover disabled:opacity-50"
+                title={/Mac/.test(navigator.platform) ? "Abre no app que o Mac usa para este tipo de arquivo" : "Abre no programa que o Windows usa para este tipo de arquivo"}
+                onClick={openDefault}
+                disabled={doc.phase === "loading"}
+              >
+                <ExternalLink size={14} />
+                Abrir no programa padrão
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="flex min-h-0 flex-1">
         {notesOpen && (
           <div className="bt-preview-notes flex w-[190px] shrink-0 flex-col border-r border-border bg-bg-panel">
@@ -797,7 +825,7 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
               <IconButton
                 label={
                   !canEdit && doc.phase === "text"
-                    ? "Arquivo grande demais para editar aqui (use o editor padrão)"
+                    ? "Arquivo grande demais para editar aqui (use o programa padrão)"
                     : draft !== null
                       ? "Parar de editar"
                       : "Editar este arquivo"
@@ -845,22 +873,8 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
             <FileOutput size={15} />
           </IconButton>
           {!REMOTE && !untitled && (
-            <>
-              <IconButton
-                label={/Mac/.test(navigator.platform) ? "Abrir com o app padrão do Mac" : "Abrir com o editor padrão do Windows"}
-                onClick={openDefault}
-                disabled={doc.phase === "error" || doc.phase === "loading"}
-              >
-                <ExternalLink size={15} />
-              </IconButton>
-              <IconButton label="Mostrar na pasta (Explorer)" onClick={reveal} disabled={doc.phase === "error" || doc.phase === "loading"}>
-                <FolderOpen size={15} />
-              </IconButton>
-            </>
-          )}
-          {!untitled && (
-            <IconButton label={`Copiar o caminho\n${path}`} onClick={() => void copyPath()}>
-              <Link size={15} />
+            <IconButton label="Mostrar na pasta (Explorer)" onClick={reveal} disabled={doc.phase === "error" || doc.phase === "loading"}>
+              <FolderOpen size={15} />
             </IconButton>
           )}
           <Sep />
@@ -1007,7 +1021,7 @@ export function FilePreviewPanel({ conn, path: requested, onClose, onOpen, editO
                   </span>
                   {!REMOTE && (
                     <button className="shrink-0 rounded bg-accent px-2 py-0.5 text-white hover:bg-accent-hover" onClick={openDefault}>
-                      Abrir com o editor padrão
+                      Abrir no programa padrão
                     </button>
                   )}
                 </div>

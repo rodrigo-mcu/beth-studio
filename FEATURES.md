@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-12-26.
+Atualizado: 2026-12-27.
 
 ---
 
@@ -1377,7 +1377,10 @@ ends the shell together with everything it started (patch 0203).
   opened from **Arquivos**, a terminal path or **Novo arquivo**, it replaces
   the right sidebar (same height as the terminal, slides in from the right
   and pushes the layout). Esc or the close button returns the folder list
-  with the same animation.
+  with the same animation. **Atualizado 2026-12-27** (asked by Rodrigo): a line
+  under the title shows the full path (wraps, selectable, with a copy button)
+  and **Abrir no programa padrão**, which opens the file in the program Windows
+  or the Mac uses for that type (image or text editor, for example).
 - 🟢 **Reparar visualização** no topo de cada terminal reconstrói apenas o
   xterm.js local. Não envia `reset` nem altera o host; pode ser usado com
   Claude Code em execução. Quadros de tela recebidos rapidamente são
