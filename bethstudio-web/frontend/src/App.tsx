@@ -43,7 +43,9 @@ import { SearchPalette } from "@/components/SearchPalette";
 import { TerminalGrid } from "@/components/TerminalGrid";
 import type { ResultActions } from "@/components/SearchResults";
 import { useSearch } from "@/lib/useSearch";
-import { SettingsDialog, type SettingsSection } from "@/components/SettingsDialog";
+import { SettingsDialog } from "@/components/SettingsDialog";
+import { CHAT_STATE_EVENT } from "@/lib/chatPrefs";
+import type { SettingsSection } from "@/lib/settingsSection";
 import { TaskManager } from "@/components/TaskManager";
 import { IdleTerminals } from "@/components/IdleTerminals";
 import { LimitStoppedDialog } from "@/components/LimitStoppedDialog";
@@ -87,7 +89,6 @@ import { SeparateDialog } from "@/components/SeparateDialog";
 import { SpeakDialog } from "@/components/SpeakDialog";
 import { parseSpeakRequest, SPEAK_REQUEST } from "@/lib/chatCompose";
 import { ZoomBadge } from "@/components/ZoomBadge";
-import { VoiceSettingsDialog } from "@/components/VoiceSettingsDialog";
 import { useAgentAlerts, useNotifyPrefs, useQuotaStopAlerts } from "@/lib/notify";
 import { useAgentInbox } from "@/lib/useInbox";
 import { inboxList, unreadCount } from "@/lib/inbox";
@@ -432,15 +433,16 @@ export function App() {
     setSpeakTarget("terminal");
     setSpeakPane(p);
   };
-  const [voiceOpen, setVoiceOpen] = useState(false);
   const [general, setGeneral] = useState(false);
   const [generalSection, setGeneralSection] = useState<SettingsSection>("aparencia");
   const paneName = (p: number) => {
     const info = paneById.get(p);
     return info ? paneLabel(info) : `Terminal ${p}`;
   };
+  const [generalAt, setGeneralAt] = useState(0);
   const openSettings = (sec: SettingsSection) => {
     setGeneralSection(sec);
+    setGeneralAt((n) => n + 1);
     setGeneral(true);
   };
   const [newTab, setNewTab] = useState(false);
@@ -1115,9 +1117,11 @@ export function App() {
     };
     load();
     const t = window.setInterval(load, 4000);
+    window.addEventListener(CHAT_STATE_EVENT, load); // mudou nas Configurações: aplica já, atrás da janela
     return () => {
       stop = true;
       window.clearInterval(t);
+      window.removeEventListener(CHAT_STATE_EVENT, load);
     };
   }, [conn]);
   const setChatMode = useCallback(
@@ -2349,12 +2353,11 @@ export function App() {
           }}
           onOpenSettings={(section) => {
             setSpeakPane(null);
-            openSettings(section ?? "voz");
+            openSettings(section ?? "ditado");
           }}
           onSent={setNotice}
         />
       )}
-      {voiceOpen && <VoiceSettingsDialog conn={conn} onClose={() => setVoiceOpen(false)} />}
       {separateTarget !== null && (
         <SeparateDialog
           conn={conn}
@@ -2562,6 +2565,7 @@ export function App() {
           sidebar={sidebarPrefs}
           saveSidebar={saveSidebar}
           initialSection={generalSection}
+          openedAt={generalAt}
           onIdle={
             isRemote()
               ? undefined
@@ -2576,7 +2580,7 @@ export function App() {
           }}
         />
       )}
-      {!isRemote() && <ListenDock conn={conn} panes={snap.panes} label={paneName} onOpenVoice={() => openSettings("voz")} />}
+      {!isRemote() && <ListenDock conn={conn} panes={snap.panes} label={paneName} onOpenVoice={() => openSettings("ouvir")} />}
       {!isRemote() && <RemoteConnectedBadge conn={conn} onOpen={() => openSettings("celular")} />}
       {pausaOpen && !isRemote() && (
         <PausaDialog

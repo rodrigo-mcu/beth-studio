@@ -1474,17 +1474,33 @@ ends the shell together with everything it started (patch 0203).
   first, with the RAM it really takes and its compression ratio, then a
   disk swap file); a 60-second CPU graph; and the distro's virtual disk. RAM columns in the tables carry a small bar
   scaled to the largest row.
-- 🟢 Settings: Aparência, Terminais, Voz e IA, Provedores de IA, Banco de
-  dados, Uso e custos, Barra lateral, Sobre (updated 2026-11-25). The window
+- 🟢 Settings: Aparência, Terminais, Ouvir respostas, Ditado, Provedores de IA,
+  Banco de dados, Uso e custos, Barra lateral, Sobre (updated 2026-12-28). The window
   follows a System Settings layout: sidebar groups (Geral, Terminais, IA e
   voz, Conexões, Sobre), large page titles, inset grouped rows and Apple-style
   switches across every section. Shared UI primitives live under
   `components/settings/` (`SettingsUI`, `AppSheet`). The same sheet style is
-  used for **Nova aba**, Encerrar/Matar/Reiniciar, Separar, Colar, and
-  standalone Voz e IA. Provedores de IA has a search box at the top; it filters
+  used for **Nova aba**, Encerrar/Matar/Reiniciar, Separar and
+  Colar. Provedores de IA has a search box at the top; it filters
   by name, id, notes, and model. Sobre has **Verificar atualização** (GitHub
   releases; install the interface or download the installer only after you
   confirm).
+- 🟢 **Ouvir respostas** and **Ditado** (2026-12-28) — asked by Rodrigo; they
+  replace the single **Voz e IA** page. **Ouvir respostas** chooses the voice
+  that reads the agent's answers, with every option in view: **Do computador**,
+  **Kokoro** (download, progress and **Remover** on its own row) and, folded
+  under **Serviços pagos**, ElevenLabs, Fish Audio and Mistral. **Em uso**
+  marks the voice that is reading; choosing one that is not ready (no
+  download, key or voice yet) keeps the current voice until it is. **Ditado**
+  shows the microphone, who transcribes and **Testar tudo**; model, language,
+  AI correction, vocabulary and sending are under **Avançado**.
+- 🟢 **Movable settings window** (2026-12-28) — asked by Rodrigo. It opens
+  centered over a dark background, as before. Dragged by the title bar, it
+  becomes a loose window: the background goes away, the chat and the terminal
+  behind it take clicks, scrolling and typing, and a click outside no longer
+  closes it. It can leave the screen in part, never the whole title bar.
+  Double-click the title bar to center it again; Esc inside it or the X
+  closes. The position is not saved.
 - 🟢 A new terminal or SSH/serial session opens with the Beth Studio
   theme: the terminal default theme if one is set, otherwise the
   interface theme (Claro uses VS Code Light; Escuro and Azul-marinho use
@@ -1534,13 +1550,13 @@ ends the shell together with everything it started (patch 0203).
   leitura** picks where the voice comes from and lists its voices: your own
   and Portuguese ones first, with search and an **Ouvir exemplo** button. The
   choice is one for the PC and the phones: change it on the phone or on the PC,
-  in **Configurações > Voz e IA > Voz da leitura**. Each service remembers its
+  in **Configurações > Ouvir respostas**. Each service remembers its
   voice.
   - ElevenLabs: **Rápida** (Flash v2.5) or **Mais natural** (Eleven v4).
   - Fish Audio (S3 Pro): your voices and the public Portuguese ones; those
     published by other users are marked "da comunidade".
   - Mistral: **Mais nova** (Voxtral 3.1, a preview) or **Estável** (Voxtral 3).
-  - The keys are set in **Configurações > Voz e IA > Voz da leitura** or
+  - The keys are set in **Configurações > Ouvir respostas** or
     pasted on the phone, on the same screen. The phone can only save or replace
     the keys of these three services, after the service accepts them; it never
     gets a key back.
@@ -1550,8 +1566,8 @@ ends the shell together with everything it started (patch 0203).
     balance, samples included. Audio already generated is reused when you
     repeat, continue or change the speed. Needs the new `bethstudio-web.exe`.
 - 🟢 **Voz Kokoro, grátis e no próprio PC** (2026-12-28) — asked by Rodrigo;
-  optional, the default is still the device's voice. **Configurações > Voz e
-  IA > Voz da leitura > Quem lê > Kokoro (neste computador, grátis)**: click
+  optional, the default is still the device's voice. **Configurações >
+  Ouvir respostas > Kokoro**: click
   **Baixar (358 MB)**, with progress and **Cancelar**, and pick **Dora**,
   **Alex** or **Santa**, each with **Ouvir exemplo**. Dora is chosen when the
   download ends. No account, no cost, and the text never leaves the PC. The
@@ -1570,7 +1586,7 @@ ends the shell together with everything it started (patch 0203).
   stop. While reading, a small control over the terminal (it takes no space
   from it) has **Pausar** / **Continuar**, the speed and **Parar**. In the agent
   chat each answer has the same button. It uses the voice chosen in
-  **Configurações > Voz e IA > Voz da leitura**: this computer's Portuguese
+  **Configurações > Ouvir respostas**: this computer's Portuguese
   voice (no cost, the text stays here) or a voice service (the text read is
   sent to it and spends that account's balance). With no Portuguese voice, a
   notice says so and opens that page. One reading at a time across all

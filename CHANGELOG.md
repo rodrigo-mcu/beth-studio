@@ -8,8 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Kokoro**, a free reading voice that runs on your computer, in **Configurações → Voz e IA → Voz da leitura** (Windows): three Brazilian voices (Dora, Alex and Santa), no account and no cost, and the text never leaves the PC. It is downloaded only when you click **Baixar** (358 MB). Phones use it too.
-- **Ouvir a última resposta do agente** on the PC: a speaker button in the terminal bar, and in each answer of the agent chat, reads Claude's last answer aloud, then the question on screen. **Pausar**, speed and **Parar** stay visible while it reads, even in another tab. It uses the voice chosen in **Configurações → Voz e IA → Voz da leitura**.
+- **Move the Configurações window**: drag it by the title bar. The dark background goes away and the terminal and the agent chat behind it work again, so you see each change as you make it. Double-click the title bar to put it back in the center.
+- **Kokoro**, a free reading voice that runs on your computer, in **Configurações → Ouvir respostas** (Windows): three Brazilian voices (Dora, Alex and Santa), no account and no cost, and the text never leaves the PC. It is downloaded only when you click **Baixar** (358 MB). Phones use it too.
+- **Ouvir a última resposta do agente** on the PC: a speaker button in the terminal bar, and in each answer of the agent chat, reads Claude's last answer aloud, then the question on screen. **Pausar**, speed and **Parar** stay visible while it reads, even in another tab. It uses the voice chosen in **Configurações → Ouvir respostas**.
 - **Margem**, a third style for the agent chat (**Configurações → Chat do agente → Estilo do chat**, off by default): the column holds only what you asked and the answer; time, work, errors and internal notices go to a narrow margin on the left.
 - **Zoom in the phone's file viewer**: pinch, or use **−** and **+** in the header (tap the percentage to go back to 100%). Text and Markdown change the letter size (80% to 300%) and wrap to the screen, and the size is remembered on that phone. Images zoom up to 800%, with a double tap to zoom in or fit again, and PDF pages up to 500%, redrawn sharp.
 - **Continuar agentes parados pelo limite**: after you solve a usage limit in one terminal, continue the other Claude terminals that stopped on it. A list shows who will continue and who stays out, with the reason. In each one the Studio closes the limit menu by choosing **Stop and wait for limit to reset**, sends `continue` and checks that it went. Opens from the new **Ferramentas** menu, **Todos os terminais** and the tray.
@@ -17,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Fechar sozinho o menu de limite** (off by default): the Studio closes Claude's limit menu with the same option, without sending anything.
 - **Ao trocar de conta, continuar e não perguntar mais** (off by default): answers Claude's new screen that asks whether a conversation continues on the account now in use. It does not answer when that account is an API key.
 - **State of each message sent from the phone**: **Enviando…**, **Na fila**, **Entregue ao PC** or **Não enviada** (with **Tentar de novo** and **Editar**), below the message until it appears in the conversation. The PC confirms each one and never types the same message twice.
+
+### Changed
+
+- **Configurações → Voz e IA** is now two pages: **Ouvir respostas** (which voice reads the answers: the computer's, Kokoro, or a paid service) and **Ditado** (microphone, who transcribes and **Testar tudo**, with the rest under **Avançado**). Nothing you had set changes. A new voice only takes over when it is ready: until Kokoro is downloaded, or a paid service has its key and voice, the current one keeps reading.
 
 ### Fixed
 

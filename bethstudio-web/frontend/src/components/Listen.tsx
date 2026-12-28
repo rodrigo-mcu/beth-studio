@@ -136,7 +136,7 @@ function Bar({ title, className }: { title?: string; className?: string }) {
       )}
       {(problem || s.voiceNote) && openVoice && (
         <button type="button" onClick={() => openVoice?.()}>
-          Voz da leitura
+          Escolher a voz
         </button>
       )}
       {idle ? (

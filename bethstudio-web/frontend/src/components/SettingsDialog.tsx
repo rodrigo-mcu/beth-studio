@@ -20,9 +20,9 @@ import {
   PanelLeft,
   ShieldCheck,
   Settings,
+  Volume2,
   Smartphone,
   TerminalSquare,
-  X,
 } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo, SettingsEvent } from "@/lib/types";
@@ -77,26 +77,8 @@ import {
   SettingsSectionLabel,
   SettingsSwitch,
 } from "./settings/SettingsUI";
-
-export type SettingsSection =
-  | "aparencia"
-  | "atalhos"
-  | "terminais"
-  | "wsl"
-  | "celular"
-  | "voz"
-  | "provedores"
-  | "ponte"
-  | "ponte-rede"
-  | "retomar"
-  | "chat"
-  | "temp"
-  | "antivirus"
-  | "banco"
-  | "uso"
-  | "barra"
-  | "copias"
-  | "sobre";
+import { FloatingDialog } from "./settings/FloatingDialog";
+import { settingsPage, type SettingsSection, type SettingsTarget } from "@/lib/settingsSection";
 
 interface SidebarPrefs {
   collapsed: boolean;
@@ -121,7 +103,9 @@ interface Props {
   onNotify: (p: NotifyPrefs) => void;
   sidebar: SidebarPrefs;
   saveSidebar: (p: Partial<SidebarPrefs>) => void;
-  initialSection?: SettingsSection;
+  initialSection?: SettingsTarget;
+  /** muda a cada pedido de abrir: com a janela solta, outro botão leva à página dele */
+  openedAt?: number;
   /** abre "Terminais parados" (idle_panes.go; só no PC) */
   onIdle?: () => void;
   /** abre a janela "Reiniciar com pausa combinada" (só no PC) */
@@ -153,7 +137,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "IA e voz",
     items: [
-      { id: "voz", label: "Voz e IA", icon: <Mic size={14} /> },
+      { id: "ouvir", label: "Ouvir respostas", icon: <Volume2 size={14} /> },
+      { id: "ditado", label: "Ditado", icon: <Mic size={14} /> },
       { id: "provedores", label: "Provedores de IA", icon: <KeyRound size={14} /> },
       { id: "chat", label: "Chat do agente", icon: <MessageSquare size={14} /> },
       { id: "ponte", label: "Ponte de agentes", icon: <Cable size={14} /> },
@@ -183,7 +168,8 @@ const PAGE_TITLE: Record<SettingsSection, { title: string; subtitle?: string }> 
   terminais: { title: "Terminais", subtitle: "Tamanho, colar imagem, avisos e desempenho." },
   wsl: { title: "WSL2", subtitle: "Estado de cada distro; iniciar, parar, desligar e reiniciar o WSL." },
   celular: { title: "Celular", subtitle: "Acesso remoto pelo telefone e Studio no navegador." },
-  voz: { title: "Voz e IA", subtitle: "Voz da leitura, microfone, transcrição e correção." },
+  ouvir: { title: "Ouvir respostas", subtitle: "O Studio lê em voz alta a resposta do agente, pelo botão do alto-falante." },
+  ditado: { title: "Ditado", subtitle: "Você fala e o Studio escreve." },
   provedores: { title: "Provedores de IA", subtitle: "Suas assinaturas e o consumo de cada uma, e as chaves usadas pelo Studio." },
   chat: { title: "Chat do agente", subtitle: "A conversa do Claude Code em mensagens." },
   ponte: { title: "Ponte de agentes", subtitle: "Os agentes deste computador conversando entre si." },
@@ -208,7 +194,8 @@ function settingsNavGroups() {
 
 /** Tela unica de Configuracoes, com navegacao lateral por secoes. */
 export function SettingsDialog(p: Props) {
-  const [sec, setSec] = useState<SettingsSection>(p.initialSection ?? "aparencia");
+  const [sec, setSec] = useState<SettingsSection>(settingsPage(p.initialSection));
+  useEffect(() => setSec(settingsPage(p.initialSection)), [p.initialSection, p.openedAt]);
   const page = PAGE_TITLE[sec];
   const common = {
     conn: p.conn,
@@ -233,22 +220,7 @@ export function SettingsDialog(p: Props) {
   );
 
   return (
-    <div className="bt-modal fixed inset-0 z-[80] flex items-start justify-center bg-black/50 pt-[5vh] backdrop-blur-xl" onMouseDown={p.onClose}>
-      <div
-        className="bt-settings bt-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Configurações"
-        onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.key === "Escape" && p.onClose()}
-      >
-        <div className="bt-settings__chrome">
-          <Settings size={15} className="text-accent-text" />
-          <div className="bt-settings__chrome-title">Configurações</div>
-          <button type="button" className="bt-settings__chrome-close" title="Fechar" aria-label="Fechar" onClick={p.onClose}>
-            <X size={15} />
-          </button>
-        </div>
+    <FloatingDialog title="Configurações" icon={<Settings size={15} className="text-accent-text" />} className="bt-settings" onClose={p.onClose}>
         <div className="bt-settings__body">
           <nav className="bt-settings-nav" aria-label="Seções">
             {settingsNavGroups().map((g) => (
@@ -320,14 +292,14 @@ export function SettingsDialog(p: Props) {
                   <PhoneSettingsPage conn={p.conn} onMessage={p.onMessage} />
                 </SettingsPage>
               ))}
-            {sec === "voz" && (
-              <SettingsPage title={page.title} subtitle={page.subtitle}>
-                <VoiceSettingsDialog key="voz" conn={p.conn} onClose={p.onClose} initialTab="voz" embedded />
+            {(sec === "ouvir" || sec === "ditado") && (
+              <SettingsPage key={sec} title={page.title} subtitle={page.subtitle}>
+                <VoiceSettingsDialog conn={p.conn} page={sec} onProviders={() => setSec("provedores")} />
               </SettingsPage>
             )}
             {sec === "provedores" && (
               <SettingsPage title={page.title} subtitle={page.subtitle}>
-                <VoiceSettingsDialog key="prov" conn={p.conn} onClose={p.onClose} initialTab="provedores" embedded />
+                <VoiceSettingsDialog conn={p.conn} page="provedores" onProviders={() => undefined} />
               </SettingsPage>
             )}
             {sec === "chat" &&
@@ -424,8 +396,7 @@ export function SettingsDialog(p: Props) {
             {sec === "sobre" && <AboutSection conn={p.conn} onMessage={p.onMessage} title={page.title} subtitle={page.subtitle} />}
           </div>
         </div>
-      </div>
-    </div>
+    </FloatingDialog>
   );
 }
 

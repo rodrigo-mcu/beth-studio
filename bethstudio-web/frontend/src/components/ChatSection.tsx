@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { saveChatWidth, useChatWidth } from "@/lib/chatWidth";
-import { saveChatBubble, saveChatSteps, saveChatStyle, saveContextWindow, useChatBubble, useChatSteps, useChatStyle, useContextWindow } from "@/lib/chatPrefs";
+import { CHAT_STATE_EVENT, saveChatBubble, saveChatSteps, saveChatStyle, saveContextWindow, useChatBubble, useChatSteps, useChatStyle, useContextWindow } from "@/lib/chatPrefs";
 import { CONTEXT_WINDOW_LABEL, type ContextWindow } from "@/lib/chatContext";
 import type { Connection } from "@/lib/connection";
 import { CHAT_BUBBLE_LABEL, CHAT_STEPS_LABEL, CHAT_STYLE_LABEL, CHAT_WIDTH_LABEL, type ChatBubble, type ChatSteps, type ChatStyle, EMPTY_CHAT_STATE, MODE_LABEL, type ChatWidth, type ChatMode, type ChatState } from "@/lib/chat";
@@ -29,6 +29,7 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
       .api<ChatState>(path, body)
       .then((v) => {
         setSt(v);
+        window.dispatchEvent(new Event(CHAT_STATE_EVENT));
         onMessage(ok);
       })
       .catch((e: Error) => onMessage(e.message));

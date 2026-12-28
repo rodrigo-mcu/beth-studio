@@ -4,6 +4,8 @@ import { parseContextWindow, type ContextWindow } from "./chatContext";
 
 // Preferências do chat que valem só nesta máquina (como a largura): estilo, passos, cor dos balões e janela de contexto.
 const EVT = "bethstudio:chatprefs";
+/** A visão padrão ou o pensamento do agente mudou no PC (ChatSection): o App relê sem esperar a consulta de 4 s. */
+export const CHAT_STATE_EVENT = "bethstudio:chatstate";
 const BUBBLE_KEY = "bethstudio.chatBubble";
 const STYLE_KEY = "bethstudio.chatStyle";
 const STEPS_KEY = "bethstudio.chatSteps";

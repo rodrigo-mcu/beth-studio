@@ -233,7 +233,7 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   `{"ev":"claude_input"}` só quando muda, só a clientes do celular e só em
   terminais com o processo do Claude. Fixtures em
   `testdata/claude_input_screens.json`.
-- **Microfone e IA de voz** ("Voz e IA"): grava, transcreve
+- **Microfone e IA de voz** (página "Ditado"): grava, transcreve
   (Whisper-compatível) e opcionalmente corrige o texto com um LLM antes
   de colar no terminal (sem Enter — o usuário revisa e confirma), com
   prefixo avisando o agente que o texto veio de voz. Provedores prontos
@@ -287,7 +287,7 @@ navegador (WebView2)  <-- WebSocket -->  bethstudio-web.exe (Go)  <-- stdin/stdo
   selecionar tudo, salvar como (Ctrl+S), abrir no editor padrão,
   mostrar na pasta, copiar caminho, renderizado/fonte, quebra de linha,
   fonte/zoom, maximizar; Esc fecha.
-- **⚙ Configurações**: tela única (Aparência, Terminais, Celular, Voz e IA,
+- **⚙ Configurações**: tela única (Aparência, Terminais, Celular, Ouvir respostas, Ditado,
   Provedores de IA, Uso e custos de IA, Barra lateral, Sobre) com os
   caminhos de todos os arquivos de dados e logs. Em Provedores de IA,
   o campo **Buscar provedor** filtra por nome, id, notas e modelo.

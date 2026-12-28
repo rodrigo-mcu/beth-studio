@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PANEL_MARGIN, PANEL_MIN_H, PANEL_MIN_W, clampRect, defaultRect, dockRect, isRect, moveRect, resizeRect } from "../src/lib/panelRect.ts";
+import { LOOSE_GRIP_H, LOOSE_GRIP_W, PANEL_MARGIN, PANEL_MIN_H, PANEL_MIN_W, clampRect, defaultRect, dockRect, looseRect, isRect, moveRect, resizeRect } from "../src/lib/panelRect.ts";
 
 const VW = 1200;
 const VH = 800;
@@ -60,4 +60,20 @@ test("isRect valida o que vem do localStorage", () => {
   assert.equal(isRect({ x: 1, y: 2, w: 3 }), false);
   assert.equal(isRect({ x: 1, y: 2, w: "3", h: 4 }), false);
   assert.equal(isRect(null), false);
+});
+
+test("janela solta: sai em parte da tela, mas a barra do título continua ao alcance", () => {
+  const r = { x: 80, y: 40, w: 1040, h: 704 };
+  assert.deepEqual(looseRect(r, VW, VH), r);
+  const left = looseRect({ ...r, x: -5000 }, VW, VH);
+  assert.equal(left.x + left.w, LOOSE_GRIP_W);
+  const right = looseRect({ ...r, x: 5000, y: 5000 }, VW, VH);
+  assert.deepEqual([VW - right.x, VH - right.y], [LOOSE_GRIP_W, LOOSE_GRIP_H]);
+  assert.equal(looseRect({ ...r, y: -300 }, VW, VH).y, 0); // nunca some por cima
+  assert.deepEqual([right.w, right.h], [1040, 704]); // o tamanho não muda
+});
+
+test("janela solta: o Studio encolheu, ela volta ao alcance", () => {
+  const r = looseRect({ x: 1000, y: 700, w: 1040, h: 704 }, 640, 400);
+  assert.deepEqual([r.x, r.y], [640 - LOOSE_GRIP_W, 400 - LOOSE_GRIP_H]);
 });

@@ -122,6 +122,24 @@ export function withPick(v: ReadingVoice, id: CloudId, change: Partial<VoicePick
   return { engine: next.voice ? id : "device", picks: { ...v.picks, [id]: next } };
 }
 
+/**
+ * Escolher na tela do PC quem lê. Devolve o que salvar, ou null: já é ela, ou ainda não dá para usar
+ * (falta baixar, a chave ou a voz) e a leitura continua com a voz em uso.
+ */
+export function chooseVoice(v: ReadingVoice, id: ReadingVoice["engine"], ready: boolean): ReadingVoice | null {
+  if (id === v.engine) return null;
+  if (id === "device") return { ...v, engine: "device" };
+  if (!ready) return null;
+  if (pickOf(v, id).voice) return withPick(v, id, {});
+  return serviceOf(id).local ? withPick(v, id, { voice: "pf_dora", name: "Dora" }) : null;
+}
+
+/** Muda a qualidade; sem voz escolhida nesse serviço, quem lê continua o mesmo. */
+export function withModel(v: ReadingVoice, id: CloudId, model: string): ReadingVoice {
+  const next = withPick(v, id, { model });
+  return pickOf(v, id).voice ? next : { ...next, engine: v.engine };
+}
+
 /** A escolha de um serviço; sem voz ainda, só o modelo padrão. */
 export const pickOf = (v: ReadingVoice, id: CloudId): VoicePick => v.picks[id] ?? { voice: "", name: "", model: serviceOf(id).models[0].id };
 

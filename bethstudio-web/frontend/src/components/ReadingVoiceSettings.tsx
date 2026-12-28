@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Loader2, Play, Search, Square } from "lucide-react";
+import { Check, ChevronRight, Loader2, Play, Search, Square } from "lucide-react";
 import type { Connection } from "@/lib/connection";
+import { hasDeviceVoice, sampleDevice } from "@/lib/deviceVoice";
 import {
-  costHint,
+  chooseVoice,
+  CLOUD_SERVICES,
   DEVICE_VOICE,
   filterVoices,
   megabytes,
@@ -12,8 +14,11 @@ import {
   serviceOf,
   servicesFor,
   voiceDetail,
+  voiceLabel,
+  withModel,
   withPick,
   type CloudId,
+  type CloudService,
   type KokoroStatus,
   type ReadingChoice,
   type ReadingVoice,
@@ -23,8 +28,12 @@ import { cn } from "@/lib/utils";
 import { stopListening } from "./Listen";
 import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
-// "Voz da leitura" no Studio do PC: a mesma escolha da tela do celular (phone/VoicePicker.tsx).
+// Configurações > Ouvir respostas: a mesma escolha da tela "Voz da leitura" do celular (phone/VoicePicker.tsx).
+// A opção marcada pode ainda não estar pronta (falta baixar, a chave ou a voz): até lá quem lê é a que
+// tem "Em uso" (chooseVoice).
 
+const ACCENT = { accentColor: "rgb(var(--bt-accent))" };
+const DEVICE_SAMPLE = "device";
 const FIELD = "h-8 bt-field bg-bg-term px-2 text-text-1";
 
 /** keyField: o campo da chave do serviço; configured muda quando ela é salva ou apagada. */
@@ -38,9 +47,12 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
   const [sample, setSample] = useState<{ voice: string; loading: boolean } | null>(null);
   const player = useRef<{ audio: HTMLAudioElement; url: string } | null>(null);
   const turn = useRef(0);
+  const dropDevice = useRef<(() => void) | null>(null);
   const [kokoro, setKokoro] = useState<KokoroStatus | null>(null);
   const isReady = (id: CloudId) => (serviceOf(id).local ? kokoro?.state === "ready" : configured(id));
   const hasKey = !!open && isReady(open);
+  const paid = (id: string | null) => CLOUD_SERVICES.some((s) => s.id === id && !s.local);
+  const [showPaid, setShowPaid] = useState(false);
 
   useEffect(() => {
     conn
@@ -49,7 +61,10 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
         const v = parseReadingVoice(JSON.stringify(r.choice));
         setPref(v);
         setKokoro(r.kokoro ?? null);
-        setOpen(v.engine === "device" ? null : v.engine);
+        // um download em curso continua à vista ao voltar à página
+        const loading = r.kokoro?.state === "downloading" || r.kokoro?.state === "unpacking";
+        setOpen(v.engine !== "device" ? v.engine : loading ? "kokoro" : null);
+        setShowPaid(paid(v.engine));
       })
       .catch((e: Error & { status?: number }) => {
         setPref(DEVICE_VOICE);
@@ -74,6 +89,8 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
 
   const stop = () => {
     turn.current++;
+    dropDevice.current?.();
+    dropDevice.current = null;
     if (player.current) {
       player.current.audio.pause();
       URL.revokeObjectURL(player.current.url);
@@ -90,12 +107,42 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
     conn.api("/api/voice/tts/choice", v).catch((e: Error) => setErr(`A escolha não foi salva: ${e.message}`));
   };
 
-  /** baixou agora: já lê com a primeira voz, sem mais um clique */
+  const choose = (id: CloudId | null) => {
+    stop();
+    setErr(null);
+    setOpen(id);
+    const next = pref && chooseVoice(pref, id ?? "device", !id || isReady(id));
+    if (next) save(next);
+  };
+
+  // a opção marcada acabou de ficar pronta (baixou, ou a chave foi salva): ela passa a ler
+  const before = useRef<{ id: CloudId | null; ready: boolean }>({ id: null, ready: false });
+  useEffect(() => {
+    const was = before.current;
+    before.current = { id: open, ready: hasKey };
+    if (!pref || !open || was.id !== open || was.ready || !hasKey) return;
+    const next = chooseVoice(pref, open, true);
+    if (next) save(next);
+  }, [open, hasKey]);
+
   const onKokoro = (st: KokoroStatus) => {
     setKokoro(st);
-    if (!pref || kokoro?.state === st.state) return;
-    if (st.state === "ready" && !pickOf(pref, "kokoro").voice) save(withPick(pref, "kokoro", { voice: "pf_dora", name: "Dora" }));
-    if (st.state === "absent" && kokoro?.state === "ready") setPref({ ...pref, engine: "device" }); // removido: o PC já trocou
+    // removido: o PC já voltou à voz do computador
+    if (st.state === "absent" && kokoro?.state === "ready") setPref((v) => v && (v.engine === "kokoro" ? { ...v, engine: "device" } : v));
+  };
+
+  const playDevice = () => {
+    stop();
+    stopListening();
+    setErr(null);
+    const mine = turn.current;
+    setSample({ voice: DEVICE_SAMPLE, loading: false });
+    dropDevice.current = sampleDevice((problem) => {
+      if (mine !== turn.current) return;
+      dropDevice.current = null;
+      stop();
+      if (problem) setErr(problem === "no-voice" ? "Este computador não tem voz em português. Escolha outra opção acima." : "O computador não falou o exemplo.");
+    });
   };
 
   const play = (voice: string, model: string) => {
@@ -128,42 +175,64 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
   const service = open && serviceOf(open);
   const pick = pref && open ? pickOf(pref, open) : null;
 
+  const local = servicesFor(kokoro).filter((s) => s.local);
+  const waiting = !!pref && (open ?? "device") !== pref.engine;
+  const playing = sample?.voice === DEVICE_SAMPLE;
+  const paidOption = (s: CloudService) => (
+    <VoiceOption key={s.id} title={s.name} hint={s.about} checked={open === s.id} inUse={pref?.engine === s.id} disabled={!pref} onChoose={() => choose(s.id)}>
+      {!configured(s.id) && <span className="text-[12px] text-text-3">sem chave</span>}
+    </VoiceOption>
+  );
+
   return (
-    <div>
-      <SettingsSectionLabel>Voz da leitura (texto → voz)</SettingsSectionLabel>
-      <SettingsHint className="mb-2">A voz que lê as respostas do agente, no PC e no celular, pelo botão do alto-falante. A escolha vale para este PC e para os seus celulares.</SettingsHint>
-      <SettingsGroup>
-        <SettingsRow label="Quem lê" hint={service ? costHint(service) : "A voz de cada aparelho. Sem custo."}>
-          <select
-            aria-label="Quem lê"
-            className={FIELD}
-            value={open ?? "device"}
-            disabled={!pref}
-            onChange={(e) => {
-              if (!pref) return;
-              const id = servicesFor(kokoro).find((s) => s.id === e.target.value)?.id ?? null;
-              setOpen(id);
-              save(id ? withPick(pref, id, {}) : { ...pref, engine: "device" });
-            }}
-          >
-            <option value="device">Do aparelho</option>
-            {servicesFor(kokoro).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-                {s.local ? " (neste computador, grátis)" : configured(s.id) ? "" : " (sem chave)"}
-              </option>
+    <div className="space-y-5">
+      <div>
+        <SettingsSectionLabel>Quem lê</SettingsSectionLabel>
+        <div role="radiogroup" aria-label="Quem lê" className="space-y-2">
+          <SettingsGroup>
+            <VoiceOption title="Do computador" hint="Grátis. No celular, é a voz do próprio celular." checked={!!pref && !open} inUse={pref?.engine === "device"} disabled={!pref} onChoose={() => choose(null)} />
+            {local.map((s) => (
+              <KokoroOption key={s.id} conn={conn} st={kokoro as KokoroStatus} checked={open === s.id} inUse={pref?.engine === s.id} disabled={!pref} onChoose={() => choose(s.id)} onStatus={onKokoro} />
             ))}
-          </select>
-        </SettingsRow>
-        {service?.local && kokoro && <KokoroRow conn={conn} st={kokoro} onStatus={onKokoro} />}
+          </SettingsGroup>
+          <SettingsGroup>
+            <button type="button" className="bt-settings-row bt-settings-row--click bt-voice-option" aria-expanded={showPaid} onClick={() => setShowPaid(!showPaid)}>
+              <ChevronRight size={14} aria-hidden className={cn("shrink-0 text-text-2 transition-transform", showPaid && "rotate-90")} />
+              <span className="bt-settings-row__text">
+                <span className="bt-settings-row__label block">Serviços pagos</span>
+                <span className="bt-settings-row__hint block">ElevenLabs, Fish Audio e Mistral, com a sua chave.</span>
+              </span>
+            </button>
+            {showPaid && servicesFor(kokoro).filter((s) => !s.local).map(paidOption)}
+          </SettingsGroup>
+        </div>
+        <SettingsHint className="mt-2">A escolha vale para este PC e para os seus celulares.</SettingsHint>
+      </div>
+
+      <div>
+        <SettingsSectionLabel>{service ? `Voz: ${service.name}` : "Voz do computador"}</SettingsSectionLabel>
+        {waiting && pref && (
+          <SettingsHint className="mb-2">
+            {service?.local ? (kokoro?.state === "absent" ? "Falta baixar" : "A voz está sendo preparada") : hasKey ? "Falta escolher a voz" : "Falta a chave"}. Até lá, quem lê é: {pref.engine === "device" ? "Do computador" : voiceLabel(pref)}.
+          </SettingsHint>
+        )}
+        <SettingsGroup>
+        {!service && (
+          <SettingsRow label="Voz em português deste computador" hint="O texto não sai do computador.">
+            <SettingsBtn disabled={!hasDeviceVoice()} onClick={() => (playing ? stop() : playDevice())}>
+              {playing ? <Square size={11} fill="currentColor" /> : <Play size={12} />} {playing ? "Parar" : "Ouvir exemplo"}
+            </SettingsBtn>
+          </SettingsRow>
+        )}
+        {service?.local && !hasKey && <SettingsRow label="Três vozes brasileiras: Dora, Alex e Santa" hint="Roda neste PC, sem conta e sem custo. O texto não sai dele." />}
         {service && !service.local && (
-          <SettingsRow label={`Chave da ${service.name}`} hint={service.keyHint}>
+          <SettingsRow label={`Chave da ${service.name}`} hint={[service.keyHint, `O texto lido vai para a ${service.name} e gasta o saldo da sua conta.`].filter(Boolean).join(" ")}>
             {keyField(service.id)}
           </SettingsRow>
         )}
         {service && pref && pick && hasKey && service.models.length > 1 && (
           <SettingsRow label="Qualidade" hint={service.models.find((m) => m.id === pick.model)?.hint}>
-            <select aria-label="Qualidade" className={FIELD} value={pick.model} onChange={(e) => save(withPick(pref, service.id, { model: e.target.value }))}>
+            <select aria-label="Qualidade" className={FIELD} value={pick.model} onChange={(e) => save(withModel(pref, service.id, e.target.value))}>
               {service.models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
@@ -197,7 +266,6 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
                 </span>
               )}
             </div>
-            {!pick.voice && <SettingsHint className="mb-2">Clique numa voz para escolher. Até lá, a leitura usa a voz do aparelho.</SettingsHint>}
             <ul className="max-h-64 overflow-y-auto bt-field bg-bg-term p-1" aria-label="Vozes">
               {shown.map((v) => {
                 const on = pick.voice === v.id;
@@ -247,13 +315,52 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
             )}
           </div>
         )}
-      </SettingsGroup>
+        </SettingsGroup>
+      </div>
     </div>
   );
 }
 
-/** Baixar, acompanhar e remover o Kokoro (kokoro.go). */
-function KokoroRow({ conn, st, onStatus }: { conn: Connection; st: KokoroStatus; onStatus: (st: KokoroStatus) => void }) {
+/** Uma opção de "Quem lê". O radio é o do navegador: as setas do teclado já funcionam. */
+function VoiceOption(p: { title: string; hint: ReactNode; checked: boolean; inUse: boolean; disabled?: boolean; onChoose: () => void; children?: ReactNode }) {
+  return (
+    <div className={cn("bt-settings-row bt-voice-option", p.checked && "bg-accent-soft")}>
+      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+        <input type="radio" name="quem-le" className="h-4 w-4 shrink-0" style={ACCENT} checked={p.checked} disabled={p.disabled} onChange={p.onChoose} />
+        <span className="bt-settings-row__text">
+          <span className={cn("bt-settings-row__label block", p.checked && "font-semibold")}>{p.title}</span>
+          <span className="bt-settings-row__hint block">{p.hint}</span>
+        </span>
+      </label>
+      {(p.inUse || p.children) && (
+        <div className="bt-settings-row__trail">
+          {p.children}
+          {p.inUse && (
+            <span className="flex items-center gap-1 text-[12px] text-text-1">
+              <Check size={13} className="text-status-ok" aria-hidden /> Em uso
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** O Kokoro na lista: baixar, acompanhar e remover ali mesmo (kokoro.go). */
+function KokoroOption({
+  conn,
+  st,
+  onStatus,
+  ...option
+}: {
+  conn: Connection;
+  st: KokoroStatus;
+  onStatus: (st: KokoroStatus) => void;
+  checked: boolean;
+  inUse: boolean;
+  disabled?: boolean;
+  onChoose: () => void;
+}) {
   const [err, setErr] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const busy = st.state === "downloading" || st.state === "unpacking";
@@ -283,19 +390,26 @@ function KokoroRow({ conn, st, onStatus }: { conn: Connection; st: KokoroStatus;
 
   const problem = err ?? st.error;
   const hint = {
-    absent: "Baixado do site do projeto e guardado só neste PC. Depois de instalado ocupa uns 400 MB.",
-    downloading: `${megabytes(st.done)} de ${megabytes(st.total)}`,
+    absent: "Grátis, voz melhor. Roda neste PC e ocupa uns 400 MB.",
+    downloading: `Baixando: ${megabytes(st.done)} de ${megabytes(st.total)}`,
     unpacking: "Preparando a voz. Leva cerca de um minuto.",
-    ready: "Baixado. Enquanto lê, usa uns 600 MB de memória, liberados depois de 5 minutos parado.",
+    ready: "Grátis, voz melhor. Enquanto lê, usa uns 600 MB de memória.",
   }[st.state];
   return (
     <>
-      <SettingsRow label="Voz no computador" hint={hint}>
+      <VoiceOption {...option} title="Kokoro" hint={hint}>
         <div className="flex items-center gap-2">
-          {st.state === "downloading" && <progress className="w-32 accent-accent" max={st.total} value={st.done} aria-label="Quanto já foi baixado" />}
+          {st.state === "downloading" && <progress className="w-32" style={ACCENT} max={st.total} value={st.done} aria-label="Quanto já foi baixado" />}
           {st.state === "unpacking" && <Loader2 size={14} className="animate-spin text-text-3" />}
           {st.state === "absent" && (
-            <SettingsBtn disabled={sending} onClick={() => act("download")}>
+            <SettingsBtn
+              tone={option.checked ? "accent" : "neutral"}
+              disabled={sending || option.disabled}
+              onClick={() => {
+                option.onChoose(); // quem baixa quer usar
+                act("download");
+              }}
+            >
               {problem ? "Tentar de novo" : `Baixar (${megabytes(st.total)})`}
             </SettingsBtn>
           )}
@@ -310,7 +424,7 @@ function KokoroRow({ conn, st, onStatus }: { conn: Connection; st: KokoroStatus;
             </SettingsBtn>
           )}
         </div>
-      </SettingsRow>
+      </VoiceOption>
       {problem && (
         <div className="px-3 py-2 text-[12px] text-status-err" role="alert">
           A voz não ficou pronta: {problem}.

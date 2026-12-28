@@ -115,7 +115,7 @@ export function buildStudioActions(h: StudioActionHandlers): StudioAction[] {
   acts.push({
     id: "settings",
     label: "Configurações",
-    title: "Configurações: aparência, terminais, voz e IA, provedores, barra lateral e sobre",
+    title: "Configurações: aparência, terminais, ouvir respostas, ditado, provedores, barra lateral e sobre",
     icon: <Settings size={16} />,
     symbol: "gear",
     onClick: h.onGeneral,

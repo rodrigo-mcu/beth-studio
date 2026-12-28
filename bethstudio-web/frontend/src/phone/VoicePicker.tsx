@@ -150,7 +150,7 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
         )}
         {service?.local && data && !data.configured && !err && (
           <div className="p-voices__msg">
-            <p>O Kokoro ainda não está baixado no PC. Baixe lá, em Configurações › Voz e IA › Voz da leitura.</p>
+            <p>O Kokoro ainda não está baixado no PC. Baixe lá, em Configurações › Ouvir respostas.</p>
             <button type="button" onClick={() => setTries((n) => n + 1)}>
               Já baixei
             </button>

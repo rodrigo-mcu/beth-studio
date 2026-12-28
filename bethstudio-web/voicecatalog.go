@@ -1,7 +1,7 @@
 package main
 
 // voicecatalog.go — catalogo de modelos com precos para o seletor em cards
-// (Configuracoes → Voz e IA). Precos:
+// (Configuracoes → Ditado). Precos:
 //   - DeepInfra: GET https://api.deepinfra.com/models/list (publico, sem chave)
 //   - OpenRouter: GET https://openrouter.ai/api/v1/models (publico)
 //   - demais: tabela de referencia embutida (com data) + os ids do /models do

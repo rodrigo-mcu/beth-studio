@@ -76,6 +76,13 @@ const device: VoiceEngine = {
   },
 };
 
+/** "Ouvir exemplo" da voz do próprio aparelho, seja qual for a voz em uso. */
+export function sampleDevice(done: (problem: VoiceProblem | null) => void): () => void {
+  device.cancel();
+  device.speak(SAMPLE_TEXT, 1, { end: () => done(null), fail: (p) => done(p) });
+  return () => device.cancel();
+}
+
 // guarda a frase em curso: sem referência, o Safari a descarta e o fim nunca chega
 let current: { u: SpeechSynthesisUtterance; drop: () => void } | null = null;
 

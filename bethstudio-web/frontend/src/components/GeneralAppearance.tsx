@@ -286,7 +286,7 @@ export function GeneralAppearance({
 
       {onOpenVoice && show("voice") && (
         <div>
-          <SettingsSectionLabel>Voz e IA</SettingsSectionLabel>
+          <SettingsSectionLabel>Ditado</SettingsSectionLabel>
           <SettingsGroup>
             <SettingsRow label="Microfone e provedores" hint="Transcrição, correção por IA, vocabulário e chaves.">
               <SettingsBtn onClick={onOpenVoice}>Abrir…</SettingsBtn>

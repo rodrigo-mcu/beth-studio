@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { looseRect } from "@/lib/panelRect";
+import { cn } from "@/lib/utils";
+
+/**
+ * A janela de Configurações: abre centralizada, com o fundo escuro. Arrastada pela barra do título,
+ * vira janela solta: o fundo some e o que está atrás volta a responder, para ver o efeito de cada
+ * ajuste. Duplo clique na barra devolve ao centro. A posição não é guardada.
+ *
+ * Solta, ela usa left/top (nunca transform): os menus e diálogos abertos de dentro são position:fixed
+ * e têm de continuar medidos pela tela inteira.
+ */
+export function FloatingDialog({ title, icon, className, onClose, children }: { title: string; icon?: ReactNode; className?: string; onClose: () => void; children: ReactNode }) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const endDrag = useRef<(() => void) | null>(null);
+  const loose = pos !== null;
+
+  useEffect(() => () => endDrag.current?.(), []);
+
+  // o Studio mudou de tamanho: a barra do título volta ao alcance
+  useEffect(() => {
+    if (!loose) return;
+    const onResize = () => {
+      const el = box.current;
+      if (el) setPos((p) => p && inReach(el, p.x, p.y));
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [loose]);
+
+  const startDrag = (e: RPointerEvent<HTMLDivElement>) => {
+    const el = box.current;
+    if (!el || e.button !== 0 || (e.target as Element).closest("button")) return;
+    const bar = e.currentTarget;
+    const { pointerId, clientX, clientY } = e;
+    const from = el.getBoundingClientRect();
+    let last: { x: number; y: number } | null = null;
+    bar.setPointerCapture(pointerId);
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const dx = ev.clientX - clientX;
+      const dy = ev.clientY - clientY;
+      if (!last && Math.abs(dx) + Math.abs(dy) < 4) return; // um clique não solta a janela
+      last = inReach(el, from.left + dx, from.top + dy);
+      setPos(last);
+    };
+    const end = () => {
+      bar.removeEventListener("pointermove", move);
+      bar.removeEventListener("pointerup", end);
+      bar.removeEventListener("pointercancel", end);
+      bar.removeEventListener("lostpointercapture", end);
+      endDrag.current = null;
+    };
+    endDrag.current = end;
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("pointerup", end);
+    bar.addEventListener("pointercancel", end);
+    bar.addEventListener("lostpointercapture", end);
+  };
+
+  return (
+    <div
+      className={cn("bt-modal fixed inset-0 flex items-start justify-center pt-[5vh]", loose ? "bt-modal--loose z-[56]" : "z-[80] bg-black/50 backdrop-blur-xl")}
+      onMouseDown={loose ? undefined : onClose}
+    >
+      <div
+        ref={box}
+        className={cn("bt-dialog", className)}
+        role="dialog"
+        aria-modal={loose ? undefined : true}
+        aria-label={title}
+        // com o foco nela, Esc fecha mesmo depois de um clique num espaço vazio
+        tabIndex={-1}
+        style={pos ? { position: "fixed", left: pos.x, top: pos.y } : undefined}
+        onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === "Escape" && onClose()}
+      >
+        <div
+          className="bt-settings__chrome cursor-grab touch-none select-none active:cursor-grabbing"
+          title={loose ? "Arraste para mover · duplo clique volta ao centro" : "Arraste para mover"}
+          onPointerDown={startDrag}
+          onDoubleClick={(e) => !(e.target as Element).closest("button") && setPos(null)}
+        >
+          {icon}
+          <div className="bt-settings__chrome-title">{title}</div>
+          <button type="button" className="bt-settings__chrome-close" title="Fechar" aria-label="Fechar" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function inReach(el: HTMLElement, x: number, y: number) {
+  const r = looseRect({ x, y, w: el.offsetWidth, h: el.offsetHeight }, window.innerWidth, window.innerHeight);
+  return { x: r.x, y: r.y };
+}

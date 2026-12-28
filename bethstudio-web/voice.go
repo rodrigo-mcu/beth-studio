@@ -410,7 +410,7 @@ func (st *settingsStore) callFor(id string) (providerCall, error) {
 		if def.Login == "device" {
 			return pc, fmt.Errorf("entre com o código da conta %s em Provedores de IA", def.Name)
 		}
-		return pc, fmt.Errorf("sem chave de API para %s — cadastre em Voz e IA → Provedores", def.Name)
+		return pc, fmt.Errorf("sem chave de API para %s — cadastre em Configurações → Provedores de IA", def.Name)
 	}
 	return pc, nil
 }

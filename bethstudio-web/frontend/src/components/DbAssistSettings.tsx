@@ -46,7 +46,7 @@ export function DbAssistSettings({ conn, onProviders }: { conn: Connection; onPr
         <SettingsSectionLabel>Assistente de banco</SettingsSectionLabel>
         <SettingsHint className="mb-2">
           No editor SQL, a varinha corrige a sintaxe e o ponto de interrogação responde dúvidas sobre o banco da conexão aberta (MySQL, PostgreSQL, SQL Server ou
-          SQLite). O modelo daqui é só desse assistente. A correção de voz continua com o modelo de Voz e IA. Vai o SQL e os nomes de tabelas e colunas — não as
+          SQLite). O modelo daqui é só desse assistente. A correção de voz continua com o modelo escolhido em Ditado. Vai o SQL e os nomes de tabelas e colunas — não as
           linhas da tabela. A chave é a mesma cadastrada em Provedores de IA.
         </SettingsHint>
         <SettingsGroup>

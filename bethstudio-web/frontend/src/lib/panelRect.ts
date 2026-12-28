@@ -14,6 +14,9 @@ export type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 export const PANEL_MIN_W = 360;
 export const PANEL_MIN_H = 220;
 export const PANEL_MARGIN = 16;
+/** Pedaço da barra do título que fica sempre na tela quando a janela solta sai em parte dela. */
+export const LOOSE_GRIP_W = 140;
+export const LOOSE_GRIP_H = 44;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -31,6 +34,12 @@ export function defaultRect(w: number, h: number, vw: number, vh: number): Rect 
 
 export function moveRect(r: Rect, dx: number, dy: number, vw: number, vh: number): Rect {
   return clampRect({ ...r, x: r.x + dx, y: r.y + dy }, vw, vh);
+}
+
+/** Janela solta (Configurações): pode sair em parte da tela, nunca a barra do título inteira. */
+export function looseRect(r: Rect, vw: number, vh: number): Rect {
+  const grip = Math.min(LOOSE_GRIP_W, r.w);
+  return { ...r, x: clamp(r.x, grip - r.w, Math.max(grip - r.w, vw - grip)), y: clamp(r.y, 0, Math.max(0, vh - LOOSE_GRIP_H)) };
 }
 
 /** Arrastar uma borda ou canto (dx/dy = quanto o ponteiro andou desde o início). */

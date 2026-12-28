@@ -41,7 +41,7 @@ The phone app (see [Phone and remote access](Phone-and-remote-access)) has a lis
 
 **Claude's suggestion on the phone** (on by default). In a Claude Code terminal, what is in Claude's input box on the PC shows above the phone's field: the dimmed next-prompt suggestion as "Sugestão: …" (Suggestion), or text already typed on the PC as "Na caixa do PC: …" (In the PC box). **Enviar** sends it; **Editar** (Edit) brings it into the phone field. Before sending an edited PC draft, the Studio clears the PC box with Ctrl+E Ctrl+U, Delete and Backspace (never Esc or Ctrl+C, so a running turn is not interrupted) and waits until the PC shows it empty. The Studio reads this from the screen it already sends to the phone, so there is no extra screen reading. Turn it off in the phone's **Texto e tema** (Text and theme) menu.
 
-**Listening to the answer.** The speaker button at the top of a Claude terminal reads the last answer aloud, with pause and speed. By default it uses the device's own voice and no text leaves for a voice service. In **Texto e tema > Voz da leitura** (Text and theme > Reading voice), or on the PC in **Configurações > Voz e IA**, you can choose ElevenLabs, Fish Audio or Mistral with your own key; the text read is then sent to that service.
+**Listening to the answer.** The speaker button at the top of a Claude terminal reads the last answer aloud, with pause and speed. By default it uses the device's own voice and no text leaves for a voice service. In **Texto e tema > Voz da leitura** (Text and theme > Reading voice), or on the PC in **Configurações > Ouvir respostas**, you can choose ElevenLabs, Fish Audio or Mistral with your own key; the text read is then sent to that service.
 
 **Text size.** In the bubble chat, **A−/A+** goes from 80% to 250%; on the terminal screen it stays 10 to 20 px.
 
@@ -61,13 +61,13 @@ Other review buttons: **Gravar de novo** (Record again; discards everything), **
 
 By default the pasted text starts with a line telling the agent that the message came from voice and may contain recognition errors. Uncheck **Avisar o agente que veio de voz** (Tell the agent it came from voice) in the review to remove it, or edit the line's text.
 
-### Setting up in Voz e IA
+### Setting up in Ditado
 
-Open **Configurações** and click **Voz e IA** (Voice and AI). The **Provedores de IA** (AI providers) section, right below, handles keys and accounts. (The gear button in the **Falar** popup opens the same screen.) In **Voz e IA** you find:
+Open **Configurações** and click **Ditado** (Dictation). The **Provedores de IA** (AI providers) page, right below, handles keys and accounts. (The gear button in the **Falar** popup opens the same screen.) The microphone, who transcribes and the test are in view; the rest is under **Avançado** (Advanced):
 
 - **Microfone** (Microphone): choose the device (default: **Padrão do Windows**, Windows default) and use **Testar microfone** (Test microphone) to measure the signal for 5 s.
 - **Testar tudo** (Test everything): runs the whole path (microphone or sample audio, transcription, correction and final text) without sending anything to the terminal, showing the time and cost of each step. It only runs when you click it, and costs a few cents.
-- **Transcrição (voz → texto)** (Transcription (voice → text)): **Provedor** (Provider), **Modelo** (Model), with **Escolher com preços…** (Choose with prices…), and **Idioma** (Language). The default is DeepInfra with `openai/whisper-large-v3-turbo` and Portuguese.
+- **Quem transcreve** (Who transcribes): the transcription service. Under **Avançado > Transcrição**: **Modelo** (Model), with **Escolher com preços…** (Choose with prices…), and **Idioma** (Language). The default is DeepInfra with `openai/whisper-large-v3-turbo` and Portuguese.
 - **Correção por IA (opcional)** (AI correction (optional)): check **Passar o texto num modelo para corrigir erros de reconhecimento** (Run the text through a model to fix recognition errors). Choose **Provedor**, **Modelo** and **Prazo** (Deadline). Correction is off by default. Past the deadline (default 30 s, between 5 and 180 s), the Studio uses the transcribed text without correction. There is also **Mostrar a correção enquanto chega** (Show the correction as it arrives); otherwise it appears all at once at the end.
 - **Prompt da correção** (Correction prompt): the corrector's instruction text can be edited. Variables: `{idioma}`, `{vocabulario}` and `{foneticos}`. The default asks it to fix only recognition errors, without translating, summarizing or answering the content, and to mark ambiguous passages with `[? ]`.
 - **Vocabulário do projeto** (Project vocabulary): one term per line. It goes into the correction prompt and as a hint to the transcription. The default includes BethStudio, WezTerm, WSL, PowerShell and Claude Code.

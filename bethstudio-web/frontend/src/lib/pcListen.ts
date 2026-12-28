@@ -7,7 +7,7 @@ import { answerChunks, speechChunks } from "./speakText.ts";
 // O terminal sai da tela ao trocar de aba e a leitura continua; por isso o estado fica aqui, e não
 // no componente. Nada da conversa vai a log. Testado em tests/pcListen.test.ts.
 
-export const VOICE_PLACE = "Configurações > Voz e IA > Voz da leitura";
+export const VOICE_PLACE = "Configurações > Ouvir respostas";
 
 export interface PcListenState {
   /** terminal da leitura (ou do aviso) */
@@ -16,7 +16,7 @@ export interface PcListenState {
   id: string;
   loading: boolean;
   note: string | null;
-  /** o aviso se resolve na tela "Voz da leitura" */
+  /** o aviso se resolve na página "Ouvir respostas" */
   voiceNote: boolean;
   /** terminais à vista: cada um mostra o próprio controle */
   shown: ReadonlySet<number>;

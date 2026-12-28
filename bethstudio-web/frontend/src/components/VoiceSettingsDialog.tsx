@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, ExternalLink, KeyRound, Loader2, Mic, RotateCcw, Search, Server, X } from "lucide-react";
+import { Check, Copy, ExternalLink, KeyRound, Loader2, RotateCcw, Search, Server, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import {
   LANGUAGES,
@@ -16,6 +16,7 @@ import {
   type VoiceSettings,
   type VoiceSnapshot,
 } from "@/lib/voice";
+import { useOriginalStyle } from "@/lib/uiStyle";
 import { copyText } from "@/lib/clipboard";
 import { openExternal } from "@/lib/links";
 import { cn } from "@/lib/utils";
@@ -28,7 +29,6 @@ import { ReadingVoiceSettings } from "./ReadingVoiceSettings";
 import { TechVocabDialog } from "./TechVocabDialog";
 import type { ModelFunc } from "@/lib/modelCatalog";
 import {
-  AppSheet,
   SettingsBtn,
   SettingsGroup,
   SettingsHint,
@@ -36,26 +36,12 @@ import {
   SettingsSectionLabel,
   SettingsSwitch,
 } from "./settings/SettingsUI";
+import { AdvancedBox } from "./settings/StatusCard";
 
-type Tab = "voz" | "provedores";
-
-/** "Voz e IA": transcricao, correcao, prompt, vocabulario, prefixo e provedores. */
-export function VoiceSettingsDialog({
-  conn,
-  onClose,
-  initialTab = "voz",
-  embedded,
-}: {
-  conn: Connection;
-  onClose: () => void;
-  initialTab?: Tab;
-  /** dentro da tela de Configuracoes: so' a secao pedida, sem moldura */
-  embedded?: boolean;
-}) {
+/** As páginas "Ouvir respostas", "Ditado" e "Provedores de IA" das Configurações: a mesma carga e o mesmo salvar. */
+export function VoiceSettingsDialog({ conn, page, onProviders }: { conn: Connection; page: "ouvir" | "ditado" | "provedores"; onProviders: () => void }) {
   const [snap, setSnap] = useState<VoiceSnapshot | null>(null);
   const [v, setV] = useState<VoiceSettings | null>(null);
-  const [tab, setTab] = useState<Tab>(initialTab);
-  useEffect(() => setTab(initialTab), [initialTab]);
   const [msg, setMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -85,46 +71,35 @@ export function VoiceSettingsDialog({
   };
   const patch = (p: Partial<VoiceSettings>) => v && save({ ...v, ...p });
 
-  const content = (
-    <>
-      {embedded && (saving || msg) && (
-        <div className="mb-2 flex items-center gap-2 text-[12px] text-text-2">
+  // o estilo Beth Studio não mostra o título da página; estas duas dizem ao que vieram
+  const lead = useOriginalStyle() && (page === "ouvir" ? "O Studio lê em voz alta a resposta do agente, pelo botão do alto-falante." : page === "ditado" ? "Você fala e o Studio escreve." : null);
+
+  return (
+    <div className="space-y-5">
+      {lead && <p className="text-[13px] text-text-2">{lead}</p>}
+      {(saving || msg) && (
+        <div className="flex items-center gap-2 text-[12px] text-text-2" role="status">
           {saving && <Loader2 size={12} className="animate-spin" />}
           {msg}
         </div>
       )}
       {!snap || !v ? (
-        <SettingsHint>Carregando…</SettingsHint>
-      ) : tab === "voz" ? (
-        <VoiceTab conn={conn} snap={snap} v={v} patch={patch} apply={apply} setMsg={setMsg} goProviders={() => setTab("provedores")} />
+        !msg && <SettingsHint>Carregando…</SettingsHint>
+      ) : page === "ouvir" ? (
+        <ReadingVoiceSettings
+          conn={conn}
+          configured={(id) => !!snap.providers.find((p) => p.id === id)?.configured}
+          keyField={(id) => {
+            const p = snap.providers.find((x) => x.id === id);
+            return p && <KeyField key={id} conn={conn} p={p} apply={apply} setMsg={setMsg} />;
+          }}
+        />
+      ) : page === "ditado" ? (
+        <DictationPage conn={conn} snap={snap} v={v} patch={patch} goProviders={onProviders} />
       ) : (
         <ProvidersTab conn={conn} snap={snap} v={v} save={save} apply={apply} setMsg={setMsg} />
       )}
-    </>
-  );
-  if (embedded) {
-    return <div className="space-y-5">{content}</div>;
-  }
-
-  return (
-    <AppSheet title="Voz e IA" icon={<Mic size={16} className="text-accent-text" />} onClose={onClose} width="xl" bodyClassName="space-y-5">
-      <div className="flex items-center gap-2">
-        {(["voz", "provedores"] as Tab[]).map((t) => (
-          <button
-            key={t}
-            type="button"
-            className={cn("rounded px-3 py-1 text-[13px]", tab === t ? "bg-accent-soft font-semibold text-text-1" : "text-text-2 hover:bg-bg-hover")}
-            onClick={() => setTab(t)}
-          >
-            {t === "voz" ? "Microfone" : "Provedores de IA"}
-          </button>
-        ))}
-        <div className="flex-1" />
-        {saving && <Loader2 size={14} className="animate-spin text-text-3" />}
-        {msg && <span className="text-[12px] text-text-2">{msg}</span>}
-      </div>
-      {content}
-    </AppSheet>
+    </div>
   );
 }
 
@@ -134,21 +109,18 @@ function recommendedOf(p: ProviderView | undefined): string[] {
   return [...(p.prefs.stt_models ?? []), ...(p.stt_models ?? []), ...(p.prefs.llm_models ?? []), ...(p.llm_models ?? [])];
 }
 
-function VoiceTab({
+/** Microfone, quem transcreve e o teste à vista; o ajuste fino em "Avançado". */
+function DictationPage({
   conn,
   snap,
   v,
   patch,
-  apply,
-  setMsg,
   goProviders,
 }: {
   conn: Connection;
   snap: VoiceSnapshot;
   v: VoiceSettings;
   patch: (p: Partial<VoiceSettings>) => void;
-  apply: (s: VoiceSnapshot) => void;
-  setMsg: (m: string) => void;
   goProviders: () => void;
 }) {
   const stt = snap.providers.filter((p) => p.stt);
@@ -184,14 +156,6 @@ function VoiceTab({
           onClose={() => setPicker(null)}
         />
       )}
-      <ReadingVoiceSettings
-        conn={conn}
-        configured={(id) => !!snap.providers.find((p) => p.id === id)?.configured}
-        keyField={(id) => {
-          const p = snap.providers.find((x) => x.id === id);
-          return p && <KeyField key={id} conn={conn} p={p} apply={apply} setMsg={setMsg} />;
-        }}
-      />
       <div>
         <SettingsSectionLabel>Microfone</SettingsSectionLabel>
         <MicPicker
@@ -203,178 +167,182 @@ function VoiceTab({
         <SettingsHint className="mt-1">Os nomes dos microfones aparecem depois da primeira permissão. “Testar microfone” mede o sinal por 5 s.</SettingsHint>
       </div>
       <div>
-        <SettingsSectionLabel>Testar tudo</SettingsSectionLabel>
-        <SettingsHint className="mb-2">
-          Roda o caminho inteiro — microfone (ou áudio de exemplo), transcrição, correção e o texto final — sem enviar nada ao terminal, com tempos e
-          custo de cada etapa. Só roda quando você clica (gasta alguns centavos).
-        </SettingsHint>
-        <PipelineTest conn={conn} v={v} providerName={(id) => snap.providers.find((p) => p.id === id)?.name ?? id} />
-      </div>
-      <div>
-        <SettingsSectionLabel>Transcrição (voz → texto)</SettingsSectionLabel>
+        <SettingsSectionLabel>Quem transcreve</SettingsSectionLabel>
         <SettingsGroup>
-          <SettingsRow label="Provedor">
+          <SettingsRow label="Serviço de transcrição" hint="Transforma o que você falou em texto.">
             <ProviderSelect list={stt} value={v.stt_provider} onChange={(id) => patch({ stt_provider: id, stt_model: models(snap.providers.find((p) => p.id === id), "stt")[0] ?? "" })} />
             <KeyStatus p={sttP} onGo={goProviders} />
           </SettingsRow>
-          <SettingsRow label="Modelo">
-            <ModelSelect value={v.stt_model} options={models(sttP, "stt")} onChange={(m) => patch({ stt_model: m })} />
-            <SettingsBtn onClick={() => setPicker("stt")}>Escolher com preços…</SettingsBtn>
-          </SettingsRow>
-          <SettingsRow label="Idioma">
-            <select
-              className="h-8 bt-field bg-bg-term px-2 text-text-1"
-              value={v.language}
-              onChange={(e) => patch({ language: e.target.value })}
-            >
-              {LANGUAGES.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
-          </SettingsRow>
         </SettingsGroup>
       </div>
-
       <div>
-        <SettingsSectionLabel>Correção por IA (opcional)</SettingsSectionLabel>
-        <SettingsGroup>
-          <SettingsRow label="Passar o texto num modelo para corrigir erros de reconhecimento">
-            <SettingsSwitch on={v.llm_enabled} onChange={(on) => patch({ llm_enabled: on })} label="Correção por IA" />
-          </SettingsRow>
-          {v.llm_enabled && (
-            <>
-              <SettingsRow label="Provedor">
-                <ProviderSelect list={llm} value={v.llm_provider} onChange={(id) => patch({ llm_provider: id, llm_model: models(snap.providers.find((p) => p.id === id), "llm")[0] ?? "" })} />
-                <KeyStatus p={llmP} onGo={goProviders} />
-              </SettingsRow>
-              <SettingsRow label="Modelo">
-                <ModelSelect value={v.llm_model} options={models(llmP, "llm")} onChange={(m) => patch({ llm_model: m })} />
-                <SettingsBtn onClick={() => setPicker("llm")}>Escolher com preços…</SettingsBtn>
-              </SettingsRow>
-              <SettingsRow label="Prazo" hint="passou disso, usa o texto transcrito sem correção">
-                <select
-                  className="h-8 bt-field bg-bg-term px-2 text-text-1"
-                  value={v.correct_timeout_sec || 30}
-                  onChange={(e) => patch({ correct_timeout_sec: Number(e.target.value) })}
-                >
-                  {[10, 15, 20, 30, 45, 60, 90, 120].map((n) => (
-                    <option key={n} value={n}>
-                      {n} s{n === 30 ? " (padrão)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </SettingsRow>
-              <SettingsRow label="Mostrar a correção enquanto chega (senão aparece de uma vez, no fim)">
-                <SettingsSwitch
-                  on={!!v.show_correction_stream}
-                  onChange={(on) => patch({ show_correction_stream: on })}
-                  label="Mostrar correção em streaming"
-                />
-              </SettingsRow>
-            </>
-          )}
-        </SettingsGroup>
-        <div className="mt-3">
-          <div className="mb-1 flex items-center gap-2 text-[12px] text-text-2">
-            Prompt da correção <span className="text-text-3">— variáveis: {"{idioma}"}, {"{vocabulario}"}, {"{foneticos}"}</span>
-            <div className="flex-1" />
-            <SettingsBtn
-              onClick={() => {
-                setPrompt(snap.default_prompt);
-                patch({ prompt: snap.default_prompt });
-              }}
-            >
-              <RotateCcw size={12} /> Restaurar padrão
-            </SettingsBtn>
-          </div>
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onBlur={() => prompt !== v.prompt && patch({ prompt })}
-            className="h-36 w-full resize-y bt-field bg-bg-term p-2 text-[12px] text-text-1 outline-none"
-          />
-        </div>
-        <div className="mt-2">
-          <div className="mb-1 flex items-center gap-2 text-[12px] text-text-2">
-            Vocabulário do projeto <span className="text-text-3">— um termo por linha; vai no prompt e como dica na transcrição</span>
-            <div className="flex-1" />
-            {!vocab.trim() && (
-              <SettingsBtn
-                onClick={() => {
-                  setVocab(snap.default_vocabulary);
-                  patch({ vocabulary: snap.default_vocabulary });
-                }}
+        <SettingsSectionLabel>Testar tudo</SettingsSectionLabel>
+        <SettingsHint>Fale por alguns segundos e veja o texto, o tempo e o custo de cada etapa. Nada vai para o terminal. Gasta alguns centavos.</SettingsHint>
+        <div className="h-2" />
+        <PipelineTest conn={conn} v={v} providerName={(id) => snap.providers.find((p) => p.id === id)?.name ?? id} />
+      </div>
+      <AdvancedBox label="Avançado: modelo, idioma, correção por IA, vocabulário e envio">
+        <div>
+          <SettingsSectionLabel>Transcrição</SettingsSectionLabel>
+          <SettingsGroup>
+            <SettingsRow label="Modelo">
+              <ModelSelect value={v.stt_model} options={models(sttP, "stt")} onChange={(m) => patch({ stt_model: m })} />
+              <SettingsBtn onClick={() => setPicker("stt")}>Escolher com preços…</SettingsBtn>
+            </SettingsRow>
+            <SettingsRow label="Idioma">
+              <select
+                className="h-8 bt-field bg-bg-term px-2 text-text-1"
+                value={v.language}
+                onChange={(e) => patch({ language: e.target.value })}
               >
-                Sugerir termos
-              </SettingsBtn>
-            )}
-          </div>
-          <textarea
-            value={vocab}
-            onChange={(e) => setVocab(e.target.value)}
-            onBlur={() => vocab !== v.vocabulary && patch({ vocabulary: vocab })}
-            placeholder={
-              isMacOS()
-                ? "BethStudio\nzsh\nClaude Code\nbash"
-                : "BethStudio\nWezTerm\nWSL\nPowerShell"
-            }
-            className="h-24 w-full resize-y bt-field bg-bg-term p-2 font-mono text-[12px] text-text-1 outline-none"
-          />
-          <SettingsGroup className="mt-2">
-            <SettingsRow
-              label="Incluir vocabulário técnico padrão"
-              hint="linguagens, IA, ferramentas, protocolos, termos em inglês — com a grafia correta"
-            >
-              <SettingsSwitch
-                on={v.tech_vocab !== false}
-                onChange={(on) => patch({ tech_vocab: on })}
-                label="Vocabulário técnico padrão"
-              />
-              <SettingsBtn onClick={() => setShowTech(true)}>Ver lista</SettingsBtn>
+                {LANGUAGES.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
             </SettingsRow>
           </SettingsGroup>
-          {showTech && <TechVocabDialog conn={conn} onClose={() => setShowTech(false)} />}
         </div>
-      </div>
-
-      <div>
-        <SettingsSectionLabel>Envio ao agente</SettingsSectionLabel>
-        <SettingsGroup>
-          <SettingsRow label="Avisar o agente que o texto veio de voz">
-            <SettingsSwitch
-              on={v.prefix_enabled !== false}
-              onChange={(on) => patch({ prefix_enabled: on })}
-              label="Prefixo de voz"
-            />
-          </SettingsRow>
-          {v.prefix_enabled !== false && (
-            <div className="flex items-start gap-2 px-3 pb-3">
-              <textarea
-                value={prefix}
-                onChange={(e) => setPrefix(e.target.value)}
-                onBlur={() => prefix !== v.prefix_text && patch({ prefix_text: prefix })}
-                className="h-16 flex-1 resize-y bt-field bg-bg-term p-2 text-[12px] text-text-1 outline-none"
-              />
+        <div>
+          <SettingsSectionLabel>Correção por IA (opcional)</SettingsSectionLabel>
+          <SettingsGroup>
+            <SettingsRow label="Passar o texto num modelo para corrigir erros de reconhecimento">
+              <SettingsSwitch on={v.llm_enabled} onChange={(on) => patch({ llm_enabled: on })} label="Correção por IA" />
+            </SettingsRow>
+            {v.llm_enabled && (
+              <>
+                <SettingsRow label="Provedor">
+                  <ProviderSelect list={llm} value={v.llm_provider} onChange={(id) => patch({ llm_provider: id, llm_model: models(snap.providers.find((p) => p.id === id), "llm")[0] ?? "" })} />
+                  <KeyStatus p={llmP} onGo={goProviders} />
+                </SettingsRow>
+                <SettingsRow label="Modelo">
+                  <ModelSelect value={v.llm_model} options={models(llmP, "llm")} onChange={(m) => patch({ llm_model: m })} />
+                  <SettingsBtn onClick={() => setPicker("llm")}>Escolher com preços…</SettingsBtn>
+                </SettingsRow>
+                <SettingsRow label="Prazo" hint="passou disso, usa o texto transcrito sem correção">
+                  <select
+                    className="h-8 bt-field bg-bg-term px-2 text-text-1"
+                    value={v.correct_timeout_sec || 30}
+                    onChange={(e) => patch({ correct_timeout_sec: Number(e.target.value) })}
+                  >
+                    {[10, 15, 20, 30, 45, 60, 90, 120].map((n) => (
+                      <option key={n} value={n}>
+                        {n} s{n === 30 ? " (padrão)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </SettingsRow>
+                <SettingsRow label="Mostrar a correção enquanto chega (senão aparece de uma vez, no fim)">
+                  <SettingsSwitch
+                    on={!!v.show_correction_stream}
+                    onChange={(on) => patch({ show_correction_stream: on })}
+                    label="Mostrar correção em streaming"
+                  />
+                </SettingsRow>
+              </>
+            )}
+          </SettingsGroup>
+          <div className="mt-3">
+            <div className="mb-1 flex items-center gap-2 text-[12px] text-text-2">
+              Prompt da correção <span className="text-text-3">— variáveis: {"{idioma}"}, {"{vocabulario}"}, {"{foneticos}"}</span>
+              <div className="flex-1" />
               <SettingsBtn
                 onClick={() => {
-                  setPrefix(snap.default_prefix);
-                  patch({ prefix_text: snap.default_prefix });
+                  setPrompt(snap.default_prompt);
+                  patch({ prompt: snap.default_prompt });
                 }}
               >
-                <RotateCcw size={12} /> Padrão
+                <RotateCcw size={12} /> Restaurar padrão
               </SettingsBtn>
             </div>
-          )}
-          <SettingsRow label="Enviar direto ao terminal, sem revisar (o Enter continua sendo seu)">
-            <SettingsSwitch on={v.send_direct} onChange={(on) => patch({ send_direct: on })} label="Enviar direto" />
-          </SettingsRow>
-        </SettingsGroup>
-        <SettingsHint className="mt-2">
-          O texto é colado no terminal sem Enter no final: você revisa no próprio agente e aperta Enter. Quebras de linha não viram Enter.
-        </SettingsHint>
-      </div>
+            <textarea
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onBlur={() => prompt !== v.prompt && patch({ prompt })}
+              className="h-36 w-full resize-y bt-field bg-bg-term p-2 text-[12px] text-text-1 outline-none"
+            />
+          </div>
+          <div className="mt-2">
+            <div className="mb-1 flex items-center gap-2 text-[12px] text-text-2">
+              Vocabulário do projeto <span className="text-text-3">— um termo por linha; vai no prompt e como dica na transcrição</span>
+              <div className="flex-1" />
+              {!vocab.trim() && (
+                <SettingsBtn
+                  onClick={() => {
+                    setVocab(snap.default_vocabulary);
+                    patch({ vocabulary: snap.default_vocabulary });
+                  }}
+                >
+                  Sugerir termos
+                </SettingsBtn>
+              )}
+            </div>
+            <textarea
+              value={vocab}
+              onChange={(e) => setVocab(e.target.value)}
+              onBlur={() => vocab !== v.vocabulary && patch({ vocabulary: vocab })}
+              placeholder={
+                isMacOS()
+                  ? "BethStudio\nzsh\nClaude Code\nbash"
+                  : "BethStudio\nWezTerm\nWSL\nPowerShell"
+              }
+              className="h-24 w-full resize-y bt-field bg-bg-term p-2 font-mono text-[12px] text-text-1 outline-none"
+            />
+            <SettingsGroup className="mt-2">
+              <SettingsRow
+                label="Incluir vocabulário técnico padrão"
+                hint="linguagens, IA, ferramentas, protocolos, termos em inglês — com a grafia correta"
+              >
+                <SettingsSwitch
+                  on={v.tech_vocab !== false}
+                  onChange={(on) => patch({ tech_vocab: on })}
+                  label="Vocabulário técnico padrão"
+                />
+                <SettingsBtn onClick={() => setShowTech(true)}>Ver lista</SettingsBtn>
+              </SettingsRow>
+            </SettingsGroup>
+            {showTech && <TechVocabDialog conn={conn} onClose={() => setShowTech(false)} />}
+          </div>
+        </div>
+
+        <div>
+          <SettingsSectionLabel>Envio ao agente</SettingsSectionLabel>
+          <SettingsGroup>
+            <SettingsRow label="Avisar o agente que o texto veio de voz">
+              <SettingsSwitch
+                on={v.prefix_enabled !== false}
+                onChange={(on) => patch({ prefix_enabled: on })}
+                label="Prefixo de voz"
+              />
+            </SettingsRow>
+            {v.prefix_enabled !== false && (
+              <div className="flex items-start gap-2 px-3 pb-3">
+                <textarea
+                  value={prefix}
+                  onChange={(e) => setPrefix(e.target.value)}
+                  onBlur={() => prefix !== v.prefix_text && patch({ prefix_text: prefix })}
+                  className="h-16 flex-1 resize-y bt-field bg-bg-term p-2 text-[12px] text-text-1 outline-none"
+                />
+                <SettingsBtn
+                  onClick={() => {
+                    setPrefix(snap.default_prefix);
+                    patch({ prefix_text: snap.default_prefix });
+                  }}
+                >
+                  <RotateCcw size={12} /> Padrão
+                </SettingsBtn>
+              </div>
+            )}
+            <SettingsRow label="Enviar direto ao terminal, sem revisar (o Enter continua sendo seu)">
+              <SettingsSwitch on={v.send_direct} onChange={(on) => patch({ send_direct: on })} label="Enviar direto" />
+            </SettingsRow>
+          </SettingsGroup>
+          <SettingsHint className="mt-2">
+            O texto é colado no terminal sem Enter no final: você revisa no próprio agente e aperta Enter. Quebras de linha não viram Enter.
+          </SettingsHint>
+        </div>
+      </AdvancedBox>
     </div>
   );
 }
@@ -588,7 +556,7 @@ function ProviderCard({
             <option value="native">Nativa (/v1/inference/&lt;modelo&gt;) — padrão</option>
             <option value="openai">OpenAI-compatível (/v1/openai/audio/transcriptions)</option>
           </select>
-          <span className="text-text-3">compare em Voz e IA → Comparar caminhos</span>
+          <span className="text-text-3">compare em Ditado → Comparar caminhos</span>
         </label>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">

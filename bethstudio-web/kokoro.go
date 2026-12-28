@@ -45,7 +45,7 @@ const (
 	kokoroMaxWAV    = 64 << 20
 )
 
-const kokoroMissing = "a voz Kokoro não está baixada no PC; baixe em Configurações › Voz e IA › Voz da leitura"
+const kokoroMissing = "a voz Kokoro não está baixada no PC; baixe em Configurações › Ouvir respostas"
 
 // kokoroArchive: um .tar.bz2 da página de releases do sherpa-onnx. want traduz o caminho sem a
 // primeira pasta para o lugar na instalação; "" = não precisa.

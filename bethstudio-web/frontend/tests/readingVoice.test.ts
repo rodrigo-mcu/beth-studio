@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chunksFor, costHint, DEVICE_VOICE, filterVoices, groupChunks, pickOf, parseReadingVoice, serviceOf, servicesFor, voiceLabel, type CloudVoice } from "../src/lib/readingVoice.ts";
+import { chooseVoice, chunksFor, costHint, DEVICE_VOICE, filterVoices, groupChunks, pickOf, parseReadingVoice, serviceOf, servicesFor, voiceLabel, withModel, type CloudVoice } from "../src/lib/readingVoice.ts";
 
 test("escolha guardada: o padrão é a voz do aparelho; sem voz válida não usa serviço", () => {
   assert.deepEqual(parseReadingVoice(null), DEVICE_VOICE);
@@ -53,4 +53,25 @@ test("Kokoro: blocos pequenos, para começar logo e não parar entre eles", () =
   assert.ok(g[0].length <= 60 && g.every((b) => b.length <= 130));
   assert.equal(g.join(" "), s.join(" "));
   assert.deepEqual(chunksFor("mistral", s), groupChunks(s));
+});
+
+test("escolher na tela: a voz em uso só muda quando a nova está pronta", () => {
+  const bia = parseReadingVoice('{"engine":"fishaudio","picks":{"fishaudio":{"voice":"abcd1234","name":"Bia"}}}');
+  assert.equal(chooseVoice(DEVICE_VOICE, "kokoro", false), null); // ainda não baixou
+  assert.equal(chooseVoice(bia, "kokoro", false), null);
+  assert.equal(chooseVoice(bia, "mistral", true), null); // tem chave, falta a voz
+  assert.equal(chooseVoice(bia, "elevenlabs", false), null); // sem chave
+  const k = chooseVoice(bia, "kokoro", true);
+  assert.deepEqual([k?.engine, k && voiceLabel(k), k?.picks.fishaudio?.name], ["kokoro", "Dora (Kokoro)", "Bia"]);
+  assert.equal(k && chooseVoice(k, "fishaudio", true)?.engine, "fishaudio");
+  assert.equal(chooseVoice(bia, "device", true)?.engine, "device");
+  assert.equal(chooseVoice(DEVICE_VOICE, "device", true), null); // já é ela
+  const alex = parseReadingVoice('{"engine":"device","picks":{"kokoro":{"voice":"pm_alex","name":"Alex"}}}');
+  assert.equal(chooseVoice(alex, "kokoro", true)?.picks.kokoro?.name, "Alex");
+});
+
+test("trocar a qualidade de um serviço sem voz escolhida não tira a voz em uso", () => {
+  const k = parseReadingVoice('{"engine":"kokoro","picks":{"kokoro":{"voice":"pf_dora","name":"Dora"}}}');
+  const v = withModel(k, "elevenlabs", "eleven_v4");
+  assert.deepEqual([v.engine, pickOf(v, "elevenlabs").model], ["kokoro", "eleven_v4"]);
 });

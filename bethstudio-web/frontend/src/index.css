@@ -1895,6 +1895,20 @@ html.bt-style-original .bt-modal {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
+/* Configurações arrastada: sem fundo, e o que está atrás volta a responder
+   (settings/FloatingDialog.tsx). */
+html .bt-modal.bt-modal--loose {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  pointer-events: none;
+}
+.bt-modal--loose > .bt-dialog {
+  pointer-events: auto;
+}
+.bt-modal > .bt-dialog:focus {
+  outline: none;
+}
 html.bt-style-original .bt-dialog {
   border-radius: 8px;
   corner-shape: round;
@@ -1994,6 +2008,12 @@ html.bt-style-original .bt-settings-panel {
 }
 html.bt-style-original .bt-settings-row {
   padding: 5px 0;
+}
+/* opção marcada com fundo: o texto não encosta na borda (Ouvir respostas) */
+html.bt-style-original .bt-settings-row.bt-voice-option {
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 6px;
 }
 html.bt-style-original .bt-settings-row--click {
   border-radius: 4px;

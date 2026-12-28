@@ -42,7 +42,7 @@ import { MicInlineSelect, MicPicker } from "./MicPicker";
 import { useMuteListening } from "./Listen";
 import { LevelScope, type ScopeHandle } from "./LevelScope";
 import { VoiceError, correctStreaming, correctTimeoutMs, errorRecovery, formatSeconds, formatUSD, transcribe, type VoiceErrorKind } from "@/lib/voicePipeline";
-import type { SettingsSection } from "./SettingsDialog";
+import type { SettingsSection } from "@/lib/settingsSection";
 import { cn } from "@/lib/utils";
 import { CHAT_INSERT } from "@/lib/chatCompose";
 import { copyText } from "@/lib/clipboard";

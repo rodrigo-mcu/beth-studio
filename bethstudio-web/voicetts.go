@@ -7,7 +7,7 @@ package main
 //	GET/POST /api/voice/tts/choice                   -> {"saved","choice":ReadingVoice,"kokoro":kokoroStatus}
 //	POST /api/voice/tts/key {provider,key}           -> {"provider","configured":true}
 //
-// Serviços: ElevenLabs, Fish Audio e Mistral. A chave é a do provedor (Configurações › Voz e IA)
+// Serviços: ElevenLabs, Fish Audio e Mistral. A chave é a do provedor (Configurações › Ouvir respostas)
 // e nunca sai do Go: quem fala com o serviço é este PC. A voz escolhida é uma só para o PC e os celulares. Texto
 // lido nunca vai a log. O Kokoro (kokoro.go) é o único que lê neste PC, sem chave.
 
