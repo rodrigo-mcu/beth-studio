@@ -100,6 +100,7 @@ export class DemoServer {
   private watched = new Map<Emit, number[]>();
   private chat: ChatItemOut[] = [];
   private rev = 0;
+  private sentIds = new Set<string>();
   private nextPane = 10;
   private suggestion: string;
   /** menu aberto no terminal do Claude */
@@ -194,6 +195,7 @@ export class DemoServer {
   api(method: string, path: string, body: unknown): ApiReply {
     const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
     const route = path.replace(/^https?:\/\/[^/]+/, "").split("?")[0] ?? "";
+    const pane = typeof b.pane_id === "number" ? b.pane_id : -1;
     switch (route) {
       case "/api/phone/me":
         // 404 em localhost: a página entra no modo "local" (sem Sair, sem aviso de PC desligado)
@@ -208,6 +210,18 @@ export class DemoServer {
         return { status: 200, body: this.poll(Number(b.pane), typeof b.session === "string" ? b.session : "", Number(b.since) || 0) };
       case "/api/phone/chat/close":
         return { status: 200, body: {} };
+      case "/api/phone/message": {
+        // Mesma forma de phone_message.go: texto + Enter uma vez por id.
+        if (!this.panes.has(pane)) return { status: 410, body: { ok: false, pasted: false, error: "demo" } };
+        const id = String(b.id);
+        if (!this.sentIds.has(id)) {
+          this.sentIds.add(id);
+          if (typeof b.text === "string") this.type(pane, b.text);
+          this.type(pane, "\r");
+        }
+        // as horas da conversa de exemplo são inventadas (poll): recua para a mensagem casar
+        return { status: 200, body: { ok: true, pasted: true, at: this.now() - 5 * 60_000 } };
+      }
       case "/api/phone/commands":
         return { status: 200, body: { agent: "claude", commands: DEMO_COMMANDS } };
       case "/api/phone/text":

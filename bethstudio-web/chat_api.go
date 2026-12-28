@@ -69,6 +69,7 @@ type chatReader struct {
 	tail     *claudeTail
 	lastPoll time.Time
 	lastTry  time.Time
+	started  int64 // início da sessão (unix), do registro do hook
 }
 
 type chatCoord struct {
@@ -224,6 +225,8 @@ type chatPoll struct {
 	Phase    string     `json:"phase,omitempty"`
 	HasOlder bool       `json:"has_older"`
 	Usage    *chatCtxUsage `json:"usage,omitempty"`
+	// Queued: mensagens da pessoa que o Claude ainda não leu (sempre a lista inteira)
+	Queued []chatQueued `json:"queued,omitempty"`
 	Stats    chatStats  `json:"stats"`
 }
 
@@ -300,7 +303,7 @@ func (c *chatCoord) Poll(req chatPollReq) chatPoll {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.lastPoll = now
+	r.lastPoll, r.started = now, rec.At
 	if r.session != rec.SessionID || r.internal != internal {
 		r.session, r.internal, r.tail, r.path = rec.SessionID, internal, nil, ""
 		r.lastTry = time.Time{}
@@ -336,10 +339,10 @@ func (c *chatCoord) Poll(req chatPollReq) chatPoll {
 	if reloaded {
 		c.deps.logf("CHAT leitor pane=%d linhas=%d ignoradas=%d lido=%dKB", req.Pane, r.tail.lines, r.tail.skipped, r.tail.readBytes>>10)
 	}
-	return chatSnapshot(r, req, false)
+	return chatSnapshot(r, req, false, now)
 }
 
-func chatSnapshot(r *chatReader, req chatPollReq, all bool) chatPoll {
+func chatSnapshot(r *chatReader, req chatPollReq, all bool, now time.Time) chatPoll {
 	t := r.tail
 	full := all || req.Since <= 0 || req.Since > t.rev || req.Epoch != t.epoch || req.Session != r.session
 	items := []chatItem{}
@@ -349,7 +352,8 @@ func chatSnapshot(r *chatReader, req chatPollReq, all bool) chatPoll {
 		}
 	}
 	return chatPoll{State: chatStOK, Session: r.session, Epoch: t.epoch, Rev: t.rev, Reset: full, Items: items, Phase: t.phase,
-		HasOlder: t.hasOlder(), Usage: t.usage, Stats: chatStats{Lines: t.lines, Skipped: t.skipped, ReadKB: t.readBytes >> 10}}
+		HasOlder: t.hasOlder(), Usage: t.usage,
+		Queued: chatQueueAlive(t.queue, t.compact, t.phase, t.lastMod, now, r.started), Stats: chatStats{Lines: t.lines, Skipped: t.skipped, ReadKB: t.readBytes >> 10}}
 }
 
 // recordFor: a sessão que este terminal mostra.
@@ -510,7 +514,7 @@ func (c *chatCoord) Older(pane int) chatPoll {
 	if _, err := r.tail.older(); err != nil {
 		c.deps.logf("CHAT erro pane=%d tipo=leitura-antiga", pane)
 	}
-	return chatSnapshot(r, chatPollReq{Pane: pane}, true)
+	return chatSnapshot(r, chatPollReq{Pane: pane}, true, c.deps.now())
 }
 
 func (c *chatCoord) Close(pane int) {

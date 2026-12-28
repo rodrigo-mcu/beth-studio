@@ -201,6 +201,9 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 	case "/api/phone/commands":
 		// a página do celular aberta no PC (teste local): mesma lista do botão "/"
 		s.serveAgentCommands(w, r)
+	case "/api/phone/message":
+		// idem (teste local): o mesmo que o WebSocket já permite
+		s.servePhoneMessage(w, r)
 	case "/api/phone/cloudflare":
 		s.servePhoneCloudflare(w, r)
 	case "/api/admin-shell":

@@ -463,7 +463,7 @@ export class Connection {
     return data as T;
   }
 
-  async api<T>(path: string, body?: unknown): Promise<T> {
+  async api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = {};
     if (this.token) headers["X-BethStudio-Token"] = this.token;
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -472,10 +472,11 @@ export class Connection {
       headers,
       credentials: "include",
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
     const data = await r.json().catch(() => ({}));
-    // status junto: quem chama distingue, ex., o 409 de conflito do editor de arquivo
-    if (!r.ok) throw Object.assign(new Error((data as { error?: string }).error || `HTTP ${r.status}`), { status: r.status });
+    // status e corpo juntos: quem chama distingue, ex., o 409 de conflito do editor de arquivo
+    if (!r.ok) throw Object.assign(new Error((data as { error?: string }).error || `HTTP ${r.status}`), { status: r.status, data });
     return data as T;
   }
 

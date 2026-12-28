@@ -1111,6 +1111,33 @@ button:disabled {
   color: var(--rec);
 }
 
+/* estado de um envio (OutStatus.tsx): embaixo do balão ou acima do campo */
+.p-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+}
+
+.pc-meta.p-out {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.pc-meta.p-out--err {
+  color: var(--rec);
+}
+
+.p-out__why {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.p-out__acts {
+  display: inline-flex;
+  gap: 14px;
+}
+
 .p-thumbs {
   display: flex;
   gap: 8px;

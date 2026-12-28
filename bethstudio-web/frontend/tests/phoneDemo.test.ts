@@ -98,3 +98,15 @@ test("demo: /mcp no Claude abre o menu em botões; tocar abre o submenu e Esc fe
   const cmds = s.api("GET", "/api/phone/commands?pane_id=1", undefined).body as { commands: { name: string }[] };
   assert.ok(cmds.commands.some((c) => c.name === "/mcp"));
 });
+
+test("demo: rota de envio confirmado digita uma vez por id e a mensagem vira balão", () => {
+  const s = new DemoServer("pt", sync);
+  const first = s.poll(1, "", 0);
+  const body = { id: "demo-0001", pane_id: 1, text: "pode sim" };
+  assert.equal((s.api("POST", "/api/phone/message", body).body as { ok: boolean }).ok, true);
+  s.api("POST", "/api/phone/message", body);
+  const next = s.poll(1, "demo", first.rev);
+  assert.deepEqual(next.items.map((i) => i.kind), ["user", "assistant"]);
+  assert.equal(next.items[0].text, "pode sim");
+  assert.equal(s.api("POST", "/api/phone/message", { ...body, pane_id: 999 }).status, 410);
+});

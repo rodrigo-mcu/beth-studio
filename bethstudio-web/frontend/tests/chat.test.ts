@@ -184,3 +184,12 @@ test("applyPoll sem mudança devolve o mesmo modelo", () => {
   const again = _apply(m, { state: "ok", session: "s", epoch: 1, rev: 3, items: [], has_older: false, phase: "idle" } as never);
   assert.equal(again, m);
 });
+
+test("applyPoll: a fila muda sem mudar a revisão e, igual, não redesenha", () => {
+  const m = applyPoll(EMPTY_CHAT, poll({ reset: true, items: [item("a", 1)] }));
+  assert.deepEqual(m.queued, []); // exe antigo: sem o campo
+  const q = applyPoll(m, poll({ queued: [{ id: "q9", text: "espera" }] }));
+  assert.equal(q.queued.length, 1);
+  assert.equal(applyPoll(q, poll({ queued: [{ id: "q9", text: "espera" }] })), q);
+  assert.deepEqual(applyPoll(q, poll({})).queued, []);
+});

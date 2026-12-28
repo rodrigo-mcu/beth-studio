@@ -45,6 +45,13 @@ export interface ChatState {
 
 export const EMPTY_CHAT_STATE: ChatState = { default: "terminal", internal: false, max_readers: 6, panes: {} };
 
+/** Mensagem que o Claude ainda não leu (transcript_queue.go). Só o celular usa. */
+export interface ChatQueued {
+  id: string;
+  text: string;
+  ts?: string;
+}
+
 export interface ChatPoll {
   state: string;
   session?: string;
@@ -56,6 +63,8 @@ export interface ChatPoll {
   has_older: boolean;
   /** contexto da última resposta do agente: só contagens e o nome do modelo */
   usage?: { tokens: number; output?: number; model?: string };
+  /** a fila inteira; ausente = vazia, ou exe antigo */
+  queued?: ChatQueued[];
   stats: { lines: number; skipped: number; read_kb: number };
 }
 
@@ -68,11 +77,12 @@ export interface ChatModel {
   phase: string;
   hasOlder: boolean;
   usage: { tokens: number; output?: number; model?: string } | null;
+  queued: ChatQueued[];
   /** a conversa trocou de sessão (/clear, /resume): a janela mostra "nova sessão" */
   switched: boolean;
 }
 
-export const EMPTY_CHAT: ChatModel = { state: "", session: "", epoch: 0, rev: 0, items: [], phase: "", hasOlder: false, usage: null, switched: false };
+export const EMPTY_CHAT: ChatModel = { state: "", session: "", epoch: 0, rev: 0, items: [], phase: "", hasOlder: false, usage: null, queued: [], switched: false };
 
 export function isChatMode(v: string | undefined): v is ChatMode {
   return v === "terminal" || v === "chat" || v === "both";
@@ -107,14 +117,19 @@ function sameUsage(a: ChatModel["usage"], b: ChatModel["usage"]): boolean {
   return a === b || (!!a && !!b && a.tokens === b.tokens && a.model === b.model);
 }
 
+function sameQueue(a: ChatQueued[], b: ChatQueued[]): boolean {
+  return a.length === b.length && a.every((q, i) => q.id === b[i].id);
+}
+
 /** Junta a resposta do servidor ao que a janela já tem (mensagens por id, ordem por seq). */
 export function applyPoll(prev: ChatModel, poll: ChatPoll): ChatModel {
   if (poll.state !== "ok") {
     return { ...prev, state: poll.state, session: poll.session ?? prev.session };
   }
   const session = poll.session ?? "";
+  const queued = sameQueue(poll.queued ?? [], prev.queued) ? prev.queued : (poll.queued ?? []);
   // nada mudou: devolve o mesmo objeto, para o React não redesenhar a conversa a cada consulta
-  if (!poll.reset && poll.items.length === 0 && prev.state === "ok" && poll.rev === prev.rev && poll.epoch === prev.epoch && session === prev.session && (poll.phase ?? "") === prev.phase && poll.has_older === prev.hasOlder && sameUsage(poll.usage ?? null, prev.usage)) return prev;
+  if (!poll.reset && poll.items.length === 0 && prev.state === "ok" && poll.rev === prev.rev && poll.epoch === prev.epoch && session === prev.session && (poll.phase ?? "") === prev.phase && poll.has_older === prev.hasOlder && queued === prev.queued && sameUsage(poll.usage ?? null, prev.usage)) return prev;
   const switched = prev.session !== "" && session !== prev.session ? true : prev.switched;
   let items: ChatItem[];
   if (poll.reset) {
@@ -127,7 +142,7 @@ export function applyPoll(prev: ChatModel, poll: ChatPoll): ChatModel {
     items = [...byId.values()];
   }
   if (items !== prev.items) items.sort((a, b) => a.seq - b.seq);
-  return { state: "ok", session, epoch: poll.epoch, rev: poll.rev, items, phase: poll.phase ?? "", hasOlder: poll.has_older, usage: poll.usage ?? null, switched };
+  return { state: "ok", session, epoch: poll.epoch, rev: poll.rev, items, phase: poll.phase ?? "", hasOlder: poll.has_older, usage: poll.usage ?? null, queued, switched };
 }
 
 /** Quando consultar de novo: rápido com o agente ocupado, devagar com ele pronto. */

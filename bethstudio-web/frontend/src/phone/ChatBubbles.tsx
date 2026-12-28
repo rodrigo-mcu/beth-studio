@@ -11,6 +11,8 @@ import { screenLooksLikePrompt } from "@/lib/msgQueue";
 import { phoneChatRoute } from "@/lib/phoneChat";
 import { canSpeak } from "./deviceVoice";
 import { ListenBubble } from "./Listen";
+import { OutBubble, useOutbox } from "./OutStatus";
+import { isLate, outbox, settle } from "./outbox";
 
 // Chat do agente no celular: a mesma conversa do Studio (lib/chat.ts, lib/chatView.ts), desenhada
 // para tela estreita. Só leitura: quem manda mensagem é o campo do celular (Composer), que também
@@ -158,9 +160,15 @@ interface Props {
   onShowTerminal: () => void;
   /** tamanho do texto dos balões (1 = padrão), do A−/A+ do menu "Texto e tema" */
   textScale?: number;
+  /** pasta do terminal agora (OutMsg.cwd) */
+  cwd?: string;
+  /** "Editar" numa mensagem que não foi: volta para o campo */
+  onEdit: (id: string) => void;
+  /** a conversa na tela e a última mensagem dela; null = sem conversa legível */
+  onSeen: (seen: { session: string; seq: number } | null) => void;
 }
 
-export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1 }: Props) {
+export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1, cwd, onEdit, onSeen }: Props) {
   const [model, setModel] = useState<ChatModel>(EMPTY_CHAT);
   const modelRef = useRef<ChatModel>(EMPTY_CHAT);
   const [shown, setShown] = useState(PAGE);
@@ -169,6 +177,8 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const lastTop = useRef(0);
+  const polledAt = useRef(0);
+  const [beat, setBeat] = useState(0);
 
   useEffect(() => {
     let stop = false;
@@ -184,6 +194,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
         try {
           const poll = await conn.api<ChatPoll>(phoneChatRoute("poll"), { pane, session: m.session, epoch: m.epoch, since: m.rev });
           if (stop) return;
+          if (poll.state === "ok") polledAt.current = Date.now();
           const next = applyPoll(modelRef.current, poll);
           if (next !== modelRef.current) {
             modelRef.current = next;
@@ -211,6 +222,45 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
   }, [conn, pane]);
 
   const items = model.items;
+
+  // Envios deste celular que ainda não estão na conversa (outbox.ts). Conferidos no mesmo desenho
+  // em que a mensagem de verdade chega: o balão provisório sai sem piscar e sem repetir.
+  const sent = useOutbox(pane);
+  const readable = model.state === "ok";
+  const seen = useMemo(
+    () => settle(sent, { session: model.session, items: model.items, queued: model.queued, hasOlder: model.hasOlder }, outbox.clock, Date.now()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sent, model, beat],
+  );
+  const pending = useMemo(() => {
+    const gone = new Set(seen.gone.map((g) => g.id));
+    // fora do Claude a mensagem entregue não vira conversa: não fica balão esperando
+    return sent.filter((m) => !gone.has(m.id) && (m.chat || m.state !== "delivered"));
+  }, [sent, seen]);
+  useEffect(() => {
+    if (readable) outbox.settled(pane, model.session, seen);
+  }, [pane, readable, model.session, seen]);
+  const waitingChat = readable && pending.some((m) => m.state === "delivered");
+  useEffect(() => {
+    if (!waitingChat) return;
+    const t = window.setInterval(() => setBeat((n) => n + 1), 2000); // para o aviso de "não apareceu"
+    return () => window.clearInterval(t);
+  }, [waitingChat]);
+  const lastSeq = items.length ? items[items.length - 1].seq : 0;
+  const seenRef = useRef(onSeen);
+  seenRef.current = onSeen;
+  useEffect(() => {
+    seenRef.current(readable ? { session: model.session, seq: lastSeq } : null);
+  }, [readable, model.session, lastSeq]);
+  useEffect(() => () => seenRef.current(null), []);
+  // mandou uma mensagem: desce para ela, mesmo se estava lendo mais acima
+  const newest = sent.length ? sent[sent.length - 1].id : "";
+  const newestRef = useRef(newest);
+  if (newestRef.current !== newest) {
+    if (sent.length && sent[sent.length - 1].state === "sending") stick.current = true;
+    newestRef.current = newest;
+  }
+
   const visible = useMemo(() => (items.length > shown ? items.slice(items.length - shown) : items), [items, shown]);
   const rows = useMemo(() => buildRows(visible), [visible]);
   const typing = model.phase === "busy" && !needsTerminal(waiting, screenPrompt);
@@ -219,7 +269,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
   useEffect(() => {
     const el = listRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [model.rev, shown, typing, items.length]);
+  }, [model.rev, shown, typing, items.length, pending]);
   useEffect(() => {
     const el = listRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -283,7 +333,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
               </button>
             </div>
           )}
-          {model.state === "ok" && items.length === 0 && (
+          {model.state === "ok" && items.length === 0 && pending.length === 0 && (
             <div className="pc-empty">
               <p>Nenhuma mensagem ainda.</p>
             </div>
@@ -314,6 +364,19 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
               </div>
             </div>
           )}
+          {readable &&
+            pending.map((m) => (
+              <OutBubble
+                key={m.id}
+                conn={conn}
+                m={m}
+                queued={seen.queued.has(m.id)}
+                late={!seen.queued.has(m.id) && isLate(m, polledAt.current)}
+                cwd={cwd}
+                onEdit={onEdit}
+                onShowTerminal={onShowTerminal}
+              />
+            ))}
         </div>
       </div>
       {away && (

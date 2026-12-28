@@ -38,6 +38,8 @@ type hub struct {
 	autos *autoCoord
 	// chat nativo do agente (chat_api.go): leitores sob demanda, nenhum com tudo em "Só terminal"
 	chat *chatCoord
+	// envio confirmado do celular (phone_message.go)
+	phoneMsgs phoneMsgs
 	wslGate wslReady
 
 	mu       sync.Mutex
@@ -400,6 +402,9 @@ func (h *hub) fromBridge(line []byte) (ev bridgeEvent) {
 	if err := json.Unmarshal(line, &ev); err != nil {
 		log.Printf("bridge: linha inválida (%d bytes): %v", len(line), err)
 		return
+	}
+	if ev.Ev == "error" {
+		h.phoneMsgs.noteBridgeError(ev.Message)
 	}
 	msg := append([]byte(nil), line...)
 	if ev.Ev == "list" {

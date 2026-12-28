@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import type { Connection } from "@/lib/connection";
-import { chatEnterDelayMs } from "@/lib/chat";
 import {
   answeredCount,
   answersMessage,
@@ -21,7 +20,7 @@ import {
 const ROUTE = "/api/phone/chat/questions";
 const POLL_MS = 4000;
 
-export function PhoneQuestions({ conn, paneId }: { conn: Connection; paneId: number }) {
+export function PhoneQuestions({ conn, paneId, onSend }: { conn: Connection; paneId: number; onSend: (text: string) => void }) {
   const [data, setData] = useState<ChatQuestions | null>(null);
   const [done, setDone] = useState(() => loadDone());
   const [open, setOpen] = useState(false);
@@ -82,11 +81,7 @@ export function PhoneQuestions({ conn, paneId }: { conn: Connection; paneId: num
         setNote({ text: "A conversa andou (o Claude está trabalhando ou já respondeu). Nada foi enviado.", err: true });
         return;
       }
-      if (!conn.paste(paneId, msg)) {
-        setNote({ text: "Sem conexão com o PC. Nada foi enviado.", err: true });
-        return;
-      }
-      window.setTimeout(() => conn.send(paneId, "\r"), chatEnterDelayMs(msg));
+      onSend(msg);
       navigator.vibrate?.(10);
       finish();
     } catch (e) {

@@ -27,6 +27,8 @@ import { PhoneRecorder } from "./recorder";
 import { prepareImage } from "./image";
 import { pastedImages } from "./imageFit";
 import { runWithRetry } from "./retry";
+import { outbox } from "./outbox";
+import { OutLine } from "./OutStatus";
 import { clearTake, loadTake, saveTake } from "./takeStore";
 import { AGENT_NAMES, QUICK_KEYS, modelCommands, type AgentKind } from "./text";
 import { ACTION_LABEL, nativeVoiceStatus, webVoiceStatus, type VoiceAction, type VoiceStatus } from "./voiceStatus";
@@ -87,8 +89,6 @@ interface Dictation {
   dropped: boolean;
 }
 
-/** Pausa entre colar e mandar o Enter (ver send). */
-export const enterDelayMs = (text: string) => Math.min(1500, 400 + Math.floor(text.length / 10));
 
 interface ComposerProps {
   conn: Connection;
@@ -96,6 +96,14 @@ interface ComposerProps {
   readOnly: boolean;
   /** o terminal chama isto quando a pessoa toca no texto: abre o teclado no campo */
   focusRef?: MutableRefObject<(() => void) | null>;
+  /** "Editar" numa mensagem que não foi (balão do chat): volta para o campo */
+  editRef?: MutableRefObject<((id: string) => void) | null>;
+  /** pasta do terminal */
+  cwd?: string;
+  /** conversa na tela e a última mensagem dela, para achar a que for enviada agora */
+  seen?: { session: string; seq: number } | null;
+  /** o estado dos envios aparece nos balões: nada de linha acima do campo */
+  bubbles?: boolean;
   /** tamanho da fonte do terminal (A−/A+): o campo usa o mesmo */
   fontSize?: number;
   /** agente detectado neste terminal (null = não é agente): mostra o botão Modelo */
@@ -119,7 +127,7 @@ function waitPcCleared(get: () => PcInput | null | undefined, ms: number): Promi
   });
 }
 
-export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind, pcInput, menu }: ComposerProps) {
+export function Composer({ conn, paneId, readOnly, focusRef, editRef, cwd, seen, bubbles, fontSize, agentKind, pcInput, menu }: ComposerProps) {
   const [models, setModels] = useState(false);
   const [cmds, setCmds] = useState(false);
   const [draft, setDraftState] = useState<Draft>(() => drafts.get(paneId) ?? EMPTY);
@@ -611,25 +619,8 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
 
   const send = async (): Promise<boolean> => {
     if (readOnly || busy || uploading || savingRef.current) return false;
-    let body = message();
-    if (body && isLongPaste(body)) {
-      savingRef.current = true;
-      // Texto enorme: alguns agentes recusam a colagem. O PC grava num arquivo e
-      // vai só uma instrução curta apontando para ele (como o Falar no desktop).
-      // Se falhar, cola o texto mesmo.
-      setNote({ text: "Texto longo: salvando em arquivo no PC…" });
-      try {
-        const r = await conn.api<{ text: string }>("/api/phone/text", { pane_id: paneId, text: body, voice: draft.voice });
-        body = r.text;
-      } catch {
-        setNote(null);
-      } finally {
-        savingRef.current = false;
-      }
-    }
-    // Imagens primeiro, uma por linha; depois o texto.
-    const m = [...ready, ...(body ? [body] : [])].join("\n");
-    if (!m) return false;
+    const body = message() ?? "";
+    if (!body && !ready.length) return false;
     // Texto trazido da caixa do PC (Editar): apaga a de lá antes, para não duplicar.
     const pcNow = pcInputRef.current;
     if (draft.fromPc && pcNow?.kind === "draft") {
@@ -642,24 +633,37 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
         return false;
       }
     }
-    if (!conn.paste(paneId, m)) {
-      setNote({ text: "Sem conexão com o PC. O texto continua aqui; envie quando voltar.", err: true });
-      return false;
-    }
-    // O Enter vai depois de uma pausa. No WSL a colagem chega marcada
-    // (bracketed paste) e o agente sabe onde ela acaba. No PowerShell/cmd a
-    // ConPTY tira essas marcas: o agente (Claude Code etc.) adivinha a colagem
-    // pelo ritmo, e um Enter que chega logo atrás entra como quebra de linha
-    // dentro dela em vez de enviar. Texto maior leva mais tempo para passar.
-    window.setTimeout(() => conn.send(paneId, "\r"), enterDelayMs(m));
+    // Sai do campo já; o estado (Enviando…, Entregue, Não enviada) aparece no balão ou na
+    // linha acima do campo. Quem entrega, confirma e repete é outbox.ts.
+    post(body, { images: ready, edit: [...ready, draft.text].join("\n"), voice: draft.voice, long: isLongPaste(body) });
     navigator.vibrate?.(10);
     setDraft(EMPTY);
     attachRef.current.forEach((a) => URL.revokeObjectURL(a.preview));
     setAttachments(() => []);
-    setNote({ text: "Enviado." });
+    setNote(null);
     conn.scroll(paneId, 0);
     return true;
   };
+
+  const post = (body: string, d: { images: string[]; edit: string; voice: boolean; long: boolean }) =>
+    outbox.send(conn, { pane: paneId, body, ...d, chat: agentKind === "claude", cwd, session: seen?.session, afterSeq: seen?.seq });
+
+  /** Mensagem que não foi volta para o campo, depois do que já estiver escrito. */
+  const editSent = (id: string) => {
+    if (readOnly) return;
+    if (busy || stage) {
+      setNote({ text: "Termine o ditado antes de editar a mensagem." });
+      return;
+    }
+    const m = outbox.take(id);
+    if (!m) return;
+    const cur = draftRef.current;
+    // m.pasted: o texto ficou na caixa do PC; ao enviar, ela é limpa antes (fromPc)
+    setDraft({ text: cur.text.trim() ? `${cur.text}\n${m.edit}` : m.edit, voice: cur.voice || m.voice, raw: null, fromPc: cur.fromPc || m.pasted });
+    setNote(null);
+    focusEnd();
+  };
+  if (editRef) editRef.current = editSent;
 
   // --- tela cheia da gravação
 
@@ -722,24 +726,29 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
   // já está lá, vai só o Enter.
   const sendPcInput = (offer: PcInput) => {
     if (readOnly || busy) return;
-    const ok =
-      offer.kind === "draft"
-        ? conn.send(paneId, "\r")
-        : (() => {
-            const paste = phonePaste(offer.text);
-            if (!paste || !conn.paste(paneId, paste)) return false;
-            window.setTimeout(() => conn.send(paneId, "\r"), enterDelayMs(paste));
-            return true;
-          })();
-    if (!ok) {
-      setNote({ text: "Sem conexão com o PC.", err: true });
-      return;
+    if (offer.kind === "draft") quick("enter", "", "Enviado.", () => setPcDone(null));
+    else {
+      const text = phonePaste(offer.text);
+      if (!text) return;
+      post(text, { images: [], edit: offer.text, voice: false, long: false });
+      setNote(null);
     }
     navigator.vibrate?.(10);
     setPcDone(JSON.stringify(offer));
     setPcOpen(false);
-    setNote({ text: "Enviado." });
     conn.scroll(paneId, 0);
+  };
+
+  /** Comando "/" ou só o Enter: sem balão, mas a falha aparece. */
+  const quick = (kind: "command" | "enter", text: string, done: string, onFail?: () => void) => {
+    setNote({ text: "Enviando…" });
+    outbox.quick(conn, paneId, kind, text).then(
+      () => setNote({ text: done }),
+      (e: Error) => {
+        setNote({ text: `Não enviado${text ? ` (${text})` : ""}: ${e.message}`, err: true });
+        onFail?.();
+      },
+    );
   };
 
   const editPcInput = (offer: PcInput) => {
@@ -760,13 +769,8 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
   const command = (text: string) => {
     setModels(false);
     if (readOnly) return;
-    if (!conn.send(paneId, text)) {
-      setNote({ text: "Sem conexão com o PC.", err: true });
-      return;
-    }
-    window.setTimeout(() => conn.send(paneId, "\r"), 250);
+    quick("command", text, `Enviado: ${text}`);
     navigator.vibrate?.(10);
-    setNote({ text: `Enviado: ${text}` });
     conn.scroll(paneId, 0);
   };
 
@@ -912,7 +916,9 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
         </div>
       )}
 
-      {phase === "idle" && !readOnly && !menuShown && agentKind === "claude" && <PhoneQuestions conn={conn} paneId={paneId} />}
+      {phase === "idle" && !readOnly && !menuShown && agentKind === "claude" && (
+        <PhoneQuestions onSend={(text) => post(text, { images: [], edit: text, voice: false, long: false })} conn={conn} paneId={paneId} />
+      )}
 
       {pcShown && pcView && (
         <div className="p-review p-pcin" role="group" aria-label={pcInputLabel(pcShown.kind)}>
@@ -963,6 +969,8 @@ export function Composer({ conn, paneId, readOnly, focusRef, fontSize, agentKind
           {note.text}
         </p>
       )}
+
+      {!bubbles && <OutLine conn={conn} pane={paneId} cwd={cwd} onEdit={editSent} />}
 
       {pending && phase === "idle" && (
         <div className="p-busy" role="group" aria-label="Áudio guardado">

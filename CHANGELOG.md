@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Zoom in the phone's file viewer**: pinch, or use **−** and **+** in the header (tap the percentage to go back to 100%). Text and Markdown change the letter size (80% to 300%) and wrap to the screen, and the size is remembered on that phone. Images zoom up to 800%, with a double tap to zoom in or fit again, and PDF pages up to 500%, redrawn sharp.
+- **State of each message sent from the phone**: **Enviando…**, **Na fila**, **Entregue ao PC** or **Não enviada** (with **Tentar de novo** and **Editar**), below the message until it appears in the conversation. The PC confirms each one and never types the same message twice.
+
+### Fixed
+
+- **Messages missing from the chat**: a message sent while Claude was busy, and read by it in the middle of the turn, never appeared in the chat, on the phone or on the PC.
+- **Phone messages lost without notice**: the phone said "Enviado." even when the connection had already dropped, and a failed Enter was ignored.
 
 ## [0.5.0] - 2026-12-27
 

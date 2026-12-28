@@ -327,6 +327,9 @@ func (s *server) servePhoneAuthed(w http.ResponseWriter, r *http.Request, device
 		s.serveContent(w, r)
 	case r.URL.Path == "/api/phone/image":
 		s.servePhoneImage(w, r)
+	case r.URL.Path == "/api/phone/message":
+		// mensagem com confirmação: o PC cola e manda o Enter (phone_message.go)
+		s.servePhoneMessage(w, r)
 	case r.URL.Path == "/api/phone/commands":
 		// lista do botão "/" no chat (agent_commands.go)
 		s.serveAgentCommands(w, r)

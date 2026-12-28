@@ -44,6 +44,9 @@ type claudeTail struct {
 	phase string
 	usage *chatCtxUsage
 	opts  chatBuildOpts
+
+	queue   []chatQueued // na fila do Claude (transcript_queue.go)
+	compact string
 }
 
 func newClaudeTail(path string, o chatBuildOpts) *claudeTail {
@@ -272,6 +275,7 @@ func (t *claudeTail) rebuild(force bool) bool {
 	}
 	t.prev, t.items, t.phase = next, items, phase
 	t.usage = chatLastUsage(t.recs)
+	t.queue, t.compact = chatQueue(t.recs)
 	return changed
 }
 

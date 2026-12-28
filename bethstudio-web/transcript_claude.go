@@ -28,8 +28,8 @@ type claudeRec struct {
 	UUID      string
 	Parent    string
 	Logical   string // logicalParentUuid (compact_boundary)
-	Type      string // user | assistant | system | other
-	Sub       string // subtype de system
+	Type      string // user | assistant | system | queue (transcript_queue.go) | other
+	Sub       string // subtype de system; operação da fila
 	TS        string
 	Meta      bool
 	Sidechain bool
@@ -42,6 +42,9 @@ type claudeRec struct {
 	DurMS     int64
 	Model     string      // assistente: modelo da resposta
 	Usage     claudeUsage // assistente: contagem de tokens da resposta (só números)
+	Queued    bool        // usuário: mensagem lida da fila no meio do turno (transcript_queue.go)
+	Source    string      // idem: uuid de origem
+	Scheduled string      // assistente: prompt que o agente agendou (chave de queueKey)
 }
 
 // claudeUsage: os tokens que o Claude grava em message.usage. Só contagens, nunca conteúdo.
@@ -86,16 +89,17 @@ type rawBlock struct {
 }
 
 type rawLine struct {
-	Type              string  `json:"type"`
-	UUID              string  `json:"uuid"`
-	ParentUUID        *string `json:"parentUuid"`
-	LogicalParentUUID string  `json:"logicalParentUuid"`
-	Timestamp         string  `json:"timestamp"`
-	Subtype           string  `json:"subtype"`
-	IsMeta            bool    `json:"isMeta"`
-	IsSidechain       bool    `json:"isSidechain"`
-	IsCompactSummary  bool    `json:"isCompactSummary"`
-	DurationMs        int64   `json:"durationMs"`
+	Type              string          `json:"type"`
+	UUID              string          `json:"uuid"`
+	ParentUUID        *string         `json:"parentUuid"`
+	LogicalParentUUID string          `json:"logicalParentUuid"`
+	Timestamp         string          `json:"timestamp"`
+	Subtype           string          `json:"subtype"`
+	IsMeta            bool            `json:"isMeta"`
+	IsSidechain       bool            `json:"isSidechain"`
+	IsCompactSummary  bool            `json:"isCompactSummary"`
+	DurationMs        int64           `json:"durationMs"`
+	Attachment        json.RawMessage `json:"attachment"`
 	Message           struct {
 		ID         string          `json:"id"`
 		Role       string          `json:"role"`
@@ -210,12 +214,18 @@ func decodeClaudeLine(line []byte, seq int64) (claudeRec, decodeStatus) {
 	case "user", "assistant", "system":
 		rec.Type = v.Type
 	default:
-		// ruído sem uuid (file-history-snapshot, queue-operation, ai-title...) fica de fora; o que
+		if v.Type == "queue-operation" {
+			return decodeQueueOp(line, rec)
+		}
+		// ruído sem uuid (file-history-snapshot, ai-title...) fica de fora; o que
 		// tem uuid (attachment...) entra só como nó, para a cadeia parentUuid não quebrar
 		if v.UUID == "" {
 			return claudeRec{}, decIgnored
 		}
 		rec.Type = "other"
+		if v.Type == "attachment" {
+			decodeQueuedCommand(&rec, v.Attachment) // mensagem da pessoa lida da fila
+		}
 		return rec, decOK
 	}
 	if v.UUID == "" && rec.Type != "system" {
@@ -266,6 +276,9 @@ func decodeClaudeLine(line []byte, seq int64) (claudeRec, decodeStatus) {
 				rec.Blocks = append(rec.Blocks, claudeBlock{Kind: "thinking", Text: t})
 			}
 		case "tool_use":
+			if k := scheduledPrompt(b.Name, b.Input); k != "" {
+				rec.Scheduled = k
+			}
 			in, _ := clipRunes(string(b.Input), chatMaxInput)
 			rec.Blocks = append(rec.Blocks, claudeBlock{Kind: "tool_use", ToolID: b.ID, Name: b.Name, Brief: toolBrief(b.Input), Input: in})
 		case "tool_result":
@@ -321,9 +334,21 @@ func chatBuild(recs []claudeRec, o chatBuildOpts) ([]chatItem, string) {
 	msgIdx := map[string]int{}
 	toolAt := map[string][2]int{}
 	phase := ""
+	seen := map[string]bool{} // mensagem lida da fila nunca repete a comum (mesmo uuid de origem)
+	for _, r := range path {
+		if r.Type == "user" && !r.Queued {
+			seen[r.UUID] = true
+		}
+	}
 	for _, r := range path {
 		if r.Sidechain {
 			continue
+		}
+		if r.Source != "" {
+			if seen[r.Source] {
+				continue
+			}
+			seen[r.Source] = true
 		}
 		switch r.Type {
 		case "user":
