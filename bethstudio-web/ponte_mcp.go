@@ -292,11 +292,23 @@ func ponteSessionRecord(dirs []string, pid int, sid string) (ponteSessionRec, bo
 		}
 		return r, true
 	}
-	for _, d := range dirs {
-		if pid > 0 {
-			if r, ok := read(filepath.Join(d, strconv.Itoa(pid)+".json")); ok && (r.PID == 0 || r.PID == pid) {
-				return r, true
+	if pid > 0 {
+		// o mesmo pid em dois perfis: um é sobra de um processo antigo, vale o gravado por último
+		var best ponteSessionRec
+		var bestAt time.Time
+		found := false
+		for _, d := range dirs {
+			f := filepath.Join(d, strconv.Itoa(pid)+".json")
+			r, ok := read(f)
+			if !ok || (r.PID != 0 && r.PID != pid) {
+				continue
 			}
+			if st, err := os.Stat(f); err == nil && (!found || st.ModTime().After(bestAt)) {
+				best, bestAt, found = r, st.ModTime(), true
+			}
+		}
+		if found {
+			return best, true
 		}
 	}
 	if pid > 0 || sid == "" {

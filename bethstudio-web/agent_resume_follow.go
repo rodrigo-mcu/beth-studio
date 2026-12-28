@@ -34,6 +34,7 @@ type claudeLive struct {
 	SessionID string
 	Kind      string // interactive | bg
 	Cwd       string
+	Profile   string // CLAUDE_CONFIG_DIR, se não é o padrão
 	Since     int64 // unix (s): quando esta sessão começou neste processo
 }
 
@@ -113,6 +114,7 @@ func followClaudeSessions(dir, host string, linux map[string][]apNode, panes map
 		}
 	}
 	var out []followChange
+	filled := false
 	for pane, ns := range byPane {
 		p, known := panes[pane]
 		// dois Claudes no terminal (tmux, um suspenso): não dá para saber qual é
@@ -134,6 +136,14 @@ func followClaudeSessions(dir, host string, linux map[string][]apNode, panes map
 		if have && json.Unmarshal(raw, &old) != nil {
 			continue
 		}
+		if have && old.SessionID == l.SessionID && old.Side == "wsl" && l.Profile != "" && old.Profile != l.Profile {
+			// a mesma sessão, gravada por um hook que ainda não dizia o perfil
+			old.Profile = l.Profile
+			if b, err := json.Marshal(old); err == nil && writeAtomic(file, b) == nil {
+				filled = true
+			}
+			continue
+		}
 		if have && (old.SessionID == l.SessionID || old.At >= l.Since) {
 			continue
 		}
@@ -145,13 +155,13 @@ func followClaudeSessions(dir, host string, linux map[string][]apNode, panes map
 		if !(ours && sameCwd(old.Cwd, l.Cwd)) && !sameCwd(p.Cwd, l.Cwd) {
 			continue
 		}
-		b, err := json.Marshal(agentRecord{Agent: "claude", SessionID: l.SessionID, Pane: pane, Host: host, Cwd: l.Cwd, Side: "wsl", At: l.Since})
+		b, err := json.Marshal(agentRecord{Agent: "claude", SessionID: l.SessionID, Pane: pane, Host: host, Cwd: l.Cwd, Side: "wsl", Profile: l.Profile, At: l.Since})
 		if err != nil || os.MkdirAll(dir, 0o755) != nil || writeAtomic(file, b) != nil {
 			continue
 		}
 		out = append(out, followChange{Pane: pane, From: old.SessionID, To: l.SessionID})
 	}
-	if len(out) > 0 {
+	if len(out) > 0 || filled {
 		agentRecCache.mu.Lock()
 		agentRecCache.recs = nil
 		agentRecCache.mu.Unlock()

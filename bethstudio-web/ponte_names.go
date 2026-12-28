@@ -129,7 +129,11 @@ func wslDistroFromPath(p string) string {
 func claudeSessionDirs(side, cwd string) []string {
 	if side != "wsl" {
 		if h := windowsHomeDir(); h != "" {
-			return []string{filepath.Join(h, ".claude", "sessions")}
+			dirs := claudeOwnSessionDirs(h)
+			for _, p := range claudeProfileGlobs {
+				dirs = append(dirs, globFiles(filepath.Join(h, p, "sessions"))...)
+			}
+			return dirs
 		}
 		return nil
 	}
@@ -142,6 +146,10 @@ func claudeSessionDirs(side, cwd string) []string {
 	}
 	root := `\\wsl.localhost\` + distro
 	dirs, _ := filepath.Glob(root + `\home\*\.claude\sessions`)
+	for _, p := range claudeProfileGlobs {
+		dirs = append(dirs, globFiles(root+`\home\*\`+p+`\sessions`)...)
+		dirs = append(dirs, globFiles(root+`\root\`+p+`\sessions`)...)
+	}
 	return append(dirs, root+`\root\.claude\sessions`)
 }
 

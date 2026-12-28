@@ -230,6 +230,15 @@ func (s *agentTitleState) claudeFile(homes []string, id string) string {
 			break
 		}
 	}
+	if found == "" { // outro perfil (claude_profiles.go)
+		var more []string
+		for _, h := range homes {
+			for _, p := range claudeProfileGlobs {
+				more = append(more, globFiles(filepath.Join(h, p, "projects", "*", id+".jsonl"))...)
+			}
+		}
+		found = newestFile(more)
+	}
 	s.claudeLoc[id] = claudeLoc{path: found, at: time.Now()}
 	return found
 }

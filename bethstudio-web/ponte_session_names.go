@@ -75,6 +75,10 @@ func ponteReadReg(dirs []string, pid int) (ponteRegRec, bool) {
 	if pid <= 0 {
 		return ponteRegRec{}, false
 	}
+	// o mesmo pid em dois perfis: vale o gravado por último
+	var best ponteRegRec
+	var bestAt time.Time
+	found := false
 	for _, d := range dirs {
 		f := filepath.Join(d, strconv.Itoa(pid)+".json")
 		st, err := os.Stat(f)
@@ -86,11 +90,11 @@ func ponteReadReg(dirs []string, pid int) (ponteRegRec, bool) {
 			continue
 		}
 		var r ponteRegRec
-		if json.Unmarshal(b, &r) == nil && (r.PID == 0 || r.PID == pid) {
-			return r, true
+		if json.Unmarshal(b, &r) == nil && (r.PID == 0 || r.PID == pid) && (!found || st.ModTime().After(bestAt)) {
+			best, bestAt, found = r, st.ModTime(), true
 		}
 	}
-	return ponteRegRec{}, false
+	return best, found
 }
 
 // ponteSmallRead: arquivo pequeno (do /proc do WSL, que diz tamanho 0).

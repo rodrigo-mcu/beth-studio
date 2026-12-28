@@ -75,17 +75,26 @@ func apWindowsNodes() ([]apNode, map[int]*procInfo, error) {
 	}
 	name := func(p *procInfo) string { return strings.TrimSuffix(strings.ToLower(p.Name), ".exe") }
 	// pasta de cada claude.exe: o registro de sessões do próprio Claude
-	cwd := map[int]string{}
-	sess := map[int]string{}
-	sname := map[int]string{}
-	if h := windowsHomeDir(); h != "" {
-		for _, s := range readClaudeSessions(filepath.Join(h, ".claude", "sessions")) {
-			cwd[s.PID] = s.Cwd
-			sess[s.PID] = s.SessionID
-			if s.NameSource == "user" {
-				sname[s.PID] = s.Name
+	// (cada processo no seu perfil: CLAUDE_CONFIG_DIR do ambiente dele)
+	regs := map[string]map[int]claudeSession{}
+	regOf := func(p *procInfo) claudeSession {
+		dir := apConfigEnv(p)
+		if dir == "" {
+			h := windowsHomeDir()
+			if h == "" {
+				return claudeSession{}
 			}
+			dir = filepath.Join(h, ".claude")
 		}
+		m, ok := regs[dir]
+		if !ok {
+			m = map[int]claudeSession{}
+			for _, s := range readClaudeSessions(filepath.Join(dir, "sessions")) {
+				m[s.PID] = s
+			}
+			regs[dir] = m
+		}
+		return m[int(p.PID)]
 	}
 	nodes := make([]apNode, 0, len(ps))
 	for _, p := range ps {
@@ -103,9 +112,11 @@ func apWindowsNodes() ([]apNode, map[int]*procInfo, error) {
 			n.Cmd = apCmdline(p)
 		}
 		if n.Name == "claude" {
-			n.Cwd = cwd[n.PID]
-			n.Session = sess[n.PID]
-			n.SessName = sname[n.PID]
+			s := regOf(p)
+			n.Cwd, n.Session = s.Cwd, s.SessionID
+			if s.NameSource == "user" {
+				n.SessName = s.Name
+			}
 		}
 		// o terminal de cada agente: WEZTERM_PANE no ambiente do processo
 		if agentOfNode(n) != "" {

@@ -43,6 +43,27 @@ func apPaneEnv(p *procInfo) (int, bool) {
 	return v, v >= 0
 }
 
+var apConfigCache = struct {
+	sync.Mutex
+	m map[procKey]string
+}{m: map[procKey]string{}}
+
+// apConfigEnv: o CLAUDE_CONFIG_DIR de um claude.exe ("" = o padrão).
+func apConfigEnv(p *procInfo) string {
+	k := p.key()
+	apConfigCache.Lock()
+	defer apConfigCache.Unlock()
+	v, ok := apConfigCache.m[k]
+	if !ok {
+		s, _ := readProcessEnvVar(p.PID, "CLAUDE_CONFIG_DIR")
+		if v = claudeProfileDir(s); len(apConfigCache.m) > 1000 {
+			apConfigCache.m = map[procKey]string{}
+		}
+		apConfigCache.m[k] = v
+	}
+	return v
+}
+
 func readProcessEnvVar(pid uint32, name string) (string, bool) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_VM_READ, false, pid)
 	if err != nil {

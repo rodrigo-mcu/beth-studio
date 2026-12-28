@@ -153,7 +153,7 @@ func claudeSessionDirs(side, cwd string) []string {
 	if home == "" {
 		return nil
 	}
-	return []string{filepath.Join(home, ".claude", "sessions")}
+	return claudeOwnSessionDirs(home)
 }
 
 func claudeSessionName(dirs []string, sid string, pid int) string { return "" }

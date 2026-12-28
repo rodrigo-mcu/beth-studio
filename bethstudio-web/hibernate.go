@@ -620,6 +620,8 @@ type hibDeps struct {
 	sendLine func(pane int, text string) error
 	// woke: o comando de retomar foi digitado ao acordar (account_copy.go); pode ser nil
 	woke func(pane int, sid string)
+	// profile: a pasta do perfil do Claude em que a conversa está ("" = padrão; claude_profiles.go)
+	profile func(kind, sid string) string
 	save     func(b []byte) error
 	load     func() ([]byte, bool)
 	logf     func(format string, args ...any)
@@ -1124,7 +1126,11 @@ func (c *hibCoord) wakeLocked(pane int, e *hibEntry, meta hibPaneMeta, why strin
 		fail("não montei o comando de retomar: "+err.Error(), "comando")
 		return
 	}
-	cmd = resumeCdPrefix(meta.Kind, e.SessionCwd, meta.Cwd) + withSessionName(cmd, meta.Kind, e.Session)
+	cmd = withSessionName(cmd, meta.Kind, e.Session)
+	if c.d.profile != nil {
+		cmd = withClaudeProfile(cmd, meta.Kind, c.d.profile(meta.Kind, e.Session))
+	}
+	cmd = resumeCdPrefix(meta.Kind, e.SessionCwd, meta.Cwd) + cmd
 	c.setStateLocked(e, hibStWaking, "")
 	if err := c.d.sendLine(pane, cmd); err != nil {
 		fail("não consegui digitar no terminal: "+err.Error(), "digitar")

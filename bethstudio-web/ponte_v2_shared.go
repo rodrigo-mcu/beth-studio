@@ -14,6 +14,8 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -287,4 +289,14 @@ func ponteCLIDiag(c *ponteClient, out io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// claudeOwnSessionDirs: o registro de sessões do Claude que abriu este programa (o perfil
+// em CLAUDE_CONFIG_DIR, se há um) e o do perfil padrão.
+func claudeOwnSessionDirs(home string) []string {
+	def := filepath.Join(home, ".claude", "sessions")
+	if d := strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")); filepath.IsAbs(d) && filepath.Join(d, "sessions") != def {
+		return []string{filepath.Join(d, "sessions"), def}
+	}
+	return []string{def}
 }

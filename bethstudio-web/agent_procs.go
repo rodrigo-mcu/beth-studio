@@ -677,7 +677,7 @@ func (s *server) serveAgentProcs(w http.ResponseWriter, r *http.Request) {
 
 // apLinuxScript: uma linha por processo, a pasta de cada claude e a linha SS com o
 // arquivo de sessão dele (só comandos internos do sh: nenhum processo a mais).
-const apLinuxScript = `now=$(date +%s); echo NOW $now; ps -eo pid=,ppid=,etimes=,times=,rss=,comm=,args= 2>/dev/null; ps -eo pid=,args= 2>/dev/null | grep -iE 'claude|codex|opencode|cursor-agent|grok|gemini|muse|^ *[0-9]+ -[a-z]*sh( |$)' | while read p rest; do e=$(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^WEZTERM_PANE=//p'); t=$(readlink /proc/$p/fd/0 2>/dev/null); echo "AG $p ${e:--} ${t:--} $(readlink /proc/$p/cwd 2>/dev/null)"; case "$rest" in *claude*) f=$HOME/.claude/sessions/$p.json; if [ -r "$f" ]; then s=; j=; { read -r s < /proc/$p/stat; read -r j < "$f"; } 2>/dev/null; set -- ${s##*) }; printf 'SS %s %s %s\n' "$p" "${20:--}" "$j"; fi;; esac; done`
+const apLinuxScript = `now=$(date +%s); echo NOW $now; ps -eo pid=,ppid=,etimes=,times=,rss=,comm=,args= 2>/dev/null; ps -eo pid=,args= 2>/dev/null | grep -iE 'claude|codex|opencode|cursor-agent|grok|gemini|muse|^ *[0-9]+ -[a-z]*sh( |$)' | while read p rest; do e=; c=; for w in $(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^WEZTERM_PANE=/P/p;s/^CLAUDE_CONFIG_DIR=/C/p'); do case $w in P*) e=${w#P};; C*) c=${w#C};; esac; done; t=$(readlink /proc/$p/fd/0 2>/dev/null); echo "AG $p ${e:--} ${t:--} $(readlink /proc/$p/cwd 2>/dev/null)"; case "$rest" in *claude*) if [ -n "$c" ]; then echo "CF $p $c"; fi; f=${c:-$HOME/.claude}/sessions/$p.json; if [ -r "$f" ]; then s=; j=; { read -r s < /proc/$p/stat; read -r j < "$f"; } 2>/dev/null; set -- ${s##*) }; printf 'SS %s %s %s\n' "$p" "${20:--}" "$j"; fi;; esac; done`
 
 // parseLinuxProcs lê a saída de apLinuxScript.
 func parseLinuxProcs(out string) []apNode {
@@ -686,6 +686,7 @@ func parseLinuxProcs(out string) []apNode {
 	paneOf := map[int]int{}
 	ttyOf := map[int]string{}
 	liveOf := map[int]*claudeLive{}
+	profOf := map[int]string{}
 	var nodes []apNode
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
@@ -719,6 +720,12 @@ func parseLinuxProcs(out string) []apNode {
 			}
 			continue
 		}
+		if f[0] == "CF" && len(f) >= 3 {
+			if pid, err := strconv.Atoi(f[1]); err == nil {
+				profOf[pid] = claudeProfileDir(strings.Join(f[2:], " "))
+			}
+			continue
+		}
 		if f[0] == "CWD" && len(f) >= 3 {
 			if pid, err := strconv.Atoi(f[1]); err == nil {
 				cwd[pid] = strings.Join(f[2:], " ")
@@ -747,7 +754,10 @@ func parseLinuxProcs(out string) []apNode {
 	for i := range nodes {
 		nodes[i].Cwd = cwd[nodes[i].PID]
 		nodes[i].TTY = ttyOf[nodes[i].PID]
-		nodes[i].Live = liveOf[nodes[i].PID]
+		if l := liveOf[nodes[i].PID]; l != nil {
+			l.Profile = profOf[nodes[i].PID]
+			nodes[i].Live = l
+		}
 		if pn, ok := paneOf[nodes[i].PID]; ok {
 			nodes[i].Pane, nodes[i].HasPane = pn, true
 		}

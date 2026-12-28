@@ -35,7 +35,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -76,19 +75,11 @@ var sessionSizes = &sessionSizeState{files: map[string]*sessFile{}}
 
 // claudeSessionPath: o .jsonl da sessão do Claude no lado do agente.
 var claudeSessionPath = func(side, distro, id string) string {
-	var globs []string
-	switch side {
-	case "wsl":
-		globs = sessionHistoryGlobs("", []string{distro}, id)
-	default:
-		if h, err := os.UserHomeDir(); err == nil && h != "" {
-			globs = sessionHistoryGlobs(h, nil, id)
-		}
+	if side == "wsl" {
+		return findSessionFile(globFiles, "", []string{distro}, "", id)
 	}
-	for _, g := range globs {
-		if m, _ := filepath.Glob(g); len(m) > 0 {
-			return m[0]
-		}
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		return findSessionFile(globFiles, h, nil, "", id)
 	}
 	return ""
 }

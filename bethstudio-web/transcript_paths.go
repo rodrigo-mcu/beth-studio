@@ -65,16 +65,14 @@ func chatResolvePath(rec agentRecord, d chatPathDeps) (string, string) {
 		if len(distros) == 0 {
 			return "", chatStWSLDown
 		}
-		for _, g := range sessionHistoryGlobs("", distros, sid) {
-			if m := d.glob(g); len(m) > 0 {
-				return m[0], chatStOK
-			}
+		if p := findSessionFile(d.glob, "", distros, rec.Profile, sid); p != "" {
+			return p, chatStOK
 		}
 		if d.wslHome != nil {
 			for _, dist := range distros {
 				if h := d.wslHome(dist); h != "" {
-					if m := d.glob(filepath.Join(h, ".claude", "projects", "*", sid+".jsonl")); len(m) > 0 {
-						return m[0], chatStOK
+					if p := findSessionFile(d.glob, h, nil, "", sid); p != "" {
+						return p, chatStOK
 					}
 				}
 			}
@@ -85,10 +83,8 @@ func chatResolvePath(rec agentRecord, d chatPathDeps) (string, string) {
 	if home == "" {
 		return "", chatStNoFile
 	}
-	for _, g := range sessionHistoryGlobs(home, nil, sid) {
-		if m := d.glob(g); len(m) > 0 {
-			return m[0], chatStOK
-		}
+	if p := findSessionFile(d.glob, home, nil, rec.Profile, sid); p != "" {
+		return p, chatStOK
 	}
 	return "", chatStNoFile
 }

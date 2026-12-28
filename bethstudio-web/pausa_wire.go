@@ -30,11 +30,9 @@ func pausaHistStat(sid, side string) (int64, bool) {
 		home = ""
 		distros = listWSLDistros()
 	}
-	for _, g := range sessionHistoryGlobs(home, distros, sid) {
-		if m, _ := filepath.Glob(g); len(m) > 0 {
-			if st, err := os.Stat(m[0]); err == nil {
-				return st.Size(), true
-			}
+	if p := findSessionFile(globFiles, home, distros, "", sid); p != "" {
+		if st, err := os.Stat(p); err == nil {
+			return st.Size(), true
 		}
 	}
 	return 0, false

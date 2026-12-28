@@ -186,7 +186,7 @@ func (h *hub) restartAgent(pane int, force, interrupt bool) restartResult {
 		return restartResult{Error: err.Error()}
 	}
 	if a.Agent == "claude" {
-		cmd = withSessionName(cmd, lite.Kind, a.Session)
+		cmd = withClaudeProfile(withSessionName(cmd, lite.Kind, a.Session), lite.Kind, resumeProfile(lite.Kind, a.Session))
 	}
 	why := fmt.Sprintf("CPU %.0f%%, %d MB", a.CPU, a.Mem>>20)
 	if force {

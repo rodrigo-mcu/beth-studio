@@ -44,6 +44,8 @@ type agentRecord struct {
 	Host      string `json:"host"`
 	Cwd       string `json:"cwd,omitempty"`
 	Side      string `json:"side,omitempty"` // windows | wsl
+	// Profile: a pasta do perfil (CLAUDE_CONFIG_DIR) quando não é ~/.claude (claude_profiles.go)
+	Profile string `json:"profile,omitempty"`
 	At        int64  `json:"at"`             // unix: último SessionStart
 	Ended     int64  `json:"ended,omitempty"`
 }
@@ -79,6 +81,8 @@ func agentHookMain(args []string, in io.Reader) int {
 		SessionID string `json:"session_id"`
 		Cwd       string `json:"cwd"`
 		Event     string `json:"hook_event_name"`
+		// o .jsonl da sessão: diz o perfil (a variável de ambiente não passa do WSL para o .exe)
+		Transcript string `json:"transcript_path"`
 	}
 	b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
 	_ = json.Unmarshal(b, &input)
@@ -119,7 +123,7 @@ func agentHookMain(args []string, in io.Reader) int {
 		file = filepath.Join(dir, strings.TrimSuffix(filepath.Base(agentRecordFile(dir, host, 0)), "-0.json")+"-s-"+input.SessionID+".json")
 	}
 	now := time.Now().Unix()
-	rec := agentRecord{Agent: "claude", SessionID: input.SessionID, Pane: pane, Host: host, Cwd: input.Cwd, Side: side, At: now}
+	rec := agentRecord{Agent: "claude", SessionID: input.SessionID, Pane: pane, Host: host, Cwd: input.Cwd, Side: side, Profile: claudeProfileOf(input.Transcript), At: now}
 	if input.Event == "SessionEnd" {
 		// Sessão aberta antes de o hook existir também conta: a pessoa sai do
 		// Claude e a sessão fica anotada (encerrada) para retomar depois.
@@ -433,17 +437,16 @@ const resumeBigHistory = 300 << 20
 // sessão aberta e fechada sem conversa não tem arquivo e `claude --resume` dela
 // responde "No conversation found with session ID" (2026-11-30).
 var sessionHistoryStat = func(sessionID string) (int64, bool) {
-	for _, g := range sessionHistoryGlobs(windowsHomeDir(), listWSLDistros(), sessionID) {
-		if m, _ := filepath.Glob(g); len(m) > 0 {
-			if st, err := os.Stat(m[0]); err == nil {
-				return st.Size(), true
-			}
+	if p := findSessionFile(globFiles, windowsHomeDir(), listWSLDistros(), "", sessionID); p != "" {
+		if st, err := os.Stat(p); err == nil {
+			return st.Size(), true
 		}
 	}
 	return 0, false
 }
 
-// sessionHistoryGlobs: onde o .jsonl da sessão pode estar. Até 2026-12-01 o caminho do
+// sessionHistoryGlobs: onde o .jsonl da sessão pode estar no perfil padrão (os outros
+// perfis: findSessionFile, claude_profiles.go). Até 2026-12-01 o caminho do
 // WSL começava com uma barra invertida só (faltava a segunda do caminho de rede), não
 // achava nada, e toda sessão do WSL era descartada como "sem conversa gravada" (e a de
 // histórico gigante não era barrada).
@@ -501,10 +504,8 @@ var sessionStartCwd = func(sessionID string) string {
 	if !agentSessionIDRe.MatchString(sessionID) {
 		return ""
 	}
-	for _, g := range sessionHistoryGlobs(windowsHomeDir(), listWSLDistros(), sessionID) {
-		if m, _ := filepath.Glob(g); len(m) > 0 {
-			return jsonlFirstCwd(m[0])
-		}
+	if p := findSessionFile(globFiles, windowsHomeDir(), listWSLDistros(), "", sessionID); p != "" {
+		return jsonlFirstCwd(p)
 	}
 	return ""
 }
@@ -678,7 +679,7 @@ func (h *hub) resumeIn(o resumeOffer, tmpl string) (err error) {
 		return err
 	}
 	if o.Agent == "claude" {
-		cmd = withSessionName(cmd, o.Kind, o.SessionID)
+		cmd = withClaudeProfile(withSessionName(cmd, o.Kind, o.SessionID), o.Kind, resumeProfile(o.Kind, o.SessionID))
 	}
 	cmd = resumeCdPrefix(o.Kind, o.SessionCwd, o.Cwd) + cmd
 	if err := h.bridge.write(map[string]any{"op": "send", "pane_id": o.PaneID, "data": cmd}); err != nil {
