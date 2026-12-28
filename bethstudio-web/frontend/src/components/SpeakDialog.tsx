@@ -45,6 +45,7 @@ import { VoiceError, correctStreaming, correctTimeoutMs, errorRecovery, formatSe
 import type { SettingsSection } from "@/lib/settingsSection";
 import { cn } from "@/lib/utils";
 import { CHAT_INSERT } from "@/lib/chatCompose";
+import { deliverToChat, speakTitle, type Place } from "@/lib/speakTarget";
 import { copyText } from "@/lib/clipboard";
 import { reportDiag } from "@/lib/diagReport";
 import { SPEAK_HISTORY_KEY, addEntry, isEntryList, newEntryId, preview, removeEntry, updateEntry, type SpeakEntry } from "@/lib/speakHistory";
@@ -61,8 +62,11 @@ interface Props {
   /** abre Configuracoes; secao "provedores" quando o erro e' de chave */
   onOpenSettings: (section?: SettingsSection) => void;
   onSent: (msg: string) => void;
-  /** "chat": o texto entra no campo do chat deste terminal (para revisar), em vez de ser colado no terminal */
-  target?: "terminal" | "chat";
+  /**
+   * "chat": o texto entra no campo do chat deste terminal (para revisar), em vez de ser colado no terminal.
+   * Pode mudar com o diálogo aberto (a pessoa trocou de visão): vale o de quando o texto fica pronto.
+   */
+  target?: Place;
 }
 
 /**
@@ -126,8 +130,8 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent,
   const closed = useRef(false);
   const log = useCallback((m: string) => micLog(conn, m), [conn]);
   useMuteListening(phase === "loading" || phase === "recording");
-  const propsRef = useRef({ onClose, onSent });
-  propsRef.current = { onClose, onSent };
+  const propsRef = useRef({ onClose, onSent, target });
+  propsRef.current = { onClose, onSent, target };
 
   // --- posição da janela (arrastar pelo título; lembra onde foi deixada) ------
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -216,6 +220,7 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent,
     setHistory(next);
   };
 
+  const name = info ? paneLabel(info) : `terminal ${pane}`;
   const send = (body: string, pOn: boolean, p: string, id = entryId.current) => {
     const msg = composeMessage(pOn, p, body);
     if (!msg.trim()) return;
@@ -225,15 +230,20 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent,
       propsRef.current.onSent(note);
       propsRef.current.onClose();
     };
-    if (target === "chat") {
+    let where = "Texto colado no terminal";
+    if (propsRef.current.target === "chat") {
       // o campo do chat recebe o texto no cursor; nada é enviado ao agente
-      window.dispatchEvent(new CustomEvent(CHAT_INSERT, { detail: { pane, text: msg } }));
-      done("Texto inserido no chat — revise e aperte Enter para enviar");
-      return;
+      const offer = () => !window.dispatchEvent(new CustomEvent(CHAT_INSERT, { cancelable: true, detail: { pane, text: msg } }));
+      const got = deliverToChat(localStorage, pane, msg, offer, Date.now());
+      if (got !== "failed") {
+        done(got === "field" ? "Texto inserido no chat — revise e aperte Enter para enviar" : `Texto guardado no campo do chat de ${name}: aparece quando o chat abrir`);
+        return;
+      }
+      where = "O chat não estava aberto: texto colado no terminal";
     }
     if (!isLongPaste(msg)) {
       conn.paste(pane, msg); // bracketed paste, sem Enter
-      done("Texto colado no terminal — revise e aperte Enter no agente");
+      done(`${where} — revise e aperte Enter no agente`);
       return;
     }
     // Texto enorme: alguns agentes recusam a colagem. Grava num arquivo temporário
@@ -247,7 +257,7 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent,
       .catch((e) => {
         log(`texto longo: não consegui gravar o arquivo (${(e as Error).message}); colando o texto direto`);
         conn.paste(pane, msg);
-        done("Texto colado no terminal — revise e aperte Enter no agente");
+        done(`${where} — revise e aperte Enter no agente`);
       });
   };
 
@@ -733,7 +743,7 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent,
           title="Arraste para mover a janela"
         >
           <Mic size={16} className="text-accent-text" />
-          <div className="min-w-0 flex-1 truncate text-[15px] font-semibold text-text-1">Falar para {info ? paneLabel(info) : `terminal ${pane}`}</div>
+          <div className="min-w-0 flex-1 truncate text-[15px] font-semibold text-text-1">{speakTitle(target, info ? paneLabel(info) : String(pane))}</div>
           <button
             className={cn("flex items-center gap-1 rounded p-1 text-text-2 hover:bg-bg-hover hover:text-text-1", showHistory && "bg-bg-hover text-text-1")}
             title="Histórico das últimas transcrições"
@@ -1042,8 +1052,7 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent,
               />
               <div className="text-[11px] text-text-3">
                 {info2}
-                {cost !== null && ` · custo desta fala: ${formatUSD(cost)}`} · trechos marcados [? ] ficam para o agente ver a dúvida · é colado sem Enter:
-                confirme no próprio agente
+                {cost !== null && ` · custo desta fala: ${formatUSD(cost)}`} · trechos marcados [? ] ficam para o agente ver a dúvida · {target === "chat" ? "entra no campo do chat, sem enviar" : "é colado sem Enter: confirme no próprio agente"}
               </div>
             </div>
           )}

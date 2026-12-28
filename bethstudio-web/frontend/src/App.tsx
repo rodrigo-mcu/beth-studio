@@ -88,6 +88,7 @@ import { KillDialog, type KillMode } from "@/components/KillDialog";
 import { SeparateDialog } from "@/components/SeparateDialog";
 import { SpeakDialog } from "@/components/SpeakDialog";
 import { parseSpeakRequest, SPEAK_REQUEST } from "@/lib/chatCompose";
+import { placeOf, speakTarget, type Place } from "@/lib/speakTarget";
 import { ZoomBadge } from "@/components/ZoomBadge";
 import { useAgentAlerts, useNotifyPrefs, useQuotaStopAlerts } from "@/lib/notify";
 import { useAgentInbox } from "@/lib/useInbox";
@@ -428,11 +429,21 @@ export function App() {
   const [killTarget, setKillTarget] = useState<{ pane: number; mode: KillMode } | null>(null);
   const [separateTarget, setSeparateTarget] = useState<number | null>(null);
   const [speakPane, setSpeakPane] = useState<number | null>(null);
-  const [speakTarget, setSpeakTarget] = useState<"terminal" | "chat">("terminal");
+  const [speakAsked, setSpeakAsked] = useState<"any" | "chat">("any"); // "chat": pelo microfone do próprio chat
   const openSpeak = (p: number) => {
-    setSpeakTarget("terminal");
+    setSpeakAsked("any");
     setSpeakPane(p);
   };
+  // onde o foco esteve por último em cada terminal (chat ou tela): em "Os dois" o ditado vai para lá
+  const [lastPlace, setLastPlace] = useState<Record<number, Place>>({});
+  useEffect(() => {
+    const f = (e: FocusEvent) => {
+      const at = e.target instanceof Element ? placeOf(e.target) : null;
+      if (at) setLastPlace((m) => (m[at.pane] === at.place ? m : { ...m, [at.pane]: at.place }));
+    };
+    document.addEventListener("focusin", f);
+    return () => document.removeEventListener("focusin", f);
+  }, []);
   const [general, setGeneral] = useState(false);
   const [generalSection, setGeneralSection] = useState<SettingsSection>("aparencia");
   const paneName = (p: number) => {
@@ -536,7 +547,7 @@ export function App() {
     const f = (e: Event) => {
       const p = parseSpeakRequest((e as CustomEvent).detail);
       if (p === null || readOnly) return;
-      setSpeakTarget("chat");
+      setSpeakAsked("chat");
       setSpeakPane(p);
     };
     window.addEventListener(SPEAK_REQUEST, f);
@@ -1103,6 +1114,8 @@ export function App() {
   // Chat nativo do agente (chat_api.go): quais terminais têm conversa gravada e a visão de cada um.
   // Padrão "Só terminal": sem escolha, nada é lido. Só no Studio local (o celular fica com a tela).
   const [chatSt, setChatSt] = useState<ChatState>(EMPTY_CHAT_STATE);
+  const speakTo: Place =
+    speakPane === null || isRemote() ? "terminal" : speakTarget({ mode: effectiveMode(chatSt, speakPane), asked: speakAsked, last: lastPlace[speakPane] });
   const chatStRef = useRef(chatSt);
   chatStRef.current = chatSt;
   useEffect(() => {
@@ -2340,13 +2353,13 @@ export function App() {
           conn={conn}
           pane={speakPane}
           info={paneById.get(speakPane)}
-          target={speakTarget}
+          target={speakTo}
           onClose={() => {
             const target = speakPane;
             setSpeakPane(null);
-            if (speakTarget === "chat") {
-              setSpeakTarget("terminal");
-              return; // o campo do chat pega o foco sozinho ao receber o texto
+            if (speakTo === "chat") {
+              act?.open(target); // em outra aba, o chat abre com o texto; o campo pega o foco sozinho
+              return;
             }
             // foco de volta ao terminal (aba ativada, fim da tela) para o Enter
             returnFocus(target, () => act?.open(target));

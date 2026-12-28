@@ -334,12 +334,12 @@ function DictationPage({
                 </SettingsBtn>
               </div>
             )}
-            <SettingsRow label="Enviar direto ao terminal, sem revisar (o Enter continua sendo seu)">
+            <SettingsRow label="Pôr o texto direto no terminal ou no campo do chat, sem revisar (o Enter continua sendo seu)">
               <SettingsSwitch on={v.send_direct} onChange={(on) => patch({ send_direct: on })} label="Enviar direto" />
             </SettingsRow>
           </SettingsGroup>
           <SettingsHint className="mt-2">
-            O texto é colado no terminal sem Enter no final: você revisa no próprio agente e aperta Enter. Quebras de linha não viram Enter.
+            O texto vai para onde você está: o terminal ou o campo do chat. Nunca com Enter no final: você revisa e aperta Enter. Quebras de linha não viram Enter.
           </SettingsHint>
         </div>
       </AdvancedBox>

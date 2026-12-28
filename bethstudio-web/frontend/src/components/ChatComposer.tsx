@@ -5,7 +5,7 @@ import { insertAtSelection, pruneChips, removeChip, type ChatChip } from "@/lib/
 import { filesFromTransfer, isImageFile } from "@/lib/pasteMedia";
 import { chatEnterDelayMs, composerKeyAction, insertNewline, isSlashCommand } from "@/lib/chat";
 import { growRows } from "@/lib/chatView";
-import { draftKey, draftOnKeyChange, readDraft, writeDraft, type DraftStorage } from "@/lib/chatDraft";
+import { draftAfterKeyChange, draftKey, readDraft, writeDraft, type DraftStorage } from "@/lib/chatDraft";
 import {
   attachPathText,
   attachPlan,
@@ -18,6 +18,7 @@ import {
   sendDecision,
   SPEAK_REQUEST,
 } from "@/lib/chatCompose";
+import { takeDictated } from "@/lib/speakTarget";
 import { contextLine, type ChatUsage, type ContextWindow } from "@/lib/chatContext";
 import { cn } from "@/lib/utils";
 
@@ -106,7 +107,7 @@ export const ChatComposer = forwardRef<
     if (keyRef.current === key) return;
     const old = keyRef.current;
     keyRef.current = key;
-    const next = draftOnKeyChange(draftRef.current, readDraft(store, key));
+    const next = draftAfterKeyChange(old, draftRef.current, readDraft(store, key));
     if (next !== draftRef.current) setDraft(next);
     writeDraft(store, key, next, Date.now());
     if (old.startsWith("p:")) writeDraft(store, old, "", Date.now());
@@ -156,9 +157,13 @@ export const ChatComposer = forwardRef<
   useEffect(() => {
     const f = (e: Event) => {
       const d = parseInsert((e as CustomEvent).detail);
-      if (d && d.pane === pane) insertText(d.text);
+      if (!d || d.pane !== pane) return;
+      e.preventDefault(); // diz a quem mandou que o texto ficou aqui
+      insertText(d.text);
     };
     window.addEventListener(CHAT_INSERT, f);
+    const kept = takeDictated(store, pane); // ditado com este chat fechado
+    if (kept) insertText(kept);
     return () => window.removeEventListener(CHAT_INSERT, f);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pane]);

@@ -56,3 +56,18 @@ export function writeDraft(st: DraftStorage, key: string, text: string, now: num
 export function draftOnKeyChange(current: string, stored: string): string {
   return stored.trim() !== "" ? stored : current;
 }
+
+/** Junta dois textos em linhas separadas; vazio não conta. */
+export function joinDraft(a: string, b: string): string {
+  if (a.trim() === "") return b;
+  return b.trim() === "" ? a : `${a}\n${b}`;
+}
+
+/**
+ * Como draftOnKeyChange, mas o que entrou no campo antes de a sessão aparecer (chave do terminal) não some
+ * quando a conversa já tinha rascunho: vai depois dele.
+ */
+export function draftAfterKeyChange(oldKey: string, current: string, stored: string): string {
+  if (!oldKey.startsWith("p:") || current === stored) return draftOnKeyChange(current, stored);
+  return joinDraft(stored, current);
+}

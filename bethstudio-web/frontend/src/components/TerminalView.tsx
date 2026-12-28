@@ -1582,6 +1582,7 @@ export function TerminalView({
         onFocus();
       }}
       onFocusCapture={onFocus}
+      data-term-pane={paneId}
     >
       <header
         className={cn(
