@@ -155,6 +155,24 @@ if (asks) {
   items.length = 0;
   for (let i = 0; i < asks; i++) items.push(U(`q${i}`, i * 10, day(i < asks / 2 ? 1 : 0, 8 + (i % 10), i % 60), `Pergunta ${i + 1}: como ficou o teste da tela de encomendas depois da correção?`), ...Array.from({ length: 7 }, (_, j) => A(`r${i}-${j}`, i * 10 + j + 1, day(i < asks / 2 ? 1 : 0, 8 + (i % 10), i % 60), [{ kind: "text", text: j === 6 ? md : `Passo ${j + 1}.` }, ...(j < 6 ? [tool("Grep", "x")] : [])])));
 }
+// ?talk=erp: pedido ditado por voz, resposta com lista, aviso de hook, tabela e código (conferir o estilo Margem)
+if (q.get("talk") === "erp") {
+  const HOOK = "<task-notification>\n<summary>Stop hook feedback</summary>\n<result>Chegou mensagem pela ponte.</result>\n</task-notification>";
+  const live = q.get("busy") === "1";
+  items.length = 0;
+  items.push(
+    U("e0", 1, day(0, 14, 31), "Confere se a entrega A314 já foi confirmada."),
+    A("e0a", 2, day(0, 14, 32), [sh("mcu erp entrega A314"), { kind: "text", text: "Ainda não. O protocolo assinado chegou, mas falta alguém confirmar o recebimento no pedido 20353." }]),
+    U("e1", 3, day(0, 14, 39), "Cara, eu não entendi por que você quer guardar o papel da entrega. O cliente recebeu, conferiu e assinou, a foto está legível e já está anexada no pedido. Por que essa sanha de guardar papel, cara? Se a foto está legível, é complicado isso aí. Esse cliente aí é confiável; se ele conferiu e recebeu, já era, tá? E o que vale é o papel legível. Não tem que guardar papel aqui; eu não quero o papel guardado, eu quero tudo anexado digitalmente. Papel é fácil de perder, rasga. Então pode tirar esse passo do processo e avisar quem precisar."),
+    A("e2", 4, day(0, 14, 39), [{ kind: "text", text: "Tiro o passo do papel e confirmo a entrega." }, ...["entrega A314 --foto", "pedido 20353", "entrega A314 --confirmar", "aviso diproseg --cancelar", "estoque M2989"].map((x) => sh(`mcu erp ${x}`)), sh("mcu fiscal nota 20353", { err: true, result: "sem nota" }), ed("C:/erp/processos/entrega.md", 4, 9)]),
+    A("e3", 5, day(0, 14, 40), [{ kind: "text", text: "Entendido: **nada de papel guardado, tudo anexado digitalmente**. O pedido de confirmação por escrito à Diproseg também foi cancelado.\n\nTomei a sua resposta como \"sim\" para a A314 e **confirmei a entrega no sistema**: 42 peças do M2989, recebidas hoje às 14:36, com a foto do protocolo assinado anexada.\n\nO pedido agora mostra 8 peças do M2989 faltando e dois avisos:\n\n- **Sem nota:** some quando a nota das 42 peças sair.\n- **Estoque a acertar:** as 42 peças não tinham sido separadas no sistema. Trato disso depois da nota.\n\nO próximo passo é você fechar a lista dos NCM com o FISCAL." }]),
+    U("e4", 6, day(0, 14, 41), HOOK),
+    A("e5", 7, day(0, 14, 41), [sh("ponte aguardar"), { kind: "text", text: "O FISCAL me passou que você reclamou do excesso de mensagens entre os agentes. Vou juntar os recados num só." }]),
+    U("e6", 8, day(0, 14, 52), "Me mostra o que falta entregar e como eu consulto isso."),
+    A("e7", 9, day(0, 14, 52), live ? [{ kind: "text", text: "Vou ler o pedido e cruzar com o estoque." }, sh("mcu erp pedido 20353"), sh("mcu erp estoque M2989"), { kind: "text", text: "O estoque tem 11 peças livres. Falta ver a previsão da montagem." }, sh("mcu producao previsao M2989 --ordem 8812", { pending: true, has_result: false, result: undefined })] : [sh("mcu erp pedido 20353"), sh("mcu erp estoque M2989")]),
+  );
+  if (!live) items.push(A("e8", 10, day(0, 14, 53), [{ kind: "text", text: "Faltam 8 peças do M2989 e uma fonte.\n\n### O que falta\n\n| Produto | Pedido | Entregue | Falta | Previsão |\n| --- | --- | --- | --- | --- |\n| M2989 leitor facial | 50 | 42 | 8 | sexta, com a ordem 8812 |\n| M2912 módulo de relé | 10 | 10 | 0 | entregue |\n| Fonte 12 V 5 A | 10 | 9 | 1 | em estoque, separar |\n\n### Como consultar\n\nO comando mostra só o que está pendente:\n\n```sh\nmcu erp pedido 20353 --pendente --formato tabela\nmcu erp estoque M2989\n```\n\nNa tela, é a aba **Entregas** do pedido." }]));
+}
 const styleParam = (q.get("style") as ChatStyle | null) ?? undefined;
 const stepsParam = (q.get("steps") as ChatSteps | null) ?? undefined;
 const pushed: ChatItem[] = [];

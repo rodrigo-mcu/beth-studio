@@ -6,11 +6,11 @@ import { renderMarkdownSafe } from "@/lib/markdownSafe";
 import { decorateCode } from "@/lib/chatView";
 import { chatImagePath } from "@/lib/chatImagePaths";
 import type { PaneLinkCtx } from "@/lib/localFile";
-import { foldLabel, mayFold, overflowsFold } from "@/lib/chatFold";
+import { FOLD_LINES, foldLabel, mayFold, overflowsFold } from "@/lib/chatFold";
 import { KeepCtx, useKept } from "./ChatKeep";
 import { SearchCtx } from "./ChatSearch";
 
-// Texto das mensagens do chat, comum aos estilos Balões e Fluido.
+// Texto das mensagens do chat, comum a todos os estilos.
 
 /** O terminal da conversa, para achar as imagens que o agente cita. Ausente = caminho não vira clique. */
 export const ImagePathCtx = createContext<PaneLinkCtx | null>(null);
@@ -50,16 +50,19 @@ export function Markdown({ text, conn }: { text: string; conn: Connection }) {
 }
 
 const FOLD_LINE_PX = 22.5; // 14,5px x 1,55 (o .bc-root)
+/** Onde a mensagem longa dobra. O estilo Margem dobra antes o pedido da pessoa; a altura em si é do CSS. */
+export const FoldCtx = createContext({ lines: FOLD_LINES, linePx: FOLD_LINE_PX, more: "Ver mais" });
 
 /** Mensagem longa: dobra em ~12 linhas com degradê e "Ver mais / Ver menos". A busca abre a que tem o resultado. `whole`: nasce inteira e não dobra. */
 export function Foldable({ segKey, text, whole = false, children }: { segKey: string; text: string; whole?: boolean; children: React.ReactNode }) {
   const { active } = useContext(SearchCtx);
   const store = useContext(KeepCtx);
+  const { lines, linePx, more } = useContext(FoldCtx);
   const [keepWhole] = useState(() => whole || store?.get("whole", [segKey]) === true); // a que já se leu inteira não encolhe depois
   useLayoutEffect(() => {
     if (keepWhole) store?.set("whole", [segKey], true);
   }, [store, keepWhole, segKey]);
-  const may = !keepWhole && mayFold(text);
+  const may = !keepWhole && mayFold(text, lines);
   const [kept, setExp] = useKept("fold", [segKey]);
   const exp = kept ?? false;
   const [over, setOver] = useState(false);
@@ -70,13 +73,13 @@ export function Foldable({ segKey, text, whole = false, children }: { segKey: st
       setOver(false);
       return;
     }
-    const measure = () => setOver(overflowsFold(el.scrollHeight, FOLD_LINE_PX));
+    const measure = () => setOver(overflowsFold(el.scrollHeight, linePx, lines));
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [may, text]);
+  }, [may, text, lines, linePx]);
   useEffect(() => {
     if (active && active.key === segKey) setExp(true);
   }, [active, segKey]);
@@ -88,7 +91,7 @@ export function Foldable({ segKey, text, whole = false, children }: { segKey: st
       </div>
       {over && (
         <button type="button" className="bc-fold-btn" aria-expanded={exp} onClick={() => setExp(!exp)}>
-          {foldLabel(exp)}
+          {foldLabel(exp, more)}
         </button>
       )}
     </>

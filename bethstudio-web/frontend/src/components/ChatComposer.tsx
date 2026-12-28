@@ -69,13 +69,15 @@ export const ChatComposer = forwardRef<
     agent: string;
     /** estilo Fluido: rodapé fora da caixa do campo */
     fluid?: boolean;
+    /** estilo Margem: rodapé em frases, sem ponto do meio */
+    plain?: boolean;
     usage: ChatUsage | null;
     ctxWindow: ContextWindow;
     queue?: ComposerQueue;
     onSent: () => void;
     onViewImages?: (images: { src: string; name: string }[], start: number) => void;
   }
->(function ChatComposer({ conn, pane, session, readOnly, busy, agent, fluid = false, usage, ctxWindow, queue, onSent, onViewImages }, ref) {
+>(function ChatComposer({ conn, pane, session, readOnly, busy, agent, fluid = false, plain = false, usage, ctxWindow, queue, onSent, onViewImages }, ref) {
   const key = draftKey(session, pane);
   const keyRef = useRef(key);
   const [draft, setDraft] = useState(() => readDraft(store, key));
@@ -277,7 +279,8 @@ export const ChatComposer = forwardRef<
     }
   };
 
-  const ctx = contextLine(usage, ctxWindow);
+  const line = contextLine(usage, ctxWindow);
+  const ctx = plain ? line.replace(" · ", ", ") : line;
   const badge = queue ? queueBadge(queue.count) : "";
   // no estilo Fluido o rodapé fica fora da caixa do campo
   const foot = (
@@ -310,7 +313,7 @@ export const ChatComposer = forwardRef<
             {badge}
           </button>
         )}
-        <span className="bc-hint">Enter envia · Shift/Alt+Enter quebra a linha</span>
+        <span className="bc-hint">{plain ? "Enter envia, Shift/Alt+Enter quebra a linha" : "Enter envia · Shift/Alt+Enter quebra a linha"}</span>
       </span>
     </div>
   );

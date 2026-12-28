@@ -2599,3 +2599,108 @@ html:not(.dark) .bc-seg button[aria-checked="true"] { background: rgb(var(--bt-a
 @media (prefers-reduced-motion: reduce) {
   .bc-fold-area, .bc-root [data-enter] { transition: none; animation: none; }
 }
+
+/* ===================================================================
+   Chat do agente — estilo "Margem" (opcional). É o Fluido com outra
+   disposição: a coluna tem só o pedido e a resposta; hora, trabalho e
+   avisos internos ficam numa margem à esquerda, na altura da primeira
+   linha do que descrevem. Tudo sob [data-layout="margin"].
+   =================================================================== */
+.bc-root[data-layout="margin"] {
+  --mg-log: 138px;
+  --mg-gap: 34px;
+  --mg-off: calc(var(--mg-log) + var(--mg-gap));
+  --mg-bleed: 14px; /* o fundo do pedido e do campo sai da coluna: o texto de tudo começa na mesma linha */
+  --mg-all: calc(var(--mg-off) + var(--fl-col));
+  --fl-col: 640px;
+  --fl-text: 66ch;
+}
+.bc-root[data-layout="margin"][data-bubble="neutral"] { --bc-user: color-mix(in srgb, rgb(var(--bt-text-1)) 5%, rgb(var(--bt-bg-body))); --bc-user-bd: color-mix(in srgb, rgb(var(--bt-text-1)) 13%, rgb(var(--bt-bg-body))); }
+.bc-root[data-layout="margin"][data-width="wide"] { --fl-col: 720px; }
+.bc-root[data-layout="margin"][data-width="full"] { --fl-col: 1120px; }
+.bc-root[data-layout="margin"] .bc-col { max-width: var(--mg-all); gap: 0; padding-top: 0; }
+.bc-root[data-layout="margin"] .bc-col > :is(.bc-sep, .bc-older, .bc-empty, .bc-note-center, .bc-grp) { margin: 24px 0 0 var(--mg-off); }
+.bc-root[data-layout="margin"] .bc-older { text-align: left; }
+.bc-root[data-layout="margin"] .bc-scrollwrap::after { content: none; }
+
+.mg-row { display: grid; grid-template-columns: var(--mg-log) minmax(0, 1fr); column-gap: var(--mg-gap); align-items: baseline; margin-top: 18px; }
+.mg-row[data-kind="you"] { margin-top: 40px; }
+.mg-row[data-kind="note"] { margin-top: 12px; }
+.mg-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; user-select: text; }
+.mg-log { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; font-size: 12.5px; line-height: 1.5; text-align: right; color: rgb(var(--bt-text-2)); font-variant-numeric: tabular-nums; }
+.mg-row[data-kind="you"] .mg-time { font-weight: 600; color: rgb(var(--bt-text-1)); }
+.mg-work, .mg-note { max-width: 100%; margin-right: -6px; padding: 1px 6px; border-radius: 6px; text-align: right; color: inherit; user-select: none; transition: background 0.12s, color 0.12s; }
+.mg-work { display: flex; flex-direction: column; align-items: flex-end; }
+.mg-work-head { display: inline-flex; align-items: center; gap: 4px; }
+.mg-note { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; }
+.mg-note span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mg-note svg { flex: none; }
+:is(.mg-work, .mg-note):hover { background: rgb(var(--bt-bg-hover)); color: rgb(var(--bt-text-1)); }
+:is(.mg-work, .mg-note):focus-visible { outline: 2px solid rgb(var(--bt-accent)); outline-offset: 1px; }
+.mg-err { font-weight: 600; color: color-mix(in srgb, rgb(var(--bt-err)) 60%, rgb(var(--bt-text-1))); }
+.mg-row[data-live] .mg-work-head { font-weight: 600; color: rgb(var(--bt-text-1)); }
+
+/* o dia fica preso no alto da margem: nunca passa por cima do texto */
+.mg-day { position: sticky; top: 0; z-index: 3; width: var(--mg-log); padding: 14px 0 8px; background: rgb(var(--bt-bg-body)); font-size: 12.5px; font-weight: 600; line-height: 1.5; text-align: right; color: rgb(var(--bt-text-1)); pointer-events: none; }
+.mg-day + .mg-row { margin-top: 4px; }
+
+/* o pedido: abre o turno, na mesma coluna */
+.bc-root[data-layout="margin"] .bc-grp[data-side="user"] { align-items: stretch; margin-inline: calc(-1 * var(--mg-bleed)); }
+.bc-root[data-layout="margin"] .bc-grp[data-side="user"] .bc-brow { display: block; max-width: none; }
+.bc-root[data-layout="margin"] .bc-b[data-side="user"] { padding: 10px 64px 11px calc(var(--mg-bleed) - 1px); border-radius: 10px; border-color: var(--bc-user-bd); }
+.bc-root[data-layout="margin"] .bc-utext { max-width: var(--fl-text); }
+.bc-root[data-layout="margin"] .bc-grp[data-side="user"] :is(.bc-copywrap, .bc-resend) { position: absolute; top: 9px; left: auto; right: 8px; margin: 0; }
+.bc-root[data-layout="margin"] .bc-grp[data-side="user"] .bc-resend { right: 34px; }
+.bc-root[data-layout="margin"] .bc-grp[data-side="user"] .bc-cbtn { width: 24px; height: 24px; border: 0; background: none; color: inherit; }
+.bc-root[data-layout="margin"] .bc-grp[data-side="user"] .bc-resend { color: inherit; }
+.bc-root[data-layout="margin"] .bc-grp[data-side="user"] :is(.bc-cbtn, .bc-resend):hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.bc-root[data-layout="margin"] .bc-b[data-side="user"] .bc-fold[data-folded] { max-height: calc(6 * 1.6 * 15px); -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.6em), rgb(0 0 0 / 0.25)); mask-image: linear-gradient(to bottom, #000 calc(100% - 1.6em), rgb(0 0 0 / 0.25)); }
+.bc-root[data-layout="margin"] .bc-fold-btn { opacity: 1; font-size: 12.5px; font-weight: 500; text-decoration: none; }
+.bc-root[data-layout="margin"] .mg-main > .bc-answer .bc-fold-btn { color: rgb(var(--bt-text-2)); }
+.bc-root[data-layout="margin"] .bc-fold-btn:hover { text-decoration: underline; }
+
+/* copiar e ouvir: o lugar é reservado; aparecem com o mouse ou o teclado, e ficam na última resposta */
+.mg-tools { display: flex; align-items: center; gap: 4px; min-height: 24px; margin: -6px 0 0 -5px; }
+.bc-root[data-layout="margin"] .mg-tools .bc-cbtn { width: 24px; height: 24px; border-radius: 6px; }
+:is(.mg-row:hover, .mg-row[data-last]) .mg-tools .bc-cbtn, .mg-tools:focus-within .bc-cbtn { opacity: 1; }
+
+/* trabalhando: a ação de agora se destaca do que já passou */
+.bc-root[data-layout="margin"] .bc-fold-clip { margin-inline: calc(-1 * var(--mg-bleed)); padding-inline: var(--mg-bleed); }
+.bc-root[data-layout="margin"] .bc-steps { margin: 0; padding-left: 0; border-left: 0; }
+.bc-root[data-layout="margin"] .bc-chipwrap[data-status="running"] > .bc-chip { margin-left: calc(-1 * var(--mg-bleed)); padding: 6px 14px; border-radius: 10px; background: rgb(var(--bt-busy) / 0.14); font-size: 14px; }
+.bc-root[data-layout="margin"] .bc-chipwrap[data-status="running"] .bc-chip-arg { color: rgb(var(--bt-text-1)); }
+.bc-root[data-layout="margin"] .bc-chipwrap[data-status="err"] > .bc-chip .bc-chip-verb { color: color-mix(in srgb, rgb(var(--bt-err)) 60%, rgb(var(--bt-text-1))); }
+
+/* "Ir ao fim" no lado direito da coluna, onde o texto quase nunca chega */
+.bc-root[data-layout="margin"] .bc-pill { left: auto; right: max(24px, (100% - var(--mg-all)) / 2); transform: none; animation: none; border-radius: 8px; }
+
+/* campo e aviso de pergunta, no eixo da coluna */
+.bc-root[data-layout="margin"] :is(.bc-composer-wrap, .mg-bandrow) > * { width: calc(min(100%, var(--mg-all)) - var(--mg-off) + 2 * var(--mg-bleed)); max-width: none; margin-inline: calc(max(0px, (100% - var(--mg-all)) / 2) + var(--mg-off) - var(--mg-bleed)) 0; }
+.bc-root[data-layout="margin"] .bc-composer { padding-left: calc(var(--mg-bleed) - 1px); border-radius: 12px; background: rgb(var(--bt-bg-body)); }
+.bc-root[data-layout="margin"] :is(.bc-send, .bc-tool) { border-radius: 8px; }
+.bc-root[data-layout="margin"] .bc-composer-foot { padding: 7px var(--mg-bleed) 0; font-size: 12px; }
+.bc-root[data-layout="margin"] .bc-note { padding-inline: var(--mg-bleed); }
+.mg-bandrow { flex: none; padding: 8px 24px 4px; overflow: hidden auto; scrollbar-gutter: stable both-edges; }
+.mg-bandrow > .bc-band { padding: 11px 11px 11px 13px; border-width: 2px; border-color: rgb(var(--bt-warn)); border-radius: 12px; font-size: 14.5px; font-weight: 600; }
+.mg-bandrow > .bc-band button { padding: 5px 14px; border-radius: 8px; font-size: 13px; }
+
+/* a barrinha ganha uma faixa própria quando não cabe ao lado da coluna */
+@container bc (max-width: 1140px) {
+  .bc-root[data-layout="margin"] .bc-scroll { top: 38px; }
+}
+/* painel estreito: a margem some e o registro vira uma linha acima do bloco */
+@container bc (max-width: 760px) {
+  .mg-row { display: block; }
+  .mg-log, .mg-work { flex-flow: row wrap; align-items: baseline; justify-content: flex-start; gap: 0 12px; text-align: left; }
+  .mg-log { align-items: center; margin-bottom: 4px; }
+  .mg-work { align-items: center; }
+  .bc-root[data-layout="margin"] .bc-hint { display: none; }
+  .mg-work, .mg-note { margin: 0 -6px; }
+  .mg-day { position: static; width: auto; padding: 4px 0; text-align: left; }
+  .bc-root[data-layout="margin"] .bc-col > * { margin-left: 0; }
+  .bc-root[data-layout="margin"] .bc-col > :is(.bc-sep, .bc-older, .bc-empty, .bc-note-center, .bc-grp) { margin-left: 0; }
+  .bc-root[data-layout="margin"] :is(.bc-composer-wrap, .mg-bandrow) > * { width: calc(100% + 2 * var(--mg-bleed)); margin-inline: calc(-1 * var(--mg-bleed)); }
+}
+@container bc (max-width: 460px) {
+  .bc-root[data-layout="margin"] :is(.bc-scroll, .bc-composer-wrap), .mg-bandrow { padding-inline: 16px; }
+}

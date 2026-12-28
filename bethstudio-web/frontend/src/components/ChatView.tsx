@@ -19,6 +19,7 @@ import {
   type ChatStyle,
 } from "@/lib/chat";
 import { fluidRows } from "@/lib/chatFluid";
+import { marginRows, type NoteRow } from "@/lib/chatMargin";
 import { diffReason } from "@/lib/chatFiles";
 import { currentMessage, drawCount, stepMessage, userMessages } from "@/lib/chatIndex";
 import { eventMatches, shortcutLabel, shortcutOf } from "@/lib/shortcut";
@@ -39,9 +40,10 @@ import { useChatWidth } from "@/lib/chatWidth";
 import { ActionRun, Thinking } from "./ChatActions";
 import { Enter, FluidCtx, TurnView, type FluidEnv } from "./ChatFluid";
 import { FilesCtx, type FilesEnv } from "./ChatFiles";
+import { MarginRow, NoteButton, NoteText } from "./ChatMargin";
 import { ChatIndex } from "./ChatIndex";
 import { KeepCtx, keptChoices } from "./ChatKeep";
-import { Foldable, ImagePathCtx, Markdown } from "./ChatText";
+import { FoldCtx, Foldable, ImagePathCtx, Markdown } from "./ChatText";
 import { ChatComposer, type ComposerHandle, type ComposerQueue } from "./ChatComposer";
 
 // Chat do agente (chat_api.go) no estilo "Mensageiro com balões": a conversa do transcrito do
@@ -69,6 +71,17 @@ function NoteView({ note }: { note: { title: string; raw: string } }) {
     </div>
   );
 }
+
+/** Estilo Margem: aviso que não provocou resposta, sozinho na margem. */
+function LoneNote({ note }: { note: NoteRow["note"] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <MarginRow kind="note" log={<NoteButton note={note} open={open} onToggle={() => setOpen(!open)} />}>
+      {open && <NoteText raw={note.raw} />}
+    </MarginRow>
+  );
+}
+const PROMPT_FOLD = { lines: 6, linePx: 24, more: "Ver tudo" }; // 15px x 1,6 (o CSS do estilo Margem)
 
 /** Posição da bolha dentro do grupo: os cantos que encostam na vizinha ficam retos. */
 function join(segs: Segment[], i: number): string {
@@ -170,7 +183,7 @@ function UserBody({ conn, id, text }: { conn: Connection; id: string; text: stri
 }
 
 const GroupView = memo(GroupViewInner, sameRow);
-function GroupViewInner({ row, conn, onResend }: { row: Extract<ChatRow, { type: "group" }>; conn: Connection; onResend?: (t: string) => void }) {
+function GroupViewInner({ row, conn, onResend, bare }: { row: Extract<ChatRow, { type: "group" }>; conn: Connection; onResend?: (t: string) => void; /** sem "Você" e hora: já estão na margem */ bare?: boolean }) {
   if (row.side === "user") {
     return (
       <div className="bc-grp" data-side="user">
@@ -197,7 +210,7 @@ function GroupViewInner({ row, conn, onResend }: { row: Extract<ChatRow, { type:
             </div>
           );
         })}
-        <div className="bc-meta">{row.time ? `Você · ${row.time}` : "Você"}</div>
+        {!bare && <div className="bc-meta">{row.time ? `Você · ${row.time}` : "Você"}</div>}
       </div>
     );
   }
@@ -309,7 +322,9 @@ export function ChatView({
   const bubblePref = useChatBubble();
   const bubble = bubbleOverride ?? bubblePref;
   const stylePref = useChatStyle();
-  const fluid = (styleOverride ?? stylePref) === "fluid";
+  const styleNow = styleOverride ?? stylePref;
+  const margin = styleNow === "margin";
+  const fluid = styleNow === "fluid" || margin; // a Margem é o Fluido com outra disposição
   const stepsPref = useChatSteps();
   const alwaysOpen = (stepsOverride ?? stepsPref) === "open";
   const ctxWindow = useContextWindow();
@@ -384,6 +399,7 @@ export function ChatView({
   const rows = useMemo(() => buildRows(visible), [visible]);
   const cut = visible.length < items.length || model.hasOlder;
   const turns = useMemo(() => (fluid ? fluidRows(rows, { busy: phaseBusy, cut }) : null), [fluid, rows, phaseBusy, cut]);
+  const pages = useMemo(() => (margin && turns ? marginRows(turns) : null), [margin, turns]);
   // Fluido: a entrada animada é só do que chega ao vivo (seq maior que o da primeira carga), uma vez por mensagem
   const born = useRef({ epoch: -1, seq: 0, seen: new Set<string>() });
   if (model.state === "ok" && born.current.epoch !== model.epoch) {
@@ -718,17 +734,19 @@ export function ChatView({
   const newCount = away ? Math.max(0, items.length - awayBase.current) : 0;
   const onResend = readOnly ? undefined : (t: string) => composer.current?.setText(t);
 
+  const bandView = band && (
+    <div role="status" className="bc-band">
+      <TerminalSquare size={15} aria-hidden />
+      <span>O agente espera uma resposta no terminal.</span>
+      <button type="button" onClick={onShowTerminal}>
+        Abrir o terminal
+      </button>
+    </div>
+  );
+
   return (
-    <div className={cn("bc-root", className)} data-own-wheel style={style} data-chat-pane={pane} data-chat-mode={mode} data-bubble={bubble} data-style={fluid ? "fluid" : undefined} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()} onKeyDown={onRootKey}>
-      {band && (
-        <div role="status" className="bc-band">
-          <TerminalSquare size={15} aria-hidden />
-          <span>O agente espera uma resposta no terminal.</span>
-          <button type="button" onClick={onShowTerminal}>
-            Abrir o terminal
-          </button>
-        </div>
-      )}
+    <div className={cn("bc-root", className)} data-own-wheel style={style} data-chat-pane={pane} data-chat-mode={mode} data-bubble={bubble} data-style={fluid ? "fluid" : undefined} data-layout={margin ? "margin" : undefined} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()} onKeyDown={onRootKey}>
+      {!margin && bandView}
       <div className="bc-scrollwrap">
         {searchOpen ? (
           <SearchBar inputRef={searchInput} query={query} onQuery={setQuery} cur={Math.min(cur, Math.max(0, hits.length - 1))} total={hits.length} partial={model.hasOlder} onStep={(d) => setCur((c) => stepHit(c, hits.length, d))} onClose={closeSearch} />
@@ -803,7 +821,32 @@ export function ChatView({
                 <p>Nenhuma mensagem ainda.</p>
               </div>
             )}
-            {turns && (
+            {pages && (
+              <FluidCtx.Provider value={fluidEnv}>
+                <FilesCtx.Provider value={filesEnv}>
+                {pages.map(({ row: r, notes }, i) =>
+                  r.type === "turn" ? (
+                    <TurnView key={r.key} row={r} conn={conn} last={i === pages.length - 1} always={alwaysOpen} notes={notes} />
+                  ) : r.type === "group" ? (
+                    <MarginRow key={r.key} kind="you" log={<><span className="sr-only">Você</span><span className="mg-time">{r.time}</span></>}>
+                      <Enter id={r.key} itemId={r.key}>
+                        <FoldCtx.Provider value={PROMPT_FOLD}>
+                          <GroupView row={r} conn={conn} onResend={onResend} bare />
+                        </FoldCtx.Provider>
+                      </Enter>
+                    </MarginRow>
+                  ) : r.type === "day" ? (
+                    <div key={r.key} className="mg-day">{r.label}</div>
+                  ) : r.type === "sep" ? (
+                    <SepView key={r.key} it={r.item} />
+                  ) : (
+                    <LoneNote key={r.key} note={r.note} />
+                  ),
+                )}
+                </FilesCtx.Provider>
+              </FluidCtx.Provider>
+            )}
+            {turns && !pages && (
               <FluidCtx.Provider value={fluidEnv}>
                 <FilesCtx.Provider value={filesEnv}>
                 {turns.map((r, i) =>
@@ -876,6 +919,7 @@ export function ChatView({
           {announce}
         </div>
       </div>
+      {margin && band && <div className="mg-bandrow">{bandView}</div>}
       <ChatComposer
         ref={composer}
         conn={conn}
@@ -885,6 +929,7 @@ export function ChatView({
         busy={phaseBusy}
         agent={AGENT}
         fluid={fluid}
+        plain={margin}
         usage={model.usage}
         ctxWindow={ctxWindow}
         queue={composerQueue}

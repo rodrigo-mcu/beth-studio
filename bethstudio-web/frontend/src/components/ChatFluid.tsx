@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { Segment } from "@/lib/chatView";
 import { baseName, changesRest, workLabel, type TurnRow } from "@/lib/chatFluid";
+import type { NoteRow } from "@/lib/chatMargin";
 import type { Kept } from "@/lib/chatKept";
 import { cn } from "@/lib/utils";
 import { sameFiles } from "@/lib/chatFiles";
@@ -11,6 +12,7 @@ import { CopyBtn } from "./ChatCopy";
 import { ListenReply } from "./Listen";
 import { ChangedFiles } from "./ChatFiles";
 import { KeepCtx, useKept } from "./ChatKeep";
+import { MarginRow, NoteButton, NoteText, WorkRecord } from "./ChatMargin";
 import { SearchCtx } from "./ChatSearch";
 import { Foldable, Markdown } from "./ChatText";
 
@@ -116,7 +118,11 @@ interface TurnProps {
   last: boolean;
   /** "Passos do agente: Sempre abertos" */
   always: boolean;
+  /** estilo Margem: os avisos internos deste turno (ausente = Fluido) */
+  notes?: NoteRow[];
 }
+
+const sameNotes = (a?: NoteRow[], b?: NoteRow[]) => a?.length === b?.length && (a ?? []).every((n, i) => n.item === b?.[i].item);
 
 /** Os itens são os mesmos objetos entre consultas; o resto da linha sai deles e destes campos. */
 function sameTurn(a: TurnProps, b: TurnProps): boolean {
@@ -126,6 +132,7 @@ function sameTurn(a: TurnProps, b: TurnProps): boolean {
     a.conn === b.conn &&
     a.last === b.last &&
     a.always === b.always &&
+    sameNotes(a.notes, b.notes) &&
     x.key === y.key &&
     x.live === y.live &&
     x.open === y.open &&
@@ -139,7 +146,7 @@ function sameTurn(a: TurnProps, b: TurnProps): boolean {
   );
 }
 
-export const TurnView = memo(function TurnView({ row, conn, last, always }: TurnProps) {
+export const TurnView = memo(function TurnView({ row, conn, last, always, notes }: TurnProps) {
   const env = useContext(FluidCtx);
   const store = useContext(KeepCtx);
   const { active } = useContext(SearchCtx);
@@ -148,6 +155,7 @@ export const TurnView = memo(function TurnView({ row, conn, last, always }: Turn
   const base = always || row.open;
   const [instant, setInstant] = useState(false);
   const [wasOpen, setWasOpen] = useState(base);
+  const [openNote, setOpenNote] = useState("");
   if (wasOpen !== base) {
     setWasOpen(base);
     // o turno acabou com a pessoa lendo mais acima, ou com algo aberto por ela nos passos: não tira da frente dela
@@ -168,37 +176,13 @@ export const TurnView = memo(function TurnView({ row, conn, last, always }: Turn
     </Enter>
   ));
 
-  return (
-    <div className="bc-turn" data-live={row.live || undefined}>
-      {work && (
-        <button
-          type="button"
-          className="bc-work"
-          aria-expanded={open}
-          title={work.files.length ? `Arquivos alterados:\n${work.files.join("\n")}` : undefined}
-          onClick={() => {
-            setInstant(false);
-            setChoice(!open);
-            if (!open) env.revealed();
-          }}
-        >
-          <ChevronRight size={14} className={cn("bc-chev", open && "bc-chev-open")} aria-hidden />
-          <span className="bc-work-text">
-            {workLabel(work, row.live)}
-            {work.errors > 0 && (
-              <>
-                , <span className="bc-work-err">{work.errors} com erro</span>
-              </>
-            )}
-            {work.files.length > 0 && (
-              <>
-                , alterou <span className="bc-work-file">{baseName(work.files[0])}</span>
-                {changesRest(work)}
-              </>
-            )}
-          </span>
-        </button>
-      )}
+  const toggle = () => {
+    setInstant(false);
+    setChoice(!open);
+    if (!open) env.revealed();
+  };
+  const body = (
+    <>
       {work ? (
         <Collapse open={open} instant={instant}>
           <div className="bc-steps">{list}</div>
@@ -218,11 +202,65 @@ export const TurnView = memo(function TurnView({ row, conn, last, always }: Turn
         ) : null,
       )}
       {row.files.length > 0 && <ChangedFiles ids={ids} files={row.files} partial={row.filesPartial} />}
+    </>
+  );
+  const tools = answer.length > 0 && (
+    <>
+      <CopyBtn text={answer.map((s) => (s.kind === "text" ? s.text : "")).join("\n\n")} label="Copiar resposta" />
+      <ListenReply id={row.key} segments={answer} />
+    </>
+  );
+
+  if (notes) {
+    const shown = notes.find((n) => n.key === openNote);
+    return (
+      <MarginRow
+        kind="agent"
+        live={row.live}
+        last={last}
+        log={
+          <>
+            {!row.live && row.time && <span className="mg-time">{row.time}</span>}
+            {work && <WorkRecord work={work} live={row.live} open={open} onToggle={toggle} />}
+            {notes.map((n) => (
+              <NoteButton key={n.key} note={n.note} open={n.key === openNote} onToggle={() => setOpenNote(n.key === openNote ? "" : n.key)} />
+            ))}
+          </>
+        }
+      >
+        {shown && <NoteText raw={shown.note.raw} />}
+        {body}
+        {!row.live && tools && <div className="mg-tools">{tools}</div>}
+      </MarginRow>
+    );
+  }
+
+  return (
+    <div className="bc-turn" data-live={row.live || undefined}>
+      {work && (
+        <button type="button" className="bc-work" aria-expanded={open} title={work.files.length ? `Arquivos alterados:\n${work.files.join("\n")}` : undefined} onClick={toggle}>
+          <ChevronRight size={14} className={cn("bc-chev", open && "bc-chev-open")} aria-hidden />
+          <span className="bc-work-text">
+            {workLabel(work, row.live)}
+            {work.errors > 0 && (
+              <>
+                , <span className="bc-work-err">{work.errors} com erro</span>
+              </>
+            )}
+            {work.files.length > 0 && (
+              <>
+                , alterou <span className="bc-work-file">{baseName(work.files[0])}</span>
+                {changesRest(work)}
+              </>
+            )}
+          </span>
+        </button>
+      )}
+      {body}
       {!row.live && (
         <div className="bc-turn-foot">
           {row.time && <span>{row.time}</span>}
-          {answer.length > 0 && <CopyBtn text={answer.map((s) => (s.kind === "text" ? s.text : "")).join("\n\n")} label="Copiar resposta" />}
-          {answer.length > 0 && <ListenReply id={row.key} segments={answer} />}
+          {tools}
         </div>
       )}
     </div>

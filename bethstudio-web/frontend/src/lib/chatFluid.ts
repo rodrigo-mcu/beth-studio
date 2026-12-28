@@ -52,7 +52,7 @@ const ms = (it: ChatItem | undefined): number | null => {
   return Number.isNaN(t) ? null : t;
 };
 
-const isInterrupt = (row: ChatRow) => row.type === "note" && /^\[Request interrupted/i.test(row.note.raw);
+export const isInterrupt = (row: ChatRow) => row.type === "note" && /^\[Request interrupted/i.test(row.note.raw);
 
 /** O trecho parou numa ação concluída: o turno ainda pode continuar depois do que vier. */
 function mayContinue(t: TurnRow): boolean {
@@ -168,9 +168,12 @@ export function fmtSpan(span: number): string {
   return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
 }
 
+/** "12 ações"; "mais de 12 ações" com o começo do turno fora da janela. */
+export const actionCount = (w: WorkSummary): string => `${w.partial ? "mais de " : ""}${w.actions} ${w.actions === 1 && !w.partial ? "ação" : "ações"}`;
+
 /** "Trabalhou 6 min, 12 ações". Os erros vão à parte, para terem a cor deles. */
 export function workLabel(w: WorkSummary, live: boolean): string {
-  const count = `${w.partial ? "mais de " : ""}${w.actions} ${w.actions === 1 && !w.partial ? "ação" : "ações"}`;
+  const count = actionCount(w);
   if (live) return `Trabalhando, ${count}`;
   return w.ms === null ? `Trabalhou, ${count}` : `Trabalhou ${fmtSpan(w.ms)}, ${count}`;
 }

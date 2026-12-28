@@ -61,17 +61,17 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
         <SettingsSectionLabel>Aparência</SettingsSectionLabel>
         <SettingsGroup>
           <div className="flex gap-2 px-3 py-2" role="group" aria-label="Estilo do chat">
-            {(["bubbles", "fluid"] as ChatStyle[]).map((v) => (
+            {(["bubbles", "fluid", "margin"] as ChatStyle[]).map((v) => (
               <SettingsChoice
                 key={v}
                 on={style === v}
                 title={`Estilo do chat: ${CHAT_STYLE_LABEL[v]}`}
-                sub={v === "bubbles" ? "O original (padrão)" : "Os passos recolhem, a resposta fica"}
+                sub={v === "bubbles" ? "O original (padrão)" : v === "fluid" ? "Os passos recolhem, a resposta fica" : "Pedido e resposta na coluna; hora e ações ao lado"}
                 onClick={() => saveChatStyle(v)}
               />
             ))}
           </div>
-          {style === "fluid" && (
+          {style !== "bubbles" && (
             <div className="flex gap-2 px-3 py-2" role="group" aria-label="Passos do agente">
               {(["auto", "open"] as ChatSteps[]).map((v) => (
                 <SettingsChoice
@@ -90,7 +90,7 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
                 key={w}
                 on={width === w}
                 title={CHAT_WIDTH_LABEL[w]}
-                sub={w === "comfort" ? "Coluna estreita" : w === "wide" ? "Padrão" : style === "fluid" ? "Mais espaço para tabela e código" : "Usa a janela toda"}
+                sub={w === "comfort" ? "Coluna estreita" : w === "wide" ? "Padrão" : style !== "bubbles" ? "Mais espaço para tabela e código" : "Usa a janela toda"}
                 onClick={() => saveChatWidth(w)}
               />
             ))}
@@ -134,7 +134,7 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
       </div>
       <SettingsHint>
         Mostra a conversa do Claude Code (lida do arquivo que ele grava) como mensagens, no Windows e no WSL. O agente continua no terminal de sempre: o que você escreve no
-        chat vai ao terminal como se tivesse digitado. Escolha por terminal no botão do chat na barra dele (ou Ctrl+Shift+K). A largura vale só no modo Só chat; no estilo Fluido ela muda a coluna central, e o texto mantém o tamanho de linha confortável. A janela de contexto só serve para a porcentagem no rodapé do chat (os tokens vêm do que o Claude gravou na última resposta). Só funciona em terminais cuja sessão o
+        chat vai ao terminal como se tivesse digitado. Escolha por terminal no botão do chat na barra dele (ou Ctrl+Shift+K). A largura vale só no modo Só chat; nos estilos Fluido e Margem ela muda a coluna central, e o texto mantém o tamanho de linha confortável. A janela de contexto só serve para a porcentagem no rodapé do chat (os tokens vêm do que o Claude gravou na última resposta). Só funciona em terminais cuja sessão o
         Retomar sessões gravou. Pedidos de permissão e telas do agente (/model, /config…) continuam no terminal: o chat avisa e abre o terminal num clique. Com
         &quot;Só terminal&quot; nada é lido. No máximo 6 conversas ao vivo ao mesmo tempo, só dos terminais à vista.
       </SettingsHint>
