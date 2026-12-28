@@ -29,6 +29,7 @@ import { pastedImages } from "./imageFit";
 import { runWithRetry } from "./retry";
 import { outbox } from "./outbox";
 import { OutLine } from "./OutStatus";
+import { screenLooksLikePrompt } from "@/lib/msgQueue";
 import { clearTake, loadTake, saveTake } from "./takeStore";
 import { AGENT_NAMES, QUICK_KEYS, modelCommands, type AgentKind } from "./text";
 import { ACTION_LABEL, nativeVoiceStatus, webVoiceStatus, type VoiceAction, type VoiceStatus } from "./voiceStatus";
@@ -98,6 +99,8 @@ interface ComposerProps {
   focusRef?: MutableRefObject<(() => void) | null>;
   /** "Editar" numa mensagem que não foi (balão do chat): volta para o campo */
   editRef?: MutableRefObject<((id: string) => void) | null>;
+  /** "Responder" do chat: entrega o texto pela fila, sem mexer no campo; devolve o motivo quando não foi */
+  replyRef?: MutableRefObject<((text: string) => string | null) | null>;
   /** pasta do terminal */
   cwd?: string;
   /** conversa na tela e a última mensagem dela, para achar a que for enviada agora */
@@ -127,7 +130,7 @@ function waitPcCleared(get: () => PcInput | null | undefined, ms: number): Promi
   });
 }
 
-export function Composer({ conn, paneId, readOnly, focusRef, editRef, cwd, seen, bubbles, fontSize, agentKind, pcInput, menu }: ComposerProps) {
+export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, cwd, seen, bubbles, fontSize, agentKind, pcInput, menu }: ComposerProps) {
   const [models, setModels] = useState(false);
   const [cmds, setCmds] = useState(false);
   const [draft, setDraftState] = useState<Draft>(() => drafts.get(paneId) ?? EMPTY);
@@ -664,6 +667,17 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, cwd, seen,
     focusEnd();
   };
   if (editRef) editRef.current = editSent;
+  if (replyRef)
+    replyRef.current = (text) => {
+      const body = phonePaste(text);
+      if (readOnly) return "O PC está em somente leitura.";
+      if (!body) return "Não há nada escrito.";
+      // o texto escolheria uma opção da pergunta que está na tela
+      if (menu || screenLooksLikePrompt(conn.lastScreenText(paneId))) return "O agente espera uma escolha no terminal. Responda lá primeiro; o texto continua aqui.";
+      post(body, { images: [], edit: body, voice: false, long: isLongPaste(body) });
+      conn.scroll(paneId, 0);
+      return null;
+    };
 
   // --- tela cheia da gravação
 

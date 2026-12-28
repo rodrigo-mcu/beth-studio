@@ -2,6 +2,7 @@
 // Funções puras, testadas em tests/chatIndex.test.ts.
 import type { ChatItem } from "./chat.ts";
 import { extractUserImages, hideImageMarkdown } from "./chatImages.ts";
+import { replyBody } from "./chatReply.ts";
 import { shownFor } from "./chatSearch.ts";
 import { classifyUser } from "./chatSystem.ts";
 import { dayLabel, fmtTime } from "./chatView.ts";
@@ -23,7 +24,7 @@ export function userMessages(items: ChatItem[], now: Date = new Date()): OwnMess
     if (it.kind !== "user") continue;
     const c = classifyUser(it);
     if (c.kind !== "text") continue;
-    const line = hideImageMarkdown(c.text, () => true).slice(0, MAX * 4).replace(/\s+/g, " ").trim();
+    const line = hideImageMarkdown(replyBody(c.text), () => true).slice(0, MAX * 4).replace(/\s+/g, " ").trim();
     const imgs = it.images || extractUserImages(c.text).length;
     const text = line || (imgs ? `${imgs} ${imgs === 1 ? "imagem" : "imagens"}` : "(sem texto)");
     out.push({ id: it.id, text: text.length > MAX ? text.slice(0, MAX - 1) + "…" : text, time: fmtTime(it.ts), day: dayLabel(it.ts, now) });

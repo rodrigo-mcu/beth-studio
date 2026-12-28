@@ -1,6 +1,7 @@
 // Ctrl+F na conversa do chat: acha o texto nas mensagens e nos chips de ação, sem diferenciar
 // maiúsculas nem acentos. Funções puras, testadas em tests/chatSearch.test.ts.
 import type { ChatBlock, ChatItem } from "./chat.ts";
+import { replyBody } from "./chatReply.ts";
 import { classifyUser } from "./chatSystem.ts";
 import { shortArg, toolKind } from "./chatView.ts";
 
@@ -56,7 +57,7 @@ export function searchUnits(items: ChatItem[]): SearchUnit[] {
   for (const it of items) {
     if (it.kind === "user") {
       const c = classifyUser(it);
-      if (c.kind === "text" && c.text.trim()) out.push({ itemId: it.id, key: it.id, text: c.text });
+      if (c.kind === "text" && c.text.trim()) out.push({ itemId: it.id, key: it.id, text: replyBody(c.text) });
     } else if (it.kind === "assistant") {
       (it.blocks ?? []).forEach((b, i) => {
         const key = `${it.id}:${i}`;

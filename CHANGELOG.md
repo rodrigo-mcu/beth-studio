@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Responder**, a button in each message of the agent chat, on the PC (three styles) and on the phone: it copies the message, or the part you selected, into a window (movable on the PC, full screen on the phone) where you answer below each item or only at the end, by typing or dictating. The agent receives only the items you answered, each with its answer; in the conversation the quote appears small above your answer. Closing keeps what you wrote.
 - **Move the Configurações window**: drag it by the title bar. The dark background goes away and the terminal and the agent chat behind it work again, so you see each change as you make it. Double-click the title bar to put it back in the center.
 - **Kokoro**, a free reading voice that runs on your computer, in **Configurações → Ouvir respostas** (Windows): three Brazilian voices (Dora, Alex and Santa), no account and no cost, and the text never leaves the PC. It is downloaded only when you click **Baixar** (358 MB). Phones use it too.
 - **Ouvir a última resposta do agente** on the PC: a speaker button in the terminal bar, and in each answer of the agent chat, reads Claude's last answer aloud, then the question on screen. **Pausar**, speed and **Parar** stay visible while it reads, even in another tab. It uses the voice chosen in **Configurações → Ouvir respostas**.

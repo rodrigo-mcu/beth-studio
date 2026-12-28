@@ -233,7 +233,7 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent,
     let where = "Texto colado no terminal";
     if (propsRef.current.target === "chat") {
       // o campo do chat recebe o texto no cursor; nada é enviado ao agente
-      const offer = () => !window.dispatchEvent(new CustomEvent(CHAT_INSERT, { cancelable: true, detail: { pane, text: msg } }));
+      const offer = () => !window.dispatchEvent(new CustomEvent(CHAT_INSERT, { cancelable: true, detail: { pane, text: msg, body: composeMessage(false, "", body), notice: pOn ? p : "" } }));
       const got = deliverToChat(localStorage, pane, msg, offer, Date.now());
       if (got !== "failed") {
         done(got === "field" ? "Texto inserido no chat — revise e aperte Enter para enviar" : `Texto guardado no campo do chat de ${name}: aparece quando o chat abrir`);

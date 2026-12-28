@@ -10,6 +10,7 @@ import { sameFiles } from "@/lib/chatFiles";
 import { ActionRun, Thinking } from "./ChatActions";
 import { CopyBtn } from "./ChatCopy";
 import { ListenReply } from "./Listen";
+import { ReplyButton } from "./ChatReply";
 import { ChangedFiles } from "./ChatFiles";
 import { KeepCtx, useKept } from "./ChatKeep";
 import { MarginRow, NoteButton, NoteText, WorkRecord } from "./ChatMargin";
@@ -73,7 +74,7 @@ function Collapse({ open, instant, children }: { open: boolean; instant: boolean
 
 const itemOf = (segKey: string) => segKey.slice(0, segKey.lastIndexOf(":"));
 
-function Step({ s, live, conn }: { s: Segment; live: boolean; conn: Connection }) {
+function Step({ s, ts, live, conn }: { s: Segment; ts?: string; live: boolean; conn: Connection }) {
   if (s.kind === "thinking") return <Thinking text={s.text} k={s.key} />;
   if (s.kind === "text") {
     return (
@@ -83,7 +84,10 @@ function Step({ s, live, conn }: { s: Segment; live: boolean; conn: Connection }
             <Markdown text={s.text} conn={conn} />
           </Foldable>
         </div>
-        <CopyBtn text={s.text} />
+        <span className="bc-say-tools">
+          <CopyBtn text={s.text} />
+          <ReplyButton id={s.key} text={s.text} ts={ts} />
+        </span>
       </div>
     );
   }
@@ -170,9 +174,11 @@ export const TurnView = memo(function TurnView({ row, conn, last, always, notes 
   const open = choice ?? base;
   const { work, steps, answer } = row;
 
+  const tsOf = (segKey: string) => row.items.find((i) => i.id === itemOf(segKey))?.ts;
+
   const list = steps.map((s) => (
     <Enter key={s.key} id={s.key} itemId={itemOf(s.key)}>
-      <Step s={s} live={row.live} conn={conn} />
+      <Step s={s} ts={tsOf(s.key)} live={row.live} conn={conn} />
     </Enter>
   ));
 
@@ -204,9 +210,11 @@ export const TurnView = memo(function TurnView({ row, conn, last, always, notes 
       {row.files.length > 0 && <ChangedFiles ids={ids} files={row.files} partial={row.filesPartial} />}
     </>
   );
+  const answerText = answer.map((s) => (s.kind === "text" ? s.text : "")).join("\n\n");
   const tools = answer.length > 0 && (
     <>
-      <CopyBtn text={answer.map((s) => (s.kind === "text" ? s.text : "")).join("\n\n")} label="Copiar resposta" />
+      <CopyBtn text={answerText} label="Copiar resposta" />
+      <ReplyButton id={answer[0].key} text={answerText} ts={tsOf(answer[answer.length - 1].key)} />
       <ListenReply id={row.key} segments={answer} />
     </>
   );

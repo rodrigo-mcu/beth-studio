@@ -2221,6 +2221,39 @@ html.dark .bc-root { --bc-amber-bg: #4b3611; --bc-amber-fg: #fff4dc; --bc-amber-
 .bc-brow:hover .bc-resend, .bc-resend:focus-visible { opacity: 1; }
 .bc-resend:hover { background: rgb(var(--bt-bg-hover)); color: rgb(var(--bt-text-1)); }
 
+/* Responder (ChatReply.tsx): o botão, a citação na mensagem enviada e a janela */
+.bc-brow > .bc-reply { position: absolute; top: -11px; right: 34px; z-index: 2; background: rgb(var(--bt-bg-card)); border: 1px solid rgb(var(--bt-border-strong)); }
+.bc-brow > .bc-reply:hover { background: rgb(var(--bt-bg-hover)); }
+.bc-reply[data-state="started"] { color: rgb(var(--bt-accent-text)); }
+.bc-rpart + .bc-rpart { margin-top: 10px; }
+.bc-rq {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  margin-bottom: 4px; padding-left: 9px; border-left: 2px solid color-mix(in srgb, currentColor 38%, transparent);
+  color: color-mix(in srgb, currentColor 78%, transparent); font-size: 0.89em; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.rp-dialog { display: flex; flex-direction: column; width: min(620px, 94vw); height: min(430px, 88vh); overflow: hidden; }
+.rp-ed { flex: 1 1 auto; min-height: 150px; overflow-y: auto; overscroll-behavior: contain; background: rgb(var(--bt-bg-body)); font-size: 14.5px; line-height: 1.55; }
+.rp-ed__in { display: grid; min-height: 100%; }
+.rp-copy, .rp-area { grid-area: 1 / 1; min-width: 0; margin: 0; padding: 12px 16px 14px; border: 0; font: inherit; letter-spacing: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.rp-copy { color: rgb(var(--bt-text-1)); pointer-events: none; }
+.rp-copy > div { margin: 0 -16px; padding: 0 16px; }
+/* citado: faixa e barra; o que a pessoa escreve fica no fundo limpo, com a cor cheia */
+.rp-copy > [data-q] { background: rgb(var(--bt-text-1) / 0.05); box-shadow: inset 3px 0 0 rgb(var(--bt-border-strong)); color: rgb(var(--bt-text-2)); }
+.rp-area { width: 100%; resize: none; overflow: hidden; outline: none; background: transparent; color: transparent; caret-color: rgb(var(--bt-text-1)); }
+.rp-area::selection { background: rgb(var(--bt-accent) / 0.35); color: transparent; }
+.rp-problem { padding: 8px 16px; border-top: 1px solid rgb(var(--bt-border)); color: rgb(var(--bt-err)); font-size: 12.5px; }
+.rp-foot { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid rgb(var(--bt-border)); }
+.rp-mic { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 6px; color: rgb(var(--bt-text-2)); }
+.rp-mic:hover { background: rgb(var(--bt-bg-hover)); color: rgb(var(--bt-text-1)); }
+.rp-says { flex: 1; min-width: 0; font-size: 12px; line-height: 1.4; color: rgb(var(--bt-text-2)); }
+.rp-btn { flex: none; padding: 6px 12px; border-radius: 6px; font-size: 13px; color: rgb(var(--bt-text-1)); }
+.rp-btn:hover { background: rgb(var(--bt-bg-hover)); }
+.rp-btn--go { background: rgb(var(--bt-accent)); color: #fff; font-weight: 600; }
+.rp-btn--go:hover { background: rgb(var(--bt-accent-hover)); }
+.rp-btn--go:disabled { opacity: 0.5; cursor: default; }
+.rp-btn--go kbd { margin-left: 4px; font: inherit; font-size: 11px; font-weight: 400; opacity: 0.85; }
+.rp-foot button:focus-visible { outline: 2px solid rgb(var(--bt-accent)); outline-offset: 1px; }
+
 /* digitando */
 .bc-typing { padding: 11px 14px; }
 .bc-dots { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; vertical-align: middle; }
@@ -2503,7 +2536,7 @@ html:not(.dark) .bc-seg button[aria-checked="true"] { background: rgb(var(--bt-a
 .bc-say { position: relative; padding-right: 28px; }
 .bc-say .bc-md { color: rgb(var(--bt-text-2)); }
 .bc-say .bc-md strong { color: rgb(var(--bt-text-1)); }
-.bc-say > .bc-copywrap { position: absolute; top: 0; right: 0; }
+.bc-say-tools { position: absolute; top: 0; right: 0; display: flex; gap: 2px; }
 .bc-say:hover .bc-cbtn { opacity: 1; }
 .bc-root[data-style="fluid"] .bc-chipwrap { width: 100%; min-width: 0; max-width: 100%; margin: 0; }
 .bc-root[data-style="fluid"] .bc-chip { width: fit-content; max-width: 100%; margin-left: -6px; padding: 2px 8px 2px 6px; border-color: transparent; border-radius: 8px; background: transparent; font-size: 13px; line-height: 1.5; }

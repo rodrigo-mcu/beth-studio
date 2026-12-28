@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Connection } from "@/lib/connection";
 import { extractUserImages, hideImageMarkdown } from "@/lib/chatImages";
+import { UserText } from "./ReplySheet";
 import { LINE_MS, lineMsg, outbox, outLabel, wireText, type OutMsg } from "./outbox";
 
 // O estado de cada envio do celular (outbox.ts): embaixo do balão provisório, no chat, ou numa
@@ -56,7 +57,7 @@ export function OutBubble({ queued, cwd, ...a }: ActProps & { queued: boolean; c
     <div className="pc-grp" data-side="user" data-out={a.m.state}>
       <div className="pc-brow">
         <div className="pc-b" data-side="user">
-          {text && <div className="pc-utext">{text}</div>}
+          {text && <UserText text={text} />}
           {n > 0 && <div className="pc-imgs">{n === 1 ? "1 imagem" : `${n} imagens`}</div>}
         </div>
       </div>

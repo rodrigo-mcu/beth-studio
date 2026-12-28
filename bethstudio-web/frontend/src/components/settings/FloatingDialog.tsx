@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { looseRect } from "@/lib/panelRect";
 import { cn } from "@/lib/utils";
@@ -10,12 +10,21 @@ import { cn } from "@/lib/utils";
  *
  * Solta, ela usa left/top (nunca transform): os menus e diálogos abertos de dentro são position:fixed
  * e têm de continuar medidos pela tela inteira.
+ *
+ * `place`: nasce solta, sem fundo escuro, no lugar que ela devolve para o tamanho dado (janela do Responder).
  */
-export function FloatingDialog({ title, icon, className, onClose, children }: { title: string; icon?: ReactNode; className?: string; onClose: () => void; children: ReactNode }) {
+export function FloatingDialog({ title, icon, className, onClose, place, children }: { title: string; icon?: ReactNode; className?: string; onClose: () => void; place?: (w: number, h: number) => { x: number; y: number }; children: ReactNode }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const endDrag = useRef<(() => void) | null>(null);
-  const loose = pos !== null;
+  const loose = pos !== null || !!place;
+  const reset = () => {
+    const el = box.current;
+    const p = place && el ? place(el.offsetWidth, el.offsetHeight) : null;
+    setPos(p && el ? inReach(el, p.x, p.y) : null);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(reset, []);
 
   useEffect(() => () => endDrag.current?.(), []);
 
@@ -73,15 +82,15 @@ export function FloatingDialog({ title, icon, className, onClose, children }: { 
         aria-label={title}
         // com o foco nela, Esc fecha mesmo depois de um clique num espaço vazio
         tabIndex={-1}
-        style={pos ? { position: "fixed", left: pos.x, top: pos.y } : undefined}
+        style={pos ? { position: "fixed", left: pos.x, top: pos.y } : place ? { position: "fixed", opacity: 0 } /* invisível, mas já aceita o foco */ : undefined}
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === "Escape" && onClose()}
       >
         <div
           className="bt-settings__chrome cursor-grab touch-none select-none active:cursor-grabbing"
-          title={loose ? "Arraste para mover · duplo clique volta ao centro" : "Arraste para mover"}
+          title={loose ? "Arraste para mover · duplo clique volta ao lugar" : "Arraste para mover"}
           onPointerDown={startDrag}
-          onDoubleClick={(e) => !(e.target as Element).closest("button") && setPos(null)}
+          onDoubleClick={(e) => !(e.target as Element).closest("button") && reset()}
         >
           {icon}
           <div className="bt-settings__chrome-title">{title}</div>

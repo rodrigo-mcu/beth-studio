@@ -199,6 +199,11 @@ test("contraste do chat nos temas: texto das bolhas >= 4,5:1 nos três modos de 
     const am = amber(t.dark);
     assert.ok(contrast(am.fg, am.bg) >= 4.5, `${name}: texto na bolha âmbar (${am.fg} sobre ${am.bg})`);
     // comum
+    // Responder: a citação na bolha (78% da cor do texto) e a faixa citada da janela (5% de texto no fundo)
+    for (const [bg, fg] of [[mix(t["bg-card"], t["text-1"], neutralMix()), t["text-1"]], [userBg, t["text-1"]], [am.bg, am.fg]]) {
+      assert.ok(contrast(mix(bg, fg, 0.78), bg) >= 4.5, `${name}: citação na bolha enviada (${bg})`);
+    }
+    assert.ok(contrast(t["text-2"], mix(t["bg-body"], t["text-1"], 0.05)) >= 4.5, `${name}: linha citada na janela Responder`);
     assert.ok(contrast(t["text-1"], t["bg-card"]) >= 4.5, `${name}: texto na bolha do agente`);
     assert.ok(contrast(t["text-2"], t["bg-card"]) >= 4.5, `${name}: texto secundário no cartão`);
     assert.ok(contrast(t["text-2"], t["bg-body"]) >= 4.5, `${name}: texto secundário no fundo`);

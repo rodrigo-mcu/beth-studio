@@ -32,6 +32,9 @@ import { downloadText } from "./DbExportButtons";
 import { SearchBar, SearchCtx, useSearchMarks } from "./ChatSearch";
 import { CopyBtn } from "./ChatCopy";
 import { ListenPane, ListenReply } from "./Listen";
+import { ReplyButton, ReplyCtx, ReplyDialog, UserText, type ReplyTo } from "./ChatReply";
+import { addQuote, readReply, replyKeys, writeReply } from "@/lib/chatReply";
+import { draftKey } from "@/lib/chatDraft";
 import { ChatImageViewer } from "./ChatImageViewer";
 import { extractUserImages, hideImageMarkdown, imageName, type ChatImage } from "@/lib/chatImages";
 import { chatImageTries, viewerList } from "@/lib/chatImagePaths";
@@ -168,7 +171,7 @@ function UserBody({ conn, id, text }: { conn: Connection; id: string; text: stri
     <>
       {(shown || paths.length === 0) && (
         <Foldable segKey={id} text={shown}>
-          <div className="bc-utext">{shown}</div>
+          <UserText text={shown} />
         </Foldable>
       )}
       {paths.length > 0 && (
@@ -229,6 +232,7 @@ function GroupViewInner({ row, conn, onResend, bare }: { row: Extract<ChatRow, {
               </Foldable>
             </div>
             <CopyBtn text={s.text} />
+            <ReplyButton id={s.key} text={s.text} ts={row.items.find((it) => s.key.startsWith(`${it.id}:`))?.ts} />
           </div>
         ),
       )}
@@ -734,6 +738,35 @@ export function ChatView({
   const newCount = away ? Math.max(0, items.length - awayBase.current) : 0;
   const onResend = readOnly ? undefined : (t: string) => composer.current?.setText(t);
 
+  // ---- Responder: a janela da mensagem, e quais mensagens têm resposta começada ----
+  const replyPrefix = `${draftKey(model.session, pane)}|`;
+  const [reply, setReply] = useState<{ to: ReplyTo; key: string; n: number } | null>(null);
+  const replyDictates = useRef(false);
+  const [replyRev, setReplyRev] = useState(0);
+  const replyEnv = useMemo(
+    () =>
+      readOnly
+        ? null
+        : {
+            started: replyKeys(localStorage, replyPrefix),
+            open: (to: ReplyTo) => {
+              const key = replyPrefix + to.id;
+              const had = readReply(localStorage, key);
+              // já havia resposta começada: o trecho novo entra embaixo dela
+              if (had && to.picked) writeReply(localStorage, key, { ...had, text: addQuote(had.text, to.picked) }, Date.now());
+              setReply((r) => ({ to, key, n: (r?.n ?? 0) + 1 }));
+            },
+          },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [readOnly, replyPrefix, replyRev, reply?.key],
+  );
+  const closeReply = (kept: boolean) => {
+    setReply(null);
+    setReplyRev((n) => n + 1);
+    if (kept) say("Resposta guardada: abra de novo em Responder, na mesma mensagem");
+    composer.current?.focus();
+  };
+
   const bandView = band && (
     <div role="status" className="bc-band">
       <TerminalSquare size={15} aria-hidden />
@@ -797,6 +830,7 @@ export function ChatView({
         )}
         <div ref={listRef} role="log" aria-label="Conversa com o agente" tabIndex={0} className="bc-scroll" onScroll={onScroll} onPointerDownCapture={onTouch} onClickCapture={onTouch} onKeyDownCapture={onListKey} onWheelCapture={onWheel} onClick={onImgClick} onKeyDown={onImgKey} onErrorCapture={onImgError}>
           <SearchCtx.Provider value={searchState}>
+          <ReplyCtx.Provider value={replyEnv}>
           <ListenPane.Provider value={pane}>
           <ImagePathCtx.Provider value={imagePaths}>
           <KeepCtx.Provider value={fluid ? keptChoices : null}>
@@ -899,6 +933,7 @@ export function ChatView({
           </KeepCtx.Provider>
           </ImagePathCtx.Provider>
           </ListenPane.Provider>
+          </ReplyCtx.Provider>
           </SearchCtx.Provider>
         </div>
         {away && (
@@ -933,12 +968,26 @@ export function ChatView({
         usage={model.usage}
         ctxWindow={ctxWindow}
         queue={composerQueue}
+        dictationElsewhere={replyDictates}
         onViewImages={(images, start) => setViewer({ images, start })}
         onSent={() => {
           stickRef.current = true;
           setAway(false);
         }}
       />
+      {reply && !readOnly && (
+        <ReplyDialog
+          key={`${reply.key}#${reply.n}`}
+          to={reply.to}
+          agent={AGENT}
+          pane={pane}
+          storeKey={reply.key}
+          anchor={() => listRef.current?.closest(".bc-root")?.getBoundingClientRect()}
+          dictates={replyDictates}
+          onSend={(text) => composer.current?.deliver(text) ?? Promise.resolve("O campo do chat não está aberto. O texto continua aqui.")}
+          onClose={closeReply}
+        />
+      )}
       {viewer && <ChatImageViewer conn={conn} images={viewer.images} start={viewer.start} onClose={() => setViewer(null)} />}
     </div>
   );

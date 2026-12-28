@@ -19,6 +19,7 @@ import {
   SPEAK_REQUEST,
 } from "@/lib/chatCompose";
 import { takeDictated } from "@/lib/speakTarget";
+import { screenLooksLikePrompt } from "@/lib/msgQueue";
 import { contextLine, type ChatUsage, type ContextWindow } from "@/lib/chatContext";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +34,8 @@ const MAX_ROWS = 8;
 
 export interface ComposerHandle {
   setText: (t: string) => void;
+  /** entrega um texto pelo caminho deste campo (fila, agente ocupado), sem mexer no que está escrito nele; devolve o motivo quando não foi */
+  deliver: (t: string) => Promise<string | null>;
   focus: () => void;
 }
 
@@ -75,10 +78,12 @@ export const ChatComposer = forwardRef<
     usage: ChatUsage | null;
     ctxWindow: ContextWindow;
     queue?: ComposerQueue;
+    /** true = quem recebe o ditado agora é a janela do Responder */
+    dictationElsewhere?: { current: boolean };
     onSent: () => void;
     onViewImages?: (images: { src: string; name: string }[], start: number) => void;
   }
->(function ChatComposer({ conn, pane, session, readOnly, busy, agent, fluid = false, plain = false, usage, ctxWindow, queue, onSent, onViewImages }, ref) {
+>(function ChatComposer({ conn, pane, session, readOnly, busy, agent, fluid = false, plain = false, usage, ctxWindow, queue, dictationElsewhere, onSent, onViewImages }, ref) {
   const key = draftKey(session, pane);
   const keyRef = useRef(key);
   const [draft, setDraft] = useState(() => readDraft(store, key));
@@ -98,6 +103,11 @@ export const ChatComposer = forwardRef<
     setText: (t) => {
       setDraft(t);
       window.setTimeout(() => inputRef.current?.focus(), 0);
+    },
+    deliver: async (t) => {
+      const r = await deliver(t, true);
+      setNote(r.ok ? r.note : "");
+      return r.ok ? null : r.note || "Este terminal está somente leitura.";
     },
     focus: () => inputRef.current?.focus(),
   }));
@@ -157,7 +167,7 @@ export const ChatComposer = forwardRef<
   useEffect(() => {
     const f = (e: Event) => {
       const d = parseInsert((e as CustomEvent).detail);
-      if (!d || d.pane !== pane) return;
+      if (!d || d.pane !== pane || dictationElsewhere?.current) return;
       e.preventDefault(); // diz a quem mandou que o texto ficou aqui
       insertText(d.text);
     };
@@ -166,7 +176,7 @@ export const ChatComposer = forwardRef<
     if (kept) insertText(kept);
     return () => window.removeEventListener(CHAT_INSERT, f);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pane]);
+  }, [pane, dictationElsewhere]);
 
   // anexos: o Go salva (sem colar no terminal) e o texto/caminho entra no cursor do campo
   const attachFiles = async (files: File[]) => {
@@ -239,30 +249,34 @@ export const ChatComposer = forwardRef<
 
   const hasText = draft.trim() !== "";
   const button = primaryButton({ busy, hasText, queueOn });
-  const send = () => {
-    const text = draft.replace(/\s+$/u, "");
-    const how = sendDecision({ text, readOnly, busy, queueOn });
-    if (how === "none") return;
+  /** `guard`: com uma pergunta do agente aberta na tela, vai para a fila ou não vai (o texto escolheria uma opção). */
+  const deliver = async (text: string, guard = false): Promise<{ ok: boolean; note: string }> => {
+    const asking = guard && screenLooksLikePrompt(conn.lastScreenText(pane));
+    const how = sendDecision({ text, readOnly, busy: busy || asking, queueOn });
+    if (how === "none") return { ok: false, note: "" };
     if (how === "queue" && queue) {
-      queue
-        .add(text)
-        .then(() => {
-          clearAfterSend();
-          setNote("Na fila: o Studio manda quando o agente ficar pronto.");
-          onSent();
-        })
-        .catch((e: Error) => setNote(`Não entrou na fila: ${e.message}. O texto continua aqui.`));
-      return;
+      try {
+        await queue.add(text);
+      } catch (e) {
+        return { ok: false, note: `Não entrou na fila: ${(e as Error).message}. O texto continua aqui.` };
+      }
+      onSent();
+      return { ok: true, note: "Na fila: o Studio manda quando o agente ficar pronto." };
     }
-    if (!conn.paste(pane, text)) {
-      setNote("Sem conexão com o PC. O texto continua aqui.");
-      return;
-    }
+    if (asking) return { ok: false, note: "O agente espera uma escolha no terminal. Responda lá primeiro; o texto continua aqui." };
+    if (!conn.paste(pane, text)) return { ok: false, note: "Sem conexão com o PC. O texto continua aqui." };
     // como o campo do celular: o Enter vai depois de uma pausa, para o agente separar a colagem
     window.setTimeout(() => conn.send(pane, "\r"), chatEnterDelayMs(text));
-    clearAfterSend();
-    setNote(isSlashCommand(text) ? "Comandos com / podem abrir uma tela do agente que o chat não mostra: confira no terminal." : "");
     onSent();
+    return { ok: true, note: isSlashCommand(text) ? "Comandos com / podem abrir uma tela do agente que o chat não mostra: confira no terminal." : "" };
+  };
+  const send = () => {
+    const text = draft.replace(/\s+$/u, "");
+    if (!text.trim() || readOnly) return;
+    void deliver(text).then((r) => {
+      if (r.ok) clearAfterSend();
+      setNote(r.note);
+    });
   };
 
   const stop = () => {

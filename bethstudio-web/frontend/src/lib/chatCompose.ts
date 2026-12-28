@@ -51,12 +51,16 @@ export const CHAT_INSERT = "bethstudio:chat-insert"; // SpeakDialog -> chat: tex
 export interface ChatInsertDetail {
   pane: number;
   text: string;
+  /** o ditado sem o aviso de voz, e o aviso à parte (janela do Responder) */
+  body?: string;
+  notice?: string;
 }
 
 export function parseInsert(d: unknown): ChatInsertDetail | null {
   const x = d as Partial<ChatInsertDetail> | null;
   if (!x || typeof x.pane !== "number" || typeof x.text !== "string" || x.text.trim() === "") return null;
-  return { pane: x.pane, text: x.text };
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
+  return { pane: x.pane, text: x.text, ...(str(x.body) && { body: x.body, notice: str(x.notice) }) };
 }
 
 export function parseSpeakRequest(d: unknown): number | null {

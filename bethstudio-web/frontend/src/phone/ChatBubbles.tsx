@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowDown, Check, ChevronRight, Copy, MessageSquareDashed, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
@@ -13,6 +13,9 @@ import { canSpeak } from "@/lib/deviceVoice";
 import { ListenBubble } from "./Listen";
 import { OutBubble, useOutbox } from "./OutStatus";
 import { isLate, outbox, settle } from "./outbox";
+import { pickedIn, ReplyIcon, ReplySheet, UserText, type ReplyTo } from "./ReplySheet";
+import { addQuote, readReply, replyKeys, writeReply } from "@/lib/chatReply";
+import { draftKey } from "@/lib/chatDraft";
 
 // Chat do agente no celular: a mesma conversa do Studio (lib/chat.ts, lib/chatView.ts), desenhada
 // para tela estreita. Só leitura: quem manda mensagem é o campo do celular (Composer), que também
@@ -39,6 +42,26 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       }}
     >
       {ok ? <Check size={14} /> : <Copy size={14} />}
+    </button>
+  );
+}
+
+const ReplyCtx = createContext<{ open: (to: ReplyTo) => void; started: Set<string> } | null>(null);
+
+function ReplyButton({ id, text, ts }: { id: string; text: string; ts?: string }) {
+  const ctx = useContext(ReplyCtx);
+  const picked = useRef("");
+  if (!ctx) return null;
+  const started = ctx.started.has(id);
+  return (
+    <button
+      type="button"
+      className="pc-copy pc-reply"
+      aria-label={started ? "Continuar a resposta" : "Responder"}
+      onPointerDown={(e) => (picked.current = pickedIn(e.currentTarget))} // o toque pode desfazer a seleção
+      onClick={(e) => ctx.open({ id, text, ts, picked: pickedIn(e.currentTarget) || picked.current || undefined })}
+    >
+      <ReplyIcon started={started} />
     </button>
   );
 }
@@ -115,7 +138,7 @@ const Group = memo(function Group({ row }: { row: Extract<ChatRow, { type: "grou
           return (
             <div className="pc-brow" key={it.id}>
               <div className="pc-b" data-side="user">
-                {text || paths.length === 0 ? <div className="pc-utext">{text}</div> : null}
+                {text || paths.length === 0 ? <UserText text={text} /> : null}
                 {paths.length > 0 && <div className="pc-imgs">{paths.length === 1 ? "1 imagem" : `${paths.length} imagens`}</div>}
                 {!!it.images && <div className="pc-imgs">{it.images === 1 ? "1 imagem" : `${it.images} imagens`}</div>}
               </div>
@@ -138,7 +161,10 @@ const Group = memo(function Group({ row }: { row: Extract<ChatRow, { type: "grou
               <div className="pc-b" data-side="agent">
                 <Md text={s.text} />
               </div>
-              <CopyButton text={s.text} label="Copiar resposta" />
+              <div className="pc-side" data-short={(s.text.length < 60 && !s.text.includes("\n")) || undefined}>
+                <ReplyButton id={s.key} text={s.text} ts={row.items.find((it) => s.key.startsWith(`${it.id}:`))?.ts} />
+                <CopyButton text={s.text} label="Copiar resposta" />
+              </div>
             </div>
             <FileCards text={s.text} />
           </Fragment>
@@ -166,9 +192,11 @@ interface Props {
   onEdit: (id: string) => void;
   /** a conversa na tela e a última mensagem dela; null = sem conversa legível */
   onSeen: (seen: { session: string; seq: number } | null) => void;
+  /** Responder: entrega pela fila do campo e devolve o motivo quando não foi; ausente = sem o botão */
+  onReply?: (text: string) => string | null;
 }
 
-export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1, cwd, onEdit, onSeen }: Props) {
+export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1, cwd, onEdit, onSeen, onReply }: Props) {
   const [model, setModel] = useState<ChatModel>(EMPTY_CHAT);
   const modelRef = useRef<ChatModel>(EMPTY_CHAT);
   const [shown, setShown] = useState(PAGE);
@@ -290,6 +318,27 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
     setAway(!stick.current && !near);
   };
 
+  const replyPrefix = `${draftKey(model.session, pane)}|`;
+  const [reply, setReply] = useState<{ to: ReplyTo; key: string } | null>(null);
+  const canReply = !!onReply;
+  const replyEnv = useMemo(
+    () =>
+      canReply
+        ? {
+            started: replyKeys(localStorage, replyPrefix),
+            open: (to: ReplyTo) => {
+              const key = replyPrefix + to.id;
+              const had = readReply(localStorage, key);
+              // já havia resposta começada: o trecho novo entra embaixo dela
+              if (had && to.picked) writeReply(localStorage, key, { ...had, text: addQuote(had.text, to.picked) }, Date.now());
+              setReply({ to, key });
+            },
+          }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canReply, replyPrefix, reply],
+  );
+
   const older = () => {
     if (items.length > shown) {
       setShown((n) => n + PAGE);
@@ -338,6 +387,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
               <p>Nenhuma mensagem ainda.</p>
             </div>
           )}
+          <ReplyCtx.Provider value={replyEnv}>
           <FilesProvider conn={conn} pane={pane} rev={model.rev}>
             {rows.map((r) =>
               r.type === "day" ? (
@@ -355,6 +405,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
               ),
             )}
           </FilesProvider>
+          </ReplyCtx.Provider>
           {typing && (
             <div className="pc-grp" data-side="agent" aria-hidden>
               <div className="pc-b pc-typing" data-side="agent">
@@ -379,6 +430,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
             ))}
         </div>
       </div>
+      {reply && onReply && <ReplySheet conn={conn} pane={pane} to={reply.to} storeKey={reply.key} onSend={onReply} onClose={() => setReply(null)} />}
       {away && (
         <button
           type="button"

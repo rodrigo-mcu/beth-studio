@@ -144,6 +144,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
   const focusField = useRef<(() => void) | null>(null);
   // Envios (outbox.ts): com a conversa na tela o estado fica no balão; sem ela, acima do campo.
   const editSent = useRef<((id: string) => void) | null>(null);
+  const sendReply = useRef<((text: string) => string | null) | null>(null);
   const [seen, setSeen] = useState<{ session: string; seq: number } | null>(null);
   const bubbles = view === "chat" && seen != null;
   const onTouchStart = (e: TouchEvent) => {
@@ -287,7 +288,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
       {banner}
       {view === "chat" && (
         <div className="p-term-wrap">
-          <ChatBubbles conn={conn} pane={info.pane_id} waiting={false} onShowTerminal={switchView} textScale={prefs.chat / 100} cwd={info.cwd} onEdit={(id) => editSent.current?.(id)} onSeen={setSeen} />
+          <ChatBubbles conn={conn} pane={info.pane_id} waiting={false} onShowTerminal={switchView} textScale={prefs.chat / 100} cwd={info.cwd} onEdit={(id) => editSent.current?.(id)} onSeen={setSeen} onReply={readOnly ? undefined : (text) => sendReply.current?.(text) ?? null} />
         </div>
       )}
       <div className="p-term-wrap" hidden={view === "chat"}>
@@ -325,6 +326,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
         readOnly={readOnly}
         focusRef={focusField}
         editRef={editSent}
+        replyRef={sendReply}
         cwd={info.cwd}
         seen={seen}
         bubbles={bubbles}
