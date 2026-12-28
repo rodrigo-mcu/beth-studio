@@ -1,13 +1,15 @@
 // "Voz da leitura" no celular: a do aparelho (padrão) ou a de um serviço, falada pelo PC
 // (voicetts.go). A escolha é uma só, guardada no PC e mudada no PC ou no celular; a chave, só no PC. Testado em tests/readingVoice.test.ts.
 
-export type CloudId = "elevenlabs" | "fishaudio" | "mistral";
+export type CloudId = "elevenlabs" | "fishaudio" | "mistral" | "kokoro";
 
 export interface CloudService {
   id: CloudId;
   name: string;
   /** no cartão da tela de escolha */
   about: string;
+  /** lê neste PC (kokoro.go): sem chave, sem custo e sem o texto sair dele */
+  local?: true;
   /** onde criar a chave */
   keysUrl: string;
   /** o que a chave precisa ter */
@@ -18,6 +20,14 @@ export interface CloudService {
 
 // Os modelos são os mesmos de ttsModels (voicetts.go).
 export const CLOUD_SERVICES: CloudService[] = [
+  {
+    id: "kokoro",
+    name: "Kokoro",
+    about: "Roda no PC, sem custo. O texto não sai dele.",
+    local: true,
+    keysUrl: "",
+    models: [{ id: "v1.0", label: "v1.0", hint: "" }],
+  },
   {
     id: "elevenlabs",
     name: "ElevenLabs",
@@ -47,6 +57,23 @@ export const CLOUD_SERVICES: CloudService[] = [
     ],
   },
 ];
+
+/** Situação do Kokoro no PC. */
+export interface KokoroStatus {
+  supported: boolean;
+  state: "absent" | "downloading" | "unpacking" | "ready";
+  done: number;
+  total: number;
+  error?: string;
+}
+
+/** Os serviços que este PC oferece; programa antigo não manda a situação do Kokoro. */
+export const servicesFor = (kokoro: KokoroStatus | null | undefined) => CLOUD_SERVICES.filter((s) => !s.local || !!kokoro?.supported);
+
+export const megabytes = (n: number) => `${Math.round(n / 1e6)} MB`;
+
+/** O que acontece com o texto lido, para a tela de escolha. */
+export const costHint = (s: CloudService) => (s.local ? s.about : `${s.about} O texto lido vai para a ${s.name} e gasta o saldo da sua conta.`);
 
 export const serviceOf = (id: CloudId) => CLOUD_SERVICES.find((s) => s.id === id) as CloudService;
 
@@ -78,6 +105,7 @@ export const DEVICE_VOICE: ReadingVoice = { engine: "device", picks: {} };
 export interface ReadingChoice {
   saved: boolean;
   choice: ReadingVoice;
+  kokoro?: KokoroStatus;
 }
 
 export interface VoiceList {
@@ -154,6 +182,12 @@ const plain = (s: string) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+
+/**
+ * Os blocos da voz escolhida. O Kokoro gera quase no dobro da velocidade da fala: blocos pequenos
+ * começam logo e o seguinte fica pronto antes de o atual acabar.
+ */
+export const chunksFor = (id: CloudId, chunks: string[]) => (serviceOf(id).local ? groupChunks(chunks, 130, 60) : groupChunks(chunks));
 
 /** Lista da tela: a busca olha nome, gênero e sotaque; sem busca, vale "só português". */
 export function filterVoices(list: CloudVoice[], query: string, onlyPt: boolean): CloudVoice[] {

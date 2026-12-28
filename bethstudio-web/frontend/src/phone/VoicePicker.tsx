@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, Play, Search, Square, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
-import { CLOUD_SERVICES, filterVoices, pickOf, serviceOf, voiceDetail, withPick, type CloudId, type CloudService, type ReadingVoice, type VoiceList, type VoicePick } from "@/lib/readingVoice";
+import { costHint, filterVoices, pickOf, serviceOf, servicesFor, voiceDetail, withPick, type CloudId, type CloudService, type KokoroStatus, type ReadingChoice, type ReadingVoice, type VoiceList, type VoicePick } from "@/lib/readingVoice";
 import { getReadingVoice, hasDeviceVoice, sampleVoice, setReadingVoice, speaker, syncReadingVoice, unlockVoice } from "@/lib/deviceVoice";
 import { useSpeaker } from "./Listen";
 
@@ -18,6 +18,7 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
   const [tries, setTries] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
   const [newKey, setNewKey] = useState(false);
+  const [kokoro, setKokoro] = useState<KokoroStatus | null>(null);
   const [query, setQuery] = useState("");
   const [onlyPt, setOnlyPt] = useState(true);
   const s = useSpeaker();
@@ -52,6 +53,13 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
       setPref(v);
       setCloud(v.engine === "device" ? null : v.engine);
     });
+  }, [conn]);
+
+  useEffect(() => {
+    conn
+      .api<ReadingChoice>("/api/voice/tts/choice")
+      .then((r) => setKokoro(r.kokoro ?? null))
+      .catch(() => undefined);
   }, [conn]);
 
   // sair da tela cala o exemplo
@@ -98,7 +106,7 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
           >
             Do aparelho
           </button>
-          {CLOUD_SERVICES.map((c) => (
+          {servicesFor(kokoro).map((c) => (
             <button
               key={c.id}
               type="button"
@@ -116,7 +124,7 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
         </div>
         <p className="p-voices__hint">
           {service
-            ? `${service.about} O texto lido vai para a ${service.name} e gasta o saldo da sua conta.`
+            ? costHint(service)
             : hasDeviceVoice()
               ? "Sem custo. O texto não vai para um serviço de voz."
               : "Este aparelho não oferece voz para esta página."}
@@ -134,13 +142,21 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
             </button>
           </div>
         )}
-        {service && err && err !== OLD_PC && <KeyForm key={service.id} conn={conn} service={service} change onSaved={() => setTries((n) => n + 1)} />}
+        {service && !service.local && err && err !== OLD_PC && <KeyForm key={service.id} conn={conn} service={service} change onSaved={() => setTries((n) => n + 1)} />}
         {cloud && !data && !err && (
           <p className="p-voices__msg">
             <Loader2 size={18} className="p-spin" /> Buscando as vozes…
           </p>
         )}
-        {service && data && !data.configured && !err && (
+        {service?.local && data && !data.configured && !err && (
+          <div className="p-voices__msg">
+            <p>O Kokoro ainda não está baixado no PC. Baixe lá, em Configurações › Voz e IA › Voz da leitura.</p>
+            <button type="button" onClick={() => setTries((n) => n + 1)}>
+              Já baixei
+            </button>
+          </div>
+        )}
+        {service && !service.local && data && !data.configured && !err && (
           <KeyForm key={service.id} conn={conn} service={service} onSaved={() => setTries((n) => n + 1)} />
         )}
         {cloud && service && pick && data?.configured && !err && (
@@ -157,11 +173,13 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
                 <p className="p-voices__hint">{service.models.find((m) => m.id === pick.model)?.hint}</p>
               </>
             )}
-            <div className="p-voices__find">
-              <Search size={18} aria-hidden />
-              <input type="search" value={query} placeholder="Buscar voz" aria-label="Buscar voz" autoCorrect="off" spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
-            </div>
-            {hasPt && !query && (
+            {!service.local && (
+              <div className="p-voices__find">
+                <Search size={18} aria-hidden />
+                <input type="search" value={query} placeholder="Buscar voz" aria-label="Buscar voz" autoCorrect="off" spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
+              </div>
+            )}
+            {hasPt && !query && !service.local && (
               <label className="p-voices__pt">
                 Só vozes em português e as suas
                 <input type="checkbox" checked={onlyPt} onChange={(e) => setOnlyPt(e.target.checked)} />
@@ -204,7 +222,7 @@ export function VoicePicker({ conn, onClose }: { conn: Connection; onClose: () =
               })}
             </ul>
             {shown.length === 0 && <p className="p-voices__msg">{query ? `Nenhuma voz com “${query}”.` : "Sua conta não tem vozes salvas."}</p>}
-            {newKey ? (
+            {service.local ? null : newKey ? (
               <KeyForm conn={conn} service={service} change onSaved={() => setTries((n) => n + 1)} />
             ) : (
               <button type="button" className="p-voices__change" onClick={() => setNewKey(true)}>

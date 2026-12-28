@@ -1,4 +1,4 @@
-import { groupChunks, parseReadingVoice, pickOf, SAMPLE_TEXT, type ReadingChoice, type ReadingVoice } from "@/lib/readingVoice";
+import { chunksFor, parseReadingVoice, pickOf, SAMPLE_TEXT, type ReadingChoice, type ReadingVoice } from "@/lib/readingVoice";
 import { cloudEngine, unlockAudio, type CloudPick } from "@/lib/cloudVoice";
 import { parseRate, Speaker, type VoiceEngine, type VoiceProblem } from "@/lib/speaker";
 
@@ -145,7 +145,8 @@ const engine: VoiceEngine = {
 export function readAloud(key: string, chunks: string[], auto = false) {
   if (sample) speaker.stop();
   sample = null;
-  const list = chosen() ? groupChunks(chunks) : chunks;
+  const pick = chosen();
+  const list = pick ? chunksFor(pick.provider, chunks) : chunks;
   if (auto) speaker.enqueue(key, list);
   else speaker.play(key, list);
 }

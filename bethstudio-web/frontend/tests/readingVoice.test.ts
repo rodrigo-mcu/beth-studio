@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEVICE_VOICE, filterVoices, groupChunks, pickOf, parseReadingVoice, voiceLabel, type CloudVoice } from "../src/lib/readingVoice.ts";
+import { chunksFor, costHint, DEVICE_VOICE, filterVoices, groupChunks, pickOf, parseReadingVoice, serviceOf, servicesFor, voiceLabel, type CloudVoice } from "../src/lib/readingVoice.ts";
 
 test("escolha guardada: o padrão é a voz do aparelho; sem voz válida não usa serviço", () => {
   assert.deepEqual(parseReadingVoice(null), DEVICE_VOICE);
@@ -34,4 +34,23 @@ test("lista: português e as suas; a busca vale para todas, sem acento", () => {
   assert.deepEqual(filterVoices(list, "", true).map((v) => v.id), ["1", "2"]);
   assert.deepEqual(filterVoices(list, "jose", true).map((v) => v.id), ["3"]);
   assert.deepEqual(filterVoices(list, "feminina", false).map((v) => v.id), ["2"]);
+});
+
+test("Kokoro: só aparece quando o PC diz que tem; a voz escolhida volta do disco", () => {
+  const st = { state: "absent", done: 0, total: 1 } as const;
+  const has = (s: Parameters<typeof servicesFor>[0]) => servicesFor(s).some((x) => x.id === "kokoro");
+  assert.deepEqual([has(undefined), has(null), has({ ...st, supported: false }), has({ ...st, supported: true })], [false, false, false, true]);
+  assert.equal(servicesFor(null).length, 3);
+  const v = parseReadingVoice('{"engine":"kokoro","picks":{"kokoro":{"voice":"pf_dora","name":"Dora","model":"v1.0"}}}');
+  assert.deepEqual([v.engine, voiceLabel(v)], ["kokoro", "Dora (Kokoro)"]);
+  assert.doesNotMatch(costHint(serviceOf("kokoro")), /saldo|vai para/);
+  assert.match(costHint(serviceOf("mistral")), /vai para a Mistral e gasta o saldo/);
+});
+
+test("Kokoro: blocos pequenos, para começar logo e não parar entre eles", () => {
+  const s = Array.from({ length: 12 }, (_, i) => `Frase número ${i} com algum texto dentro.`);
+  const g = chunksFor("kokoro", s);
+  assert.ok(g[0].length <= 60 && g.every((b) => b.length <= 130));
+  assert.equal(g.join(" "), s.join(" "));
+  assert.deepEqual(chunksFor("mistral", s), groupChunks(s));
 });

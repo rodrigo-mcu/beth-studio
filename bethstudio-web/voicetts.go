@@ -3,13 +3,13 @@ package main
 // voicetts.go — ler a resposta do agente com a voz de um serviço (celular, "Voz da leitura").
 //
 //	GET  /api/voice/tts/voices?provider=x            -> {"provider","configured","voices":[ttsVoice]}
-//	POST /api/voice/tts {provider,text,voice,model} -> audio/mpeg
-//	GET/POST /api/voice/tts/choice                   -> {"saved","choice":ReadingVoice}
+//	POST /api/voice/tts {provider,text,voice,model} -> audio/mpeg (Kokoro: audio/wav)
+//	GET/POST /api/voice/tts/choice                   -> {"saved","choice":ReadingVoice,"kokoro":kokoroStatus}
 //	POST /api/voice/tts/key {provider,key}           -> {"provider","configured":true}
 //
 // Serviços: ElevenLabs, Fish Audio e Mistral. A chave é a do provedor (Configurações › Voz e IA)
 // e nunca sai do Go: quem fala com o serviço é este PC. A voz escolhida é uma só para o PC e os celulares. Texto
-// lido nunca vai a log.
+// lido nunca vai a log. O Kokoro (kokoro.go) é o único que lê neste PC, sem chave.
 
 import (
 	"bytes"
@@ -44,6 +44,7 @@ var ttsModels = map[string][]string{
 	"elevenlabs": {"eleven_flash_v2_5", "eleven_v4"},
 	"fishaudio":  {"s3-pro"},
 	"mistral":    {"voxtral-mini-tts-3-1", "voxtral-mini-tts-3-0"},
+	kokoroID:     {kokoroModel},
 }
 
 // ElevenLabs e Fish: letras e números; Mistral: voice_480, gb_jane_neutral ou uuid.
@@ -442,7 +443,8 @@ func (s *server) serveReadingChoice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, saved := settings.readingVoice()
-	writeJSON(w, http.StatusOK, map[string]any{"saved": saved, "choice": v})
+	// programa antigo não manda "kokoro": a página não oferece a opção
+	writeJSON(w, http.StatusOK, map[string]any{"saved": saved, "choice": v, "kokoro": kokoro.status()})
 }
 
 func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
@@ -462,6 +464,10 @@ func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
 		}
 		if ttsModels[id] == nil {
 			fail(http.StatusBadRequest, errors.New("serviço de voz desconhecido"))
+			return
+		}
+		if id == kokoroID { // configured = baixado
+			writeJSON(w, http.StatusOK, map[string]any{"provider": id, "configured": kokoro.status().State == "ready", "voices": kokoroVoiceList()})
 			return
 		}
 		pc, err := settings.callFor(id)
@@ -509,15 +515,21 @@ func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, errors.New("texto, voz ou modelo inválido"))
 		return
 	}
-	pc, err := settings.callFor(req.Provider)
-	if err != nil {
-		fail(http.StatusBadRequest, fmt.Errorf("falta a chave da %s no PC", pc.def.Name))
-		return
+	speak := func(ctx context.Context) ([]byte, error) { return kokoro.speak(ctx, req.Text, req.Voice) }
+	mime := "audio/wav"
+	if req.Provider != kokoroID {
+		pc, err := settings.callFor(req.Provider)
+		if err != nil {
+			fail(http.StatusBadRequest, fmt.Errorf("falta a chave da %s no PC", pc.def.Name))
+			return
+		}
+		speak = func(ctx context.Context) ([]byte, error) { return pc.ttsSpeak(ctx, req.Text, req.Voice, req.Model) }
+		mime = "audio/mpeg"
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	start := time.Now()
-	audio, err := pc.ttsSpeak(ctx, req.Text, req.Voice, req.Model)
+	audio, err := speak(ctx)
 	if err != nil {
 		if r.Context().Err() == nil {
 			log.Printf("voz: leitura %s falhou caracteres=%d: %v", req.Provider, n, err)
@@ -526,7 +538,7 @@ func (s *server) serveVoiceTTS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("voz: leitura %s caracteres=%d modelo=%s ms=%d", req.Provider, n, req.Model, time.Since(start).Milliseconds())
-	w.Header().Set("Content-Type", "audio/mpeg")
+	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(audio)
 }

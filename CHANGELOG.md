@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Kokoro**, a free reading voice that runs on your computer, in **Configurações → Voz e IA → Voz da leitura** (Windows): three Brazilian voices (Dora, Alex and Santa), no account and no cost, and the text never leaves the PC. It is downloaded only when you click **Baixar** (358 MB). Phones use it too.
 - **Ouvir a última resposta do agente** on the PC: a speaker button in the terminal bar, and in each answer of the agent chat, reads Claude's last answer aloud, then the question on screen. **Pausar**, speed and **Parar** stay visible while it reads, even in another tab. It uses the voice chosen in **Configurações → Voz e IA → Voz da leitura**.
 - **Margem**, a third style for the agent chat (**Configurações → Chat do agente → Estilo do chat**, off by default): the column holds only what you asked and the answer; time, work, errors and internal notices go to a narrow margin on the left.
 - **Zoom in the phone's file viewer**: pinch, or use **−** and **+** in the header (tap the percentage to go back to 100%). Text and Markdown change the letter size (80% to 300%) and wrap to the screen, and the size is remembered on that phone. Images zoom up to 800%, with a double tap to zoom in or fit again, and PDF pages up to 500%, redrawn sharp.

@@ -39,6 +39,10 @@ func main() {
 	if len(os.Args) == 3 && os.Args[1] == consoleTitlesFlag {
 		os.Exit(consoleTitlesHelperMain(os.Args[2]))
 	}
+	// Voz Kokoro (kokoro.go): o processo que carrega o modelo.
+	if len(os.Args) == 3 && os.Args[1] == kokoroWorkerFlag {
+		os.Exit(runKokoroWorker(os.Args[2]))
+	}
 	// Antes do bridge: os terminais que ele cria herdam este ambiente (agentenv.go).
 	droppedEnv := dropAgentEnv()
 	var (
@@ -285,6 +289,7 @@ func main() {
 	// confere o registro da ponte no Claude (só lê; reparo por clique): ponte_registro.go
 	go ponteRegStartupCheck(ctx)
 	startTempClean()
+	go kokoro.sweep() // download da voz interrompido
 	startStaleCopiesClean() // stale_copies.go: *.running / *.exe.old da instalação
 	defer ponteUnpublish()
 	defer func() { _ = ponte.flush() }()

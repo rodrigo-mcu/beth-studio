@@ -240,6 +240,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveVoice(w, r)
 	case "/api/voice/tts", "/api/voice/tts/voices", "/api/voice/tts/choice":
 		s.serveVoiceTTS(w, r) // voicetts.go
+	case "/api/voice/tts/kokoro":
+		s.serveKokoro(w, r, remoteKey) // kokoro.go; baixar e remover não existem no celular
 	case "/api/ai-usage", "/api/ai-usage/export", "/api/ai-usage/open":
 		serveAIUsage(w, r)
 	case "/api/usage-limits":

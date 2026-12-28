@@ -1549,6 +1549,19 @@ ends the shell together with everything it started (patch 0203).
   - The text read is sent to the chosen service and spends that account's
     balance, samples included. Audio already generated is reused when you
     repeat, continue or change the speed. Needs the new `bethstudio-web.exe`.
+- 🟢 **Voz Kokoro, grátis e no próprio PC** (2026-12-28) — asked by Rodrigo;
+  optional, the default is still the device's voice. **Configurações > Voz e
+  IA > Voz da leitura > Quem lê > Kokoro (neste computador, grátis)**: click
+  **Baixar (358 MB)**, with progress and **Cancelar**, and pick **Dora**,
+  **Alex** or **Santa**, each with **Ouvir exemplo**. Dora is chosen when the
+  download ends. No account, no cost, and the text never leaves the PC. The
+  phones offer it on **Voz da leitura** too and play the audio made by the PC;
+  downloading and **Remover** are only on the PC. It takes about 400 MB of disk
+  and, while reading, about 600 MB of memory, given back after 5 idle minutes.
+  A failed reading says why; it never changes to another voice by itself.
+  Windows only for now: elsewhere the option does not appear. Needs the new
+  `bethstudio-web.exe`. Licenses and measurements:
+  `docs/superpowers/specs/2026-12-28-voz-kokoro-design.md`.
 - 🟢 **Ouvir a última resposta do agente, no PC** (2026-12-28) — asked by Rodrigo.
   The speaker button in the terminal bar, next to the microphone, reads the
   last answer aloud, then the question on screen and its options. It appears

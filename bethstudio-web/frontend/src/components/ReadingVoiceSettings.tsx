@@ -2,16 +2,19 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Loader2, Play, Search, Square } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import {
-  CLOUD_SERVICES,
+  costHint,
   DEVICE_VOICE,
   filterVoices,
+  megabytes,
   parseReadingVoice,
   pickOf,
   SAMPLE_TEXT,
   serviceOf,
+  servicesFor,
   voiceDetail,
   withPick,
   type CloudId,
+  type KokoroStatus,
   type ReadingChoice,
   type ReadingVoice,
   type VoiceList,
@@ -35,7 +38,9 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
   const [sample, setSample] = useState<{ voice: string; loading: boolean } | null>(null);
   const player = useRef<{ audio: HTMLAudioElement; url: string } | null>(null);
   const turn = useRef(0);
-  const hasKey = !!open && configured(open);
+  const [kokoro, setKokoro] = useState<KokoroStatus | null>(null);
+  const isReady = (id: CloudId) => (serviceOf(id).local ? kokoro?.state === "ready" : configured(id));
+  const hasKey = !!open && isReady(open);
 
   useEffect(() => {
     conn
@@ -43,6 +48,7 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
       .then((r) => {
         const v = parseReadingVoice(JSON.stringify(r.choice));
         setPref(v);
+        setKokoro(r.kokoro ?? null);
         setOpen(v.engine === "device" ? null : v.engine);
       })
       .catch((e: Error & { status?: number }) => {
@@ -84,6 +90,14 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
     conn.api("/api/voice/tts/choice", v).catch((e: Error) => setErr(`A escolha não foi salva: ${e.message}`));
   };
 
+  /** baixou agora: já lê com a primeira voz, sem mais um clique */
+  const onKokoro = (st: KokoroStatus) => {
+    setKokoro(st);
+    if (!pref || kokoro?.state === st.state) return;
+    if (st.state === "ready" && !pickOf(pref, "kokoro").voice) save(withPick(pref, "kokoro", { voice: "pf_dora", name: "Dora" }));
+    if (st.state === "absent" && kokoro?.state === "ready") setPref({ ...pref, engine: "device" }); // removido: o PC já trocou
+  };
+
   const play = (voice: string, model: string) => {
     stop();
     stopListening();
@@ -117,9 +131,9 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
   return (
     <div>
       <SettingsSectionLabel>Voz da leitura (texto → voz)</SettingsSectionLabel>
-      <SettingsHint className="mb-2">A voz que lê as respostas do agente no celular, pelo botão do alto-falante. A escolha vale para este PC e para os seus celulares.</SettingsHint>
+      <SettingsHint className="mb-2">A voz que lê as respostas do agente, no PC e no celular, pelo botão do alto-falante. A escolha vale para este PC e para os seus celulares.</SettingsHint>
       <SettingsGroup>
-        <SettingsRow label="Quem lê" hint={service ? `${service.about} O texto lido vai para a ${service.name} e gasta o saldo da sua conta.` : "A voz de cada aparelho. Sem custo."}>
+        <SettingsRow label="Quem lê" hint={service ? costHint(service) : "A voz de cada aparelho. Sem custo."}>
           <select
             aria-label="Quem lê"
             className={FIELD}
@@ -127,21 +141,22 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
             disabled={!pref}
             onChange={(e) => {
               if (!pref) return;
-              const id = CLOUD_SERVICES.find((s) => s.id === e.target.value)?.id ?? null;
+              const id = servicesFor(kokoro).find((s) => s.id === e.target.value)?.id ?? null;
               setOpen(id);
               save(id ? withPick(pref, id, {}) : { ...pref, engine: "device" });
             }}
           >
             <option value="device">Do aparelho</option>
-            {CLOUD_SERVICES.map((s) => (
+            {servicesFor(kokoro).map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
-                {configured(s.id) ? "" : " (sem chave)"}
+                {s.local ? " (neste computador, grátis)" : configured(s.id) ? "" : " (sem chave)"}
               </option>
             ))}
           </select>
         </SettingsRow>
-        {service && (
+        {service?.local && kokoro && <KokoroRow conn={conn} st={kokoro} onStatus={onKokoro} />}
+        {service && !service.local && (
           <SettingsRow label={`Chave da ${service.name}`} hint={service.keyHint}>
             {keyField(service.id)}
           </SettingsRow>
@@ -164,7 +179,7 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
         )}
         {service && pref && pick && hasKey && voices && (
           <div className="px-3 py-3">
-            <div className="mb-2 flex flex-wrap items-center gap-3">
+            <div className={cn("mb-2 flex-wrap items-center gap-3", service.local ? "hidden" : "flex")}>
               <div className="flex min-w-[180px] flex-1 items-center gap-1.5 bt-field bg-bg-term px-2">
                 <Search size={14} className="shrink-0 text-text-3" />
                 <input
@@ -203,7 +218,7 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
                       type="button"
                       className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-text-2 hover:text-text-1"
                       aria-label={mine ? `Parar o exemplo de ${v.name}` : `Ouvir exemplo de ${v.name}`}
-                      title={mine ? "Parar" : "Ouvir exemplo (gasta um pouco do saldo)"}
+                      title={mine ? "Parar" : service.local ? "Ouvir exemplo" : "Ouvir exemplo (gasta um pouco do saldo)"}
                       onClick={() => (mine ? stop() : play(v.id, pick.model))}
                     >
                       {mine ? mine.loading ? <Loader2 size={14} className="animate-spin" /> : <Square size={12} fill="currentColor" /> : <Play size={14} />}
@@ -234,5 +249,73 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
         )}
       </SettingsGroup>
     </div>
+  );
+}
+
+/** Baixar, acompanhar e remover o Kokoro (kokoro.go). */
+function KokoroRow({ conn, st, onStatus }: { conn: Connection; st: KokoroStatus; onStatus: (st: KokoroStatus) => void }) {
+  const [err, setErr] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const busy = st.state === "downloading" || st.state === "unpacking";
+  const report = useRef(onStatus);
+  report.current = onStatus;
+
+  useEffect(() => {
+    if (!busy) return;
+    const t = window.setInterval(() => {
+      conn
+        .api<KokoroStatus>("/api/voice/tts/kokoro")
+        .then((r) => report.current(r))
+        .catch(() => undefined);
+    }, 700);
+    return () => window.clearInterval(t);
+  }, [conn, busy]);
+
+  const act = (action: "download" | "cancel" | "remove") => {
+    setErr(null);
+    setSending(true);
+    conn
+      .api<KokoroStatus>("/api/voice/tts/kokoro", { action })
+      .then((r) => report.current(r))
+      .catch((e: Error) => setErr(e.message))
+      .finally(() => setSending(false));
+  };
+
+  const problem = err ?? st.error;
+  const hint = {
+    absent: "Baixado do site do projeto e guardado só neste PC. Depois de instalado ocupa uns 400 MB.",
+    downloading: `${megabytes(st.done)} de ${megabytes(st.total)}`,
+    unpacking: "Preparando a voz. Leva cerca de um minuto.",
+    ready: "Baixado. Enquanto lê, usa uns 600 MB de memória, liberados depois de 5 minutos parado.",
+  }[st.state];
+  return (
+    <>
+      <SettingsRow label="Voz no computador" hint={hint}>
+        <div className="flex items-center gap-2">
+          {st.state === "downloading" && <progress className="w-32 accent-accent" max={st.total} value={st.done} aria-label="Quanto já foi baixado" />}
+          {st.state === "unpacking" && <Loader2 size={14} className="animate-spin text-text-3" />}
+          {st.state === "absent" && (
+            <SettingsBtn disabled={sending} onClick={() => act("download")}>
+              {problem ? "Tentar de novo" : `Baixar (${megabytes(st.total)})`}
+            </SettingsBtn>
+          )}
+          {busy && (
+            <SettingsBtn disabled={sending} onClick={() => act("cancel")}>
+              Cancelar
+            </SettingsBtn>
+          )}
+          {st.state === "ready" && (
+            <SettingsBtn disabled={sending} onClick={() => act("remove")}>
+              Remover
+            </SettingsBtn>
+          )}
+        </div>
+      </SettingsRow>
+      {problem && (
+        <div className="px-3 py-2 text-[12px] text-status-err" role="alert">
+          A voz não ficou pronta: {problem}.
+        </div>
+      )}
+    </>
   );
 }
