@@ -143,14 +143,16 @@ func apLinuxNodes(distro string) ([]apNode, error) {
 	if !still {
 		return nil, errors.New("parada")
 	}
-	o, err := runHiddenOutput(10*time.Second, system32("wsl.exe"), "-d", distro, "-e", "sh", "-c", apLinuxScript+apLinuxMemScript)
+	o, err := runHiddenOutput(10*time.Second, system32("wsl.exe"), "-d", distro, "-e", "sh", "-c", apLinuxScript+apLinuxInteropScript+apLinuxMemScript)
 	if err != nil && len(o) == 0 {
 		return nil, err
 	}
 	if m, ok := parseLinuxMem(string(o)); ok {
 		wslMemNow.Store(distro, m)
 	}
-	return parseLinuxProcs(string(o)), nil
+	nodes := parseLinuxProcs(string(o))
+	feedInterop(distro, string(o), nodes)
+	return nodes, nil
 }
 
 // apIdentEvery: de quanto em quanto tempo a etiqueta do agente de cada
@@ -190,6 +192,8 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 	h.mu.Lock()
 	list := h.lastList
 	h.mu.Unlock()
+
+	feedFollowSessions(linux, list) // a sessão atual do Claude no WSL, sem depender do hook
 
 	agents := paneAgents(win, nil)
 	cwds := wslPaneCwds(list)

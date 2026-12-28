@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Chat stuck on the old conversation after `/clear` in WSL**: when WSL stopped opening Windows programs, the hook that tells the Studio about a new session failed, and the chat, the read-aloud button and **Retomar** stayed on the previous conversation. The Studio now also reads the current session from Claude itself, within about 15 seconds, and corrects terminals that were already behind. It also warns once when WSL stops opening Windows programs.
 - **Image paths in the agent chat did not open** on the PC: a path such as `C:\captures\1.png` in the agent's answer now opens in the image viewer with a click or **Enter**, in the three chat styles, for Windows and WSL terminals. Nothing is read before the click, and network paths never open. The viewer's title bar now shows only the file name, not the whole Windows path.
 - **Terminals frozen for 15 seconds, a few times a day**: the program that brings the screens to the Studio could miss the notice that the host had answered, and only recovered when it was restarted (patch 0222). Needs the new `bethstudio.exe`; the host does not have to restart.
 - **Messages missing from the chat**: a message sent while Claude was busy, and read by it in the middle of the turn, never appeared in the chat, on the phone or on the PC.

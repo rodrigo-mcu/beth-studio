@@ -43,9 +43,10 @@ type apNode struct {
 	Cwd       string  // só do agente, quando se sabe
 	Pane      int     // WEZTERM_PANE do processo (só dos agentes), se HasPane
 	HasPane   bool
-	TTY       string // Linux: o terminal do agente (/dev/pts/N); vazio = sem terminal
-	Session   string // Windows: a sessão do claude no registro do próprio Claude
-	SessName  string // Windows: o nome que a pessoa deu à sessão (registro do Claude)
+	TTY       string      // Linux: o terminal do agente (/dev/pts/N); vazio = sem terminal
+	Session   string      // Windows: a sessão do claude no registro do próprio Claude
+	SessName  string      // Windows: o nome que a pessoa deu à sessão (registro do Claude)
+	Live      *claudeLive // WSL: a sessão atual do claude, pelo registro dele (agent_resume_follow.go)
 }
 
 // apKey identifica um processo sem confundir PIDs reciclados.
@@ -674,8 +675,9 @@ func (s *server) serveAgentProcs(w http.ResponseWriter, r *http.Request) {
 
 // --- Linux: saída do ps ----------------------------------------------------
 
-// apLinuxScript: uma linha por processo e a pasta de cada claude.
-const apLinuxScript = `now=$(date +%s); echo NOW $now; ps -eo pid=,ppid=,etimes=,times=,rss=,comm=,args= 2>/dev/null; ps -eo pid=,args= 2>/dev/null | grep -iE 'claude|codex|opencode|cursor-agent|grok|gemini|muse|^ *[0-9]+ -[a-z]*sh( |$)' | while read p rest; do e=$(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^WEZTERM_PANE=//p'); t=$(readlink /proc/$p/fd/0 2>/dev/null); echo "AG $p ${e:--} ${t:--} $(readlink /proc/$p/cwd 2>/dev/null)"; done`
+// apLinuxScript: uma linha por processo, a pasta de cada claude e a linha SS com o
+// arquivo de sessão dele (só comandos internos do sh: nenhum processo a mais).
+const apLinuxScript = `now=$(date +%s); echo NOW $now; ps -eo pid=,ppid=,etimes=,times=,rss=,comm=,args= 2>/dev/null; ps -eo pid=,args= 2>/dev/null | grep -iE 'claude|codex|opencode|cursor-agent|grok|gemini|muse|^ *[0-9]+ -[a-z]*sh( |$)' | while read p rest; do e=$(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^WEZTERM_PANE=//p'); t=$(readlink /proc/$p/fd/0 2>/dev/null); echo "AG $p ${e:--} ${t:--} $(readlink /proc/$p/cwd 2>/dev/null)"; case "$rest" in *claude*) f=$HOME/.claude/sessions/$p.json; if [ -r "$f" ]; then s=; j=; { read -r s < /proc/$p/stat; read -r j < "$f"; } 2>/dev/null; set -- ${s##*) }; printf 'SS %s %s %s\n' "$p" "${20:--}" "$j"; fi;; esac; done`
 
 // parseLinuxProcs lê a saída de apLinuxScript.
 func parseLinuxProcs(out string) []apNode {
@@ -683,6 +685,7 @@ func parseLinuxProcs(out string) []apNode {
 	cwd := map[int]string{}
 	paneOf := map[int]int{}
 	ttyOf := map[int]string{}
+	liveOf := map[int]*claudeLive{}
 	var nodes []apNode
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
@@ -704,6 +707,14 @@ func parseLinuxProcs(out string) []apNode {
 				}
 				if len(f) >= 5 {
 					cwd[pid] = strings.Join(f[4:], " ")
+				}
+			}
+			continue
+		}
+		if f[0] == "SS" {
+			if p := strings.SplitN(line, " ", 4); len(p) == 4 {
+				if pid, err := strconv.Atoi(p[1]); err == nil {
+					liveOf[pid] = parseClaudeLive(pid, p[2], p[3])
 				}
 			}
 			continue
@@ -736,6 +747,7 @@ func parseLinuxProcs(out string) []apNode {
 	for i := range nodes {
 		nodes[i].Cwd = cwd[nodes[i].PID]
 		nodes[i].TTY = ttyOf[nodes[i].PID]
+		nodes[i].Live = liveOf[nodes[i].PID]
 		if pn, ok := paneOf[nodes[i].PID]; ok {
 			nodes[i].Pane, nodes[i].HasPane = pn, true
 		}
