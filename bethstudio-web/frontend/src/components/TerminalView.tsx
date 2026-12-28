@@ -2041,6 +2041,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             mode="chat"
             waiting={chat.waiting}
             changes={chat.changes}
+            paths={paneCtxRef.current}
             shortcuts={settings?.shortcuts}
             readOnly={readOnly}
             queue={msgQueue && !readOnly ? { view: msgQueue.view, onView: msgQueue.onView, onOpen: () => queueFocusRef.current() } : undefined}
@@ -2066,6 +2067,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             mode="both"
             waiting={chat.waiting}
             changes={chat.changes}
+            paths={paneCtxRef.current}
             shortcuts={settings?.shortcuts}
             readOnly={readOnly}
             queue={msgQueue && !readOnly ? { view: msgQueue.view, onView: msgQueue.onView, onOpen: () => queueFocusRef.current() } : undefined}

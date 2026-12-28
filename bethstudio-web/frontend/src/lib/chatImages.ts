@@ -1,7 +1,10 @@
 import { IMAGE_FILE_EXT, isUncPath, isWindowsAbsolutePath, windowsDriveInPosixForm } from "./localFile.ts";
 
 export interface ChatImage {
-  src: string;
+  /** ausente = ainda não foi lida: o visualizador busca `tries` quando ela aparecer */
+  src?: string;
+  /** caminhos a tentar, em ordem (caminho citado pelo agente) */
+  tries?: string[];
   /** caminho no disco (Windows ou UNC), quando é arquivo local */
   path?: string;
   name: string;
@@ -55,7 +58,7 @@ export function hideImageMarkdown(text: string, shown: (path: string) => boolean
 }
 
 export function imageName(path: string): string {
-  return path.split(/[\/]/).pop() || path;
+  return path.split(/[\\/]/).pop() || path;
 }
 
 /** Índice vizinho com volta nas pontas. */

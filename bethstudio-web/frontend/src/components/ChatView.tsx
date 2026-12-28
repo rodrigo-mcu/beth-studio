@@ -33,14 +33,15 @@ import { CopyBtn } from "./ChatCopy";
 import { ListenPane, ListenReply } from "./Listen";
 import { ChatImageViewer } from "./ChatImageViewer";
 import { extractUserImages, hideImageMarkdown, imageName, type ChatImage } from "@/lib/chatImages";
-import { localFileURL } from "@/lib/localFile";
+import { chatImageTries, viewerList } from "@/lib/chatImagePaths";
+import { localFileURL, type PaneLinkCtx } from "@/lib/localFile";
 import { useChatWidth } from "@/lib/chatWidth";
 import { ActionRun, Thinking } from "./ChatActions";
 import { Enter, FluidCtx, TurnView, type FluidEnv } from "./ChatFluid";
 import { FilesCtx, type FilesEnv } from "./ChatFiles";
 import { ChatIndex } from "./ChatIndex";
 import { KeepCtx, keptChoices } from "./ChatKeep";
-import { Foldable, Markdown } from "./ChatText";
+import { Foldable, ImagePathCtx, Markdown } from "./ChatText";
 import { ChatComposer, type ComposerHandle, type ComposerQueue } from "./ChatComposer";
 
 // Chat do agente (chat_api.go) no estilo "Mensageiro com balões": a conversa do transcrito do
@@ -259,6 +260,7 @@ export function ChatView({
   onShowTerminal,
   queue,
   changes,
+  paths,
   shortcuts,
   bubbleOverride,
   styleOverride,
@@ -277,6 +279,8 @@ export function ChatView({
   queue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void; onOpen: () => void };
   /** o painel Mudanças do Studio (estilo Fluido); ausente = a edição abre na própria conversa */
   changes?: ChatChanges;
+  /** sistema e pasta do terminal: caminho de imagem citado pelo agente abre no visualizador */
+  paths?: PaneLinkCtx;
   /** combinações escolhidas em Configurações > Atalhos */
   shortcuts?: Record<string, string>;
   /** só a página de conferência visual: força a cor dos balões */
@@ -407,6 +411,9 @@ export function ChatView({
     }),
     [],
   );
+  const { paneKind, paneWsl, paneDistro, paneCwd } = paths ?? {};
+  const hasPaths = !!paths;
+  const imagePaths = useMemo<PaneLinkCtx | null>(() => (hasPaths ? { paneKind, paneWsl, paneDistro, paneCwd } : null), [hasPaths, paneKind, paneWsl, paneDistro, paneCwd]);
   const changesRef = useRef(changes);
   changesRef.current = changes;
   const lastOpen = useRef(0);
@@ -649,22 +656,37 @@ export function ChatView({
     if (indexOpen) setIndexAt(whereIn(own).at);
   };
 
-  // imagens da conversa (miniaturas suas e imagens do agente), na ordem em que aparecem
+  // imagens da conversa (miniaturas suas, imagens e caminhos de imagem do agente), na ordem em que aparecem
   const openImageAt = (target: Element) => {
     const root = listRef.current;
     if (!root) return;
-    const els = [...root.querySelectorAll<HTMLImageElement>(".bc-md img, .bc-uimg")];
-    const idx = els.indexOf(target as HTMLImageElement);
-    if (idx < 0) return;
-    const images = els.map((el) => {
-      const path = el.dataset.bcPath || el.getAttribute("title") || undefined;
-      return { src: el.currentSrc || el.src, path, name: path ? imageName(path) : el.alt || "imagem" };
-    });
-    setViewer({ images, start: idx });
+    const all: ChatImage[] = [];
+    let idx = -1;
+    for (const el of root.querySelectorAll<HTMLElement>(".bc-md img, .bc-uimg, .bc-md [data-bc-img]")) {
+      if (el instanceof HTMLImageElement) {
+        const path = el.dataset.bcPath || el.getAttribute("title") || undefined;
+        if (el === target) idx = all.length;
+        all.push({ src: el.currentSrc || el.src, path, name: path ? imageName(path) : el.alt || "imagem" });
+        continue;
+      }
+      const tries = imagePaths ? chatImageTries(decodeURIComponent(el.dataset.bcImg ?? ""), imagePaths) : [];
+      if (tries.length === 0) continue; // a pasta do terminal mudou
+      if (el === target) idx = all.length;
+      all.push({ tries, path: tries[0], name: imageName(tries[0]) });
+    }
+    if (idx >= 0) setViewer(viewerList(all, idx));
   };
   const onImgClick = (e: React.MouseEvent) => {
     const t = e.target as Element;
-    if (t instanceof HTMLImageElement && t.closest(".bc-md, .bc-uimg")) openImageAt(t);
+    if (t instanceof HTMLImageElement && t.closest(".bc-md, .bc-uimg")) return openImageAt(t);
+    const cited = t.closest(".bc-md [data-bc-img]");
+    if (cited && window.getSelection()?.isCollapsed !== false) openImageAt(cited); // selecionar o caminho para copiar não abre
+  };
+  const onImgKey = (e: React.KeyboardEvent) => {
+    const t = e.target as Element;
+    if (e.key !== "Enter" || e.repeat || viewer || !t.matches(".bc-md [data-bc-img]")) return;
+    e.preventDefault();
+    openImageAt(t);
   };
   const onImgError = (e: React.SyntheticEvent) => {
     const t = e.target as Element;
@@ -755,9 +777,10 @@ export function ChatView({
             onClose={closeIndex}
           />
         )}
-        <div ref={listRef} role="log" aria-label="Conversa com o agente" tabIndex={0} className="bc-scroll" onScroll={onScroll} onPointerDownCapture={onTouch} onClickCapture={onTouch} onKeyDownCapture={onListKey} onWheelCapture={onWheel} onClick={onImgClick} onErrorCapture={onImgError}>
+        <div ref={listRef} role="log" aria-label="Conversa com o agente" tabIndex={0} className="bc-scroll" onScroll={onScroll} onPointerDownCapture={onTouch} onClickCapture={onTouch} onKeyDownCapture={onListKey} onWheelCapture={onWheel} onClick={onImgClick} onKeyDown={onImgKey} onErrorCapture={onImgError}>
           <SearchCtx.Provider value={searchState}>
           <ListenPane.Provider value={pane}>
+          <ImagePathCtx.Provider value={imagePaths}>
           <KeepCtx.Provider value={fluid ? keptChoices : null}>
           <div className="bc-col">
             {model.state !== "ok" && (
@@ -831,6 +854,7 @@ export function ChatView({
             )}
           </div>
           </KeepCtx.Provider>
+          </ImagePathCtx.Provider>
           </ListenPane.Provider>
           </SearchCtx.Provider>
         </div>

@@ -1,17 +1,24 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
 import { openExternal } from "@/lib/links";
 import { renderMarkdownSafe } from "@/lib/markdownSafe";
 import { decorateCode } from "@/lib/chatView";
+import { chatImagePath } from "@/lib/chatImagePaths";
+import type { PaneLinkCtx } from "@/lib/localFile";
 import { foldLabel, mayFold, overflowsFold } from "@/lib/chatFold";
 import { KeepCtx, useKept } from "./ChatKeep";
 import { SearchCtx } from "./ChatSearch";
 
 // Texto das mensagens do chat, comum aos estilos Balões e Fluido.
 
+/** O terminal da conversa, para achar as imagens que o agente cita. Ausente = caminho não vira clique. */
+export const ImagePathCtx = createContext<PaneLinkCtx | null>(null);
+
+// O clique num caminho de imagem ([data-bc-img]) é do ChatView, que tem o visualizador.
 export function Markdown({ text, conn }: { text: string; conn: Connection }) {
-  const html = useMemo(() => decorateCode(renderMarkdownSafe(text)), [text]);
+  const paths = useContext(ImagePathCtx);
+  const html = useMemo(() => decorateCode(renderMarkdownSafe(text, paths ? { imagePath: (raw) => chatImagePath(raw, paths) !== null } : {})), [text, paths]);
   return (
     <div
       className="md-view bc-md"

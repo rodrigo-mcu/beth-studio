@@ -2222,6 +2222,10 @@ html.dark .bc-root { --bc-amber-bg: #4b3611; --bc-amber-fg: #fff4dc; --bc-amber-
 .bc-md ul, .bc-md ol { padding-left: 1.4em; }
 .bc-md li { margin: 0.15em 0; }
 .bc-md code { font-family: var(--bc-mono); font-size: 0.88em; padding: 0.1em 0.38em; border-radius: 6px; background: rgb(var(--bt-bg-hover) / 0.8); }
+/* caminho de imagem citado pelo agente: o texto é o mesmo, só responde ao mouse e ao teclado */
+.bc-md .bc-path { cursor: pointer; }
+.bc-md .bc-path:hover { color: rgb(var(--bt-accent-text)); text-decoration: underline; text-underline-offset: 2px; }
+.bc-md .bc-path:focus-visible { outline: 2px solid rgb(var(--bt-accent)); outline-offset: 1px; border-radius: 4px; }
 .bc-md blockquote { padding: 0.05em 0.9em; border-left: 3px solid rgb(var(--bt-border-strong)); color: rgb(var(--bt-text-2)); }
 .bc-md hr { margin: 0.9em 0; }
 .bc-md table { font-size: 0.92em; }
@@ -2243,6 +2247,8 @@ html.dark .bc-root { --bc-amber-bg: #4b3611; --bc-amber-fg: #fff4dc; --bc-amber-
 .bc-viewer { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; background: rgb(0 0 0 / 0.82); padding: 56px 64px 24px; }
 .bc-viewer-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 8px 40px rgb(0 0 0 / 0.5); }
 .bc-viewer-missing { color: white; font-size: 15px; opacity: 0.85; }
+.bc-viewer-wait { animation: bc-viewer-wait 0.2s 0.4s both; }
+@keyframes bc-viewer-wait { from { opacity: 0; } }
 .bc-viewer-bar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 10px 14px; color: white; font-size: 13px; }
 .bc-viewer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bc-viewer-bar button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; background: rgb(255 255 255 / 0.12); color: white; }

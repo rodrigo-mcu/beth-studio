@@ -3,19 +3,53 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Copy, FolderOpen, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
-import { stepIndex, type ChatImage } from "@/lib/chatImages";
+import { imageName, stepIndex, type ChatImage } from "@/lib/chatImages";
+import { localFileURL } from "@/lib/localFile";
 
 // Visualizador de imagem do chat: sobreposição escura, imagem ajustada à tela. Esc, clique fora ou X fecham;
 // as setas passam para a anterior/próxima imagem da conversa. Só arquivos locais: o caminho vai ao Go,
-// que valida de novo (extensão, caminho absoluto, sem "..").
+// que valida de novo (extensão, caminho absoluto, sem ".."). Imagem só citada (sem `src`) é lida
+// quando aparece aqui, uma por vez.
 export function ChatImageViewer({ conn, images, start, onClose }: { conn: Connection; images: ChatImage[]; start: number; onClose: () => void }) {
   const [i, setI] = useState(Math.min(Math.max(start, 0), images.length - 1));
   const [missing, setMissing] = useState(false);
   const [note, setNote] = useState("");
-  const cur = images[i];
+  const [read, setRead] = useState<{ of: ChatImage; src: string; path: string } | null>(null);
+  const [why, setWhy] = useState("");
+  const listed = images[i];
+  const got = read && read.of === listed ? read : null;
+  const cur = got ? { ...listed, src: got.src, path: got.path, name: imageName(got.path) } : listed;
   const n = images.length;
 
   useEffect(() => setMissing(false), [i]);
+  useEffect(() => {
+    if (!listed || listed.src) return;
+    const stop = new AbortController();
+    let made = "";
+    void (async () => {
+      let first = "";
+      for (const path of listed.tries ?? []) {
+        try {
+          const { blob } = await conn.getBlob(localFileURL(path), stop.signal);
+          if (stop.signal.aborted) return;
+          made = URL.createObjectURL(blob);
+          setRead({ of: listed, src: made, path });
+          return;
+        } catch (e) {
+          if (stop.signal.aborted) return;
+          first ||= e instanceof Error ? e.message : "";
+        }
+      }
+      setWhy(first);
+      setMissing(true);
+    })();
+    return () => {
+      stop.abort();
+      if (made) URL.revokeObjectURL(made);
+      setRead(null);
+      setWhy("");
+    };
+  }, [conn, listed]);
   useEffect(() => {
     if (!note) return;
     const t = window.setTimeout(() => setNote(""), 1600);
@@ -70,7 +104,13 @@ export function ChatImageViewer({ conn, images, start, onClose }: { conn: Connec
         </button>
       )}
       {missing ? (
-        <div className="bc-viewer-missing">Imagem não encontrada</div>
+        <div className="bc-viewer-missing" title={why || undefined}>
+          {/grande demais/.test(why) ? "Imagem grande demais para ver aqui" : "Imagem não encontrada"}
+        </div>
+      ) : !cur.src ? (
+        <div className="bc-viewer-missing bc-viewer-wait" role="status">
+          Abrindo a imagem…
+        </div>
       ) : (
         <img key={cur.src} className="bc-viewer-img" src={cur.src} alt={cur.name} onError={() => setMissing(true)} />
       )}

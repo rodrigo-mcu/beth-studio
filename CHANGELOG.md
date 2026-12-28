@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Image paths in the agent chat did not open** on the PC: a path such as `C:\captures\1.png` in the agent's answer now opens in the image viewer with a click or **Enter**, in the three chat styles, for Windows and WSL terminals. Nothing is read before the click, and network paths never open. The viewer's title bar now shows only the file name, not the whole Windows path.
 - **Terminals frozen for 15 seconds, a few times a day**: the program that brings the screens to the Studio could miss the notice that the host had answered, and only recovered when it was restarted (patch 0222). Needs the new `bethstudio.exe`; the host does not have to restart.
 - **Messages missing from the chat**: a message sent while Claude was busy, and read by it in the middle of the turn, never appeared in the chat, on the phone or on the PC.
 - **Phone messages lost without notice**: the phone said "Enviado." even when the connection had already dropped, and a failed Enter was ignored.
