@@ -98,6 +98,8 @@ export class Connection {
   // menu do agente na tela e resultado da escolha (só o celular recebe: agent_menu.go)
   private menuListeners = new Map<number, Set<(m: AgentMenu | null) => void>>();
   private menuPickListeners = new Map<number, Set<(r: MenuPickEvent) => void>>();
+  // outra janela do Studio começou a ler ou a gravar (chat_api.go)
+  private listeningListeners = new Set<(from: string) => void>();
   private snapshot: ConnectionSnapshot = {
     socket: "connecting",
     status: null,
@@ -304,6 +306,9 @@ export class Connection {
         }
         case "agent_menu":
           this.menuListeners.get(ev.pane_id)?.forEach((fn) => fn(ev.menu ?? null));
+          break;
+        case "listening":
+          this.listeningListeners.forEach((fn) => fn(ev.from));
           break;
         case "menu_pick":
           this.menuPickListeners.get(ev.pane_id)?.forEach((fn) => fn(ev));
@@ -634,6 +639,11 @@ export class Connection {
   /** Menu de escolha do agente na tela do terminal (null = sem menu). Sem guardar o último, como onPcInput. */
   onAgentMenu(paneId: number, fn: (m: AgentMenu | null) => void) {
     return listen(this.menuListeners, paneId, fn);
+  }
+
+  onListening(fn: (from: string) => void) {
+    this.listeningListeners.add(fn);
+    return () => void this.listeningListeners.delete(fn);
   }
 
   /** Resultado de menuPick / menuScroll. */

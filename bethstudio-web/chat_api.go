@@ -15,6 +15,8 @@ package main
 //	POST /api/chat/older {pane}    -> chatPoll (mais um trecho antigo, lista inteira)
 //	POST /api/chat/close {pane}
 //	POST /api/chat/last {pane}     -> chatLast (última resposta, para a caixa de não lidos)
+//	POST /api/chat/menu {pane}     -> {menu} (a pergunta na tela, para "Ouvir"; null = nenhuma)
+//	POST /api/chat/listening {from} -> avisa as outras janelas: a leitura (ou a gravação) agora é em "from"
 //	POST /api/chat/questions {pane} e /questions-enabled {on}: claude_questions_api.go
 //
 // A janela pede por número de terminal; nunca manda caminho. Conteúdo nunca vai para log.
@@ -563,6 +565,23 @@ func newHubChat() *chatCoord {
 	})
 }
 
+// sendListening: uma leitura em voz alta por vez entre as janelas deste PC (a principal e as dos
+// terminais destacados têm perfis WebView2 separados e não se falam sozinhas).
+func (h *hub) sendListening(from string) {
+	b, err := json.Marshal(map[string]string{"ev": "listening", "from": from})
+	if err != nil || len(from) > 64 {
+		return
+	}
+	h.mu.Lock()
+	cs := h.clientsLocked()
+	h.mu.Unlock()
+	for _, c := range cs {
+		if !c.phone && c.remote == "" {
+			c.enqueue(b)
+		}
+	}
+}
+
 func (s *server) serveChat(w http.ResponseWriter, r *http.Request, remoteKey string) {
 	if remoteKey != "" {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "O chat do agente só existe no Studio deste computador."})
@@ -587,6 +606,7 @@ func (s *server) serveChat(w http.ResponseWriter, r *http.Request, remoteKey str
 		chatPollReq
 		Mode string `json:"mode"`
 		On   bool   `json:"on"`
+		From string `json:"from"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
@@ -608,6 +628,14 @@ func (s *server) serveChat(w http.ResponseWriter, r *http.Request, remoteKey str
 		c.Close(body.Pane)
 	case "/last":
 		writeJSON(w, http.StatusOK, c.Last(body.Pane))
+		return
+	case "/menu":
+		m, _ := h.currentMenu(body.Pane) // tela rolada: sem a pergunta
+		writeJSON(w, http.StatusOK, map[string]any{"menu": m})
+		return
+	case "/listening":
+		h.sendListening(body.From)
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	case "/questions":
 		writeJSON(w, http.StatusOK, c.Questions(body.Pane))

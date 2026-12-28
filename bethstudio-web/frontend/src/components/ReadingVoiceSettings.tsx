@@ -17,6 +17,7 @@ import {
   type VoiceList,
 } from "@/lib/readingVoice";
 import { cn } from "@/lib/utils";
+import { stopListening } from "./Listen";
 import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
 // "Voz da leitura" no Studio do PC: a mesma escolha da tela do celular (phone/VoicePicker.tsx).
@@ -85,6 +86,7 @@ export function ReadingVoiceSettings({ conn, configured, keyField }: { conn: Con
 
   const play = (voice: string, model: string) => {
     stop();
+    stopListening();
     setErr(null);
     const mine = turn.current;
     setSample({ voice, loading: true });

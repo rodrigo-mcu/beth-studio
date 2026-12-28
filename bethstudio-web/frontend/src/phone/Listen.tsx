@@ -4,10 +4,10 @@ import type { AgentMenu } from "@/lib/agentMenu";
 import { applyPoll, EMPTY_CHAT, pollDelayMs, stateMessage, type ChatModel, type ChatPoll } from "@/lib/chat";
 import type { Connection } from "@/lib/connection";
 import { phoneChatRoute } from "@/lib/phoneChat";
-import { RATES } from "@/lib/speaker";
-import { afterLastAction, lastReply, menuChunks, menuSignature, speechChunks } from "@/lib/speakText";
-import { setCloudFetcher } from "./cloudVoice";
-import { loadAuto, PROBLEM_TEXT, readAloud, saveAuto, saveRate, speaker, syncReadingVoice, unlockVoice } from "./deviceVoice";
+import { detailText, nextRate, rateLabel } from "@/lib/speaker";
+import { afterLastAction, answerChunks, lastReply, menuChunks, menuSignature, speechChunks } from "@/lib/speakText";
+import { setCloudFetcher } from "@/lib/cloudVoice";
+import { loadAuto, PROBLEM_TEXT, readAloud, saveAuto, saveRate, speaker, syncReadingVoice, unlockVoice } from "@/lib/deviceVoice";
 
 // "Ouvir": a resposta do agente na voz do aparelho. O texto vem da conversa gravada (a mesma do
 // chat, phone_chat.go), não da tela do terminal. Nada da conversa vai a log.
@@ -67,8 +67,7 @@ export function useListen(conn: Connection, pane: number, menu: AgentMenu | null
     try {
       const [m] = await Promise.all([poll(), syncReadingVoice((path, body) => conn.api(path, body))]);
       if (paneRef.current !== pane) return;
-      const reply = m.state === "ok" ? lastReply(m.items) : null;
-      const chunks = [...(reply ? speechChunks(reply.text) : []), ...(menuRef.current ? menuChunks(menuRef.current) : [])];
+      const chunks = answerChunks(m, menuRef.current);
       if (chunks.length) readAloud("reply", chunks);
       else setNote(m.state === "ok" ? "Ainda não há resposta para ler." : stateMessage(m.state));
     } catch {
@@ -164,8 +163,6 @@ export function ListenBubble({ id, segments }: { id: string; segments: { kind: s
   );
 }
 
-const rateLabel = (r: number) => `${String(r).replace(".", ",")}×`;
-
 /** Barra acima do campo enquanto lê: pausar, velocidade, parar. */
 export function ListenBar({ note, onClose }: { note: string | null; onClose: () => void }) {
   const s = useSpeaker();
@@ -180,7 +177,7 @@ export function ListenBar({ note, onClose }: { note: string | null; onClose: () 
     ) : null;
   }
   const playing = s.status === "playing";
-  const nextRate = RATES[(RATES.indexOf(s.rate as (typeof RATES)[number]) + 1) % RATES.length];
+  const next = nextRate(s.rate);
   return (
     <div className="p-listen" role="group" aria-label="Leitura da resposta">
       <button type="button" className="p-listen__main" onClick={() => (playing ? speaker.pause() : speaker.resume())}>
@@ -188,9 +185,9 @@ export function ListenBar({ note, onClose }: { note: string | null; onClose: () 
         {playing ? "Pausar" : "Continuar"}
       </button>
       <span className="p-listen__t" role={s.problem ? "alert" : undefined}>
-        {s.problem ? (s.detail ? `${s.detail.charAt(0).toUpperCase()}${s.detail.slice(1).replace(/\.$/, "")}. Toque em Continuar para tentar de novo.` : PROBLEM_TEXT[s.problem]) : <progress max={s.total} value={s.index + (playing ? 0.5 : 0)} aria-label="Quanto já foi lido" />}
+        {s.problem ? (s.detail ? `${detailText(s.detail)}. Toque em Continuar para tentar de novo.` : PROBLEM_TEXT[s.problem]) : <progress max={s.total} value={s.index + (playing ? 0.5 : 0)} aria-label="Quanto já foi lido" />}
       </span>
-      <button type="button" aria-label={`Velocidade ${rateLabel(s.rate)}. Mudar para ${rateLabel(nextRate)}`} onClick={() => saveRate(nextRate)}>
+      <button type="button" aria-label={`Velocidade ${rateLabel(s.rate)}. Mudar para ${rateLabel(next)}`} onClick={() => saveRate(next)}>
         {rateLabel(s.rate)}
       </button>
       <button type="button" onClick={() => speaker.stop()}>

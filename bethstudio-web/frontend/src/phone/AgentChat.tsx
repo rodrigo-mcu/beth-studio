@@ -20,7 +20,7 @@ import { loadPcInputPref, savePcInputPref, type PcInput } from "@/lib/pcInput";
 import type { AgentMenu } from "@/lib/agentMenu";
 import { ChatBubbles } from "./ChatBubbles";
 import { Composer } from "./Composer";
-import { canSpeak, getReadingVoice } from "./deviceVoice";
+import { canSpeak, getReadingVoice } from "@/lib/deviceVoice";
 import { VoicePicker } from "./VoicePicker";
 import { voiceLabel } from "@/lib/readingVoice";
 import { ListenBar, ListenButton, useListen } from "./Listen";

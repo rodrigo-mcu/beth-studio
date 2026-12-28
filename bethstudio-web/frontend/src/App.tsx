@@ -14,6 +14,7 @@ import { pointInPage, shouldCloseAfterDrop, toCssPoint } from "@/lib/termDrop";
 import { Sidebar, type SidebarMode } from "@/components/Sidebar";
 import { TerminalView } from "@/components/TerminalView";
 import { IconButton } from "@/components/IconButton";
+import { ListenDock } from "@/components/Listen";
 import { TabBar } from "@/components/TabBar";
 import { sessionNameSuggestions } from "@/lib/tabSessionName";
 import { claudePaneOfTab, renameAgentSession, renameNotice, renameTooltip, sessionNameForTab } from "@/lib/sessionRename";
@@ -434,6 +435,10 @@ export function App() {
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [general, setGeneral] = useState(false);
   const [generalSection, setGeneralSection] = useState<SettingsSection>("aparencia");
+  const paneName = (p: number) => {
+    const info = paneById.get(p);
+    return info ? paneLabel(info) : `Terminal ${p}`;
+  };
   const openSettings = (sec: SettingsSection) => {
     setGeneralSection(sec);
     setGeneral(true);
@@ -2183,6 +2188,7 @@ export function App() {
                           ? { mode: effectiveMode(chatSt, pane), onMode: (m: ChatMode) => setChatMode(pane, m), waiting: !!snap.agents[pane], changes: chatChanges(pane) }
                           : undefined
                       }
+                      listen={!isRemote() && !!chatSt.panes[String(pane)]}
                       msgQueue={mq.enabled && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent) ? { view: mq.views[String(pane)], onView: setMq } : undefined}
                       questions={!isRemote() && !readOnly && !!chatSt.questions && !!chatSt.panes[String(pane)]}
                       agentNote={!!(papeis?.enabled && papeis.note && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent || paneById.get(pane)?.tool))}
@@ -2570,6 +2576,7 @@ export function App() {
           }}
         />
       )}
+      {!isRemote() && <ListenDock conn={conn} panes={snap.panes} label={paneName} onOpenVoice={() => openSettings("voz")} />}
       {!isRemote() && <RemoteConnectedBadge conn={conn} onOpen={() => openSettings("celular")} />}
       {pausaOpen && !isRemote() && (
         <PausaDialog

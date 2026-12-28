@@ -5,6 +5,7 @@ import { audioConstraints, audioInputs, micLabel, micLog, resolveMic, rmsLevel, 
 import { micErrorMessage } from "@/lib/voice";
 import { defaultMicLabel } from "@/lib/windowFrame";
 import { cn } from "@/lib/utils";
+import { stopListening } from "./Listen";
 
 /** Lista de microfones (os nomes so' aparecem depois de alguma permissao). */
 export function useMicDevices() {
@@ -155,6 +156,7 @@ function MicTest({ conn, deviceId, onDone }: { conn: Connection; deviceId: strin
       onDone();
     };
     stopRef.current = () => finish(null);
+    stopListening();
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(deviceId) });
       const track = stream.getAudioTracks()[0];

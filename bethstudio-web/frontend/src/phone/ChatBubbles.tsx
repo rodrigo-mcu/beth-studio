@@ -9,7 +9,7 @@ import { actionsSummary, buildRows, decorateCode, followEnd, isNearBottom, short
 import { extractUserImages, hideImageMarkdown } from "@/lib/chatImages";
 import { screenLooksLikePrompt } from "@/lib/msgQueue";
 import { phoneChatRoute } from "@/lib/phoneChat";
-import { canSpeak } from "./deviceVoice";
+import { canSpeak } from "@/lib/deviceVoice";
 import { ListenBubble } from "./Listen";
 import { OutBubble, useOutbox } from "./OutStatus";
 import { isLate, outbox, settle } from "./outbox";

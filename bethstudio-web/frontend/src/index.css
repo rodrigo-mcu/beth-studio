@@ -2506,6 +2506,17 @@ html:not(.dark) .bc-seg button[aria-checked="true"] { background: rgb(var(--bt-a
 .bc-root[data-style="fluid"] .bc-md tr:last-child td { border-bottom: 0; }
 .bc-turn-foot { display: flex; align-items: center; gap: 6px; min-height: 22px; margin-top: -6px; font-size: 11.5px; color: rgb(var(--bt-text-2)); font-variant-numeric: tabular-nums; }
 .bc-turn-foot .bc-cbtn { opacity: 0.75; }
+.bc-meta .bc-listen { display: inline-grid; width: 18px; height: 18px; margin: -4px 0 -4px 4px; vertical-align: middle; opacity: 0.75; }
+.bc-meta .bc-listen:hover, .bc-meta .bc-listen:focus-visible, .bc-meta .bc-listen[data-state] { opacity: 1; }
+/* controle da leitura ("Ouvir a última resposta do agente"): por cima do terminal, sem ocupar espaço */
+.bt-listen { display: flex; align-items: center; gap: 4px; max-width: min(560px, calc(100% - 24px)); padding: 4px 6px; border: 1px solid rgb(var(--bt-border-strong)); border-radius: 8px; background: rgb(var(--bt-bg-card)); box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); font-size: 11.5px; color: rgb(var(--bt-text-1)); user-select: none; }
+.bt-listen > button { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 22px; padding: 0 7px; border-radius: 5px; color: rgb(var(--bt-text-2)); font-variant-numeric: tabular-nums; }
+.bt-listen > button:hover, .bt-listen > button:focus-visible { background: rgb(var(--bt-bg-hover)); color: rgb(var(--bt-text-1)); }
+.bt-listen progress { width: 72px; height: 4px; margin: 0 6px; border-radius: 2px; overflow: hidden; appearance: none; background: rgb(var(--bt-border-strong)); }
+.bt-listen progress::-webkit-progress-bar { background: rgb(var(--bt-border-strong)); }
+.bt-listen progress::-webkit-progress-value { background: rgb(var(--bt-accent)); }
+.bt-listen-text { min-width: 0; padding: 2px 6px; line-height: 1.35; }
+.bt-listen-name { max-width: 180px; overflow: hidden; padding-left: 6px; text-overflow: ellipsis; white-space: nowrap; color: rgb(var(--bt-text-2)); }
 .bc-turn-foot .bc-cbtn:hover, .bc-turn-foot .bc-cbtn:focus-visible { opacity: 1; }
 
 /* arquivos alterados: sob a resposta, um por linha; o clique abre em Mudanças ou mostra a edição gravada */

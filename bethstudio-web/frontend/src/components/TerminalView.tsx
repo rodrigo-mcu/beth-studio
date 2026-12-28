@@ -76,6 +76,7 @@ import { registerTerm } from "@/lib/termFocus";
 import { ZONE_ICON } from "./SplitShellMenu";
 import { MsgQueueStrip } from "./MsgQueueStrip";
 import { QuestionsChip, QuestionsPanel, useClaudeQuestions } from "./ClaudeQuestions";
+import { ListenButton, ListenOverlay, stopListeningTo } from "./Listen";
 import { QuotaResumeChip } from "./QuotaResumeChip";
 import { HibernateStrip, type HibernateProps } from "./HibernateStrip";
 import { ChatView, type ChatChanges } from "./ChatView";
@@ -144,6 +145,8 @@ interface Props {
   msgQueue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void };
   /** chat nativo do agente (chat_api.go): ausente = terminal sem conversa gravada (ou remoto) */
   chat?: { mode: ChatMode; onMode: (m: ChatMode) => void; waiting: boolean; changes?: ChatChanges };
+  /** "Ouvir a última resposta do agente": só em terminal cuja conversa o Studio sabe ler */
+  listen?: boolean;
   /** hibernar agentes parados (hibernate.go): ausente = opção desligada */
   hibernate?: HibernateProps;
   /** nota de progresso do agente (papeis.go): ausente = desligada ou terminal sem agente */
@@ -363,6 +366,7 @@ export function TerminalView({
   onAgentFolder,
   msgQueue,
   chat,
+  listen,
   hibernate,
   agentNote,
   questions,
@@ -1746,6 +1750,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             <Mic size={14} />
           </button>
         )}
+        {listen && <ListenButton pane={paneId} chatOpen={!!chat && chat.mode !== "terminal"} />}
         {pane?.kind === "ssh" && (
           <button
             title={
@@ -1792,7 +1797,11 @@ Arraste para outra aba ou para a borda de outro terminal`
           </button>
         )}
         {canClose && (
-          <button title="Fechar visualização (o terminal continua rodando)" onClick={onClose}>
+          <button title="Fechar visualização (o terminal continua rodando)" onClick={() => {
+              stopListeningTo(paneId);
+              onClose();
+            }}
+          >
             <X size={14} />
           </button>
         )}
@@ -2024,6 +2033,7 @@ Arraste para outra aba ou para a borda de outro terminal`
           />
         )}
         {overlay}
+        {listen && <ListenOverlay pane={paneId} chat={chat?.mode === "chat"} />}
         {chat && chat.mode === "chat" && (
           <ChatView
             conn={conn}

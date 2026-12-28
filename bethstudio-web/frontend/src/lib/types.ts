@@ -191,7 +191,8 @@ export type ServerEvent =
   | import("./agents").AgentEvent
   | import("./pcInput").ClaudeInputEvent
   | import("./agentMenu").AgentMenuEvent
-  | import("./agentMenu").MenuPickEvent;
+  | import("./agentMenu").MenuPickEvent
+  | { ev: "listening"; from: string };
 
 export type SocketState = "connecting" | "open" | "closed";
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { PanelTopOpen } from "lucide-react";
 import { Connection } from "@/lib/connection";
 import { setDiagSender } from "@/lib/diagReport";
@@ -6,7 +6,9 @@ import { loadCatalog, useCatalog } from "@/lib/appearance";
 import { paneLabel } from "@/lib/panes";
 import { isMacTitlebar, useWindowState, winCommand } from "@/lib/windowFrame";
 import { LIGHT, NAVY_DARK, VSCODE_DARK, applyUI, deriveUI, followedTermTheme, normalizeUIMode, type UIColors } from "@/lib/uiTheme";
+import type { ChatState } from "@/lib/chat";
 import { IconButton } from "./IconButton";
+import { ListenDock } from "./Listen";
 import { TerminalView } from "./TerminalView";
 import { TopResizeEdges, WindowControls } from "./WindowControls";
 
@@ -54,6 +56,21 @@ export function TermWindowApp() {
 
   useEffect(() => {
     conn.setWatched([pane]);
+  }, []);
+
+  // o Studio sabe ler a conversa deste terminal? (botão "Ouvir a última resposta")
+  const [canListen, setCanListen] = useState(false);
+  useEffect(() => {
+    const load = () => {
+      if (document.visibilityState === "hidden") return;
+      conn
+        .api<ChatState>("/api/chat")
+        .then((v) => setCanListen(!!v.panes[String(pane)]))
+        .catch(() => undefined);
+    };
+    load();
+    const t = window.setInterval(load, 4000);
+    return () => window.clearInterval(t);
   }, []);
 
   const title = info ? paneLabel(info) : `Terminal ${pane}`;
@@ -110,7 +127,9 @@ export function TermWindowApp() {
           onAttach={mac ? attach : undefined}
           macWindowChrome={mac}
           aloneInHost
+          listen={canListen}
         />
+        <ListenDock conn={conn} panes={snap.panes} label={() => title} />
       </div>
     </div>
   );

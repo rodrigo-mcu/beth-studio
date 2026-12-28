@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { sameFiles } from "@/lib/chatFiles";
 import { ActionRun, Thinking } from "./ChatActions";
 import { CopyBtn } from "./ChatCopy";
+import { ListenReply } from "./Listen";
 import { ChangedFiles } from "./ChatFiles";
 import { KeepCtx, useKept } from "./ChatKeep";
 import { SearchCtx } from "./ChatSearch";
@@ -221,6 +222,7 @@ export const TurnView = memo(function TurnView({ row, conn, last, always }: Turn
         <div className="bc-turn-foot">
           {row.time && <span>{row.time}</span>}
           {answer.length > 0 && <CopyBtn text={answer.map((s) => (s.kind === "text" ? s.text : "")).join("\n\n")} label="Copiar resposta" />}
+          {answer.length > 0 && <ListenReply id={row.key} segments={answer} />}
         </div>
       )}
     </div>

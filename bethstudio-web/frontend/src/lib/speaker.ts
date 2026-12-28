@@ -1,5 +1,5 @@
 // Controle da fala do "Ouvir": fila de frases, pausar, continuar, parar, velocidade.
-// A voz em si é um "motor" (phone/deviceVoice.ts), para testar sem navegador.
+// A voz em si é um "motor" (deviceVoice.ts), para testar sem navegador.
 // Pausar cancela a frase e Continuar a repete do começo (o pause() da voz do iPhone falha), a
 // não ser que o motor saiba guardar o ponto (hold).
 
@@ -33,6 +33,12 @@ export function parseRate(v: string | null | undefined): number {
   const n = Number(v);
   return (RATES as readonly number[]).includes(n) ? n : 1;
 }
+
+export const nextRate = (rate: number): number => RATES[(RATES.indexOf(rate as (typeof RATES)[number]) + 1) % RATES.length];
+export const rateLabel = (r: number) => `${String(r).replace(".", ",")}×`;
+
+/** O motivo dito pelo serviço de voz, como começo de frase e sem o ponto final. */
+export const detailText = (detail: string) => `${detail.charAt(0).toUpperCase()}${detail.slice(1).replace(/\.$/, "")}`;
 
 export class Speaker {
   private chunks: string[] = [];
@@ -107,6 +113,8 @@ export class Speaker {
     this.muted = on;
     if (on) this.stop();
   }
+
+  isMuted = () => this.muted;
 
   private halt() {
     this.turn++;

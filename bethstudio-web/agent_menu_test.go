@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
@@ -261,6 +263,32 @@ func TestMenuScroll(t *testing.T) {
 }
 
 // O celular que olha um terminal de Claude recebe o menu quando ele muda (e null quando some).
+// "Ouvir": quem começa a ler avisa as janelas deste PC; celular e Studio remoto não recebem.
+func TestListeningReachesOnlyLocalWindows(t *testing.T) {
+	h, _ := newWatchHub()
+	h.chat = newChatCoord(chatDeps{records: func() []agentRecord { return nil }, now: time.Now, logf: func(string, ...any) {}})
+	pc, phone, remote := h.add(), h.add(), h.add()
+	phone.phone = true
+	remote.remote = "chave"
+	got := func(c *client) bool {
+		for {
+			select {
+			case m := <-c.out:
+				if string(m) == `{"ev":"listening","from":"abc"}` {
+					return true
+				}
+			case <-time.After(20 * time.Millisecond):
+				return false
+			}
+		}
+	}
+	rec := httptest.NewRecorder()
+	(&server{hub: h}).serveChat(rec, httptest.NewRequest(http.MethodPost, "/api/chat/listening", strings.NewReader(`{"from":"abc"}`)), "")
+	if rec.Code != http.StatusOK || !got(pc) || got(phone) || got(remote) {
+		t.Fatalf("aviso: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestAgentMenuSentToPhone(t *testing.T) {
 	var menuScreen, idleScreen string
 	for _, c := range loadMenuFixtures(t) {
@@ -325,7 +353,23 @@ func TestAgentMenuSentToPhone(t *testing.T) {
 	if m, err := h.currentMenu(4); err != nil || m == nil || m.Options[1].Label != "Reconnect" {
 		t.Fatalf("currentMenu: %+v %v", m, err)
 	}
+	// e para o "Ouvir" do Studio do PC, sem o chat ligado
+	h.chat = newChatCoord(chatDeps{records: func() []agentRecord { return nil }, now: time.Now, logf: func(string, ...any) {}})
+	ask := func(remote string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		(&server{hub: h}).serveChat(rec, httptest.NewRequest(http.MethodPost, "/api/chat/menu", strings.NewReader(`{"pane":4}`)), remote)
+		return rec
+	}
+	if rec := ask(""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"Reconnect"`) {
+		t.Fatalf("menu para ouvir: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := ask("chave"); rec.Code != http.StatusForbidden {
+		t.Fatalf("remoto: %d", rec.Code)
+	}
 	h.fromBridge(screenEvent(4, "antigo", 12))
+	if rec := ask(""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"menu":null`) {
+		t.Fatalf("rolado, para ouvir: %d %s", rec.Code, rec.Body.String())
+	}
 	if _, err := h.currentMenu(4); !errors.Is(err, errMenuLive) {
 		t.Fatalf("rolado: %v", err)
 	}

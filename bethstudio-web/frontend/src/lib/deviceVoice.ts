@@ -1,5 +1,5 @@
 import { groupChunks, parseReadingVoice, pickOf, SAMPLE_TEXT, type ReadingChoice, type ReadingVoice } from "@/lib/readingVoice";
-import { cloudEngine, unlockAudio, type CloudPick } from "./cloudVoice";
+import { cloudEngine, unlockAudio, type CloudPick } from "@/lib/cloudVoice";
 import { parseRate, Speaker, type VoiceEngine, type VoiceProblem } from "@/lib/speaker";
 
 // A voz do próprio aparelho (speechSynthesis): sem custo e sem mandar o texto para fora.
@@ -22,6 +22,26 @@ export function pickVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice 
   const br = local.filter((v) => /br/i.test(v.lang));
   const pool = br.length ? br : local;
   return pool.find((v) => /premium|enhanced|aprimorad/i.test(`${v.name} ${v.voiceURI}`)) ?? pool.find((v) => v.default) ?? pool[0] ?? null;
+}
+
+/**
+ * Há voz em português neste aparelho? A lista chega um pouco depois de a página abrir: espera por ela,
+ * senão o texto sairia na voz de outro idioma.
+ */
+export function hasPortugueseVoice(waitMs = 1500): Promise<boolean> {
+  const s = synth();
+  if (!s) return Promise.resolve(false);
+  const now = pickVoice(s.getVoices());
+  if (now !== undefined) return Promise.resolve(!!now);
+  return new Promise((resolve) => {
+    const done = () => {
+      window.clearTimeout(timer);
+      s.removeEventListener("voiceschanged", done);
+      resolve(!!pickVoice(s.getVoices()));
+    };
+    const timer = window.setTimeout(done, waitMs);
+    s.addEventListener("voiceschanged", done);
+  });
 }
 
 const device: VoiceEngine = {

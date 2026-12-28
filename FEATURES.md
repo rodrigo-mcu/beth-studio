@@ -1547,6 +1547,23 @@ ends the shell together with everything it started (patch 0203).
   - The text read is sent to the chosen service and spends that account's
     balance, samples included. Audio already generated is reused when you
     repeat, continue or change the speed. Needs the new `bethstudio-web.exe`.
+- 🟢 **Ouvir a última resposta do agente, no PC** (2026-12-28) — asked by Rodrigo.
+  The speaker button in the terminal bar, next to the microphone, reads the
+  last answer aloud, then the question on screen and its options. It appears
+  only in terminals whose Claude conversation the Studio can read, also in a
+  detached window, and does not need the agent chat turned on. Click again to
+  stop. While reading, a small control over the terminal (it takes no space
+  from it) has **Pausar** / **Continuar**, the speed and **Parar**. In the agent
+  chat each answer has the same button. It uses the voice chosen in
+  **Configurações > Voz e IA > Voz da leitura**: this computer's Portuguese
+  voice (no cost, the text stays here) or a voice service (the text read is
+  sent to it and spends that account's balance). With no Portuguese voice, a
+  notice says so and opens that page. One reading at a time across all
+  windows; recording with the microphone or closing the terminal stops it.
+  Changing tabs does not: the control moves to the corner of the window with
+  the terminal's name. There is no automatic reading on the PC. The question
+  on screen and the single reading across windows need the new
+  `bethstudio-web.exe`; without it the button reads only the answer.
 - 🟢 **Celular: ouvir a resposta do agente** (2026-12-24) — asked by Rodrigo.
   The speaker button at the top of a Claude terminal (and next to each answer
   in the chat view) reads the last answer aloud, then the question on screen

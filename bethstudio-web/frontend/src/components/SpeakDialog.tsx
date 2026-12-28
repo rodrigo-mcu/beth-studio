@@ -39,6 +39,7 @@ import {
 import { RecClock } from "@/lib/recClock";
 import { defaultMicLabel } from "@/lib/windowFrame";
 import { MicInlineSelect, MicPicker } from "./MicPicker";
+import { useMuteListening } from "./Listen";
 import { LevelScope, type ScopeHandle } from "./LevelScope";
 import { VoiceError, correctStreaming, correctTimeoutMs, errorRecovery, formatSeconds, formatUSD, transcribe, type VoiceErrorKind } from "@/lib/voicePipeline";
 import type { SettingsSection } from "./SettingsDialog";
@@ -124,6 +125,7 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent,
   const restart = useRef(false); // o proximo onstop recomeca a captacao
   const closed = useRef(false);
   const log = useCallback((m: string) => micLog(conn, m), [conn]);
+  useMuteListening(phase === "loading" || phase === "recording");
   const propsRef = useRef({ onClose, onSent });
   propsRef.current = { onClose, onSent };
 

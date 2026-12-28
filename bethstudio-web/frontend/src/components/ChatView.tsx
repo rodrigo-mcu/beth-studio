@@ -30,6 +30,7 @@ import { useChatBubble, useChatSteps, useChatStyle, useContextWindow } from "@/l
 import { downloadText } from "./DbExportButtons";
 import { SearchBar, SearchCtx, useSearchMarks } from "./ChatSearch";
 import { CopyBtn } from "./ChatCopy";
+import { ListenPane, ListenReply } from "./Listen";
 import { ChatImageViewer } from "./ChatImageViewer";
 import { extractUserImages, hideImageMarkdown, imageName, type ChatImage } from "@/lib/chatImages";
 import { localFileURL } from "@/lib/localFile";
@@ -217,7 +218,10 @@ function GroupViewInner({ row, conn, onResend }: { row: Extract<ChatRow, { type:
           </div>
         ),
       )}
-      <div className="bc-meta">{row.time ? `${AGENT} · ${row.time}` : AGENT}</div>
+      <div className="bc-meta">
+        {row.time ? `${AGENT} · ${row.time}` : AGENT}
+        <ListenReply id={row.key} segments={row.segments} className="bc-listen" />
+      </div>
     </div>
   );
 }
@@ -753,6 +757,7 @@ export function ChatView({
         )}
         <div ref={listRef} role="log" aria-label="Conversa com o agente" tabIndex={0} className="bc-scroll" onScroll={onScroll} onPointerDownCapture={onTouch} onClickCapture={onTouch} onKeyDownCapture={onListKey} onWheelCapture={onWheel} onClick={onImgClick} onErrorCapture={onImgError}>
           <SearchCtx.Provider value={searchState}>
+          <ListenPane.Provider value={pane}>
           <KeepCtx.Provider value={fluid ? keptChoices : null}>
           <div className="bc-col">
             {model.state !== "ok" && (
@@ -826,6 +831,7 @@ export function ChatView({
             )}
           </div>
           </KeepCtx.Provider>
+          </ListenPane.Provider>
           </SearchCtx.Provider>
         </div>
         {away && (

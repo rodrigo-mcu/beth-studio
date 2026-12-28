@@ -18,6 +18,7 @@ import {
   type PipelineStep,
 } from "@/lib/voicePipeline";
 import { copyText } from "@/lib/clipboard";
+import { stopListening } from "./Listen";
 import { LevelBar } from "./MicPicker";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +28,7 @@ const RECORD_MS = 5000;
 async function recordFor(ms: number, v: VoiceSettings, onLevel: (l: number) => void, signal: AbortSignal) {
   let deviceId = "";
   if (v.mic_device_id) deviceId = resolveMic((await navigator.mediaDevices.enumerateDevices()) as MicDevice[], { id: v.mic_device_id, label: v.mic_label ?? "" }).deviceId;
+  stopListening();
   const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(deviceId) });
   const track = stream.getAudioTracks()[0];
   const ac = new AudioContext();

@@ -22,7 +22,7 @@ import {
 } from "@/lib/phoneNative";
 import { correctStreaming, correctTimeoutMs, transcribe, VoiceError } from "@/lib/voicePipeline";
 import { appendDictation, clock } from "./audio";
-import { speaker } from "./deviceVoice";
+import { speaker } from "@/lib/deviceVoice";
 import { PhoneRecorder } from "./recorder";
 import { prepareImage } from "./image";
 import { pastedImages } from "./imageFit";

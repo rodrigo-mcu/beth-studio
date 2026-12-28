@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, Play, Search, Square, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { CLOUD_SERVICES, filterVoices, pickOf, serviceOf, voiceDetail, withPick, type CloudId, type CloudService, type ReadingVoice, type VoiceList, type VoicePick } from "@/lib/readingVoice";
-import { getReadingVoice, hasDeviceVoice, sampleVoice, setReadingVoice, speaker, syncReadingVoice, unlockVoice } from "./deviceVoice";
+import { getReadingVoice, hasDeviceVoice, sampleVoice, setReadingVoice, speaker, syncReadingVoice, unlockVoice } from "@/lib/deviceVoice";
 import { useSpeaker } from "./Listen";
 
 // Tela "Voz da leitura": a do aparelho ou a de um serviço (voicetts.go).

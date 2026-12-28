@@ -149,6 +149,12 @@ export function menuChunks(menu: AgentMenu): string[] {
   return out;
 }
 
+/** O que o "Ouvir" lê de um terminal: a última resposta e, se houver, a pergunta na tela. */
+export function answerChunks(m: { state: string; items: ChatItem[] }, menu: AgentMenu | null): string[] {
+  const reply = m.state === "ok" ? lastReply(m.items) : null;
+  return [...(reply ? speechChunks(reply.text) : []), ...(menu ? menuChunks(menu) : [])];
+}
+
 /** Identidade da pergunta: mover o cursor ou marcar uma caixa não é pergunta nova. */
 export function menuSignature(menu: AgentMenu | null): string {
   return menu ? JSON.stringify([menu.title.replace(/[✔☐☒✓]/g, "").replace(/\s+/g, " "), menu.question ?? "", menu.options.map((o) => optionCheck(o).label)]) : "";
