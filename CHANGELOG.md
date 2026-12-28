@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Zoom in the phone's file viewer**: pinch, or use **−** and **+** in the header (tap the percentage to go back to 100%). Text and Markdown change the letter size (80% to 300%) and wrap to the screen, and the size is remembered on that phone. Images zoom up to 800%, with a double tap to zoom in or fit again, and PDF pages up to 500%, redrawn sharp.
+
 ## [0.5.0] - 2026-12-27
 
 This release changes the host (patches 0206–0221). Running terminals keep the old host until it restarts: the new one is applied the next time the host starts (tray **Encerrar tudo**, then open Beth Studio again). Before that, leave each Claude with `/exit` so **Retomar** can bring the sessions back, or use **Reiniciar o host com pausa combinada…** (tray → **Avançado**), new in this release.

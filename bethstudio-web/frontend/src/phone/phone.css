@@ -2903,8 +2903,30 @@ button:disabled {
   font-size: 14px;
 }
 
+/* pan-x pan-y: rola com o dedo, mas a pinça é do useZoom.ts, não da página */
 .pf-view {
   gap: 10px;
+  touch-action: pan-x pan-y;
+}
+
+.pf-zoom {
+  flex-shrink: 0;
+  display: flex;
+  margin-left: 6px;
+}
+
+.pf-zoom button {
+  min-width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-zoom button:disabled {
+  opacity: 0.35;
 }
 
 .pf-view.pv > * {
@@ -2915,10 +2937,15 @@ button:disabled {
   flex: 1;
   min-height: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
   overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
   -webkit-overflow-scrolling: touch;
+}
+
+/* centro pela margem: conteúdo maior que a tela continua alcançável dos dois lados */
+.pf-main > * {
+  margin: auto;
 }
 
 .pf-video {
@@ -2934,41 +2961,37 @@ button:disabled {
   width: 100%;
 }
 
+/* o tamanho com zoom vem do useZoom.ts, depois que a imagem carrega */
 .pf-img {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  overflow: auto;
-}
-
-.pf-img img {
-  margin: auto;
+  flex: none;
   max-width: 100%;
   max-height: 100%;
-  min-height: 0;
 }
 
-.pf-img[data-big] img {
-  max-width: none;
-  max-height: none;
-  min-width: 200%;
-}
-
-.pf-text,
-.pf-pdf {
-  align-self: flex-start;
+.pf-text {
   width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+/* --chat-scale: a mesma escala do chat, aqui com o zoom do arquivo */
+.pf-text .pc-md {
+  font-size: calc(16px * var(--chat-scale, 1));
+  overflow-wrap: break-word;
 }
 
 .pf-text pre {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-scale, 1));
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .pf-pdf {
+  flex: none;
+  width: calc(100% * var(--pf-zoom, 1));
+  margin: 0 auto auto;
   display: grid;
   gap: 10px;
 }

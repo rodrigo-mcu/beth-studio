@@ -1,7 +1,9 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Download, Eye, File as FileIcon, FileText, Film, Image as ImageIcon, Loader2, Lock, Music, X } from "lucide-react";
+import { Download, Eye, File as FileIcon, FileText, Film, Image as ImageIcon, Loader2, Lock, Minus, Music, Plus, X } from "lucide-react";
 import { openPdf } from "@/phone/pdfLib";
+import { zoomKind } from "@/phone/zoom";
+import { useZoom } from "@/phone/useZoom";
 import type { Connection } from "@/lib/connection";
 import { citedFiles, FileBook, fileSize, fileURL, type FileInfo, type FileKind } from "@/lib/chatPaths";
 import { renderMarkdownSafe } from "@/lib/markdownSafe";
@@ -178,6 +180,9 @@ function FileViewer({ book, raw, onClose }: { book: FileBook; raw: string; onClo
   const [err, setErr] = useState<string | null>(null);
   const save = useSave(book, raw);
   const box = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLDivElement>(null);
+  const canZoom = f && !err ? zoomKind(f.kind) : null;
+  const zoom = useZoom(box, main, canZoom);
   const close = useRef(onClose);
   close.current = onClose;
 
@@ -227,11 +232,26 @@ function FileViewer({ book, raw, onClose }: { book: FileBook; raw: string; onClo
             {save.note ?? (f ? fileSize(f.size ?? 0) : "")}
           </small>
         </span>
+        {canZoom && (
+          <span className="pf-zoom" role="group" aria-label="Zoom">
+            <button type="button" aria-label="Diminuir" onClick={() => zoom.step(-1)} disabled={!zoom.canShrink}>
+              <Minus size={20} aria-hidden />
+            </button>
+            <button type="button" aria-label={`${zoom.now}%, voltar a 100%`} onClick={zoom.reset}>
+              {zoom.now}%
+            </button>
+            <button type="button" aria-label="Aumentar" onClick={() => zoom.step(1)} disabled={!zoom.canGrow}>
+              <Plus size={20} aria-hidden />
+            </button>
+          </span>
+        )}
         <button type="button" className="p-icon-btn" aria-label="Fechar" onClick={onClose}>
           <X size={24} />
         </button>
       </header>
-      <div className="pf-main">{err ? <p className="pv-hint">{err}</p> : f?.id ? <Body f={f} id={f.id} onFail={setErr} /> : <Loader2 size={28} className="p-spin" aria-label="Abrindo" />}</div>
+      <div ref={main} className="pf-main">
+        {err ? <p className="pv-hint">{err}</p> : f?.id ? <Body f={f} id={f.id} zoom={zoom.settled} onImage={zoom.refit} onFail={setErr} /> : <Loader2 size={28} className="p-spin" aria-label="Abrindo" />}
+      </div>
       <button type="button" className="pv-btn pv-btn--main pf-save" onClick={save.run} disabled={save.busy || !f}>
         {save.busy ? <Loader2 size={20} className="p-spin" aria-hidden /> : <Download size={20} aria-hidden />}
         {save.ready ? "Concluir" : "Salvar"}
@@ -241,9 +261,9 @@ function FileViewer({ book, raw, onClose }: { book: FileBook; raw: string; onClo
   );
 }
 
-function Body({ f, id, onFail }: { f: FileInfo; id: string; onFail: (m: string) => void }) {
+/** memo: o número do zoom muda a cada quadro da pinça, o conteúdo não. */
+const Body = memo(function Body({ f, id, zoom, onImage, onFail }: { f: FileInfo; id: string; zoom: number; onImage: () => void; onFail: (m: string) => void }) {
   const url = fileURL(id);
-  const [big, setBig] = useState(false);
   const fail = () => onFail("O celular não consegue mostrar este arquivo. Use Salvar para abrir em outro app.");
   switch (f.kind) {
     case "video":
@@ -251,17 +271,13 @@ function Body({ f, id, onFail }: { f: FileInfo; id: string; onFail: (m: string) 
     case "audio":
       return <audio className="pf-audio" src={url} controls preload="metadata" onError={fail} />;
     case "image":
-      return (
-        <div className="pf-img" data-big={big || undefined} onClick={() => setBig(!big)}>
-          <img src={url} alt={f.name} onError={fail} />
-        </div>
-      );
+      return <img className="pf-img" src={url} alt={f.name} onLoad={onImage} onError={fail} />;
     case "pdf":
-      return <Pdf url={url} onFail={fail} />;
+      return <Pdf url={url} zoom={zoom} onFail={fail} />;
     default:
       return <TextFile f={f} url={url} onFail={onFail} />;
   }
-}
+});
 
 function TextFile({ f, url, onFail }: { f: FileInfo; url: string; onFail: (m: string) => void }) {
   const [text, setText] = useState<string | null>(f.size ? null : "");
@@ -288,7 +304,7 @@ function TextFile({ f, url, onFail }: { f: FileInfo; url: string; onFail: (m: st
 
 type PdfDoc = Awaited<Awaited<ReturnType<typeof openPdf>>["promise"]>;
 
-function Pdf({ url, onFail }: { url: string; onFail: () => void }) {
+function Pdf({ url, zoom, onFail }: { url: string; zoom: number; onFail: () => void }) {
   const [doc, setDoc] = useState<PdfDoc | null>(null);
   const [ratio, setRatio] = useState(1.414);
   const failRef = useRef(onFail);
@@ -318,15 +334,22 @@ function Pdf({ url, onFail }: { url: string; onFail: () => void }) {
   return (
     <div className="pf-pdf">
       {Array.from({ length: doc.numPages }, (_, i) => (
-        <PdfPage key={i} doc={doc} n={i + 1} ratio={ratio} />
+        <PdfPage key={i} doc={doc} n={i + 1} ratio={ratio} zoom={zoom} />
       ))}
     </div>
   );
 }
 
-/** Desenha a página quando ela chega perto da tela e solta a memória quando se afasta. */
-function PdfPage({ doc, n, ratio }: { doc: PdfDoc; n: number; ratio: number }) {
+/** O iPhone só devolve a memória do canvas quando ele fica sem tamanho. */
+function free(c: HTMLCanvasElement | null) {
+  if (c) c.width = c.height = 0;
+}
+
+/** Desenha a página quando ela chega perto da tela e solta a memória quando se afasta. Ao mudar o zoom, o
+ *  desenho antigo fica esticado até o novo, nítido, ficar pronto. */
+function PdfPage({ doc, n, ratio, zoom }: { doc: PdfDoc; n: number; ratio: number; zoom: number }) {
   const box = useRef<HTMLDivElement>(null);
+  const shown = useRef<HTMLCanvasElement | null>(null);
   const [r, setR] = useState(ratio);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -359,7 +382,10 @@ function PdfPage({ doc, n, ratio }: { doc: PdfDoc; n: number; ratio: number }) {
         const t = page.render({ canvasContext: context, viewport });
         task = t;
         await t.promise;
-        if (!off) el.replaceChildren(canvas);
+        if (off) return;
+        el.replaceChildren(canvas);
+        free(shown.current);
+        shown.current = canvas;
       } catch {
         /* cancelado ao rolar */
       }
@@ -367,8 +393,16 @@ function PdfPage({ doc, n, ratio }: { doc: PdfDoc; n: number; ratio: number }) {
     return () => {
       off = true;
       task?.cancel();
+      if (shown.current !== canvas) free(canvas);
+    };
+  }, [doc, n, near, zoom]);
+  useEffect(() => {
+    const el = box.current;
+    if (!near || !el) return;
+    return () => {
       el.replaceChildren();
-      canvas.width = canvas.height = 0;
+      free(shown.current);
+      shown.current = null;
     };
   }, [doc, n, near]);
   return <div ref={box} className="pf-page" role="img" aria-label={`Página ${n} de ${doc.numPages}`} style={{ aspectRatio: String(1 / r) }} />;
