@@ -205,6 +205,7 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
     wslAuto = view?.settings.wsl_auto ?? false,
     bigSessionMB = view?.settings.big_session_mb,
     accountCopy = view?.settings.account_copy ?? false,
+    accountKeep = view?.settings.account_keep ?? false,
   ) => {
     setErr(null);
     conn
@@ -214,6 +215,7 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
         wsl_auto: wslAuto,
         big_session_mb: bigSessionMB,
         account_copy: accountCopy,
+        account_keep: accountKeep,
       })
       .then((r) => {
         setView((v) => (v ? { ...v, settings: r.settings } : v));
@@ -344,12 +346,24 @@ export function AgentResumeSection({ conn, onMessage }: { conn: Connection; onMe
           </SettingsRow>
           <SettingsRow
             label="Ao retomar, aceitar copiar a conversa para a conta logada"
-            hint="Depois de trocar a conta do Claude Code, retomar uma conversa da conta antiga pergunta se ela vai para a conta logada, e a retomada fica parada até alguém responder. Ligado, nos terminais que o Studio acabou de retomar (até 2 minutos depois), ele escolhe Copy to … and continue e depois Continue, conferindo o cursor na tela antes de cada Enter. A conversa e os arquivos que o Claude leu passam a ser vistos pela conta logada. Se o cursor não chegar à opção, nada é confirmado e o Studio avisa."
+            hint="Depois de trocar a conta do Claude Code, retomar uma conversa da conta antiga pergunta se ela vai para a conta logada, e a retomada fica parada até alguém responder. Ligado, nos terminais que o Studio acabou de retomar (até 2 minutos depois), ele escolhe Copy to … and continue e depois Continue, conferindo o cursor na tela antes de cada Enter. A conversa e os arquivos que o Claude leu passam a ser vistos pela conta logada. Se o cursor não chegar à opção, nada é confirmado e o Studio avisa. Na tela nova do Claude, que pergunta se a conversa continua na conta em uso, escolhe só Continue, sem gravar nada."
           >
             <SettingsSwitch
               on={!!view?.settings.account_copy}
               onChange={(on) => save(mode, command, view?.settings.wsl_auto ?? false, view?.settings.big_session_mb, on)}
               label="Ao retomar, aceitar copiar a conversa para a conta logada"
+            />
+          </SettingsRow>
+          <SettingsRow
+            label="Ao trocar de conta, continuar e não perguntar mais"
+            hint="Vale para qualquer terminal com Claude. Quando ele pergunta se a conversa continua na conta em uso, o Studio escolhe Continue, and don't ask again. O histórico da conversa passa a ser usado na conta nova, e os administradores da organização dela podem conseguir ler. As tarefas agendadas da conversa também voltam a rodar. A escolha fica gravada no Claude: desligar aqui não a desfaz. Se a conta em uso for uma chave de API, cobrada por consumo, o Studio não responde e avisa."
+          >
+            <SettingsSwitch
+              on={!!view?.settings.account_keep}
+              onChange={(on) =>
+                save(mode, command, view?.settings.wsl_auto ?? false, view?.settings.big_session_mb, view?.settings.account_copy ?? false, on)
+              }
+              label="Ao trocar de conta, continuar e não perguntar mais"
             />
           </SettingsRow>
         </SettingsGroup>

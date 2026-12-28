@@ -370,6 +370,10 @@ func handleTrayCommand(id int) {
 	case id == trayTasks:
 		showStudioWindow()
 		trayCtx.hub.broadcast(map[string]any{"ev": "ui_open", "what": "tasks"})
+	case id == trayLimit:
+		// a janela mostra a lista (limit_continue.go); nada é enviado daqui
+		showStudioWindow()
+		trayCtx.hub.broadcast(map[string]any{"ev": "ui_open", "what": "limite"})
 	case id == trayReload:
 		// recarrega a página do Studio (WebView2); o host, os terminais e o processo do Studio seguem
 		lifeLog("interface recarregada pelo menu da bandeja")

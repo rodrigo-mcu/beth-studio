@@ -197,6 +197,7 @@ func main() {
 		ponte.setDest(hub.ponteDest)
 		go hub.runPonteUnanswered(ctx) // opcional, desligado por padrão
 		go hub.runPonteLeia(ctx)       // "leia a ponte" sozinho (ponte_leia.go)
+		go hub.runLimitAuto(ctx)       // fechar o menu de limite: opcional, desligado por padrão (limit_continue.go)
 		// Automações agendadas (automations.go): opcional, desligadas por padrão.
 		hub.autos = newHubAutomations(hub)
 		// Ponte que abre e comanda agentes (ponte_comanda.go): opcional, desligada por padrão.

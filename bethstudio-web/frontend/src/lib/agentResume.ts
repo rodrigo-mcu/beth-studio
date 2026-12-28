@@ -52,6 +52,8 @@ export interface AgentResumeSettings {
   big_session_mb?: number;
   /** ao retomar, aceitar copiar a conversa para a conta logada (tela de troca de conta do Claude) */
   account_copy?: boolean;
+  /** na tela "Continue this session as…" do Claude, continuar e não perguntar mais (account_move.go) */
+  account_keep?: boolean;
 }
 
 export interface AgentResumeView {

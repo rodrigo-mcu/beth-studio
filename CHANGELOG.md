@@ -9,12 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Zoom in the phone's file viewer**: pinch, or use **−** and **+** in the header (tap the percentage to go back to 100%). Text and Markdown change the letter size (80% to 300%) and wrap to the screen, and the size is remembered on that phone. Images zoom up to 800%, with a double tap to zoom in or fit again, and PDF pages up to 500%, redrawn sharp.
+- **Continuar agentes parados pelo limite**: after you solve a usage limit in one terminal, continue the other Claude terminals that stopped on it. A list shows who will continue and who stays out, with the reason. In each one the Studio closes the limit menu by choosing **Stop and wait for limit to reset**, sends `continue` and checks that it went. Opens from the new **Ferramentas** menu, **Todos os terminais** and the tray.
+- **Ferramentas** menu in the sidebar, next to **Configurações**.
+- **Fechar sozinho o menu de limite** (off by default): the Studio closes Claude's limit menu with the same option, without sending anything.
+- **Ao trocar de conta, continuar e não perguntar mais** (off by default): answers Claude's new screen that asks whether a conversation continues on the account now in use. It does not answer when that account is an API key.
 - **State of each message sent from the phone**: **Enviando…**, **Na fila**, **Entregue ao PC** or **Não enviada** (with **Tentar de novo** and **Editar**), below the message until it appears in the conversation. The PC confirms each one and never types the same message twice.
 
 ### Fixed
 
 - **Messages missing from the chat**: a message sent while Claude was busy, and read by it in the middle of the turn, never appeared in the chat, on the phone or on the PC.
 - **Phone messages lost without notice**: the phone said "Enviado." even when the connection had already dropped, and a failed Enter was ignored.
+- **Ao retomar, aceitar copiar a conversa para a conta logada** did not know the account screen of Claude Code 2.1.358, and the resume stayed waiting. It now chooses the plain **Continue**; when only "don't ask again" is offered, it leaves the choice to you and warns.
 
 ## [0.5.0] - 2026-12-27
 

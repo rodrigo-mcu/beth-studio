@@ -322,6 +322,9 @@ type AgentResumeSettings struct {
 	// AccountCopy: ao retomar, aceitar copiar a conversa para a conta logada
 	// (account_copy.go). Desligado por padrão.
 	AccountCopy bool `json:"account_copy,omitempty"`
+	// AccountKeep: na tela "Continue this session as…", continuar e não perguntar mais, em
+	// qualquer terminal com Claude (account_move.go). Desligado por padrão.
+	AccountKeep bool `json:"account_keep,omitempty"`
 }
 
 const defaultResumeCommand = "claude --resume {id}"
@@ -768,12 +771,18 @@ func (s *server) serveAgentResume(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
 			return
 		}
-		// página antiga (sem account_copy no pedido) não desliga a opção
+		// página antiga (sem o campo no pedido) não desliga a opção
 		var has struct {
 			AccountCopy *bool `json:"account_copy"`
+			AccountKeep *bool `json:"account_keep"`
 		}
-		if json.Unmarshal(raw, &has) == nil && has.AccountCopy == nil {
-			body.AccountCopy = settings.agentResume().AccountCopy
+		if json.Unmarshal(raw, &has) == nil {
+			if has.AccountCopy == nil {
+				body.AccountCopy = settings.agentResume().AccountCopy
+			}
+			if has.AccountKeep == nil {
+				body.AccountKeep = settings.agentResume().AccountKeep
+			}
 		}
 		if err := validResumeCommand(body.Command); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})

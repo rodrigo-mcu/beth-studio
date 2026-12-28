@@ -18,7 +18,7 @@ func TestTrayMenuOrderAndDefaultItem(t *testing.T) {
 			labels = append(labels, it.Label)
 		}
 	}
-	want := []string{"Beth Studio", "Novo terminal", "Sistema (CPU, memória, disco)", "Limitar CPU dos terminais", "Limitar RAM dos terminais", "Reiniciar Beth Studio (terminais continuam)", "Avançado", "---", "Encerrar tudo (fecha os terminais)"}
+	want := []string{"Beth Studio", "Novo terminal", "Sistema (CPU, memória, disco)", "Continuar agentes parados pelo limite…", "Limitar CPU dos terminais", "Limitar RAM dos terminais", "Reiniciar Beth Studio (terminais continuam)", "Avançado", "---", "Encerrar tudo (fecha os terminais)"}
 	if strings.Join(labels, "|") != strings.Join(want, "|") {
 		t.Fatalf("itens = %v, quero %v", labels, want)
 	}

@@ -84,6 +84,19 @@ func (p *phoneMsgs) acquire(id string, pane int) (*phoneMsg, *sync.Mutex) {
 	return m, p.lanes[pane]
 }
 
+// lane: a trava de escrita do terminal, para quem escreve fora desta rota.
+func (p *phoneMsgs) lane(pane int) *sync.Mutex {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.byID == nil {
+		p.byID, p.lanes, p.errs = map[string]*phoneMsg{}, map[int]*sync.Mutex{}, map[int]bool{}
+	}
+	if p.lanes[pane] == nil {
+		p.lanes[pane] = &sync.Mutex{}
+	}
+	return p.lanes[pane]
+}
+
 func (p *phoneMsgs) release(m *phoneMsg) {
 	p.mu.Lock()
 	m.refs--

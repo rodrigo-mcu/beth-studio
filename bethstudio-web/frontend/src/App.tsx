@@ -45,6 +45,8 @@ import { useSearch } from "@/lib/useSearch";
 import { SettingsDialog, type SettingsSection } from "@/components/SettingsDialog";
 import { TaskManager } from "@/components/TaskManager";
 import { IdleTerminals } from "@/components/IdleTerminals";
+import { LimitStoppedDialog } from "@/components/LimitStoppedDialog";
+import { ToolsMenu } from "@/components/ToolsMenu";
 import { ProcsAlertBell } from "@/components/ProcsAlertBell";
 import { NewTerminalDialog } from "@/components/NewTerminalDialog";
 import { GitTasksDialog } from "@/components/GitTasksDialog";
@@ -376,6 +378,11 @@ export function App() {
   const [taskManager, setTaskManager] = useState(false);
   // "Terminais parados" (idle_panes.go): o clique no aviso de processos demais abre aqui
   const [idleOpen, setIdleOpen] = useState(false);
+  // "Continuar agentes parados pelo limite" (limit_continue.go) e o menu Ferramentas da lateral
+  const [limitOpen, setLimitOpen] = useState(false);
+  const [toolsMenu, setToolsMenu] = useState<{ x: number; y: number } | null>(null);
+  const toolsClosedAt = useRef(0);
+  const toolsButton = useRef<HTMLElement | null>(null);
   // Aba Início (HomeTab): aberta pelo atalho, por "Nova aba" ou pelo menu da aba; fora do layout.
   // Abrir junto com o Studio é opção (Configurações → Atalhos), desligada por padrão.
   const [homeOpen, setHomeOpen] = useState(() => homeOnStart());
@@ -915,6 +922,7 @@ export function App() {
   useEffect(() => conn.onUiOpen((what) => what === "tasks" && setTaskManager(true)), []);
   useEffect(() => conn.onUiOpen((what) => what === "pausa" && setPausaOpen(true)), []);
   useEffect(() => conn.onUiOpen((what) => what === "parados" && setIdleOpen(true)), []);
+  useEffect(() => conn.onUiOpen((what) => what === "limite" && setLimitOpen(true)), []);
   useEffect(() => {
     if (isRemote()) return;
     conn
@@ -1068,6 +1076,17 @@ export function App() {
     onTools: () => setToolScreen("ssh"),
     onNewFile: () => newScratch(focusedFolder()),
     onSpeak: readOnly || focusedPane === null ? undefined : () => openSpeak(focusedPane),
+    onToolsMenu:
+      readOnly || isRemote()
+        ? undefined
+        : (e) => {
+            // o mesmo clique acabou de fechar o menu aberto: não abre de novo
+            if (!e || Date.now() - toolsClosedAt.current < 350) return;
+            const b = e.currentTarget as HTMLElement;
+            const r = b.getBoundingClientRect();
+            toolsButton.current = b;
+            setToolsMenu({ x: r.left, y: r.bottom + 4 });
+          },
   });
 
   const bridgeDown = snap.socket === "open" && snap.status && snap.status.state !== "up";
@@ -2482,6 +2501,28 @@ export function App() {
           }
         />
       )}
+      {toolsMenu && (
+        <ToolsMenu
+          x={toolsMenu.x}
+          y={toolsMenu.y}
+          onLimit={() => setLimitOpen(true)}
+          onClose={(byKey) => {
+            toolsClosedAt.current = byKey ? 0 : Date.now();
+            setToolsMenu(null);
+            if (byKey) toolsButton.current?.focus();
+          }}
+        />
+      )}
+      {limitOpen && !readOnly && !isRemote() && (
+        <LimitStoppedDialog
+          conn={conn}
+          labelOf={(pane) => {
+            const info = paneById.get(pane);
+            return storedName(pane) || (info ? paneLabel(info) : "");
+          }}
+          onClose={() => setLimitOpen(false)}
+        />
+      )}
       {idleOpen && (
         <IdleTerminals
           conn={conn}
@@ -2557,6 +2598,14 @@ export function App() {
           kindOrder={sidebarPrefs.kind_order}
           stageHidden={stageHidden}
           onClose={() => setTermGrid(false)}
+          onLimit={
+            readOnly || isRemote()
+              ? undefined
+              : () => {
+                  setTermGrid(false);
+                  setLimitOpen(true);
+                }
+          }
           onOpen={(c) => {
             setTermGrid(false);
             if (c.state === "gone") {

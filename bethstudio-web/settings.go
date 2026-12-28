@@ -95,6 +95,8 @@ type webSettings struct {
 	CPUHogs    *CPUHogSettings    `json:"cpu_hogs,omitempty"`
 	// Hibernar agentes parados (hibernate.go). Desligado por padrão.
 	Hibernate *HibernateSettings `json:"hibernate,omitempty"`
+	// Fechar sozinho o menu de limite do Claude (limit_continue.go). Desligado por padrão.
+	LimitMenuClose bool `json:"limit_menu_close,omitempty"`
 	// pastas de trabalho que o Studio adicionou às exclusões do Defender
 	DefenderFolders []string `json:"defender_folders,omitempty"`
 	// Atalhos para abrir agentes pelo celular (launchers.go).

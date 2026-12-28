@@ -179,8 +179,9 @@ func claudeMenuDetect(sgr string) *agentMenu {
 		return nil
 	}
 	m.Title, m.Question, m.Context = claudeMenuHeader(lines, plain, top)
-	// sem rodapé nem números só a tela de conta (account_copy.go), que vem sem rodapé
-	if footer == "" && !m.Numbered && !claudeAccountMenu(m) {
+	// sem rodapé nem números só a tela de conta (account_copy.go), que vem sem rodapé, e o
+	// menu de limite (limit_continue.go)
+	if _, limit := claudeLimitMenu(m); footer == "" && !m.Numbered && !limit && !claudeAccountMenu(m) {
 		return nil
 	}
 	m.Hint = footer

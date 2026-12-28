@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Activity, Database, FilePlus, LogOut, Mic, Search, Server, Settings } from "lucide-react";
+import type { MouseEvent, ReactNode } from "react";
+import { Activity, Database, FilePlus, LogOut, Mic, Search, Server, Settings, Wrench } from "lucide-react";
 import { isRemote, remoteLogout } from "@/lib/remote";
 
 /** Botao de ferramenta do Studio (barra lateral; na faixa de icones quando a lateral esta recolhida). */
@@ -10,7 +10,8 @@ export interface StudioAction {
   icon: ReactNode;
   /** nome do SF Symbol, o mesmo que o MenuItem desenha na placa nativa */
   symbol?: string;
-  onClick: () => void;
+  /** o evento diz onde abrir um menu */
+  onClick: (e?: MouseEvent) => void;
   /** menor = vai primeiro para o "..." quando falta espaco */
   priority: number;
 }
@@ -21,6 +22,8 @@ export interface StudioActionHandlers {
   onTaskManager?: () => void;
   onDatabase?: () => void;
   onTools?: () => void;
+  /** abre o menu "Ferramentas" (ToolsMenu) no botão clicado */
+  onToolsMenu?: (e?: MouseEvent) => void;
   onNewFile?: () => void;
   onSpeak?: () => void;
 }
@@ -98,6 +101,16 @@ export function buildStudioActions(h: StudioActionHandlers): StudioAction[] {
       symbol: "rectangle.portrait.and.arrow.right",
       onClick: remoteLogout,
       priority: 8,
+    });
+  if (h.onToolsMenu)
+    acts.push({
+      id: "toolsmenu",
+      label: "Ferramentas",
+      title: "Ferramentas",
+      icon: <Wrench size={16} />,
+      symbol: "wrench.and.screwdriver",
+      onClick: h.onToolsMenu,
+      priority: 7,
     });
   acts.push({
     id: "settings",

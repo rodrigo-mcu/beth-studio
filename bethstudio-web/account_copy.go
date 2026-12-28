@@ -112,15 +112,19 @@ func accountCopyStep(m *agentMenu) accountStep {
 	return accountStep{}
 }
 
-// claudeAccountMenu: o menu é uma das duas telas de conta (o detector aceita a tela 1
+// claudeAccountMenu: o menu é uma das telas de conta (o detector aceita a tela 1
 // sem rodapé por causa disto).
-func claudeAccountMenu(m *agentMenu) bool { return accountCopyStep(m).Stage > 0 }
+func claudeAccountMenu(m *agentMenu) bool {
+	return accountCopyStep(m).Stage > 0 || claudeAccountMove(m).Seen
+}
 
 // --- observação depois da retomada ---------------------------------------------
 
 type acctDeps struct {
 	enabled func() bool
-	now     func() time.Time
+	// keep: a opção de account_move.go está ligada (nil = não); o vigia dela responde à tela nova
+	keep func() bool
+	now  func() time.Time
 	// read: a tela de agora (com escapes) dos terminais pedidos; quem não veio sumiu
 	read  func(panes []int) map[int]string
 	keys  func(pane int, data string) error
@@ -248,6 +252,11 @@ func (w *acctWatch) handle(pane int, sgr string, now time.Time) {
 	}
 	m := claudeMenuDetect(sgr)
 	step := accountCopyStep(m)
+	if mv := claudeAccountMove(m); mv.Seen {
+		p.idleSince = time.Time{}
+		w.handleMove(pane, p, mv, now)
+		return
+	}
 	if step.Stage == 0 {
 		if _, _, ok := hibClaudeInput(plainText(sgr)); ok && m == nil {
 			if p.idleSince.IsZero() {
@@ -279,21 +288,7 @@ func (w *acctWatch) handle(pane int, sgr string, now time.Time) {
 		return
 	}
 	defer lock.Unlock()
-	picker := menuPicker{
-		menu: func() (*agentMenu, error) {
-			s, ok := w.d.read([]int{pane})[pane]
-			if !ok {
-				return nil, nil
-			}
-			return claudeMenuDetect(s), nil
-		},
-		keys:  func(data string) error { return w.d.keys(pane, data) },
-		sleep: w.d.sleep,
-		step:  w.d.step,
-		wait:  w.d.wait,
-		poll:  w.d.poll,
-	}
-	err := picker.pick(step.Label)
+	err := w.picker(pane).pick(step.Label)
 	choice := "copiar_e_continuar"
 	if step.Stage == 2 {
 		choice = "continuar"
@@ -319,6 +314,23 @@ func (w *acctWatch) handle(pane int, sgr string, now time.Time) {
 	w.d.life(fmt.Sprintf("conta: terminal #%d, conversa copiada para %s; escolhido \"%s\" (%s)", pane, step.Account, step.Label, p.source))
 	if p.name == "" {
 		w.drop(pane)
+	}
+}
+
+func (w *acctWatch) picker(pane int) menuPicker {
+	return menuPicker{
+		menu: func() (*agentMenu, error) {
+			s, ok := w.d.read([]int{pane})[pane]
+			if !ok {
+				return nil, nil
+			}
+			return claudeMenuDetect(s), nil
+		},
+		keys:  func(data string) error { return w.d.keys(pane, data) },
+		sleep: w.d.sleep,
+		step:  w.d.step,
+		wait:  w.d.wait,
+		poll:  w.d.poll,
 	}
 }
 
@@ -361,6 +373,7 @@ func (h *hub) acctWatcher() *acctWatch {
 	h.acctOnce.Do(func() {
 		h.acct = newAcctWatch(acctDeps{
 			enabled: func() bool { return settings.agentResume().AccountCopy },
+			keep:    func() bool { return settings.agentResume().AccountKeep },
 			now:     time.Now,
 			read:    h.paneScreensFresh,
 			keys:    h.sendKeys,

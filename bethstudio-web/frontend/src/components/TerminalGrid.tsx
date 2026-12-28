@@ -20,6 +20,8 @@ interface Props {
   onOpen: (c: GridCard) => void;
   onOpenBeside: (c: GridCard) => void;
   onClose: () => void;
+  /** abre "Continuar agentes parados pelo limite" */
+  onLimit?: () => void;
 }
 
 const REFRESH_MS = 3000;
@@ -34,7 +36,7 @@ const FILTERS: { id: GridFilter; label: string; hint: string }[] = [
 /** Popup com todos os terminais em grade: print da tela, nome, tipo, pasta e aba, com busca. */
 const chipFocus = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
-export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOpen, onOpenBeside, onClose }: Props) {
+export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOpen, onOpenBeside, onClose, onLimit }: Props) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<GridFilter>("all");
   const [kind, setKind] = useState<GridKind>("all");
@@ -128,6 +130,11 @@ export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOp
               <SettingsSwitch on={withScreen} onChange={setWithScreen} label="Buscar também na tela" />
               Buscar também na tela
             </label>
+            {onLimit && (
+              <SettingsBtn title="Continuar os Claudes que pararam porque o limite de uso acabou" onClick={onLimit}>
+                Continuar parados pelo limite…
+              </SettingsBtn>
+            )}
           </div>
 
           <div className="bt-term-grid-seg" role="group" aria-label="Estado do terminal">

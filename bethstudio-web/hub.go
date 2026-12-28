@@ -66,6 +66,9 @@ type hub struct {
 	resumeMsg  []byte
 	// retomadas pendentes, duráveis (agent_resume_queue.go); nil sem supervisor
 	resumeQ *resumeQueue
+	// "Continuar agentes parados pelo limite" (limit_continue.go)
+	limitOnce sync.Once
+	limit     *limitRunner
 	// troca de conta do Claude ao retomar (account_copy.go)
 	acct     *acctWatch
 	acctOnce sync.Once

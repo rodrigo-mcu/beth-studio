@@ -22,6 +22,7 @@ const (
 	trayRAMOff    = 9
 	trayRAMMore   = 10
 	trayPausa     = 11
+	trayLimit     = 12
 	trayCPUBase   = 200 // + índice em trayCPUChoices
 	trayRAMBase   = 300 // + índice em trayRAMChoices
 	trayShellBase = 100 // + índice do shell
@@ -119,6 +120,7 @@ func trayMenu(shells []trayShell, hostRunning bool, cpu CPULimitState, ram RAMLi
 		{ID: trayOpen, Label: "Beth Studio", Default: true},
 		{Label: "Novo terminal", Sub: sub, Grayed: !hostRunning},
 		{ID: trayTasks, Label: "Sistema (CPU, memória, disco)"},
+		{ID: trayLimit, Label: "Continuar agentes parados pelo limite…", Grayed: !hostRunning},
 		cpuItem,
 		ramItem,
 		{ID: trayRestart, Label: "Reiniciar Beth Studio (terminais continuam)"},

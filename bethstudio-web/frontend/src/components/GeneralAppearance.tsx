@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Minus, Monitor, Moon, Palette, Plus, RotateCcw, Sun, Wand2, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo, SettingsEvent, ThemeInfo } from "@/lib/types";
@@ -14,6 +14,8 @@ import { saveLimitMeter, useLimitMeter } from "@/lib/usageLimitsPref";
 import { useAiAccountsPref } from "@/lib/aiAccountsPref";
 import { setResumePrefs, useResumePrefs } from "@/lib/quotaResumeHook";
 import { loadResumePrefs } from "@/lib/quotaResume";
+import { fetchLimitAuto, saveLimitAuto } from "@/lib/limitStopped";
+import { isRemote } from "@/lib/remote";
 import { FontPicker, Swatch, ThemePicker } from "./Pickers";
 import {
   SettingsBtn,
@@ -322,6 +324,7 @@ export function GeneralAppearance({
               <SettingsSwitch on={notify.inbox} onChange={(on) => onNotify({ ...notify, inbox: on })} label="Caixa de não lidos" />
             </SettingsRow>
             <QuotaResumeRows />
+            {!isRemote() && <LimitMenuRow conn={conn} onMessage={onMessage} />}
             <SettingsRow label="Som">
               <SettingsSwitch on={notify.sound} onChange={(on) => onNotify({ ...notify, sound: on })} label="Som" />
             </SettingsRow>
@@ -581,6 +584,37 @@ function ModeCard(p: {
       <span className="bt-settings-choice__title">{p.title}</span>
       {p.sub && <span className="bt-settings-choice__sub">{p.sub}</span>}
     </button>
+  );
+}
+
+/** "Fechar sozinho o menu de limite" (limit_continue.go; desligado por padrão). A opção mora no PC. */
+function LimitMenuRow({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let stop = false;
+    fetchLimitAuto(conn)
+      .then((v) => !stop && setOn(v))
+      .catch(() => undefined); // Studio antigo: a linha não aparece
+    return () => {
+      stop = true;
+    };
+  }, [conn]);
+  if (on === null) return null;
+  return (
+    <SettingsRow
+      label="Fechar sozinho o menu de limite"
+      hint="Só para o Claude Code. Quando o limite acaba e ele abre o menu de opções, o Studio escolhe “Stop and wait for limit to reset”, e o terminal volta a receber mensagens. Nunca escolhe as opções que compram uso ou trocam de plano ou de modelo. Não manda continuar: para isso, use Ferramentas › Continuar agentes parados pelo limite."
+    >
+      <SettingsSwitch
+        on={on}
+        onChange={(v) => {
+          saveLimitAuto(conn, v)
+            .then(setOn)
+            .catch((e: Error) => onMessage(`Erro: ${e.message}`));
+        }}
+        label="Fechar sozinho o menu de limite"
+      />
+    </SettingsRow>
   );
 }
 
