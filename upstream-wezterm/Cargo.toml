@@ -22,6 +22,8 @@ resolver = "2"
 exclude = [
   "termwiz/codegen",
   "wezterm-char-props/codegen",
+  # Beth Studio (patch 0222), see [patch.crates-io] below.
+  "polling",
 ]
 
 [profile.release]
@@ -274,3 +276,8 @@ zvariant = "4.0"
 # [workspace.dependencies] table so that our crates can inherit them.
 # The upstream code itself does not use these entries.
 wtinator = { path = "wtinator" }
+
+# Beth Studio (patch 0222): polling 3.11.0 with one fix in src/iocp/mod.rs
+# (Windows only). A socket registration could stay unseen while the reactor slept.
+[patch.crates-io]
+polling = { path = "polling" }

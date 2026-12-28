@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Terminals frozen for 15 seconds, a few times a day**: the program that brings the screens to the Studio could miss the notice that the host had answered, and only recovered when it was restarted (patch 0222). Needs the new `bethstudio.exe`; the host does not have to restart.
 - **Messages missing from the chat**: a message sent while Claude was busy, and read by it in the middle of the turn, never appeared in the chat, on the phone or on the PC.
 - **Phone messages lost without notice**: the phone said "Enviado." even when the connection had already dropped, and a failed Enter was ignored.
 - **Ao retomar, aceitar copiar a conversa para a conta logada** did not know the account screen of Claude Code 2.1.358, and the resume stayed waiting. It now chooses the plain **Continue**; when only "don't ask again" is offered, it leaves the choice to you and warns.
