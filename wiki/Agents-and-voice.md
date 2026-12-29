@@ -244,6 +244,7 @@ What to know:
   - An agent that is blocked is told so at once. Messages that were already waiting are held and shown in **Mensagens da ponte**; they are delivered if you turn the option off, or expire at the usual deadline.
   - Agents of another PC, and agents that cannot be in a group (Codex, for example), always count as outside and cannot be let in.
   - While a group is closed, the `ponte enviar` command typed in a terminal cannot send, because Beth Studio cannot tell which conversation it comes from.
+  - If an agent of the group opens another Claude Code through the bridge, the new one joins the group by itself, coordinated by the one that opened it. Other tools (Codex, for example) cannot join a group yet, so it cannot open them.
 
 On Windows, an agent only shows up in the list if the hook of **Configurações > Retomar sessões** (Settings > Resume sessions) is installed.
 

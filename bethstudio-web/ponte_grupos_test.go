@@ -481,9 +481,6 @@ func TestPonteGrupoComandar(t *testing.T) {
 			t.Fatalf("esperar %s: %v", ref, err)
 		}
 	}
-	if _, _, err := c.Open(context.Background(), me, ponteOpenReq{Tool: "claude", Cwd: `C:\x`, Prompt: "assunto"}); err != errPonteCmdGroup {
-		t.Fatalf("abrir: %v", err)
-	}
 	if len(f.pasted[5]) != 0 {
 		t.Fatal("colou")
 	}
@@ -516,7 +513,6 @@ func TestPonteGrupoComandarPeloTerminal(t *testing.T) {
 		want bool
 	}{
 		{ponteCaller{ID: w.c, Pane: 2}, 0, true}, {ponteCaller{ID: w.a, Pane: 0}, 1, false}, {ponteCaller{ID: w.a, Pane: 0}, 2, true},
-		{ponteCaller{ID: w.a, Pane: 0}, -1, true}, {ponteCaller{ID: w.c, Pane: 2}, -1, false},
 		{ponteCaller{ID: cli.ID, Pane: 0}, 2, true}, {ponteCaller{ID: cli.ID, Pane: 0}, 1, false}, {ponteCaller{ID: cli.ID, Pane: -1}, 2, true},
 	} {
 		if h.ponteCmdBarred(c.cl, c.pane) != c.want {

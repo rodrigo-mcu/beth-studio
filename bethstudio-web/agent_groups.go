@@ -70,6 +70,9 @@ type agentGroup struct {
 	// está ligado. São acompanhados pela conversa, como os membros, e podem ser de outro grupo.
 	Guests  []groupMember `json:"bridge_guests,omitempty"`
 	Members []groupMember `json:"members"`
+	// Pending: agentes abertos por um membro pela ponte cuja conversa ainda não é conhecida
+	// (agent_groups_pending.go)
+	Pending []groupPending `json:"bridge_pending,omitempty"`
 }
 
 type agentGroupsData struct {
@@ -82,6 +85,7 @@ func (d agentGroupsData) clone() agentGroupsData {
 	for i, g := range d.Groups {
 		g.Members = append([]groupMember{}, g.Members...)
 		g.Guests = append([]groupMember(nil), g.Guests...)
+		g.Pending = append([]groupPending(nil), g.Pending...)
 		for _, l := range [][]groupMember{g.Members, g.Guests} {
 			for j := range l {
 				l[j].Prev = append([]string(nil), l[j].Prev...)
@@ -130,6 +134,10 @@ type groupIndex struct {
 	guests map[string][]string
 	dirs   map[string]bool
 	only   bool // há grupo com a ponte fechada
+	// terminais pendentes dos grupos fechados ("host#terminal" -> grupo) e quando o mais
+	// antigo foi pedido (unix ms; 0 = nenhum)
+	pending map[string]string
+	since   int64
 }
 
 var noGroups = &groupIndex{}
@@ -145,6 +153,12 @@ type groupStore struct {
 	// settled: terminais de hosts antigos já conferidos neste Studio (o registro não muda mais)
 	settled map[string]bool
 	logf    func(format string, args ...any)
+	// elsewhere: enquanto há pendentes, as conversas que o registro mostra em outro terminal
+	elsewhere atomic.Pointer[map[string]bool]
+	// dead: pendente -> desde quando o terminal dele não existe; told: o que já foi ao log
+	dead map[string]time.Time
+	told map[string]bool
+	now  func() time.Time // nil = time.Now
 }
 
 // agentGroups: o cadastro do Studio; nil nos modos sem supervisor.
@@ -207,6 +221,7 @@ func openGroupStore(path string, logf func(string, ...any)) *groupStore {
 		}
 		s.d = d.clone()
 		s.d.Version = agentGroupsVersion
+		s.d.dropUnbound()
 	}
 	s.reindexLocked()
 	return s
@@ -229,7 +244,7 @@ func (s *groupStore) reindexLocked() {
 			}
 		}
 	}
-	ix := &groupIndex{refs: m, guests: map[string][]string{}, dirs: map[string]bool{}}
+	ix := &groupIndex{refs: m, guests: map[string][]string{}, dirs: map[string]bool{}, pending: map[string]string{}}
 	defer s.idx.Store(ix)
 	for _, g := range s.d.Groups {
 		if !g.BridgeOnly {
@@ -238,6 +253,16 @@ func (s *groupStore) reindexLocked() {
 		ix.only = true
 		for _, x := range g.Members {
 			ix.dirs[x.Side+"|"+ponteCwdKey(x.Cwd)] = true
+		}
+		for _, p := range g.Pending {
+			if p.Member.Pane < 0 {
+				continue // o terminal ainda não abriu
+			}
+			ix.pending[pendingKey(p.Member.Host, p.Member.Pane)] = g.ID
+			ix.dirs[p.Member.Side+"|"+ponteCwdKey(p.Member.Cwd)] = true
+			if ix.since == 0 || p.At < ix.since {
+				ix.since = p.At
+			}
 		}
 		for _, x := range g.Guests {
 			for _, sid := range append([]string{x.Session}, x.Prev...) {
@@ -491,7 +516,7 @@ func (d *agentGroupsData) put(id string, members []groupMember) error {
 			continue
 		}
 		g := d.group(id)
-		if len(g.Members) >= agMaxMembers {
+		if len(g.Members)+len(g.Pending) >= agMaxMembers {
 			return fmt.Errorf("limite de %d agentes por grupo", agMaxMembers)
 		}
 		m.ID, m.Coordinator, m.Prev = groupNewID("a"), "", nil
@@ -616,6 +641,7 @@ func (s *groupStore) Follow(in groupFollowIn) (changed bool, err error) {
 	if in.Host == "" {
 		return false, nil
 	}
+	s.settlePending(in)
 	s.mu.Lock()
 	empty := len(s.d.Groups) == 0 || s.bad != nil
 	d := s.d.clone()

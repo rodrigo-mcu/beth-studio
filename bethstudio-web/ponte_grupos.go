@@ -23,8 +23,14 @@ type ponteGroupSide struct {
 	Only  string   // o grupo dele, se a ponte é só dentro do grupo ("" = livre)
 	Guest []string // os grupos fechados em que a pessoa o liberou
 	// Unsure: um Claude que não diz qual é a conversa dele: pode ser de um grupo fechado
+	// ou um que acabou de abrir, sem se saber em qual terminal (Only começa com ponteNewcomer)
 	Unsure bool
 }
+
+// ponteNewcomer: enquanto um terminal aberto por um grupo fechado espera a conversa dele, a
+// conversa nova que ninguém sabe onde está pode ser ela: não fala com ninguém, nem com outra
+// na mesma situação, nem herda a caixa de um agente de mesmo nome (adoptableLocked).
+const ponteNewcomer = "?"
 
 // ponteMayEnter: o lado de `to` deixa `from` passar?
 func ponteMayEnter(from, to ponteGroupSide) bool {
@@ -40,8 +46,10 @@ func ponteMayTalk(a, b ponteGroupSide) bool { return ponteMayEnter(a, b) && pont
 func ponteGroupsOn() bool { return agentGroups.Load().index().only }
 
 // ponteSideOfSessions: o lado de quem atende a primeira destas sessões que os grupos conhecem.
+// false = nenhuma; aí o lado diz se a conversa pode ser de um terminal pendente.
 func ponteSideOfSessions(sids ...string) (ponteGroupSide, bool) {
-	ix := agentGroups.Load().index()
+	store := agentGroups.Load()
+	ix := store.index()
 	for _, sid := range sids {
 		if sid == "" {
 			continue
@@ -57,7 +65,32 @@ func ponteSideOfSessions(sids ...string) (ponteGroupSide, bool) {
 		}
 		return s, true
 	}
+	if ix.since > 0 {
+		first := ""
+		for _, sid := range sids {
+			if store.seenElsewhere(sid) {
+				return ponteGroupSide{}, false
+			}
+			if first == "" {
+				first = sid
+			}
+		}
+		if first != "" {
+			return ponteGroupSide{Only: ponteNewcomer + first, Unsure: true}, false
+		}
+	}
 	return ponteGroupSide{}, false
+}
+
+// sinceLocked: quando o agente apareceu na ponte pela primeira vez (0 = não se sabe).
+func (h *ponteHub) sinceLocked(id string) int64 {
+	if a := h.agents[id]; a != nil {
+		return a.Since
+	}
+	if k := h.known[id]; k != nil {
+		return k.Since
+	}
+	return 0
 }
 
 // sideLocked: o lado do agente `id` da ponte. A sessão atual vale mais; depois a do próprio
@@ -66,11 +99,13 @@ func (h *ponteHub) sideLocked(id string) ponteGroupSide {
 	if id == "" || strings.HasPrefix(id, "rd-") {
 		return ponteGroupSide{} // o Studio, ou outro PC: fora de qualquer grupo
 	}
-	sess, own := h.sessionOfLocked(id), ""
-	if s, ok := strings.CutPrefix(id, "cc-"); ok {
-		own, _, _ = strings.Cut(s, "~") // "~": o id de um conflito de sessão
-	}
-	if s, ok := ponteSideOfSessions(sess, own); ok || sess != "" || own != "" {
+	sess, own := h.sidsLocked(id)
+	if s, ok := ponteSideOfSessions(sess, own); ok {
+		return s
+	} else if sess != "" || own != "" {
+		if at := h.sinceLocked(id); at > 0 && at < agentGroups.Load().index().since {
+			return ponteGroupSide{} // já estava na ponte antes do terminal pendente
+		}
 		return s
 	}
 	var tool, side, cwd string
@@ -143,12 +178,18 @@ func (h *ponteHub) refusalLocked(from, target string, reach []string) error {
 		return nil
 	}
 	me := h.sideLocked(from)
+	if strings.HasPrefix(me.Only, ponteNewcomer) {
+		return &ponteSendErr{msg: "esta conversa acabou de abrir e a ponte ainda não sabe em qual terminal ela está; por causa de um grupo com a ponte fechada, ela espera isso para liberar. Nada foi enviado. Tente de novo em alguns segundos; se continuar, avise o usuário."}
+	}
 	if me.Unsure {
 		return &ponteSendErr{msg: "a ponte não sabe de qual conversa vem este pedido, e o usuário deixou a ponte de um grupo só entre os agentes dele. Nada foi enviado. Use a ferramenta ponte_enviar do próprio agente, ou avise o usuário."}
 	}
 	msg := fmt.Sprintf("ninguém que você alcança pela ponte responde por %q. O usuário deixou a ponte de alguns agentes só dentro do grupo deles. Nada foi enviado; se era com um deles, avise o usuário e não tente por outro caminho.", target)
 	if me.Only != "" {
 		msg = fmt.Sprintf("a ponte deste agente só funciona dentro do grupo dele (opção do usuário), e ninguém que ele alcança responde por %q. Nada foi enviado; se era com alguém de fora, avise o usuário e não tente por outro caminho.", target)
+	}
+	if me.Only != "" && agentGroups.Load().index().waitsIn(me.Only) {
+		msg += " Um agente aberto por este grupo ainda está entrando nele: se era com ele, tente de novo em alguns segundos."
 	}
 	if len(reach) > 0 {
 		msg += "\nVocê alcança:\n- " + strings.Join(reach, "\n- ")
@@ -279,4 +320,23 @@ func (h *ponteHub) clientPaused(id string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.clientPausedLocked(id)
+}
+
+// refLocked: o membro de grupo que o agente `id` da ponte é (vazio = nenhum).
+func (h *ponteHub) refLocked(id string) groupRef {
+	sess, own := h.sidsLocked(id)
+	for _, sid := range []string{sess, own} {
+		if ref, ok := groupOfSession(sid); ok {
+			return ref
+		}
+	}
+	return groupRef{}
+}
+
+// sidsLocked: a sessão atual do agente e a do próprio id ("cc-<sessão>").
+func (h *ponteHub) sidsLocked(id string) (sess, own string) {
+	if s, ok := strings.CutPrefix(id, "cc-"); ok {
+		own, _, _ = strings.Cut(s, "~") // "~": o id de um conflito de sessão
+	}
+	return h.sessionOfLocked(id), own
 }

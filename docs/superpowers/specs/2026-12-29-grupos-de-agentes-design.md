@@ -117,7 +117,12 @@ padrão, com lista de exceções (decisão dele no mesmo dia). Código: `ponte_g
   mensagens. Vencer avisa quem mandou. O programa da ponte já instalado entende a retida como uma
   pausa, e por isso pode dizer ao agente que o usuário pausou a entrega.
 - **Comandar terminais:** `tela`, `escrever` e `esperar` seguem a regra; um agente de grupo
-  fechado não abre outro, que nasceria fora do grupo. Fechar o que ele abriu continua valendo.
+  fechado que abre outro Claude o põe no mesmo grupo, coordenado por ele (`agent_groups_pending.go`).
+  O terminal fica pendente, gravado em `bridge_pending` antes de se digitar nele, até o gancho
+  registrar a conversa naquele terminal. Enquanto há pendente, uma conversa nova sem terminal
+  conhecido não fala com ninguém. Não há prazo que libere: dura até o registro ou o terminal
+  fechar; em 2 min quem abriu é avisado. Os pendentes contam no limite de 60. Outra ferramenta
+  (Codex etc.) é recusada. Fechar o que ele abriu continua valendo.
 - **O Studio** (avisos, a pessoa, pausa combinada, destino "studio") fala com todos.
 
 Limites: é separação de assuntos, não segurança. O token da ponte é um só, e um programa do mesmo

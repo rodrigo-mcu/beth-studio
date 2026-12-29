@@ -63,6 +63,7 @@ func newHubPonteCmd(h *hub) *ponteCmdCoord {
 			return h.bridge.write(map[string]any{"op": "kill", "pane_id": pane})
 		},
 		barred: h.ponteCmdBarred,
+		seat:   h.ponteCmdSeat,
 		logf:   func(format string, args ...any) { eventsLog.note("studio", format, args...) },
 	})
 }
@@ -72,26 +73,45 @@ func (h *hub) ponteCmdBarred(cl ponteCaller, pane int) bool {
 	if !ponteGroupsOn() {
 		return false
 	}
-	recs := agentRecordsFor(agentSessionsDir(), settings.hostID())
-	at := func(pane int) ponteGroupSide {
-		if r, ok := chatRecordFor(recs, pane); ok && r.isClaude() {
-			s, _ := ponteSideOfSessions(r.SessionID)
-			return s
-		}
-		m, _ := h.paneAgentsNow()
-		return ponteGroupSide{Unsure: m[pane] == "claude"} // um Claude sem registro: não se sabe
-	}
+	me, _ := h.ponteCmdWho(cl)
+	to, _ := h.pontePaneSide(pane)
+	return !ponteMayTalk(me, to)
+}
+
+// ponteCmdWho: o lado de quem chama e, se é de um grupo, qual agente dele.
+func (h *hub) ponteCmdWho(cl ponteCaller) (ponteGroupSide, groupRef) {
 	ponte.mu.Lock()
-	me := ponte.sideLocked(cl.ID)
+	me, ref := ponte.sideLocked(cl.ID), ponte.refLocked(cl.ID)
 	ponte.mu.Unlock()
 	if me.Unsure && cl.Pane >= 0 {
-		me = at(cl.Pane) // o comando rodado no terminal de um agente
+		return h.pontePaneSide(cl.Pane) // o comando rodado no terminal de um agente
 	}
-	to := ponteGroupSide{}
-	if pane >= 0 {
-		to = at(pane)
+	return me, ref
+}
+
+// pontePaneSide: o lado do agente do terminal. Um terminal pendente é do grupo que o abriu.
+func (h *hub) pontePaneSide(pane int) (ponteGroupSide, groupRef) {
+	dir, host := agentSessionsDir(), settings.hostID()
+	if g := agentGroups.Load().index().pending[pendingKey(host, pane)]; g != "" {
+		return ponteGroupSide{Only: g}, groupRef{}
 	}
-	return !ponteMayTalk(me, to)
+	m, _ := h.paneAgentsNow()
+	r, ok := chatRecordFor(agentRecordsFor(dir, host), pane)
+	if !ok {
+		// a lista é relida a cada 3 s, e o agente pode ter acabado de entrar no grupo. O
+		// registro encerrado vale enquanto nada mais roda ali: é a tela de quem saiu
+		r, ok = readAgentRecord(agentRecordFile(dir, host, pane))
+		ok = ok && r.Pane == pane && r.Host == host && (r.Ended == 0 || m[pane] == "")
+	}
+	if ok && r.isClaude() {
+		s, known := ponteSideOfSessions(r.SessionID)
+		if !known {
+			return ponteGroupSide{}, groupRef{} // sabe-se o terminal: não é um pendente
+		}
+		ref, _ := groupOfSession(r.SessionID)
+		return s, ref
+	}
+	return ponteGroupSide{Unsure: m[pane] == "claude"}, groupRef{} // um Claude sem registro: não se sabe
 }
 
 // ponteCmdSpawn abre o terminal: WSL (distro pedida ou a padrão) ou o shell

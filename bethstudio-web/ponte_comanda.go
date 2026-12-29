@@ -102,14 +102,36 @@ type ponteCmdDeps struct {
 	// agentAt: o agente reconhecido no terminal ("" = nenhum)
 	agentAt func(pane int) string
 	kill    func(pane int) error
-	// barred: um grupo de ponte fechada separa o chamador do agente deste terminal; pane -1
-	// = de um agente novo, que ainda não é de grupo nenhum (ponte_grupos.go). nil = nunca
+	// barred: um grupo de ponte fechada separa o chamador do agente deste terminal
+	// (ponte_grupos.go). nil = nunca
 	barred func(cl ponteCaller, pane int) bool
-	logf   func(format string, args ...any)
+	// seat: quem pede é de um grupo de ponte fechada? Guarda o lugar do agente novo no mesmo
+	// grupo, antes de abrir o terminal (agent_groups_pending.go); nil = não é, abre como sempre
+	seat func(cl ponteCaller, tool, name string) (*ponteCmdSeat, error)
+	logf func(format string, args ...any)
 	// async roda o resto da abertura em segundo plano (testes: síncrono)
 	async func(f func())
 	// agentPatience: quanto a abertura espera o agente antes de responder
 	agentPatience time.Duration
+}
+
+// ponteCmdSeat: o lugar guardado no grupo para o agente que vai abrir.
+type ponteCmdSeat struct {
+	// bind: o terminal abriu; chamado antes de digitar qualquer coisa nele
+	bind   func(pane int, shell, side, distro, cwd string) error
+	cancel func()
+	// joined: a conversa dele já é conhecida e está no grupo?
+	joined func() bool
+}
+
+func (s *ponteCmdSeat) note() string {
+	switch {
+	case s == nil:
+		return ""
+	case s.joined():
+		return ". Ele está no seu grupo, coordenado por você"
+	}
+	return ". Ele entra no seu grupo assim que a conversa dele for registrada; até lá ninguém fala com ele pela ponte, mas você já pode ler a tela dele e escrever nele"
 }
 
 type ponteCmdCoord struct {
@@ -271,10 +293,6 @@ func (c *ponteCmdCoord) Open(ctx context.Context, cl ponteCaller, r ponteOpenReq
 	if name != "" && !ponteCmdNameRe.MatchString(name) {
 		return ponteChild{}, "", errors.New("nome: até 40 letras, números, '.', '_' ou '-' (sem espaço)")
 	}
-	if c.barred(cl, -1) {
-		c.d.logf("PONTE_CMD op=abrir dono=%s resultado=recusado motivo=grupo", cl.ID)
-		return ponteChild{}, "", errPonteCmdGroup
-	}
 	now := c.d.now()
 	c.mu.Lock()
 	c.pruneLocked(now)
@@ -308,10 +326,31 @@ func (c *ponteCmdCoord) Open(ctx context.Context, cl ponteCaller, r ponteOpenReq
 	}
 	c.mu.Unlock()
 
+	var seat *ponteCmdSeat
+	if c.d.seat != nil && cl.ID != ponteCmdStudio {
+		if seat, err = c.d.seat(cl, tool, name); err != nil {
+			c.d.logf("PONTE_CMD op=abrir dono=%s ferramenta=%s resultado=recusado motivo=grupo", cl.ID, tool)
+			return ponteChild{}, "", err
+		}
+	}
 	pane, shell, err := c.d.spawn(ctx, side, r.Distro, cwd)
 	if err != nil {
+		if seat != nil {
+			seat.cancel()
+		}
 		c.d.logf("PONTE_CMD op=abrir dono=%s ferramenta=%s pasta=%s resultado=falhou motivo=%s", cl.ID, tool, ponteFolderShort(cwd), redactText(err.Error()))
 		return ponteChild{}, "", fmt.Errorf("não abri o terminal: %v", err)
+	}
+	if seat != nil {
+		if err := seat.bind(pane, shell, side, r.Distro, cwd); err != nil {
+			// sem isto gravado o agente nasceria fora do grupo; o terminal ainda está vazio
+			seat.cancel()
+			c.d.logf("PONTE_CMD op=abrir dono=%s terminal=%d resultado=falhou motivo=grupo", cl.ID, pane)
+			if kerr := c.d.kill(pane); kerr != nil {
+				return ponteChild{}, "", fmt.Errorf("abri o terminal #%d, mas não consegui pô-lo no seu grupo (%v) nem fechá-lo (%v); nada foi digitado nele", pane, err, kerr)
+			}
+			return ponteChild{}, "", fmt.Errorf("não consegui pôr o agente novo no seu grupo, e por isso não o abri: %v", err)
+		}
 	}
 	ownerName := cl.Name
 	if cl.ID == ponteCmdStudio {
@@ -349,13 +388,13 @@ func (c *ponteCmdCoord) Open(ctx context.Context, cl ponteCaller, r ponteOpenReq
 			return *ch, "", fmt.Errorf("abri o terminal #%d, mas o agente não apareceu: %v", pane, err)
 		}
 		if strings.TrimSpace(prompt) == "" {
-			return *ch, "O agente está aberto, sem prompt inicial", nil
+			return *ch, "O agente está aberto, sem prompt inicial" + seat.note(), nil
 		}
-		return *ch, "O agente está aberto e recebeu o prompt", nil
+		return *ch, "O agente está aberto e recebeu o prompt" + seat.note(), nil
 	case <-t.C:
-		return *ch, "O terminal está aberto; o agente ainda está subindo e o prompt vai quando ele aparecer", nil
+		return *ch, "O terminal está aberto; o agente ainda está subindo e o prompt vai quando ele aparecer" + seat.note(), nil
 	case <-ctx.Done():
-		return *ch, "O terminal está aberto; o prompt vai quando o agente aparecer", nil
+		return *ch, "O terminal está aberto; o prompt vai quando o agente aparecer" + seat.note(), nil
 	}
 }
 
