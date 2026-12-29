@@ -613,3 +613,39 @@ func TestClaudeStudioToolSearch(t *testing.T) {
 		}
 	}
 }
+
+// O Compute Cheap recusa a conversa que tem imagem, a não ser com este cabeçalho.
+func TestClaudeStudioHeaders(t *testing.T) {
+	const ours = "x-compute-cheap-require-media: false"
+	cheap := cstProvider{BaseURL: "https://inference.compute.cheap/anthropic", cstModels: cstModels{Main: "m"}}
+	silk := cstProvider{BaseURL: "https://api.silkcompute.com", cstModels: cstModels{Main: "m"}}
+	apply := func(old []byte, p cstProvider) ([]byte, cstCfg) {
+		t.Helper()
+		b, err := cstApply(old, p, "h")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := cstReadCfg(b)
+		if err != nil || cstStale(c, p, "h") {
+			t.Fatalf("%v %+v", err, c)
+		}
+		return b, c
+	}
+	if b, _ := apply([]byte("{}"), silk); strings.Contains(string(b), "CUSTOM_HEADERS") {
+		t.Fatalf("provedor comum: %s", b)
+	}
+	in, c := apply([]byte(`{"env":{"ANTHROPIC_CUSTOM_HEADERS":"X-Eu: 1"}}`), cheap)
+	if c.Headers != "X-Eu: 1\n"+ours {
+		t.Fatalf("entrando: %q", c.Headers)
+	}
+	if _, c := apply(in, cheap); strings.Count(c.Headers, "compute-cheap") != 1 {
+		t.Fatalf("repetiu: %q", c.Headers)
+	}
+	c.Headers = "X-Eu: 1"
+	if !cstStale(c, cheap, "h") {
+		t.Fatal("perfil sem o cabeçalho tem de pedir para aplicar de novo")
+	}
+	if _, c := apply(in, silk); c.Headers != "X-Eu: 1" {
+		t.Fatalf("saindo: %q", c.Headers)
+	}
+}

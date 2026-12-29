@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- **Claude Studio with Compute Cheap**: a conversation that had used Claude Code's tool search failed after switching to this provider ("unsupported content block type tool_reference"). Switching to it now turns tool search off in that profile (`ENABLE_TOOL_SEARCH=false`), and switching away puts Claude's default back. If the profile is already on Compute Cheap, click **Aplicar** on its card.
+- **Claude Studio with Compute Cheap**: a conversation that had used Claude Code's tool search failed after switching to this provider ("unsupported content block type tool_reference"). Switching to it now turns tool search off in that profile (`ENABLE_TOOL_SEARCH=false`), and switching away puts Claude's default back. A conversation with images was also refused; they are now ignored there, because the model only reads text. If the profile is already on Compute Cheap, click **Aplicar** on its card.
 
 ## [0.6.1] - 2026-12-29
 

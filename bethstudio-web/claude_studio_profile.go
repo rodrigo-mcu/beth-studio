@@ -148,12 +148,13 @@ const (
 	envOutput  = "CLAUDE_CODE_MAX_OUTPUT_TOKENS"
 	envCompact = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 	envSearch  = "ENABLE_TOOL_SEARCH"
+	envHeaders = "ANTHROPIC_CUSTOM_HEADERS"
 )
 
 // cstEnvKeys: as variáveis que são do provedor. O resto de env fica como está.
 var cstEnvKeys = []string{envBase, "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
 	"ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", envContext, envOutput,
-	"ANTHROPIC_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL", envCompact, envSearch, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+	"ANTHROPIC_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL", envCompact, envSearch, envHeaders, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
 
 // cstTopKeys: as chaves de fora de env que são do provedor.
 var cstTopKeys = []string{"apiKeyHelper", "model", "modelPicker"}
@@ -169,6 +170,8 @@ type cstCfg struct {
 	Picker json.RawMessage
 	// Search: ENABLE_TOOL_SEARCH
 	Search string
+	// Headers: ANTHROPIC_CUSTOM_HEADERS
+	Headers string
 	cstModels
 }
 
@@ -209,7 +212,7 @@ func cstReadCfg(b []byte) (cstCfg, error) {
 	c.Main = firstStr(e.str("ANTHROPIC_DEFAULT_MODEL"), e.str("ANTHROPIC_MODEL"), c.Sonnet, c.Opus)
 	c.Context, _ = strconv.Atoi(e.str(envContext))
 	c.Output, _ = strconv.Atoi(e.str(envOutput))
-	c.Search = e.str(envSearch)
+	c.Search, c.Headers = e.str(envSearch), e.str(envHeaders)
 	if m := o.str("model"); m != "" && !cstAliasRe.MatchString(m) {
 		c.Pinned = m
 	}
@@ -243,6 +246,9 @@ func cstApply(old []byte, p cstProvider, helper string) ([]byte, error) {
 		e.setStr(envSearch, "false")
 	} else if e.str(envSearch) == "false" && cstNoToolSearch(cstProvider{BaseURL: e.str(envBase)}) {
 		e.setStr(envSearch, "")
+	}
+	if was := e.str(envHeaders); cstHeadersFor(was, p) != was {
+		e.setStr(envHeaders, cstHeadersFor(was, p))
 	}
 	e.setStr(envBase, p.BaseURL)
 	e.setStr("ANTHROPIC_DEFAULT_MODEL", m.Main)
@@ -287,6 +293,34 @@ func cstNoToolSearch(p cstProvider) bool {
 		}
 	}
 	return false
+}
+
+// cstHeadersFor: os cabeçalhos extras com o deste servidor e sem os dos outros do catálogo.
+// Os que a pessoa pôs ficam.
+func cstHeadersFor(cur string, p cstProvider) string {
+	name := func(l string) string {
+		n, _, _ := strings.Cut(l, ":")
+		return strings.ToLower(strings.TrimSpace(n))
+	}
+	ours, add := map[string]bool{}, ""
+	for _, c := range cstCatalog {
+		if c.header != "" {
+			ours[name(c.header)] = true
+			if cstHost(c.BaseURL) == cstHost(p.BaseURL) {
+				add = c.header
+			}
+		}
+	}
+	var out []string
+	for _, l := range strings.Split(cur, "\n") {
+		if strings.TrimSpace(l) != "" && !ours[name(l)] {
+			out = append(out, l)
+		}
+	}
+	if add != "" {
+		out = append(out, add)
+	}
+	return strings.Join(out, "\n")
 }
 
 // cstPicker: a lista do /model com os modelos do provedor.
@@ -347,7 +381,7 @@ func cstRestore(cur, prev []byte) ([]byte, error) {
 // cstStale: o perfil está neste provedor, mas o cadastro mudou depois.
 func cstStale(cfg cstCfg, p cstProvider, helper string) bool {
 	return strings.TrimRight(cfg.BaseURL, "/") != p.BaseURL || cfg.full() != p.full() || (helper != "" && cfg.Helper != helper) ||
-		(cstNoToolSearch(p) && cfg.Search != "false")
+		(cstNoToolSearch(p) && cfg.Search != "false") || cstHeadersFor(cfg.Headers, p) != cfg.Headers
 }
 
 // --- lados ------------------------------------------------------------------------
