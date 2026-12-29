@@ -570,3 +570,46 @@ func TestClaudeStudioWSLReal(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// O Compute Cheap recusa "tool_reference" (busca de ferramentas do Claude Code).
+func TestClaudeStudioToolSearch(t *testing.T) {
+	cheap := cstProvider{BaseURL: "https://inference.compute.cheap/anthropic", cstModels: cstModels{Main: "m"}}
+	silk := cstProvider{BaseURL: "https://api.silkcompute.com", cstModels: cstModels{Main: "m"}}
+	apply := func(old []byte, p cstProvider) ([]byte, cstCfg) {
+		t.Helper()
+		b, err := cstApply(old, p, "h")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := cstReadCfg(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b, c
+	}
+	first, c := apply([]byte("{}"), silk)
+	if strings.Contains(string(first), "ENABLE_TOOL_SEARCH") || cstStale(c, silk, "h") {
+		t.Fatalf("provedor comum não mexe na busca: %s", first)
+	}
+	in, c := apply(first, cheap)
+	if c.Search != "false" || cstStale(c, cheap, "h") {
+		t.Fatalf("Compute Cheap: %+v", c)
+	}
+	c.Search = ""
+	if !cstStale(c, cheap, "h") {
+		t.Fatal("perfil gravado antes da correção tem de pedir para aplicar de novo")
+	}
+	if back, err := cstRestore(in, first); err != nil || strings.Contains(string(back), `"ENABLE_TOOL_SEARCH": "false"`) {
+		t.Fatalf("voltar: %v %s", err, back)
+	}
+	// ao sair: vazio, e não apagado, para a sessão aberta também voltar ao padrão
+	if out, c := apply(in, silk); c.Search != "" || !strings.Contains(string(out), `"ENABLE_TOOL_SEARCH": ""`) {
+		t.Fatalf("saindo do Compute Cheap: %s", out)
+	}
+	// escolha da pessoa em outro provedor fica
+	for _, v := range []string{"false", "auto"} {
+		if _, c := apply([]byte(`{"env":{"ANTHROPIC_BASE_URL":"https://api.silkcompute.com","ENABLE_TOOL_SEARCH":"`+v+`"}}`), silk); c.Search != v {
+			t.Fatalf("%s virou %q", v, c.Search)
+		}
+	}
+}

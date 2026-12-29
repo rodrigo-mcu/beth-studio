@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Keep the bridge inside a group** (Tools > Grupos de agentes > Editar > **Ponte só dentro deste grupo**; off by default). Agents of that group exchange bridge messages only among themselves; you can let chosen outside agents in. Blocked senders are told at once, and messages that were already waiting are held, not lost: they are delivered if you turn the option off, or expire at the usual deadline. While a group is closed, `ponte enviar` typed in a terminal cannot send; the agents' own bridge tool can.
 - **Agent chat for Codex and OpenCode**, on the PC and on the phone, on Windows and WSL. It opens as chat for those who already use Chat as the default view. The Studio shows a conversation only when it is sure which one belongs to the terminal (for example, not inside tmux, or with two OpenCode conversations of the same title in one folder); otherwise it says so and leaves the terminal on screen. Their files are only read. Claude's questions panel stays Claude only.
 
+### Fixed
+
+- **Claude Studio with Compute Cheap**: a conversation that had used Claude Code's tool search failed after switching to this provider ("unsupported content block type tool_reference"). Switching to it now turns tool search off in that profile (`ENABLE_TOOL_SEARCH=false`), and switching away puts Claude's default back. If the profile is already on Compute Cheap, click **Aplicar** on its card.
+
 ## [0.6.1] - 2026-12-29
 
 Same features as 0.6.0, released hours earlier without the Mac file and without its notes. The full list is under 0.6.0 and 0.5.0 in the [changelog](https://github.com/rodrigo-mcu/beth-studio/blob/main/CHANGELOG.md).

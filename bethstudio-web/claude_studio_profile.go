@@ -147,12 +147,13 @@ const (
 	envContext = "CLAUDE_CODE_MAX_CONTEXT_TOKENS"
 	envOutput  = "CLAUDE_CODE_MAX_OUTPUT_TOKENS"
 	envCompact = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+	envSearch  = "ENABLE_TOOL_SEARCH"
 )
 
 // cstEnvKeys: as variáveis que são do provedor. O resto de env fica como está.
 var cstEnvKeys = []string{envBase, "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
 	"ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", envContext, envOutput,
-	"ANTHROPIC_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL", envCompact, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+	"ANTHROPIC_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL", envCompact, envSearch, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
 
 // cstTopKeys: as chaves de fora de env que são do provedor.
 var cstTopKeys = []string{"apiKeyHelper", "model", "modelPicker"}
@@ -166,6 +167,8 @@ type cstCfg struct {
 	// Pinned: `model` com o nome completo de um modelo (não opus, sonnet...).
 	Pinned string
 	Picker json.RawMessage
+	// Search: ENABLE_TOOL_SEARCH
+	Search string
 	cstModels
 }
 
@@ -206,6 +209,7 @@ func cstReadCfg(b []byte) (cstCfg, error) {
 	c.Main = firstStr(e.str("ANTHROPIC_DEFAULT_MODEL"), e.str("ANTHROPIC_MODEL"), c.Sonnet, c.Opus)
 	c.Context, _ = strconv.Atoi(e.str(envContext))
 	c.Output, _ = strconv.Atoi(e.str(envOutput))
+	c.Search = e.str(envSearch)
 	if m := o.str("model"); m != "" && !cstAliasRe.MatchString(m) {
 		c.Pinned = m
 	}
@@ -232,6 +236,13 @@ func cstApply(old []byte, p cstProvider, helper string) ([]byte, error) {
 			return ""
 		}
 		return strconv.Itoa(n)
+	}
+	// "false" também tira os blocos que já estão no histórico da conversa. Ao sair do provedor
+	// que não os aceita, vazio = o padrão do Claude; fora disso, é escolha da pessoa.
+	if cstNoToolSearch(p) {
+		e.setStr(envSearch, "false")
+	} else if e.str(envSearch) == "false" && cstNoToolSearch(cstProvider{BaseURL: e.str(envBase)}) {
+		e.setStr(envSearch, "")
 	}
 	e.setStr(envBase, p.BaseURL)
 	e.setStr("ANTHROPIC_DEFAULT_MODEL", m.Main)
@@ -266,6 +277,16 @@ func cstApply(old []byte, p cstProvider, helper string) ([]byte, error) {
 		o.set("modelPicker", cstPicker(p))
 	}
 	return o.pretty(), nil
+}
+
+// cstNoToolSearch: pelo servidor, para valer também num provedor cadastrado à mão.
+func cstNoToolSearch(p cstProvider) bool {
+	for _, c := range cstCatalog {
+		if c.noToolSearch && cstHost(c.BaseURL) == cstHost(p.BaseURL) {
+			return true
+		}
+	}
+	return false
 }
 
 // cstPicker: a lista do /model com os modelos do provedor.
@@ -325,7 +346,8 @@ func cstRestore(cur, prev []byte) ([]byte, error) {
 
 // cstStale: o perfil está neste provedor, mas o cadastro mudou depois.
 func cstStale(cfg cstCfg, p cstProvider, helper string) bool {
-	return strings.TrimRight(cfg.BaseURL, "/") != p.BaseURL || cfg.full() != p.full() || (helper != "" && cfg.Helper != helper)
+	return strings.TrimRight(cfg.BaseURL, "/") != p.BaseURL || cfg.full() != p.full() || (helper != "" && cfg.Helper != helper) ||
+		(cstNoToolSearch(p) && cfg.Search != "false")
 }
 
 // --- lados ------------------------------------------------------------------------

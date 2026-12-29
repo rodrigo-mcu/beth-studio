@@ -251,7 +251,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
         {p.test && k.tone !== "none" && k.tone !== "idle" && <div className="mt-2 text-[10.5px] text-text-3">Testado {ageText(p.test.at, Math.floor(Date.now() / 1000))}</div>}
         {cur && side?.stale && confirm !== p.id && (
           <div className="mt-2 flex items-center gap-2 text-[11.5px] text-status-warn">
-            <span className="flex-1">Você editou este provedor depois da troca; o Claude ainda usa a versão anterior.</span>
+            <span className="flex-1">A configuração deste provedor mudou depois da troca; o Claude ainda usa a anterior.</span>
             <SettingsBtn disabled={!!busy || !ready} onClick={() => (setFail(null), setConfirm(p.id))}>
               Aplicar
             </SettingsBtn>
