@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { askTypingFlush, loadSettingsWindow, onSettingsMessage, parseSettingsEvent, relayEvents, saveSettingsWindow, type SettingsChannel, type SettingsMessage } from "../src/lib/settingsWindow.ts";
-import { savedUIColors, LIGHT, NAVY_DARK, VSCODE_DARK, deriveUI } from "../src/lib/uiTheme.ts";
+import { knownUIColors, savedUIColors, LIGHT, NAVY_DARK, VSCODE_DARK, deriveUI } from "../src/lib/uiTheme.ts";
 import { prefsProfile } from "../src/lib/uiPrefsSync.ts";
 
 /** Duas pontas ligadas, como o BroadcastChannel: quem manda não recebe. */
@@ -87,4 +88,29 @@ test("cores salvas da interface e perfil das preferências", () => {
   assert.equal(savedUIColors({ ui_theme: { mode: "follow" } }, byId), VSCODE_DARK);
   assert.equal(savedUIColors({ ui_theme: { mode: "theme", theme_id: "sumiu" } }, byId), VSCODE_DARK);
   assert.equal(prefsProfile("settings"), "main");
+});
+
+test("a janela não pisca ao abrir: nada de cor padrão antes de saber o tema salvo", () => {
+  const none = null;
+  const themes = new Map();
+  assert.equal(knownUIColors(null, none), null);
+  assert.equal(knownUIColors(null, themes), null);
+  // modos fixos não dependem da lista de temas
+  assert.equal(knownUIColors({ ui_theme: { mode: "light" } }, none), LIGHT);
+  assert.equal(knownUIColors({ ui_theme: { mode: "dark" } }, none), VSCODE_DARK);
+  assert.equal(knownUIColors({}, none), VSCODE_DARK);
+  // tema escolhido: espera a lista; tema que sumiu dela cai no Escuro, como antes
+  for (const mode of ["theme", "follow"]) assert.equal(knownUIColors({ ui_theme: { mode, theme_id: "x" } }, none), null, mode);
+  assert.equal(knownUIColors({ ui_theme: { mode: "theme", theme_id: "x" } }, themes), VSCODE_DARK);
+});
+
+test("a janela não pisca ao abrir: abertura no fundo do tema e conteúdo só depois dele", () => {
+  const html = fs.readFileSync("index.html", "utf8");
+  assert.match(html, /\.boot-settings #boot \{ background: transparent;/);
+  // no <head> e em arquivo próprio: o CSP (server.go) não roda script inline
+  assert.ok(html.indexOf('<script src="/boot-mode.js"></script>') > 0 && html.indexOf("boot-mode.js") < html.indexOf("</head>"));
+  assert.match(fs.readFileSync("public/boot-mode.js", "utf8"), /get\("mode"\) === "settings"\) document\.documentElement\.classList\.add\("boot-settings"\)/);
+  const app = fs.readFileSync("src/components/SettingsWindowApp.tsx", "utf8");
+  assert.match(app, /if \(!shown\) return <div id="boot" \/>/);
+  assert.doesNotMatch(app, /savedUIColors/);
 });

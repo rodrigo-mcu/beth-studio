@@ -75,7 +75,8 @@ export function GeneralAppearance({
   const limitMeterOn = useLimitMeter();
   const aiAccountsOn = useAiAccountsPref();
   const ui = { mode: normalizeUIMode(settings?.ui_theme?.mode), theme_id: settings?.ui_theme?.theme_id };
-  const [pickUI, setPickUI] = useState(ui.mode === "theme");
+  // na janela separada a lista nasce fechada: aberta sob o cursor, a prévia trocaria o tema ao abrir
+  const [pickUI, setPickUI] = useState(ui.mode === "theme" && !isSettingsWindow());
   const [pendingVibrancy, setPendingVibrancy] = useState<boolean | null>(null);
   const vibrancyOn = pendingVibrancy !== null ? pendingVibrancy : vibrancyShownAfterSave(settings?.ui_theme, false);
   const [pickTermTheme, setPickTermTheme] = useState(false);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { PanelTopOpen, Settings } from "lucide-react";
 import { loadCatalog, useCatalog } from "@/lib/appearance";
 import { Connection } from "@/lib/connection";
@@ -10,7 +10,7 @@ import { startSettingsRelay } from "@/lib/settingsRelay";
 import { parseSettingsEvent, saveSettingsWindow, settingsChannel, type SettingsMessage } from "@/lib/settingsWindow";
 import type { SettingsEvent } from "@/lib/types";
 import { setOriginalStyle } from "@/lib/uiStyle";
-import { applyUI, savedUIColors, type UIColors } from "@/lib/uiTheme";
+import { applyUI, knownUIColors, type UIColors } from "@/lib/uiTheme";
 import { startDrag, useWindowState, winCommand } from "@/lib/windowFrame";
 import { SettingsDialog, type SidebarPrefs } from "./SettingsDialog";
 import { TooltipLayer } from "./TooltipLayer";
@@ -40,10 +40,23 @@ export function SettingsWindowApp() {
   const [asked, setAsked] = useState({ sec: firstSection, n: 0 });
   const section = useRef<SettingsSection>(firstSection);
 
-  const colors = useMemo(() => savedUIColors(snap.settings, catalog.themeById), [snap.settings, catalog]);
-  useEffect(() => applyUI(preview ?? colors), [preview, colors]);
+  // O conteúdo só aparece com o tema e o estilo salvos já aplicados: mostrado antes, ele trocava de
+  // cor e de estilo na frente do usuário (a janela piscava ao abrir). Sem resposta, aparece assim mesmo.
+  const colors = useMemo(() => knownUIColors(snap.settings, catalog.themes && catalog.themeById), [snap.settings, catalog]);
+  const [late, setLate] = useState(false);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setLate(true), 1500);
+    return () => window.clearTimeout(t);
+  }, []);
   const look = snap.settings?.sidebar?.look;
-  useEffect(() => setOriginalStyle(look !== "card"), [look]);
+  useLayoutEffect(() => {
+    const c = preview ?? colors;
+    if (c) applyUI(c);
+    if (!c && !late) return;
+    setOriginalStyle(look !== "card");
+    setShown(true);
+  }, [preview, colors, look, late]);
   useEffect(startSettingsRelay, []);
 
   // pediram outra seção com a janela aberta, ou enquanto ela abria
@@ -99,6 +112,7 @@ export function SettingsWindowApp() {
       .then((s) => conn.setSettings(s))
       .catch(failed);
 
+  if (!shown) return <div id="boot" />; // o mesmo "Abrindo Configurações…" do index.html
   return (
     <div className="flex h-screen w-screen flex-col bg-bg-body text-text-1">
       <TopResizeEdges state={winState} />

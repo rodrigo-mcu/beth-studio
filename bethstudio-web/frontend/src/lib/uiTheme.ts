@@ -325,6 +325,17 @@ export function savedUIColors(s: ThemePrefs, themeById: ReadonlyMap<string, Them
   return t ? deriveUI(t) : VSCODE_DARK;
 }
 
+/**
+ * As cores salvas, ou null enquanto não dá para saber quais são (configurações ou lista de temas
+ * ainda a caminho). Até lá valem as que o Go injetou no <head>: aplicar o padrão escuro piscava.
+ */
+export function knownUIColors(s: ThemePrefs, themeById: ReadonlyMap<string, ThemeLike> | null): UIColors | null {
+  if (!s) return null;
+  const mode = normalizeUIMode(s.ui_theme?.mode);
+  if (!themeById && (mode === "follow" || mode === "theme")) return null;
+  return savedUIColors(s, themeById ?? new Map());
+}
+
 /** Tema claro dos terminais quando a interface esta' em "Claro" (built-in da GUI). */
 export const STUDIO_LIGHT_TERM_THEME = "vscode_light";
 
