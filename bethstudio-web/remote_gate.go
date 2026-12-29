@@ -72,6 +72,10 @@ func remoteBlocked(sub, method string) bool {
 	if strings.HasPrefix(sub, "/api/mcp-catalog") {
 		return true
 	}
+	// Claude Studio: chaves de provedores e a pasta do perfil do Claude deste PC.
+	if strings.HasPrefix(sub, "/api/claude-studio") {
+		return true
+	}
 	// Assistente de instalação do servidor (VPS): credenciais de root e da Cloudflare, só no PC.
 	if strings.HasPrefix(sub, "/api/vps/") {
 		return true

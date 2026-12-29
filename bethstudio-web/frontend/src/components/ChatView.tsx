@@ -3,6 +3,7 @@ import { ArrowDown, ChevronRight, Download, Info, List, MessageSquareDashed, Mor
 import type { Connection } from "@/lib/connection";
 import { queueText, screenLooksLikePrompt, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
 import { cn } from "@/lib/utils";
+import { useCstPanes } from "@/lib/claudeStudioHook";
 import {
   applyPoll,
   EMPTY_CHAT,
@@ -332,6 +333,7 @@ export function ChatView({
   const stepsPref = useChatSteps();
   const alwaysOpen = (stepsOverride ?? stepsPref) === "open";
   const ctxWindow = useContextWindow();
+  const providerWindow = useCstPanes(conn)?.panes[String(pane)]?.context;
   const [menuOpen, setMenuOpen] = useState(false);
   const [flash, setFlash] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -967,6 +969,7 @@ export function ChatView({
         plain={margin}
         usage={model.usage}
         ctxWindow={ctxWindow}
+        providerWindow={providerWindow}
         queue={composerQueue}
         dictationElsewhere={replyDictates}
         onViewImages={(images, start) => setViewer({ images, start })}

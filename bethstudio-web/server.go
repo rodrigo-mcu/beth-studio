@@ -183,6 +183,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		serveClaudeAccounts(w, r, remoteKey)
 		return
 	}
+	if r.URL.Path == "/api/claude-studio" || strings.HasPrefix(r.URL.Path, "/api/claude-studio/") {
+		s.serveClaudeStudio(w, r, remoteKey)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/api/ai-accounts/") {
 		serveAIAccountsHidden(w, r, remoteKey)
 		return

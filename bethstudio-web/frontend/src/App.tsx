@@ -45,6 +45,7 @@ import type { ResultActions } from "@/components/SearchResults";
 import { useSearch } from "@/lib/useSearch";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { CHAT_STATE_EVENT } from "@/lib/chatPrefs";
+import { OPEN_CLAUDE_STUDIO } from "@/lib/claudeStudioHook";
 import type { SettingsSection } from "@/lib/settingsSection";
 import { TaskManager } from "@/components/TaskManager";
 import { IdleTerminals } from "@/components/IdleTerminals";
@@ -456,6 +457,11 @@ export function App() {
     setGeneralAt((n) => n + 1);
     setGeneral(true);
   };
+  useEffect(() => {
+    const open = () => openSettings("claude-studio");
+    window.addEventListener(OPEN_CLAUDE_STUDIO, open);
+    return () => window.removeEventListener(OPEN_CLAUDE_STUDIO, open);
+  }, []);
   const [newTab, setNewTab] = useState(false);
   // Tarefas isoladas (git worktree): opção desligada por padrão.
   const gitTasksOn = useGitTasksEnabled(conn);
