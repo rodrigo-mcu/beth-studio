@@ -4,8 +4,8 @@ package main
 // (fixedThinking no catálogo): o pedido vai com "enabled" e um limite fixo.
 //
 // Com "enabled" o servidor pode recusar um histórico que aceitava antes. A recusa é tratada no mesmo
-// pedido: uma segunda forma (sem os blocos antigos de raciocínio, ou com o limite mínimo, se o motivo
-// for tamanho) e, se ela também não serve, o pedido como o Claude mandou. A forma aceita fica na
+// pedido: uma segunda forma (sem os blocos antigos de raciocínio, ou com o limite mínimo, se o que não
+// coube foi a soma com a resposta) e, se ela também não serve, o pedido como o Claude mandou. A forma aceita fica na
 // memória e vale nos próximos pedidos da conversa: cada recusa custa mandar a conversa inteira.
 
 import (
@@ -44,7 +44,7 @@ type rtrThink struct {
 	// Fora do histórico (depois do /compact), não tira nada.
 	Cut  string   `json:"cut,omitempty"`
 	Keep []string `json:"keep,omitempty"`
-	// Low: limite mínimo, até o pedido encolher para menos de 2/3 de Size
+	// Low: limite mínimo. Ele e Off acabam quando o pedido encolhe para menos de 2/3 de Size
 	Low  bool `json:"low,omitempty"`
 	Size int  `json:"size,omitempty"`
 	// Off: sem o ajuste até este momento (ms). Tries: recusas seguidas
@@ -279,11 +279,11 @@ func rtrCutThinking(ts []rtrThought, f rtrThink) (edits []rtrEdit, n int) {
 	return edits, len(cut)
 }
 
-// next: a forma a tentar depois de uma recusa. Se o motivo é tamanho, o limite mínimo. Senão, o corte
+// next: a forma a tentar depois de uma recusa. low = o limite mínimo resolve. Senão, o corte
 // no último bloco que não se sabe ser deste provedor; do turno em andamento ficam os que são dele, que
 // o servidor pode exigir junto das ferramentas. Se todos são dele, saem os dos turnos anteriores.
-func (f rtrThink) next(body []byte, size bool, own func(sign string) bool) (rtrThink, bool) {
-	if size {
+func (f rtrThink) next(body []byte, low bool, own func(sign string) bool) (rtrThink, bool) {
+	if low {
 		if f.Low {
 			return f, false
 		}
@@ -330,6 +330,11 @@ func (f rtrThink) next(body []byte, size bool, own func(sign string) bool) (rtrT
 
 var rtrTooBigRe = regexp.MustCompile(`(?i)too long|too many tokens|too large|context.{0,20}(?:length|window|size|limit)|max(?:imum)?[ _](?:context|tokens|input|total|new)|budget_tokens|token limit|exceed\S*.{0,40}(?:tokens|context|length)|reduce the (?:length|input|prompt)`)
 
+// rtrPromptRe: só o histórico já passa do limite, e um limite menor de raciocínio não ajuda. Com "enabled"
+// o Compute Cheap conta os blocos antigos de raciocínio, que sem ele não conta: em 29/12, a mesma
+// conversa tinha 920 mil tokens sem o ajuste e 1.202 mil com ele.
+var rtrPromptRe = regexp.MustCompile(`(?i)(?:prompt|input|messages|conversation|history)\b.{0,20}too (?:long|large)`)
+
 func rtrRefused(b *rtrBad) bool {
 	return b != nil && !b.gone && b.own == "" && (b.v.Why == "formato" || b.v.Why == "modelo")
 }
@@ -373,7 +378,7 @@ func (p *rtrProxy) sendThinking(r *http.Request, path string, t rtrTarget, body 
 		all, mine := p.mem.countThoughts(t.P.ID, body)
 		p.note("raciocínio recusado: provedor=%s status=%d forma=%s corpo=%dKB blocos=%d deste_provedor=%d tirados=%d tamanho=%t motivo=%q",
 			t.P.ID, bad.status, how, len(body)>>10, all, mine, cut, size, rtrCleanErr(text, body, t.Key, r.Header.Get("X-Api-Key")))
-		if form, ok = form.next(body, size, p.mem.own(t.P.ID)); !ok {
+		if form, ok = form.next(body, size && !rtrPromptRe.MatchString(text), p.mem.own(t.P.ID)); !ok {
 			break
 		}
 	}
@@ -381,7 +386,7 @@ func (p *rtrProxy) sendThinking(r *http.Request, path string, t rtrTarget, body 
 	ans, bad = p.send(r, path, t, body, peek, limited)
 	if refused && ans != nil { // sem resposta também sem o ajuste, a culpa não era dele
 		how = rtrThinkRefused
-		p.mem.thinkOff(who)
+		p.mem.thinkOff(who, len(body))
 	}
 	return ans, bad, how
 }
@@ -519,16 +524,16 @@ func (m *rtrMem) thinkForm(who string, size int) (f rtrThink, off bool) {
 		return f, false
 	}
 	now := m.now().UnixMilli()
-	small := f.Low && size < f.Size/3*2
+	small := (f.Low || f.Off > 0) && size < f.Size/3*2
 	if small {
-		f.Low, f.Size = false, 0
+		f.Low, f.Off, f.Tries, f.Size = false, 0, 0, 0
 	}
 	if small || now-f.At > time.Hour.Milliseconds() { // ainda em uso
 		f.At = now
 		m.d.Think[who] = f
 		m.save()
 	}
-	return f, f.Off > now
+	return f, f.Off > now && f.Size > 0 // sem Size: uma recusa da versão que não tirava os blocos no "prompt too long"
 }
 
 func (m *rtrMem) setThink(who string, f rtrThink) {
@@ -540,14 +545,14 @@ func (m *rtrMem) setThink(who string, f rtrThink) {
 }
 
 // thinkOff: nenhuma forma serviu. O corte guardado fica: ele pode voltar a servir.
-func (m *rtrMem) thinkOff(who string) {
+func (m *rtrMem) thinkOff(who string, size int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sync()
 	f, now := m.d.Think[who], m.now()
 	f.Off = now.Add(min(rtrThinkOffFor<<min(f.Tries, 5), rtrThinkOffMost)).UnixMilli()
 	f.Tries++
-	f.At = now.UnixMilli()
+	f.At, f.Size = now.UnixMilli(), size
 	m.putThink(who, f)
 }
 

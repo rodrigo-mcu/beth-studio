@@ -223,8 +223,8 @@ como `noToolSearch`, liga o ajuste.
   até metade de `max_tokens`. Fica como veio com menos de 1024, sem `max_tokens`, com `tool_choice` any
   ou tool (não combina com `enabled` na API da Anthropic), `disabled`, ausente e na contagem de tokens.
 - **Recusa** (`claude_router_think.go`): se o servidor responde "pedido inválido" ao ajuste, o Router
-  tenta, na mesma tentativa, uma segunda forma ainda com `enabled`. Se o motivo fala de tamanho ou de
-  limite de tokens, o orçamento cai para 1024. Senão, saem os blocos antigos de `thinking` e
+  tenta, na mesma tentativa, uma segunda forma ainda com `enabled`. Se o motivo é a soma do pedido com a
+  resposta, o orçamento cai para 1024. Senão, inclusive em "prompt is too long", saem os blocos antigos de `thinking` e
   `redacted_thinking`. Só se ela também falhar o pedido vai como o Claude mandou, e a conversa fica sem o
   ajuste por 30 min (dobra a cada recusa seguida, até 4 h). Sem aviso, sem descanso e sem troca.
 - **Quais blocos saem:** o pedido não diz de que servidor veio cada bloco. Só se tem certeza dos que
@@ -235,7 +235,7 @@ como `noToolSearch`, liga o ajuste.
 - **Pedidos seguintes:** a forma aceita fica em `memoria.json` por conversa, subagente e provedor (só
   hashes) e vale direto, também depois de reiniciar o Router. O corte é um ponto fixo do histórico,
   então o começo do corpo é igual em todo pedido e o cache continua; os blocos novos ficam. Depois de um
-  `/compact` o ponto não existe mais e nada sai. O limite menor acaba quando o pedido encolhe um terço.
+  `/compact` o ponto não existe mais e nada sai. O limite menor e a pausa de 30 min acabam quando o pedido encolhe um terço.
 - **Diagnóstico:** cada recusa grava no `router.log` o status, a forma tentada, o tamanho, quantos
   blocos havia e o motivo do servidor (`rtrCleanErr`: até 300 letras, sem a chave; palavra que está no
   pedido ou entre aspas só passa se for do vocabulário de erros de API).
@@ -250,9 +250,10 @@ como `noToolSearch`, liga o ajuste.
   preciso escolher o modelo de novo. O cadastro guarda o nome sem `[1m]`.
 - **Custo:** só neste servidor. Num pedido de 5,4 MB com 710 blocos: 37 ms, ou 95 ms tirando os
   blocos. Uma recusa custa mais um ou dois envios da conversa inteira.
-- **Recusa real de 29/12 (Windows, cerca de 893 mil tokens, 710 blocos do provedor anterior):** o motivo
-  não foi gravado. Assinatura alheia e falta de espaço são **hipóteses**; as duas recuperações só foram
-  provadas com servidor falso. A próxima recusa deixa o motivo no `router.log`.
+- **Recusa real de 29/12 (Windows, 711 blocos do provedor anterior):** `prompt is too long: 1202415 tokens >
+  1048447 maximum`. A mesma conversa, sem o ajuste, tinha 920 mil tokens: com `enabled` o Compute Cheap
+  conta os blocos antigos, e sem ele não conta. A primeira versão (`5e3e940`) baixava o limite nesse
+  caso, o que não adianta; agora saem os blocos antigos.
 - **Conferido em 29/12, das 16:22 às 16:33, com o `71ac5ef` instalado:** no WSL (sem blocos de outro
   provedor), 25 de 31 respostas com raciocínio e nenhuma recusa; antes, 0 de 1.801. No Windows, 0 de 12:
   recusado na primeira tentativa (item acima). **Ainda não está provado que os laços acabaram.** O

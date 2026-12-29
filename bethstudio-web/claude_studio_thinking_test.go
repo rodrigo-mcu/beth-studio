@@ -164,7 +164,7 @@ func TestClaudeRouterThinkingPerProvider(t *testing.T) {
 			t.Errorf("%+v", r)
 		}
 	}
-	if yes != 1 || no != 6 || think["ligado"] != 2 || think["limite_menor"] != 1 || think["recusado"] != 3 || think["pausado"] != 1 || think["sem_antigos"] != 0 {
+	if yes != 1 || no != 6 || think["ligado"] != 2 || think["limite_menor"] != 0 || think["recusado"] != 3 || think["pausado"] != 1 || think["sem_antigos"] != 1 {
 		t.Errorf("com raciocínio %d, sem %d, %v", yes, no, think)
 	}
 	for _, f := range rtrStatsFiles(filepath.Join(l.dir, rtrDirName)) {

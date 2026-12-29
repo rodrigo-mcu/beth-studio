@@ -252,20 +252,54 @@ func TestClaudeRouterThinkTooBig(t *testing.T) {
 	}
 }
 
+// O caso real de 29/12: com "enabled" o servidor conta também os blocos antigos, e só o histórico já
+// passa do limite.
+func TestClaudeRouterThinkPromptTooLong(t *testing.T) {
+	l, u := thinkLab(t, func(b string) string {
+		if n := strings.Count(b, `"de-outro-`); strings.Contains(b, `"enabled"`) && n > 0 {
+			return fmt.Sprintf("prompt is too long: %d tokens > 1048447 maximum", 1_048_447+n)
+		}
+		return ""
+	})
+	ms := []lm{loopPerson("a")}
+	for i := range 5 {
+		ms = append(ms, loopMsg("assistant", thinkOf(fmt.Sprint("de-outro-", i)), loopText("x")), loopPerson("b"))
+	}
+	for i, sent := range []int{2, 1} { // a segunda vez já vai na forma aceita
+		if st, out, _ := l.do("/v1/messages", thinkBody(ms, 32000), "X-Claude-Code-Session-Id", "s1"); st != 200 {
+			t.Fatal(st, out)
+		}
+		seen := u.take()
+		if last := seen[len(seen)-1]; len(seen) != sent || !strings.Contains(last, `"budget_tokens":8192`) || strings.Contains(last, "de-outro-") {
+			t.Errorf("%d: %d envios, %s", i, len(seen), last)
+		}
+	}
+	if log := thinkLog(l); !strings.Contains(log, "prompt is too long: 1048452 tokens > 1048447 maximum") {
+		t.Error(log)
+	}
+	if r := l.rows(2); r[0].Think != rtrThinkCut || r[1].Think != rtrThinkCut || r[1].Thought == nil || !*r[1].Thought {
+		t.Errorf("%+v", r)
+	}
+}
+
 func TestClaudeRouterThinkBackoff(t *testing.T) {
 	l := newRtrLab(t)
 	m := l.srv.proxy.mem
 	m.setThink("p|s|", rtrThink{Cut: "x"})
 	for _, d := range []time.Duration{30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 4 * time.Hour} {
-		m.thinkOff("p|s|")
+		m.thinkOff("p|s|", 900)
 		l.later(d - time.Minute)
-		if _, off := m.thinkForm("p|s|", 1); !off {
+		if _, off := m.thinkForm("p|s|", 900); !off {
 			t.Errorf("antes de %v", d)
 		}
 		l.later(2 * time.Minute)
-		if f, off := m.thinkForm("p|s|", 1); off || f.Cut != "x" {
+		if f, off := m.thinkForm("p|s|", 900); off || f.Cut != "x" {
 			t.Errorf("depois de %v: %+v", d, f)
 		}
+	}
+	m.thinkOff("p|s|", 900) // encolheu, como depois do /compact: tenta já
+	if f, off := m.thinkForm("p|s|", 500); off || f.Tries != 0 || f.Cut != "x" {
+		t.Errorf("%+v", f)
 	}
 	l.later(rtrThinkAge + time.Hour)
 	m.setThink("p|outra|", rtrThink{})
