@@ -54,6 +54,7 @@ type rtrProxy struct {
 	mem    *rtrMem
 	client *http.Client
 	record func(rtrRow)
+	logf   func(string, ...any) // router.log
 	info   func() rtrInfo
 	side   func(*http.Request) string // de que lado o pedido veio; nil = não sabe
 	quit   func()                     // encerra depois dos pedidos em andamento
@@ -272,6 +273,7 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 	}
 	// os subagentes levam o id da conversa que os abriu e ficam no provedor dela
 	session := base.Session
+	chosen := time.Now() // antes da escolha: um descanso que comece depois dela é da mesma falta
 	k := p.mem.pick(s, asked, session, nil)
 	base.Logical = k.Logical
 	if k.T == nil {
@@ -363,21 +365,12 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 			delete(tried, key)
 		}
 		out := rtrSetModel(body, asked, from, to, t.Model)
-		// cada tentativa com o ajuste do seu provedor
-		fixed, ok := out, false
-		refusal := t.P.ID + "|" + session + "|" + base.Agent
-		if base.Kind == "messages" && cstFixedThinking(t.P) && !p.mem.noThinking(refusal) {
-			if fixed, ok = rtrFixThinking(out); ok {
-				row.Think = "ligado"
-			}
-		}
-		ans, bad := p.send(r, path, t, fixed, auto, more && stream)
-		if ok && bad != nil && !bad.gone && (bad.v.Why == "formato" || bad.v.Why == "modelo") {
-			// recusou: pode ter sido o ajuste. Vai de novo como o Claude mandou, na mesma tentativa
-			if ans, bad = p.send(r, path, t, out, auto, more && stream); ans != nil {
-				row.Think = "recusado"
-				p.mem.refusedThinking(refusal)
-			}
+		var ans *rtrAns
+		var bad *rtrBad
+		if base.Kind == "messages" && cstFixedThinking(t.P) { // cada tentativa com o ajuste do seu provedor
+			ans, bad, row.Think = p.sendThinking(r, path, t, out, t.P.ID+"|"+session+"|"+base.Agent, auto, more && stream)
+		} else {
+			ans, bad = p.send(r, path, t, out, auto, more && stream)
 		}
 		if ans != nil {
 			row.Status = ans.res.StatusCode
@@ -388,7 +381,7 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 			broke := p.relay(w, r, ans, t, &row)
 			if broke != nil && auto && broke.Out && !(rtrBrief(broke.Why) && k.Auto.Limit == rtrRepeat) {
 				// quebrou no meio: o erro já foi ao Claude, e o próximo pedido vai a outro
-				if f, first := p.mem.failed(s, t, *broke, began); first {
+				if f, first := p.mem.failed(s, t, *broke, chosen); first {
 					fails = append(fails, f)
 				}
 				tellNext()
@@ -420,16 +413,17 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 			}
 			continue
 		}
-		f, first := p.mem.failed(s, t, bad.v, began)
+		f, first := p.mem.failed(s, t, bad.v, chosen)
 		if first {
 			fails = append(fails, f)
 		}
 		tried[key] = true
+		again := time.Now()
 		next := p.mem.pick(s, asked, session, tried)
 		if next.T != nil && n < rtrMaxTries && time.Since(t0) < rtrMaxTime && r.Context().Err() == nil {
 			prev, prevWhy = t.P.ID, bad.v.Why
 			next.Logical = k.Logical
-			k = next
+			k, chosen = next, again
 			continue
 		}
 		tellNext()
@@ -729,6 +723,9 @@ func (p *rtrProxy) relay(w http.ResponseWriter, r *http.Request, a *rtrAns, t rt
 	row.In, row.Out, row.CacheR, row.CacheW = m.in, m.out, m.read, m.write
 	if a.res.StatusCode == http.StatusOK && row.Kind == "messages" {
 		row.Thought = &m.thought
+		if cstFixedThinking(t.P) {
+			p.mem.learn(t.P.ID, m.signs)
+		}
 	}
 	if !m.first.IsZero() {
 		row.First = max(1, m.first.Sub(a.sent).Milliseconds())

@@ -64,7 +64,7 @@ type rtrRow struct {
 	// Repeat: quantas vezes a mesma chamada se repetiu, num pedido pausado por isso
 	Repeat int `json:"repeat,omitempty"`
 	// Thought: a resposta trouxe raciocínio (sem o campo: medida antiga, ou não houve resposta).
-	// Think: o ajuste do raciocínio para este servidor: ligado, ou recusado (respondeu sem ele).
+	// Think: o ajuste do raciocínio para este servidor (rtrThinkOn e os outros, claude_router_think.go).
 	Thought *bool  `json:"thought,omitempty"`
 	Think   string `json:"think,omitempty"`
 	First   int64  `json:"first_ms,omitempty"`

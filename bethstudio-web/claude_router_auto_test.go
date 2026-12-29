@@ -536,12 +536,14 @@ func TestClaudeRouterManyAtOnce(t *testing.T) {
 			defer wg.Done()
 			res, err := http.DefaultClient.Do(l.req(context.Background(), "/v1/messages", `{"model":"flash"}`, "X-Claude-Code-Session-Id", fmt.Sprint("s", i%5)))
 			if err != nil {
+				t.Log(err)
 				bad.Add(1)
 				return
 			}
-			_, _ = io.Copy(io.Discard, res.Body)
+			b, _ := io.ReadAll(res.Body)
 			res.Body.Close()
 			if res.StatusCode != 200 {
+				t.Logf("%d %s", res.StatusCode, b)
 				bad.Add(1)
 			}
 		}()

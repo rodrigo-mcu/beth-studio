@@ -136,7 +136,7 @@ Código: `bethstudio-web/claude_router*.go`, `frontend/src/components/ClaudeStud
 - **Tool search**: o proxy converte `tool_reference` em texto e tira `defer_loading` só para o servidor
   que não aceita, por pedido. O perfil não desliga mais a função, e a conversa passa de um servidor
   a outro nos dois sentidos.
-- **Assinatura de raciocínio**: o proxy não mexe. Com servidor falso que recusa a assinatura alheia
+- **Assinatura de raciocínio**: o proxy só mexe depois de uma recusa com `fixedThinking`. Com servidor falso que recusa a assinatura alheia
   (400), o Claude Code 2.1.358 tirou os blocos e repetiu sozinho, com o histórico inteiro. Os
   provedores reais ainda não foram conferidos.
 - **Nosso erro "ninguém atende" é 400**: com 401 ou 403 o Claude relê a chave e repete 10 vezes.
@@ -222,23 +222,41 @@ como `noToolSearch`, liga o ajuste.
   corpo fica byte a byte. N sai do esforço (low 2048, medium 8192, high 16384, xhigh 24576, max 32768),
   até metade de `max_tokens`. Fica como veio com menos de 1024, sem `max_tokens`, com `tool_choice` any
   ou tool (não combina com `enabled` na API da Anthropic), `disabled`, ausente e na contagem de tokens.
-- **Recusa:** se o servidor responde "pedido inválido", o mesmo pedido vai de novo sem o ajuste, na
-  mesma tentativa: sem aviso, sem descanso e sem troca. A conversa segue sem ele por 30 min, só na
-  memória do processo.
-- **Histórico:** turnos sem raciocínio e os assinados por outro servidor passam como estão. Se o
-  servidor os recusar com `enabled`, vale a regra da recusa.
-- **Medidas:** `thought` (a resposta trouxe raciocínio) e `think` (`ligado` ou `recusado`). Nada do texto.
+- **Recusa** (`claude_router_think.go`): se o servidor responde "pedido inválido" ao ajuste, o Router
+  tenta, na mesma tentativa, uma segunda forma ainda com `enabled`. Se o motivo fala de tamanho ou de
+  limite de tokens, o orçamento cai para 1024. Senão, saem os blocos antigos de `thinking` e
+  `redacted_thinking`. Só se ela também falhar o pedido vai como o Claude mandou, e a conversa fica sem o
+  ajuste por 30 min (dobra a cada recusa seguida, até 4 h). Sem aviso, sem descanso e sem troca.
+- **Quais blocos saem:** o pedido não diz de que servidor veio cada bloco. Só se tem certeza dos que
+  passaram por este processo do Router, que guarda o hash de cada assinatura (na memória). O corte é
+  no último bloco que não se sabe ser do servidor atual, e tudo antes dele sai, menos os que são dele no
+  turno em andamento: a DeepSeek pede o raciocínio de volta junto das ferramentas. Se todos são dele,
+  saem os dos turnos anteriores. Mensagem que ficaria vazia ganha `(no content)`.
+- **Pedidos seguintes:** a forma aceita fica em `memoria.json` por conversa, subagente e provedor (só
+  hashes) e vale direto, também depois de reiniciar o Router. O corte é um ponto fixo do histórico,
+  então o começo do corpo é igual em todo pedido e o cache continua; os blocos novos ficam. Depois de um
+  `/compact` o ponto não existe mais e nada sai. O limite menor acaba quando o pedido encolhe um terço.
+- **Diagnóstico:** cada recusa grava no `router.log` o status, a forma tentada, o tamanho, quantos
+  blocos havia e o motivo do servidor (`rtrCleanErr`: até 300 letras, sem a chave; palavra que está no
+  pedido ou entre aspas só passa se for do vocabulário de erros de API).
+- **Medidas:** `thought` (a resposta trouxe raciocínio) e `think`: `ligado`, `sem_antigos`,
+  `limite_menor`, `recusado` (respondeu sem o ajuste) ou `pausado` (nem tentou, por recusa recente). Nas
+  medidas de antes, `pausado` aparecia vazio. Nada do texto.
 - **Sem o Router** (`claude_studio_thinking.go`): sozinhas, `MAX_THINKING_TOKENS` e
   `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` não têm efeito com um modelo que o Claude Code não conhece.
   Com `modelOverrides` ele o trata como Sonnet 4.6 (ou Opus 4.6), e as duas passam a valer. A janela
   também passa a ser a deles, 200 mil; por isso os nomes no perfil levam `[1m]`, e o ajuste só é feito
   em modelo de 1 milhão. Uma sessão com o nome puro fixado por `/model` ficaria com 200 mil: é
   preciso escolher o modelo de novo. O cadastro guarda o nome sem `[1m]`.
-- **Custo:** ler o corpo mais uma vez, 22 ms num pedido de 4,6 MB, só neste servidor.
-- **Conferido em 29/12, depois de instalar (`71ac5ef`: hash não conferido):** 5 de 8 respostas com
-  raciocínio (0 das 16 anteriores), nenhuma recusa. As sem raciocínio eram curtas (cerca de 160
-  tokens, um comando). Amostra de uma conversa só, no WSL: **ainda não está provado que os laços
-  acabaram**, e nada foi medido no Windows. O ajuste sem o Router só foi provado com servidor falso.
+- **Custo:** só neste servidor. Num pedido de 5,4 MB com 710 blocos: 37 ms, ou 95 ms tirando os
+  blocos. Uma recusa custa mais um ou dois envios da conversa inteira.
+- **Recusa real de 29/12 (Windows, cerca de 893 mil tokens, 710 blocos do provedor anterior):** o motivo
+  não foi gravado. Assinatura alheia e falta de espaço são **hipóteses**; as duas recuperações só foram
+  provadas com servidor falso. A próxima recusa deixa o motivo no `router.log`.
+- **Conferido em 29/12, das 16:22 às 16:33, com o `71ac5ef` instalado:** no WSL (sem blocos de outro
+  provedor), 25 de 31 respostas com raciocínio e nenhuma recusa; antes, 0 de 1.801. No Windows, 0 de 12:
+  recusado na primeira tentativa (item acima). **Ainda não está provado que os laços acabaram.** O
+  ajuste sem o Router só foi provado com servidor falso.
 - **Laços não eram do Router:** 2 dos 11 aconteceram com o WSL ligado direto ao Compute Cheap. Que a
   falta de raciocínio os cause é a hipótese mais provável.
 

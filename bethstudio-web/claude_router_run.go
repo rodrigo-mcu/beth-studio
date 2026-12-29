@@ -117,7 +117,7 @@ func newRtrServer(dir string, port int, mark string, logf func(string, ...any)) 
 	s := &rtrServer{load: newRtrLoader(dir), port: port, logf: logf, stop: make(chan struct{})}
 	st := &rtrStats{dir: filepath.Join(dir, rtrDirName)}
 	since := time.Now().Unix()
-	s.proxy = &rtrProxy{snap: s.load.get, mem: newRtrMem(dir), client: rtrClient(), record: st.add, quit: s.quit, info: func() rtrInfo {
+	s.proxy = &rtrProxy{snap: s.load.get, mem: newRtrMem(dir), client: rtrClient(), record: st.add, logf: logf, quit: s.quit, info: func() rtrInfo {
 		i := rtrInfo{App: rtrApp, PID: os.Getpid(), Build: buildTime, Exe: mark, Since: since}
 		s.mu.Lock()
 		if i.WSLErr = s.wslErr; s.wslIP != "" && s.wslSrv != nil {
@@ -295,7 +295,8 @@ func (s *rtrServer) wslTick(want bool) {
 	s.logf("escutando em %s (WSL)", ln.Addr())
 }
 
-// rtrLogger: <dados>/claude-studio-router/router.log, só o que o processo fez. Nada dos pedidos.
+// rtrLogger: <dados>/claude-studio-router/router.log, só o que o processo fez. Nada dos
+// pedidos, a não ser o motivo limpo de uma recusa do raciocínio (rtrCleanErr).
 func rtrLogger(dir string) func(string, ...any) {
 	p := filepath.Join(dir, rtrDirName, "router.log")
 	var mu sync.Mutex

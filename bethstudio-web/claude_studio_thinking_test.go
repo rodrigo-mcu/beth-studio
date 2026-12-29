@@ -45,7 +45,7 @@ func TestClaudeRouterFixThinking(t *testing.T) {
 		"ferramenta livre":    {ad, `"max_tokens":32000,"tool_choice":{"type":"auto"},`, `8192`},
 	} {
 		in := mk(c.in, c.rest)
-		out, ok := rtrFixThinking([]byte(in))
+		out, _, ok := rtrFixThinking([]byte(in), rtrThink{})
 		want := in
 		if c.want != "" {
 			want = mk(`{"type":"enabled","budget_tokens":`+c.want+`}`, c.rest)
@@ -55,7 +55,7 @@ func TestClaudeRouterFixThinking(t *testing.T) {
 		}
 	}
 	for _, in := range []string{`{"model":"m","max_tokens":32000,"messages":["adaptive"]}`, `"adaptive"`, `{"thinking":"adaptive"`, ``} {
-		if out, ok := rtrFixThinking([]byte(in)); ok || string(out) != in {
+		if out, _, ok := rtrFixThinking([]byte(in), rtrThink{}); ok || string(out) != in {
 			t.Errorf("mudou %s", in)
 		}
 	}
@@ -116,17 +116,19 @@ func TestClaudeRouterThinkingPerProvider(t *testing.T) {
 	if st, out := send(body); st != 200 {
 		t.Fatal(st, out)
 	}
-	if len(seen) != 2 || seen[0] != fixed || seen[1] != plain {
+	// a segunda tentativa tira o bloco do outro servidor, e a mensagem que ficaria vazia ganha um texto
+	cut := strings.Replace(fixed, `{"type":"thinking","thinking":"","signature":"de-outro=="}`, `{"type":"text","text":"(no content)"}`, 1)
+	if len(seen) != 3 || seen[0] != fixed || seen[1] != cut || seen[2] != plain {
 		t.Fatalf("%q", seen)
 	}
-	if send(body); len(seen) != 3 || seen[2] != plain {
+	if send(body); len(seen) != 4 || seen[3] != plain {
 		t.Fatalf("insistiu no ajuste recusado: %d", len(seen))
 	}
-	if send(body, "X-Claude-Code-Session-Id", "outra"); len(seen) != 5 {
+	if send(body, "X-Claude-Code-Session-Id", "outra"); len(seen) != 7 {
 		t.Fatalf("a recusa de uma conversa valeu para outra: %d", len(seen))
 	}
-	l.later(rtrPlainFor + time.Minute)
-	if send(body); len(seen) != 7 {
+	l.later(rtrThinkOffFor + time.Minute)
+	if send(body); len(seen) != 10 {
 		t.Fatalf("não tentou de novo depois do prazo: %d", len(seen))
 	}
 	if d := l.mem(); l.b.n() != nb || len(d.Rests) != 0 || len(d.Events) != 0 {
@@ -137,7 +139,7 @@ func TestClaudeRouterThinkingPerProvider(t *testing.T) {
 	if st, out := send(body, "X-Claude-Code-Session-Id", "longa"); st != 400 || !strings.Contains(out, "too long") {
 		t.Fatal(st, out)
 	}
-	if l.srv.proxy.mem.noThinking(l.ida + "|longa|") {
+	if f, off := l.srv.proxy.mem.thinkForm(l.ida+"|longa|", 1); off || f.Low {
 		t.Error("culpou o ajuste por outro erro")
 	}
 	// troca de provedor: cada um com o seu
@@ -150,25 +152,20 @@ func TestClaudeRouterThinkingPerProvider(t *testing.T) {
 	}
 	// as medidas
 	rows := l.rows(10)
-	yes, no, on, refused := 0, 0, 0, 0
+	yes, no, think := 0, 0, map[string]int{}
 	for _, r := range rows {
 		if r.Thought != nil && *r.Thought {
 			yes++
 		} else if r.Thought != nil {
 			no++
 		}
-		switch r.Think {
-		case "ligado":
-			on++
-		case "recusado":
-			refused++
-		}
+		think[r.Think]++
 		if r.Kind == "count" && (r.Thought != nil || r.Think != "") {
 			t.Errorf("%+v", r)
 		}
 	}
-	if yes != 1 || no != 6 || on != 3 || refused != 3 {
-		t.Errorf("com raciocínio %d, sem %d, ligado %d, recusado %d", yes, no, on, refused)
+	if yes != 1 || no != 6 || think["ligado"] != 2 || think["limite_menor"] != 1 || think["recusado"] != 3 || think["pausado"] != 1 || think["sem_antigos"] != 0 {
+		t.Errorf("com raciocínio %d, sem %d, %v", yes, no, think)
 	}
 	for _, f := range rtrStatsFiles(filepath.Join(l.dir, rtrDirName)) {
 		if b, _ := os.ReadFile(filepath.Join(l.dir, rtrDirName, f)); strings.Contains(string(b), "SEGREDO") {
@@ -343,7 +340,7 @@ func TestClaudeStudioThinkingLive(t *testing.T) {
 func BenchmarkClaudeRouterFixThinking(b *testing.B) {
 	body := []byte(strings.Replace(string(loopBig(0)), `{"model"`, `{"max_tokens":32000,"thinking":{"type":"adaptive"},"model"`, 1))
 	for i := 0; i < b.N; i++ {
-		if _, ok := rtrFixThinking(body); !ok {
+		if _, _, ok := rtrFixThinking(body, rtrThink{}); !ok {
 			b.Fatal("não mudou")
 		}
 	}

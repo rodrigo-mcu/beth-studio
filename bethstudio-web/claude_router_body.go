@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -108,62 +107,6 @@ func rtrNoToolSearch(b []byte) []byte {
 	return o.bytes()
 }
 
-// rtrThinkBudget: quanto raciocinar em cada esforço do Claude Code.
-var rtrThinkBudget = map[string]int{"low": 2048, "medium": 8192, "high": 16384, "xhigh": 24576, "max": 32768}
-
-// rtrFixThinking troca o raciocínio "adaptive" por um com limite fixo, para um servidor que não
-// entende o primeiro (fixedThinking). O limite sai do esforço e deixa pelo menos metade de
-// max_tokens para a resposta. O resto do corpo fica byte a byte. ok = false: nada mudou, porque o
-// pedido não é adaptive, não há espaço, ou uma ferramenta é obrigatória (não combina com "enabled").
-func rtrFixThinking(b []byte) (out []byte, ok bool) {
-	if !bytes.Contains(b, []byte(`"adaptive"`)) {
-		return b, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
-		return b, false
-	}
-	start, end, room := 0, 0, 0
-	var kind, choice struct {
-		Type string `json:"type"`
-	}
-	var conf struct {
-		Effort string `json:"effort"`
-	}
-	for dec.More() {
-		k, err := dec.Token()
-		var raw json.RawMessage
-		if err != nil || dec.Decode(&raw) != nil {
-			return b, false
-		}
-		switch k {
-		case "thinking":
-			if end != 0 || json.Unmarshal(raw, &kind) != nil {
-				return b, false
-			}
-			end = int(dec.InputOffset())
-			start = end - len(raw)
-		case "max_tokens":
-			_ = json.Unmarshal(raw, &room)
-		case "output_config":
-			_ = json.Unmarshal(raw, &conf)
-		case "tool_choice":
-			_ = json.Unmarshal(raw, &choice)
-		}
-	}
-	n := rtrThinkBudget[conf.Effort]
-	if n == 0 {
-		n = rtrThinkBudget["medium"]
-	}
-	if n = min(n, room/2); kind.Type != "adaptive" || n < 1024 || choice.Type == "any" || choice.Type == "tool" {
-		return b, false
-	}
-	v := `{"type":"enabled","budget_tokens":` + strconv.Itoa(n) + `}`
-	out = make([]byte, 0, len(b)+len(v))
-	out = append(append(out, b[:start]...), v...)
-	return append(out, b[end:]...), true
-}
-
 func rtrInner(o *jsonObj, f func(*jsonObj) bool) bool {
 	raw, ok := rtrEach(o.vals["content"], f)
 	if ok {
@@ -236,8 +179,12 @@ type rtrUsage struct {
 }
 
 type rtrBlockType struct {
-	Type string `json:"type"`
+	Type      string `json:"type"`
+	Signature string `json:"signature"`
+	Data      string `json:"data"` // redacted_thinking
 }
+
+func (b rtrBlockType) sign() string { return firstStr(b.Signature, b.Data) }
 
 func (b rtrBlockType) thinks() bool { return b.Type == "thinking" || b.Type == "redacted_thinking" }
 
@@ -251,9 +198,17 @@ type rtrMeter struct {
 	// first e last: o primeiro e o último pedaço de conteúdo (o ping não conta)
 	first, last          time.Time
 	in, out, read, write int64
-	done                 bool // chegou ao message_stop
-	thought              bool // veio um bloco de raciocínio
+	done                 bool     // chegou ao message_stop
+	thought              bool     // veio um bloco de raciocínio
+	sign                 []byte   // a assinatura do bloco que está chegando
+	signs                []string // as assinaturas dos blocos completos (rtrSignOf)
 	errBody              []byte
+}
+
+func (m *rtrMeter) signed(s string) {
+	if s != "" {
+		m.signs = append(m.signs, rtrSignOf(s))
+	}
 }
 
 func (m *rtrMeter) feed(b []byte, now time.Time) {
@@ -301,6 +256,9 @@ func (m *rtrMeter) line(l []byte, now time.Time) {
 		} `json:"message"`
 		Usage rtrUsage     `json:"usage"`
 		Block rtrBlockType `json:"content_block"`
+		Delta struct {
+			Signature string `json:"signature"`
+		} `json:"delta"`
 	}
 	if json.Unmarshal(d, &e) != nil {
 		return
@@ -308,11 +266,16 @@ func (m *rtrMeter) line(l []byte, now time.Time) {
 	switch e.Type {
 	case "content_block_start":
 		m.thought = m.thought || e.Block.thinks()
+		m.sign = append(m.sign[:0], e.Block.sign()...)
 	case "content_block_delta":
 		if m.first.IsZero() {
 			m.first = now
 		}
 		m.last = now
+		m.sign = append(m.sign, e.Delta.Signature...)
+	case "content_block_stop":
+		m.signed(string(m.sign))
+		m.sign = m.sign[:0]
 	case "message_start":
 		m.usage(e.Message.Usage)
 	case "message_delta":
@@ -351,6 +314,7 @@ func (m *rtrMeter) end() {
 		m.usage(r.Usage)
 		for _, c := range r.Content {
 			m.thought = m.thought || c.thinks()
+			m.signed(c.sign())
 		}
 	}
 	m.done = true

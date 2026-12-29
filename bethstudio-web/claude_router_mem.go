@@ -90,6 +90,8 @@ type rtrMemData struct {
 	Events  []rtrEvent          `json:"events,omitempty"`
 	LastID  int64               `json:"last_id,omitempty"`
 	Told    int64               `json:"told,omitempty"`
+	// Think: provedor|conversa|subagente -> a forma do raciocínio que ele aceita (claude_router_think.go)
+	Think map[string]rtrThink `json:"think,omitempty"`
 }
 
 func rtrStickKey(session, logical string) string { return session + "|" + logical }
@@ -158,8 +160,8 @@ type rtrMem struct {
 	d     *rtrMemData
 	mark  rtrMark
 	dirty bool
-	loops map[string]rtrLooped // o laço já avisado de cada conversa|subagente
-	plain map[string]time.Time // provedor|conversa|subagente que recusou o ajuste do raciocínio, e quando
+	loops map[string]rtrLooped       // o laço já avisado de cada conversa|subagente
+	signs map[string]map[string]bool // provedor -> assinaturas de raciocínio que ele mandou (rtrSignOf)
 }
 
 func newRtrMem(dir string) *rtrMem {
@@ -206,6 +208,7 @@ func (m *rtrMem) save() {
 	}
 	m.d.Rests = rests
 	m.pruneAnswers()
+	m.pruneThink(now)
 	if n := len(m.d.Events) - rtrMaxEvents; n > 0 {
 		m.d.Events = append([]rtrEvent(nil), m.d.Events[n:]...)
 	}
@@ -249,8 +252,8 @@ func (m *rtrMem) pick(s *rtrSnap, name, session string, tried map[string]bool) r
 }
 
 // failed põe o provedor em descanso. first = é um acontecimento novo, que merece aviso; pedidos
-// simultâneos e novas tentativas durante a mesma falta não são.
-func (m *rtrMem) failed(s *rtrSnap, t rtrTarget, v rtrVerdict, began time.Time) (f rtrFailed, first bool) {
+// simultâneos e novas tentativas durante a mesma falta não são. chosen = antes de o pedido escolhê-lo.
+func (m *rtrMem) failed(s *rtrSnap, t rtrTarget, v rtrVerdict, chosen time.Time) (f rtrFailed, first bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sync()
@@ -273,7 +276,7 @@ func (m *rtrMem) failed(s *rtrSnap, t rtrTarget, v rtrVerdict, began time.Time) 
 		if x.Mark == mark && rtrLasting(x.Why) == rtrLasting(v.Why) && now.UnixMilli()-x.Until < rtrSameFail.Milliseconds() {
 			first = false
 			r.Tries, r.Balance = x.Tries+1, x.Balance
-			if x.Since >= began.UnixMilli() && x.Until > now.UnixMilli() { // outro pedido ao mesmo tempo já contou
+			if x.Since >= chosen.UnixMilli() && x.Until > now.UnixMilli() { // outro pedido ao mesmo tempo já contou
 				return rtrFailed{t.P.ID, x.Why, x.Until}, false
 			}
 		}
@@ -410,24 +413,4 @@ func (m *rtrMem) order(o rtrOrder) bool {
 	}
 	m.save()
 	return true
-}
-
-// rtrPlainFor: por quanto tempo uma conversa recusada segue sem o ajuste do raciocínio. Depois
-// tenta de novo: o que o servidor recusou pode ter saído do histórico.
-const rtrPlainFor = 30 * time.Minute
-
-func (m *rtrMem) noThinking(who string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	at, ok := m.plain[who]
-	return ok && m.now().Sub(at) < rtrPlainFor
-}
-
-func (m *rtrMem) refusedThinking(who string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.plain == nil || len(m.plain) > 500 {
-		m.plain = map[string]time.Time{}
-	}
-	m.plain[who] = m.now()
 }
