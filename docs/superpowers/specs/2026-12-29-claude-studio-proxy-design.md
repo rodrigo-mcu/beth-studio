@@ -1,7 +1,7 @@
 # Claude Studio: proxy local que escolhe o provedor
 
-Pedido do Rodrigo em 2026-12-29. Estado: **etapa 1 programada** em 2026-12-29 (só Windows, desligada
-por padrão); veja "Etapa 1: como ficou". Etapas 2 a 4 não começaram.
+Pedido do Rodrigo em 2026-12-29. Estado (2026-12-29): **etapas 1 a 3 programadas e instaladas**,
+desligadas por padrão; veja os "como ficou". A etapa 4 (OpenAI e Codex) não está ligada ao Router.
 
 ## Problema
 
@@ -235,11 +235,21 @@ como `noToolSearch`, liga o ajuste.
   em modelo de 1 milhão. Uma sessão com o nome puro fixado por `/model` ficaria com 200 mil: é
   preciso escolher o modelo de novo. O cadastro guarda o nome sem `[1m]`.
 - **Custo:** ler o corpo mais uma vez, 22 ms num pedido de 4,6 MB, só neste servidor.
+- **Conferido em 29/12, depois de instalar (`71ac5ef`: hash não conferido):** 5 de 8 respostas com
+  raciocínio (0 das 16 anteriores), nenhuma recusa. As sem raciocínio eram curtas (cerca de 160
+  tokens, um comando). Amostra de uma conversa só, no WSL: **ainda não está provado que os laços
+  acabaram**, e nada foi medido no Windows. O ajuste sem o Router só foi provado com servidor falso.
+- **Laços não eram do Router:** 2 dos 11 aconteceram com o WSL ligado direto ao Compute Cheap. Que a
+  falta de raciocínio os cause é a hipótese mais provável.
 
 ## Agente repetindo a mesma chamada: como ficou
 
 Código em `bethstudio-web/claude_router_loop.go` (2026-12-29). Caso que motivou: modelos pequenos com
-contexto cheio repetiram o mesmo comando de 92 a 188 vezes.
+contexto cheio repetiram o mesmo comando de 92 a 188 vezes (um deles começou com só 188 mil tokens:
+o tamanho da conversa não explica sozinho).
+
+Decisão do Rodrigo (pergunta 28, 2026-12-29, "28 sim"): avisar na 8ª repetição e pausar na 15ª, com
+opção de desligar. A opção fica na aba Troca automática: `pausar` (padrão), `avisar` ou `desligado`.
 
 - **Contagem:** pelo `messages` do próprio pedido, do fim para o começo. Um turno é igual ao anterior
   quando tem as mesmas ferramentas, a mesma entrada e o mesmo resultado; chamadas em paralelo comparam
@@ -288,3 +298,14 @@ conversão para o formato da OpenAI pode ser aproveitada na etapa 4.
   com uso de ferramenta começada em um continuou no outro, nos dois sentidos, com status 200, inclusive
   levando o bloco `thinking` assinado pelo Compute Cheap ao OpenCheap. Silk não foi testado (sem
   crédito). Os pedidos foram diretos aos provedores, sem passar pelo Router.
+
+## Decisões de 2026-12-29 (perguntas 26 e 27)
+
+- **26:** o Router fica visível no Mac e no Linux, mesmo sem ninguém ter testado lá (vem desligado).
+- **27:** chave recusada pelo provedor também troca sozinho e avisa.
+
+## Testes ao vivo
+
+`TestClaudeRouterLiveSwitch` e `TestClaudeRouterLiveUpdate` (com `BETHSTUDIO_TEST_CLAUDE`) falharam
+em 29/12 rodando em paralelo ("o Router não abriu. Nada mudou no perfil") e passaram isolados: rodar
+um por vez.
