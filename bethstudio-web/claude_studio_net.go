@@ -351,6 +351,18 @@ func cstBalanceText(catalog string, b []byte) string {
 			return ""
 		}
 		return "saldo " + strings.Join(parts, " e ")
+	case "compute-cheap":
+		var r struct {
+			Wallet struct {
+				Nano string `json:"spendableNanocredits"` // 1.000.000.000 = US$ 1
+			} `json:"wallet"`
+		}
+		_ = json.Unmarshal(b, &r)
+		v, err := strconv.ParseFloat(r.Wallet.Nano, 64)
+		if err != nil {
+			return ""
+		}
+		return "saldo " + cstMoney(v/1e9, "USD")
 	case "openrouter":
 		var r struct {
 			Data struct {

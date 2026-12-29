@@ -420,6 +420,8 @@ func TestClaudeStudioBalanceText(t *testing.T) {
 		{"openrouter", `{"data":{"limit_remaining":4.5}}`, "limite da chave: restam US$ 4,50"},
 		{"openrouter", `{"data":{"limit_remaining":null}}`, ""},
 		{"opencode-go", `{"usage":{"rolling":{"status":"ok","percent":12},"weekly":{"status":"ok","percent":3}}}`, "usado: 5 horas 12%, semana 3%"},
+		{"compute-cheap", `{"wallet":{"spendableNanocredits":"12340000000","state":"active"},"usage":{}}`, "saldo US$ 12,34"},
+		{"compute-cheap", `{"wallet":{}}`, ""},
 		{"malibu", `{"algo":1}`, ""},
 	} {
 		if got := cstBalanceText(c[0], []byte(c[1])); got != c[2] {
