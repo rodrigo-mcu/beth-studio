@@ -66,6 +66,7 @@ type rtrLab struct {
 	dir  string
 	side cstSide
 	home string
+	srv  *rtrServer
 }
 
 // newRtrLab: dois provedores falsos com nomes diferentes para o mesmo modelo, e o proxy.
@@ -83,11 +84,16 @@ func newRtrLab(t *testing.T) *rtrLab {
 		c.Models = []rtrModel{{ID: "flash", Name: "Flash", Routes: []rtrRoute{{Provider: l.ida, Model: "flash-a[1m]"}, {Provider: l.idb, Model: "vend/flash-b"}}}}
 		return nil
 	}))
-	s := newRtrServer(l.dir, 1, "x", func(string, ...any) {})
-	srv := httptest.NewServer(s.proxy)
-	t.Cleanup(srv.Close)
-	l.url = srv.URL
+	l.restart()
 	return l
+}
+
+// restart: outro processo do Router, com os mesmos arquivos.
+func (l *rtrLab) restart() {
+	l.srv = newRtrServer(l.dir, 1, "x", func(string, ...any) {})
+	srv := httptest.NewServer(l.srv.proxy)
+	l.t.Cleanup(srv.Close)
+	l.url = srv.URL
 }
 
 func (l *rtrLab) req(ctx context.Context, path, body string, h ...string) *http.Request {
@@ -252,18 +258,18 @@ func TestClaudeRouterCancelAndCut(t *testing.T) {
 	}
 }
 
+// Sem a troca automática, o erro do provedor chega ao Claude como veio.
 func TestClaudeRouterErrors(t *testing.T) {
 	l := newRtrLab(t)
+	cstMust(t, rtrChange(func(c *rtrCfg) error { c.Auto = rtrAuto{Credit: rtrStop, Limit: rtrRepeat}; return nil }))
 	for _, c := range []struct {
 		status int
 		body   string
 		why    string
 	}{
 		{400, `{"type":"error","error":{"type":"invalid_request_error","message":"messages.1.content.0: Invalid ` + "`signature`" + ` in ` + "`thinking`" + ` block"}}`, "formato"},
-		{402, `{"error":"x"}`, "sem_credito"},
 		{429, `{"error":{"message":"rate"}}`, "limite"},
-		{429, `{"error":{"message":"insufficient balance"}}`, "sem_credito"},
-		{404, `{"error":{"message":"model flash-a not found"}}`, "modelo"},
+		{403, `{"error":{"message":"this content is not allowed"}}`, "recusada"},
 		{529, "não é json", "servidor"},
 	} {
 		n := l.b.n()
@@ -278,7 +284,7 @@ func TestClaudeRouterErrors(t *testing.T) {
 			t.Errorf("%d %q %v", st, out, h)
 		}
 		if l.b.n() != n {
-			t.Error("trocou de provedor sozinho (é a etapa 2)")
+			t.Error("trocou de provedor com a troca desligada")
 		}
 		rows := l.rows(1)
 		if row := rows[len(rows)-1]; row.Why != c.why && len(l.rows(len(rows))) > 0 {
@@ -289,11 +295,11 @@ func TestClaudeRouterErrors(t *testing.T) {
 		}
 	}
 	// erro dentro do SSE, com status 200
-	if w := rtrStreamWhy([]byte(`{"type":"error","error":{"type":"overloaded_error"}}`)); w != "servidor" {
-		t.Error(w)
-	}
-	if w := rtrStreamWhy([]byte(`{"type":"error","error":{"type":"rate_limit_error"}}`)); w != "limite" {
-		t.Error(w)
+	for body, want := range map[string]int{`{"type":"error","error":{"type":"overloaded_error"}}`: 500, `{"type":"error","error":{"type":"rate_limit_error"}}`: 429,
+		`{"type":"error","error":{"type":"api_error","message":"insufficient balance"}}`: 402} {
+		if st := rtrStreamStatus([]byte(body)); st != want {
+			t.Errorf("%s: %d", body, st)
+		}
 	}
 	// redirecionamento: nem a chave nem o token vão para outro endereço
 	l.a.set(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, l.b.URL+"/v1/messages", 307) })
@@ -465,20 +471,32 @@ func TestClaudeRouterServerQuirks(t *testing.T) {
 func TestClaudeRouterNoSecretsAnywhere(t *testing.T) {
 	l := newRtrLab(t)
 	cstMust(t, rtrChange(func(c *rtrCfg) error { c.Port = 1; return nil }))
-	l.a.set(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Eco", r.Header.Get("X-Api-Key"))
-		w.WriteHeader(401)
-		_, _ = io.WriteString(w, `{"error":{"message":"invalid key `+r.Header.Get("X-Api-Key")+`"}}`)
-	})
 	const talk = "TEXTO-DA-CONVERSA"
+	status := 401
+	echo := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Eco", r.Header.Get("X-Api-Key"))
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"error":{"message":"invalid key `+r.Header.Get("X-Api-Key")+`"},"request":"`+talk+`"}`)
+	}
+	l.a.set(echo)
+	l.b.set(echo)
 	var all strings.Builder
-	st, out, h := l.do("/v1/messages", `{"model":"flash","messages":[{"role":"user","content":"`+talk+`"}]}`)
-	if st != 401 {
-		t.Error(st)
+	st, out, h := l.do("/v1/messages", `{"model":"flash","messages":[{"role":"user","content":"`+talk+`"}]}`, "X-Claude-Code-Session-Id", "s1")
+	if st != 400 || !strings.Contains(out, "recusou a chave") {
+		t.Errorf("%d %s", st, out)
 	}
 	fmt.Fprint(&all, out, h)
+	status = 418 // um erro que passa como veio, sem a chave
+	_, out, h = l.do("/v1/messages", `{"model":"flash"}`)
+	if !strings.Contains(out, "(chave)") || strings.Contains(out, cstFakeA) || strings.Contains(out, cstFakeB) {
+		t.Error(out)
+	}
+	fmt.Fprint(&all, h)
+	if b, _ := os.ReadFile(rtrMemPath(l.dir)); !strings.Contains(string(b), "recusada") {
+		t.Errorf("memória: %s", b)
+	}
 	_, out, h = l.do("/v1/messages", `{"model":"`+talk+` com espaço"}`)
-	l.rows(2)
+	l.rows(4)
 	v, err := rtrState(context.Background())
 	cstMust(t, err)
 	b, _ := json.Marshal(v)
@@ -562,7 +580,7 @@ func TestClaudeRouterNamesAndSuggestions(t *testing.T) {
 	}
 	a := cstProvider{ID: "p000000000001", Name: "A", cstModels: cstModels{Main: "glm-5.4", Haiku: "x-uncensored"}}
 	b := cstProvider{ID: "p000000000002", Name: "B", cstModels: cstModels{Main: "glm-5.4", Haiku: "x"}}
-	s := &rtrSnap{provs: []cstProvider{a, b}, lists: rtrLists{b.ID: {Models: []rtrListed{{ID: "glm-5.4-1214"}, {ID: "x-unrestricted"}}}}}
+	s := &rtrSnap{provs: []cstProvider{a, b}, lists: rtrLists{b.ID: {Models: []rtrListed{{ID: "glm-5.4-1214"}, {ID: "x-unrestricted"}}}}, keys: map[string]string{a.ID: "x", b.ID: "x"}}
 	rtrSeed(&s.cfg, s.provs, []string{b.ID})
 	if len(s.cfg.Models) != 3 || s.cfg.Models[0].Routes[0].Provider != b.ID {
 		t.Fatalf("%+v", s.cfg.Models)
@@ -581,13 +599,32 @@ func TestClaudeRouterNamesAndSuggestions(t *testing.T) {
 		t.Error("a recusada voltou")
 	}
 	// dois provedores com nomes diferentes para o mesmo modelo: uma pergunta só, e um só no /model
-	j := &rtrSnap{provs: []cstProvider{{ID: a.ID, Name: "A", cstModels: cstModels{Main: "flash-v2"}}, {ID: b.ID, Name: "B", cstModels: cstModels{Main: "vend/flash-v2"}}}}
+	j := &rtrSnap{provs: []cstProvider{{ID: a.ID, Name: "A", cstModels: cstModels{Main: "flash-v2"}}, {ID: b.ID, Name: "B", cstModels: cstModels{Main: "vend/flash-v2"}}}, keys: s.keys}
 	rtrSeed(&j.cfg, j.provs, nil)
 	j.cfg.Sides = map[string]*rtrSide{"x": {cstModels: cstModels{Main: "vend/flash-v2"}}}
 	if len(j.cfg.Models) != 2 || len(j.suggestions()) != 1 {
 		t.Fatalf("%+v %+v", j.cfg.Models, j.suggestions())
 	}
+	// nada sobre provedor sem chave nem sobre modelo fora do /model
+	j.keys = map[string]string{a.ID: "x"}
+	if n := len(j.suggestions()); n != 0 {
+		t.Errorf("%d sugestões de um provedor sem chave", n)
+	}
+	j.keys = s.keys
+	for i := range j.cfg.Models {
+		j.cfg.Models[i].Hidden = true
+	}
+	if n := len(j.suggestions()); n != 0 {
+		t.Errorf("%d sugestões de um modelo escondido", n)
+	}
+	for i := range j.cfg.Models {
+		j.cfg.Models[i].Hidden = false
+	}
+	j.cfg.Auto = rtrAuto{Nobody: rtrOther, Other: "vend/flash-v2"}
 	cstMust(t, rtrJoin(&j.cfg, j.suggestions()[0]))
+	if j.cfg.Auto.Other != "flash-v2" {
+		t.Error("a opção ficou apontando para o modelo que saiu")
+	}
 	if len(j.cfg.Models) != 1 || len(j.cfg.Models[0].Routes) != 2 || j.cfg.Sides["x"].Main != "flash-v2" || len(j.suggestions()) != 0 {
 		t.Errorf("%+v", j.cfg)
 	}
@@ -639,13 +676,14 @@ func TestClaudeRouterStats(t *testing.T) {
 // rtrFakeProcess: o processo do Router dentro do teste, com a marca do "programa" no disco.
 func rtrFakeProcess(t *testing.T) (tool string, starts *int) {
 	if !rtrSupported {
-		t.Skip("o Router só é oferecido no Windows")
+		t.Skip("o Router não existe neste sistema")
 	}
 	tool = filepath.Join(t.TempDir(), "tool.exe")
 	cstMust(t, os.WriteFile(tool, []byte("v1"), 0o600))
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
-	oldSpawn, oldTool, oldIP, oldFW, oldReach, oldKeep := rtrSpawn, ponteToolPath, rtrWSLIP, rtrFirewallOK, rtrReach, rtrKeep
+	oldSpawn, oldTool, oldIP, oldFW, oldReach, oldKeep, oldPort := rtrSpawn, ponteToolPath, rtrWSLIP, rtrFirewallOK, rtrReach, rtrKeep, rtrPort
+	rtrPort = 18990
 	starts = new(int)
 	ponteToolPath = func() string { return tool }
 	rtrKeep = &rtrKeeper{lim: newRestartLimiter(3, 10*time.Minute)}
@@ -667,7 +705,7 @@ func rtrFakeProcess(t *testing.T) (tool string, starts *int) {
 	t.Cleanup(func() {
 		cancel()
 		wg.Wait()
-		rtrSpawn, ponteToolPath, rtrWSLIP, rtrFirewallOK, rtrReach, rtrKeep = oldSpawn, oldTool, oldIP, oldFW, oldReach, oldKeep
+		rtrSpawn, ponteToolPath, rtrWSLIP, rtrFirewallOK, rtrReach, rtrKeep, rtrPort = oldSpawn, oldTool, oldIP, oldFW, oldReach, oldKeep, oldPort
 	})
 	return tool, starts
 }
@@ -870,6 +908,9 @@ func TestClaudeRouterForeignPort(t *testing.T) {
 }
 
 func TestClaudeRouterWSLSide(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("só no Windows")
+	}
 	home, side := cstLab(t)
 	rtrFakeProcess(t)
 	up := newRtrUp(t)
@@ -961,7 +1002,7 @@ func TestClaudeRouterAPI(t *testing.T) {
 		_ = json.Unmarshal(w.Body.Bytes(), &v)
 		return w.Code, v, w.Body.String()
 	}
-	if st, v, _ := call("", ""); st != 200 || v.On || v.Supported != (runtime.GOOS == "windows") {
+	if st, v, _ := call("", ""); st != 200 || v.On || !v.Supported {
 		t.Fatalf("%d %+v", st, v)
 	}
 	if st, _, _ := call("/order", `{}`); st != 400 {

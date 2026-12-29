@@ -549,6 +549,7 @@ func cstTestProvider(ctx context.Context, p cstProvider, s cstSide) cstTest {
 	t := cstProbeAll(ctx, p, key)
 	cstNoteTest(p.ID, t)
 	if t.OK {
+		rtrTested(ctx, p.ID)
 		cstFetchBalance(ctx, p, key, true)
 	}
 	return t

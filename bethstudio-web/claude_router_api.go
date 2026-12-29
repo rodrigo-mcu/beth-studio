@@ -11,6 +11,9 @@ package main
 //	POST .../router/remove {id}            -> rtrView
 //	POST .../router/order {ids}            -> rtrView
 //	POST .../router/join | ignore {model, provider, name} -> rtrView (a sugestão "é o mesmo modelo?")
+//	POST .../router/auto {auto}            -> rtrView (as opções gerais da troca automática)
+//	POST .../router/wake {provider, name}  -> rtrView ("Tentar agora": name = o model do descanso)
+//	POST .../router/answer {id, provider}  -> rtrView (quem continua com o modelo id)
 //	POST .../router/start {side, main, fast}       -> rtrView
 //
 // Nenhuma resposta leva chave nem o token do Router.
@@ -27,8 +30,12 @@ import (
 
 type rtrModelView struct {
 	rtrModel
-	// Now: quem atende o próximo pedido; "" = ninguém pode
+	// Now: quem atende a próxima conversa; "" = ninguém pode agora
 	Now string `json:"now"`
+	// NowModel: o outro modelo que está respondendo no lugar deste ("" = ele mesmo)
+	NowModel string `json:"now_model,omitempty"`
+	// Rule: as opções que valem para este modelo, com as gerais no lugar do que não foi escolhido
+	Rule rtrAuto `json:"rule"`
 }
 
 type rtrSideView struct {
@@ -61,10 +68,17 @@ type rtrView struct {
 	Lists       map[string]rtrListView `json:"lists"`
 	Sides       []rtrSideView          `json:"sides"`
 	Stats       map[string]*rtrPeriods `json:"stats"`
+	// Auto: as opções gerais da troca automática, já com os padrões
+	Auto  rtrAuto       `json:"auto"`
+	Rests []rtrRestView `json:"rests"`
+	Asks  []rtrAskView  `json:"asks"`
+	// News: os últimos avisos dados, o mais novo primeiro
+	News []rtrNewsView `json:"news"`
 }
 
 func rtrState(ctx context.Context) (rtrView, error) {
-	v := rtrView{Supported: rtrSupported, Models: []rtrModelView{}, Suggestions: []rtrSuggestion{}, Lists: map[string]rtrListView{}, Sides: []rtrSideView{}, Stats: map[string]*rtrPeriods{}}
+	v := rtrView{Supported: rtrSupported, Models: []rtrModelView{}, Suggestions: []rtrSuggestion{}, Lists: map[string]rtrListView{}, Sides: []rtrSideView{}, Stats: map[string]*rtrPeriods{},
+		Rests: []rtrRestView{}, Asks: []rtrAskView{}, News: []rtrNewsView{}}
 	s, err := rtrSnapNow()
 	if err != nil {
 		return v, err
@@ -77,10 +91,14 @@ func rtrState(ctx context.Context) (rtrView, error) {
 	if i, err := rtrStatus(ctx, s.cfg.Port, s.token); err == nil {
 		v.Running, v.Since, v.Active, v.Error = true, i.Since, i.Active, ""
 	}
+	mem, now := rtrMemRead(dataDir()), time.Now()
+	v.Auto, v.Rests, v.Asks, v.News = s.cfg.auto(nil), s.rests(mem, now), s.asks(mem, now), s.news(mem, now)
 	for _, m := range s.cfg.Models {
-		x := rtrModelView{rtrModel: m}
-		if t, _, _ := s.candidates(m.ID); len(t) > 0 {
-			x.Now = t[0].P.ID
+		x := rtrModelView{rtrModel: m, Rule: s.cfg.auto(&m)}
+		if k := s.pick(mem, m.ID, "", nil, now); k.T != nil && !k.Last {
+			if x.Now = k.T.P.ID; k.T.Logical != m.ID {
+				x.NowModel = k.T.Logical
+			}
 		}
 		v.Models = append(v.Models, x)
 	}
@@ -243,6 +261,9 @@ func rtrSaveModel(in rtrModel, isNew bool) error {
 			if len(c.Models) >= rtrMaxModels {
 				return fmt.Errorf("no máximo %d modelos", rtrMaxModels)
 			}
+			if err := rtrCleanModelAuto(c, &in); err != nil {
+				return err
+			}
 			in.Name = rtrFreeName(c, in.Name)
 			c.Models = append(c.Models, in)
 			return nil
@@ -250,6 +271,9 @@ func rtrSaveModel(in rtrModel, isNew bool) error {
 		m := c.model(in.ID)
 		if m == nil {
 			return errors.New("esse modelo não existe mais")
+		}
+		if err := rtrCleanModelAuto(c, &in); err != nil {
+			return err
 		}
 		for _, o := range c.Models {
 			if o.ID != m.ID && strings.EqualFold(o.Name, in.Name) {
@@ -263,6 +287,20 @@ func rtrSaveModel(in rtrModel, isNew bool) error {
 		}
 		return nil
 	})
+}
+
+// rtrCleanModelAuto confere as opções de um modelo; nenhuma escolhida = as gerais.
+func rtrCleanModelAuto(c *rtrCfg, m *rtrModel) error {
+	if m.Auto == nil {
+		return nil
+	}
+	if err := rtrCleanAuto(c, m.Auto, m.ID); err != nil {
+		return err
+	}
+	if *m.Auto == (rtrAuto{}) {
+		m.Auto = nil
+	}
+	return nil
 }
 
 func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path string) {
@@ -311,6 +349,7 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 		Model    json.RawMessage `json:"model"`
 		Provider string          `json:"provider"`
 		Name     string          `json:"name"`
+		Auto     *rtrAuto        `json:"auto"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body) != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
@@ -413,6 +452,22 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 			}
 			return nil
 		})
+	case "/auto":
+		if body.Auto == nil {
+			err = errors.New("pedido inválido")
+			break
+		}
+		err = rtrChange(func(c *rtrCfg) error {
+			if err := rtrCleanAuto(c, body.Auto, ""); err != nil {
+				return err
+			}
+			c.Auto = *body.Auto
+			return nil
+		})
+	case "/wake":
+		err = rtrWake(ctx, body.Provider, body.Name)
+	case "/answer":
+		err = rtrChoose(ctx, body.ID, body.Provider)
 	case "/start":
 		sync = true
 		err = rtrSetStart(body.Side, body.Main, body.Fast)

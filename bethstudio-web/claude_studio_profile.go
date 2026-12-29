@@ -441,6 +441,9 @@ type cstFS interface {
 var cstSides = func(ctx context.Context) []cstSide {
 	home := windowsHomeDir()
 	if runtime.GOOS != "windows" {
+		if home == "" { // no Linux, windowsHomeDir não responde
+			home, _ = os.UserHomeDir()
+		}
 		label := "Este computador"
 		if runtime.GOOS == "darwin" {
 			label = "Este Mac"

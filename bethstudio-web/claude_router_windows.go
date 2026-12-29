@@ -16,7 +16,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// rtrSupported: nesta etapa o Router só é oferecido no Windows (com os terminais do WSL).
+// rtrSupported: a opção aparece neste sistema. No Windows ela inclui os terminais do WSL.
 const rtrSupported = true
 
 // rtrSpawn inicia o Router separado do Studio: fechar ou reiniciar o Studio não o derruba.

@@ -158,6 +158,14 @@ func rtrDropBetas(v string) string {
 	return strings.Join(out, ",")
 }
 
+// rtrWantsStream: o Claude pediu a resposta aos pedaços.
+func rtrWantsStream(b []byte) bool {
+	var r struct {
+		Stream bool `json:"stream"`
+	}
+	return json.Unmarshal(b, &r) == nil && r.Stream
+}
+
 // --- medir a resposta -------------------------------------------------------------------
 
 type rtrUsage struct {

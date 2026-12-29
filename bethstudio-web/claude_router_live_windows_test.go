@@ -35,7 +35,8 @@ type rtrLive struct {
 	calls []rtrLiveCall
 	out   strings.Builder
 	pty   caProc
-	slow  chan bool // segura a resposta de PERGUNTA-LENTA
+	fail  map[string]http.HandlerFunc // por servidor: responde isto no lugar da resposta normal
+	slow  chan bool                   // segura a resposta de PERGUNTA-LENTA
 	busy  chan bool
 	home  string
 	prof  string
@@ -104,6 +105,13 @@ func (l *rtrLive) server(name, key string) *httptest.Server {
 		l.mu.Unlock()
 		if strings.Contains(r.URL.Path, "count_tokens") {
 			_, _ = io.WriteString(w, `{"input_tokens":10}`)
+			return
+		}
+		l.mu.Lock()
+		h := l.fail[name]
+		l.mu.Unlock()
+		if h != nil {
+			h(w, r)
 			return
 		}
 		if c.status == 400 {
@@ -333,6 +341,96 @@ func TestClaudeRouterLive(t *testing.T) {
 	l.dump()
 }
 
+func (l *rtrLive) set(srv string, h http.HandlerFunc) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.fail == nil {
+		l.fail = map[string]http.HandlerFunc{}
+	}
+	l.fail[srv] = h
+}
+
+// TestClaudeRouterLiveSwitch: a troca automática no meio de uma conversa do Claude Code de verdade.
+func TestClaudeRouterLiveSwitch(t *testing.T) {
+	l := newRtrLive(t)
+	rtrFakeProcess(t)
+	ponteToolPath = func() string { return l.tool }
+	ctx := context.Background()
+	a, b := l.server("A", cstFakeA), l.server("B", cstFakeB)
+	l.open(`"ANTHROPIC_BASE_URL":"` + a.URL + `","ANTHROPIC_DEFAULT_MODEL":"modelo-a","ANTHROPIC_DEFAULT_SONNET_MODEL":"modelo-a","ANTHROPIC_DEFAULT_OPUS_MODEL":"modelo-a","ANTHROPIC_DEFAULT_HAIKU_MODEL":"modelo-a"`)
+	idb, err := cstSave(cstProvider{Name: "Beta", BaseURL: b.URL, cstModels: cstModels{Main: "modelo-b"}}, cstFakeB)
+	cstMust(t, err)
+	cstMust(t, rtrTurnOn(ctx))
+	cstMust(t, rtrChange(func(c *rtrCfg) error {
+		c.Models[0].Routes = append(c.Models[0].Routes, rtrRoute{Provider: idb, Model: "modelo-b"})
+		return nil
+	}))
+	time.Sleep(4 * time.Second)
+	l.ask("UM", "A")
+	noErr := func(from int) {
+		t.Helper()
+		if s := l.screen(from); strings.Contains(s, "APIError") || strings.Contains(s, "Retrying") || strings.Contains(s, "semcr") {
+			t.Errorf("a pessoa viu um erro: %s", s[max(0, len(s)-800):])
+		}
+	}
+	// o crédito acaba no meio da conversa
+	l.set("A", rtrSays(402, rtrSilkBody(time.Now().Add(18*24*time.Hour))))
+	from := l.mark()
+	for _, c := range l.ask("DOIS", "B") {
+		if c.srv == "B" && c.status == 200 && c.hist < 2 {
+			t.Errorf("perdeu o histórico: %+v", c)
+		}
+	}
+	l.ask("TRES", "B")
+	noErr(from)
+	// volta, e o outro cai: erro 529 repetido
+	l.set("A", nil)
+	c, _ := rtrLoad()
+	token, _ := secrets.get(rtrTokenKey, nil)
+	cstMust(t, rtrTell(ctx, c.Port, token, rtrOrder{Op: "tirar", Provider: c.Models[0].Routes[0].Provider, Back: true}))
+	from = l.mark()
+	l.ask("QUATRO", "A")
+	l.set("A", rtrSays(529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`))
+	l.ask("CINCO", "B")
+	noErr(from)
+	d := rtrMemRead(dataDir())
+	if len(d.Events) != 2 {
+		t.Errorf("avisos: %+v", d.Events)
+	}
+	// perguntar: o Claude mostra o erro na hora e a conversa continua depois da escolha
+	cstMust(t, rtrChange(func(c *rtrCfg) error {
+		c.Auto.Credit = rtrAsk
+		r := c.Models[0].Routes
+		r[0], r[1] = r[1], r[0]
+		return nil
+	}))
+	cstMust(t, rtrTell(ctx, c.Port, token, rtrOrder{Op: "tirar", Provider: c.Models[0].Routes[0].Provider}))
+	l.set("A", nil)
+	l.set("B", rtrSays(402, `{"error":{"message":"Payment required"}}`))
+	from = l.mark()
+	t0 := time.Now()
+	l.keys("PERGUNTA-SEIS")
+	if !l.until(from, "Escolha", 20*time.Second) {
+		s := l.screen(from)
+		t.Fatalf("a pergunta não apareceu: %s", s[max(0, len(s)-1500):])
+	}
+	n := 0
+	l.mu.Lock()
+	for _, c := range l.calls {
+		if c.q == "PERGUNTA-SEIS" {
+			n++
+		}
+	}
+	l.mu.Unlock()
+	s := l.screen(from)
+	t.Logf("perguntou em %v, %d pedidos. Tela: %s", time.Since(t0), n, s[max(0, len(s)-600):])
+	cstMust(t, rtrTell(ctx, c.Port, token, rtrOrder{Op: "escolha", Logical: c.Models[0].ID, To: c.Models[0].Routes[0].Provider}))
+	time.Sleep(2 * time.Second)
+	l.ask("SETE", "A")
+	l.dump()
+	cstMust(t, rtrTurnOff(ctx))
+}
+
 func rtrLiveRows(t *testing.T) int {
 	n := 0
 	for _, f := range rtrStatsFiles(filepath.Join(dataDir(), rtrDirName)) {
@@ -345,13 +443,14 @@ func rtrLiveRows(t *testing.T) int {
 // TestClaudeRouterLiveUpdate: o programa de verdade, em outro processo, trocado no meio de uma resposta.
 func TestClaudeRouterLiveUpdate(t *testing.T) {
 	l := newRtrLive(t)
-	oldTool, oldKeep, oldFW := ponteToolPath, rtrKeep, rtrFirewallOK
+	oldTool, oldKeep, oldFW, oldPort := ponteToolPath, rtrKeep, rtrFirewallOK, rtrPort
+	rtrPort = 18990
 	ponteToolPath = func() string { return l.tool }
 	rtrKeep = &rtrKeeper{lim: newRestartLimiter(5, 10*time.Minute)}
 	rtrFirewallOK = func(int) bool { return false }
 	ctx := context.Background()
 	a := l.server("A", cstFakeA)
-	defer func() { ponteToolPath, rtrKeep, rtrFirewallOK = oldTool, oldKeep, oldFW }()
+	defer func() { ponteToolPath, rtrKeep, rtrFirewallOK, rtrPort = oldTool, oldKeep, oldFW, oldPort }()
 	l.open(`"ANTHROPIC_BASE_URL":"` + a.URL + `","ANTHROPIC_DEFAULT_MODEL":"modelo-a","ANTHROPIC_DEFAULT_SONNET_MODEL":"modelo-a","ANTHROPIC_DEFAULT_OPUS_MODEL":"modelo-a","ANTHROPIC_DEFAULT_HAIKU_MODEL":"modelo-a"`)
 	cstMust(t, rtrTurnOn(ctx))
 	c, _ := rtrLoad()

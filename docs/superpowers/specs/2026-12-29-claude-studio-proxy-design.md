@@ -151,6 +151,43 @@ Limites conhecidos: depois de ligar o PC, o `claude-studio` só funciona com o R
 abrir; o contexto máximo é um só por perfil (o do modelo de início); os cartões contam as requisições
 do Router como "sem provedor identificado" (o número por provedor fica na tabela do Router).
 
+## Etapa 2: como ficou
+
+Troca automática, avisos e Mac/Linux (2026-12-29). Código em `bethstudio-web/`: `claude_router_auto.go`
+(regras e escolha), `claude_router_mem.go` (o que o Router lembra), `claude_router_proxy.go`
+(tentativas), `claude_router_watch.go` (avisos, saldo, "Tentar agora").
+
+- **O que tira um provedor da escolha**: crédito ou cota (402, ou o texto do erro em 400/403/429),
+  chave recusada (401), limite (429), servidor (5xx), rede e modelo inexistente. O texto só conta
+  quando está no campo da mensagem de erro. Qualquer outro 400, 403 ou 413 é do pedido: vai ao Claude
+  sem alteração e não gira a lista (`tool_reference`, imagem, `thinking` de outro servidor, conversa
+  longa). É o texto original que o Claude Code usa para se recuperar.
+- **Conta ou modelo**: crédito vale para a conta, a não ser que a mensagem fale do modelo. Chave e
+  rede valem para a conta; limite, servidor e modelo inexistente, só para aquele modelo.
+- **Descanso**: crédito até a data informada (no texto ou em `retry-after`), ou 15 min dobrando até 6 h;
+  chave 30 min até 6 h; limite, servidor e rede 1 min até 10 min; modelo 6 h ou até a lista lida de
+  novo o trazer. Acaba antes com saldo maior, teste aprovado, chave ou endereço trocados, "Tentar agora"
+  ou um pedido respondido. 429 com volta em 10 min ou mais conta como cota.
+- **Tentativas**: falha passageira repete uma vez no mesmo provedor. No máximo 6 tentativas e 3 min.
+  Em streaming, 2 min sem resposta também troca. Um erro como primeiro evento ainda permite trocar;
+  depois do primeiro conteúdo, não: o erro é repassado e vale para o pedido seguinte.
+- **Conversa**: a chave é o id da sessão mais o modelo pedido. Os subagentes têm o mesmo id e ficam no
+  provedor da conversa: é previsível e aproveita o cache. Mudar a prioridade à mão move todas.
+- **Ninguém livre**: o Router tenta quem volta antes, em vez de recusar sem perguntar. Assim ele se
+  recupera sozinho de um descanso errado.
+- **Perguntar e parar**: erro 400 com o motivo e o que fazer. O pedido não fica pendurado nem é
+  repetido pelo Claude Code.
+- **Nome fora do `/model`** e contagem de tokens nunca trocam.
+- **Memória**: `<dados>/claude-studio-router/memoria.json`, sem chave nem texto de conversa. Sobrevive
+  ao reinício e serve às duas versões durante uma atualização.
+- **Avisos**: um por acontecimento. Falhar de novo pelo mesmo motivo em até 6 h não avisa outra vez.
+- **Medidas** (para a etapa 3): uma linha por tentativa, com `try`, `switched`, `from`, `from_why` e
+  `other`.
+- **Mac e Linux**: o Studio inicia o Router numa sessão própria (`setsid`), em 127.0.0.1, com o token
+  num arquivo 0600 do perfil. No Mac o programa é o `bethstudio-tool` do `.app`; no Linux, o próprio
+  `bethstudio-web`. Com o app aberto de uma cópia temporária do macOS, o Router não liga e diz por quê.
+  Ainda não foi testado num Mac nem num Linux de verdade.
+
 ## Conta do ChatGPT (Codex)
 
 Decisão do Rodrigo (pergunta 22, 2026-12-29): **entra no roteador**, como mais um provedor. O uso da

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { askable, choosable, failText, firstText, nobodyText, listText, move, pickRoute, speedText, statusText, type RouterModel } from "../src/lib/claudeRouter.ts";
+import { AUTO_OPTIONS, askText, restText, restsOf, setAuto, untilText, whyNobody, askable, choosable, failText, firstText, nobodyText, listText, move, pickRoute, speedText, statusText, type RouterModel } from "../src/lib/claudeRouter.ts";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
@@ -49,4 +49,39 @@ test("Router: tela sem ruído (sugestão sem chave, modelo escondido, por que ni
   assert.match(nobodyText(m("1"), lists, () => "Delta"), /falta a chave de Delta/);
   assert.match(nobodyText({ ...m("1"), routes: [{ provider: "a", model: "1", off: true }] }, lists, () => "A"), /desligado neste modelo/);
   assert.equal(statusText({ running: false, active: 0, error: "o Router parou" }).text, "O Router parou");
+});
+
+test("Router: opções da troca automática iguais às do Go, com o padrão primeiro", () => {
+  const go = read("../../claude_router_auto.go");
+  const consts = new Map([...go.matchAll(/^\t(rtr\w+)\s*= "([a-z]+)"/gm)].map((m) => [m[1], m[2]]));
+  const field = { credit: "Credit", limit: "Limit", nobody: "Nobody", back: "Back" };
+  const defaults = go.match(/a := rtrAuto\{(.*)\}/)![1];
+  for (const o of AUTO_OPTIONS) {
+    const def = defaults.match(new RegExp(`${field[o.key]}: (\\w+)`))![1];
+    assert.equal(o.choices[0].value, consts.get(def), o.key);
+    const ok = go.match(new RegExp(`\\{a\\.${field[o.key]}, \\[\\]string\\{"", ([^}]*)\\}`))![1].split(", ").map((x) => consts.get(x));
+    assert.deepEqual(o.choices.map((c) => c.value).sort(), ok.sort(), o.key);
+  }
+  assert.deepEqual(setAuto({ nobody: "outro", other: "x", credit: "parar" }, "nobody", "parar"), { nobody: "parar", credit: "parar" });
+  assert.deepEqual(setAuto({}, "other", "x"), { nobody: "outro", other: "x" });
+  assert.deepEqual(setAuto({ credit: "parar" }, "credit", ""), {});
+});
+
+test("Router: quem está em descanso, por quê e até quando", () => {
+  const at = (d: number, h: number, min: number) => new Date(2026, 11, d, h, min).getTime() / 1000;
+  const now = at(29, 10, 0);
+  assert.equal(untilText(at(29, 14, 5), now), "às 14:05");
+  assert.equal(untilText(at(31, 14, 5), now), "em 31/12 às 14:05");
+  const r = { provider: "s", model: "", models: ["m"], why: "sem_credito", since: 0, until: at(29, 14, 5) };
+  assert.equal(restText(r, now), "sem crédito ou sem cota · nova tentativa às 14:05");
+  const m: RouterModel = { id: "m", name: "Flash", now: "", routes: [{ provider: "s", model: "x" }] };
+  const v = { lists: { s: { models: [] } }, rests: [r], models: [m] };
+  assert.equal(restsOf(v, "outro").length, 0);
+  assert.equal(whyNobody(m, v, () => "Silk", now), "Ninguém atende agora: Silk sem crédito ou sem cota · nova tentativa às 14:05.");
+  assert.match(whyNobody(m, { ...v, rests: undefined }, () => "Silk", now), /falta a chave/);
+  assert.equal(askText({ model: "m", from: "s", why: "sem_credito", options: ["b"] }, v, () => "Silk"), "Silk está sem crédito ou sem cota. Quem continua com Flash?");
+  // todo motivo que põe em descanso tem texto na tela
+  const out = [...read("../../claude_router_auto.go").matchAll(/v\.Why, v\.Out(?:, v\.Account)? = "([a-z_]+)"/g)].map((x) => x[1]);
+  assert.ok(out.length >= 5);
+  for (const why of [...out, "rede"]) assert.doesNotMatch(restText({ ...r, why }, now), /não atendeu/, why);
 });

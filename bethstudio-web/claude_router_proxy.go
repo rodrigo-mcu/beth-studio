@@ -5,11 +5,15 @@ package main
 //	POST /v1/messages, /v1/messages/count_tokens   repassa ao provedor escolhido
 //	GET  /v1/models, /v1/models/<id>               os modelos lógicos
 //	GET  /beth/status, POST /beth/encerrar         para o Studio e para a versão nova
+//	POST /beth/memoria                             o Studio tira um provedor do descanso etc.
 //
 // Todo pedido precisa do token do Router. Cabeçalhos e corpo passam como lista aberta, como pede
 // https://code.claude.com/docs/en/llm-gateway-protocol: mudam o endereço, a chave, o nome do
 // modelo e o ajuste do servidor. A resposta é entregue pedaço a pedaço, e o erro do provedor vai
 // com o status e o texto dele, porque o Claude Code se recupera lendo esse texto.
+//
+// Quando um provedor não atende e nada foi entregue ainda, o pedido vai para o próximo da lista da
+// pessoa (claude_router_auto.go). Depois do primeiro byte não há troca.
 
 import (
 	"bytes"
@@ -47,6 +51,7 @@ const rtrApp = "beth-studio-router"
 
 type rtrProxy struct {
 	snap   func() *rtrSnap
+	mem    *rtrMem
 	client *http.Client
 	record func(rtrRow)
 	info   func() rtrInfo
@@ -112,6 +117,13 @@ func (p *rtrProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/beth/encerrar" && r.Method == http.MethodPost && rtrLoopback(r):
 		w.WriteHeader(http.StatusNoContent)
 		p.quit()
+	case path == "/beth/memoria" && r.Method == http.MethodPost && rtrLoopback(r):
+		var o rtrOrder
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&o) != nil || !p.mem.order(o) {
+			rtrFail(w, http.StatusBadRequest, "invalid_request_error", "pedido inválido.", false)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case (path == "/v1/messages" || path == "/v1/messages/count_tokens") && r.Method == http.MethodPost:
 		p.active.Add(1)
 		defer p.active.Add(-1)
@@ -219,137 +231,470 @@ func rtrRequest(ctx context.Context, r *http.Request, path string, t rtrTarget, 
 
 func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, path string) {
 	t0 := time.Now()
-	row := rtrRow{At: t0.UnixMilli(), Kind: "messages", Session: rtrIDText(r.Header.Get("X-Claude-Code-Session-Id")),
+	base := rtrRow{At: t0.UnixMilli(), Kind: "messages", Session: rtrIDText(r.Header.Get("X-Claude-Code-Session-Id")),
 		Agent: rtrIDText(r.Header.Get("X-Claude-Code-Agent-Id")), Class: rtrIDText(r.Header.Get("X-Claude-Code-Request-Class"))}
 	if strings.HasSuffix(path, "/count_tokens") {
-		row.Kind = "count"
+		base.Kind = "count"
 	}
-	defer func() {
-		row.Total = time.Since(t0).Milliseconds()
+	note := func(row rtrRow, since time.Time) {
+		row.Total = time.Since(since).Milliseconds()
 		p.record(row)
-	}()
+	}
+	refuse := func(why string, status int, typ, msg string) {
+		base.Why = why
+		if status != 0 {
+			rtrFail(w, status, typ, msg, false)
+		}
+		note(base, t0)
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, rtrMaxBody))
 	if err != nil {
 		var big *http.MaxBytesError
 		if errors.As(err, &big) {
-			row.Why = "formato"
-			rtrFail(w, http.StatusRequestEntityTooLarge, "request_too_large", "o pedido passa do tamanho aceito.", false)
+			refuse("formato", http.StatusRequestEntityTooLarge, "request_too_large", "o pedido passa do tamanho aceito.")
 			return
 		}
-		row.Why = rtrWhyCancel
+		refuse(rtrWhyCancel, 0, "", "")
 		return
 	}
 	asked, from, to, err := rtrScan(body)
 	if err != nil {
-		row.Why = "formato"
-		rtrFail(w, http.StatusBadRequest, "invalid_request_error", err.Error()+".", false)
+		refuse("formato", http.StatusBadRequest, "invalid_request_error", err.Error()+".")
 		return
 	}
-	row.Asked = "?"
+	base.Asked = "?"
 	if cstModelRe.MatchString(asked) {
-		row.Asked = asked
+		base.Asked = asked
 	}
-	targets, logical, known := s.candidates(asked)
-	row.Logical = logical
-	if len(targets) == 0 {
-		row.Why = rtrWhyNobody
-		if known {
-			row.Status = http.StatusBadRequest // com 401 e 403 o Claude relê a chave e repete 10 vezes
-			rtrFail(w, row.Status, "invalid_request_error", "nenhum provedor ligado e com chave atende o modelo "+row.Asked+". Veja Configurações > Claude Studio.", false)
+	// os subagentes levam o id da conversa que os abriu e ficam no provedor dela
+	session := base.Session
+	k := p.mem.pick(s, asked, session, nil)
+	base.Logical = k.Logical
+	if k.T == nil {
+		if k.Known {
+			base.Status = http.StatusBadRequest // com 401 e 403 o Claude relê a chave e repete 10 vezes
+			refuse(rtrWhyNobody, base.Status, "invalid_request_error", "nenhum provedor ligado e com chave atende o modelo "+base.Asked+". Veja Configurações > Claude Studio.")
 		} else {
-			row.Status = http.StatusNotFound
-			rtrFail(w, row.Status, "not_found_error", "nenhum provedor cadastrado tem o modelo "+row.Asked+". Escolha outro com /model.", false)
+			base.Status = http.StatusNotFound
+			refuse(rtrWhyNobody, base.Status, "not_found_error", "nenhum provedor cadastrado tem o modelo "+base.Asked+". Escolha outro com /model.")
 		}
 		return
 	}
-	// etapa 1: só o primeiro da lista. A troca automática (etapa 2) percorre targets aqui,
-	// antes de o primeiro byte ir para o Claude.
-	t := targets[0]
-	row.Provider, row.Used = t.P.ID, t.Model
-	req, err := rtrRequest(r.Context(), r, path, t, rtrSetModel(body, asked, from, to, t.Model))
-	if err != nil {
-		row.Why = rtrWhyNet
-		rtrFail(w, http.StatusBadGateway, "api_error", t.P.Name+": "+err.Error()+".", false)
+	// só um modelo da lista da pessoa troca de provedor; a contagem de tokens não decide nada
+	auto := k.Logical != "" && base.Kind == "messages"
+	stream := rtrWantsStream(body)
+	tried, repeated := map[string]bool{}, map[string]bool{}
+	var fails []rtrFailed // os acontecimentos novos deste pedido, para um aviso só
+	tell := func(kind string, t *rtrTarget) {
+		if len(fails) == 0 {
+			return
+		}
+		e := rtrEvent{Kind: kind, Logical: k.Logical, Failed: fails}
+		if t != nil {
+			if e.To = t.P.ID; t.Logical != k.Logical {
+				e.Other = t.Logical
+			}
+		}
+		fails = nil
+		p.mem.event(e)
+	}
+	// o que vai acontecer no próximo pedido, quando este não chega a uma resposta
+	tellNext := func() {
+		if len(fails) == 0 {
+			return
+		}
+		switch n := p.mem.pick(s, asked, session, nil); {
+		case n.Ask:
+			tell("pergunta", nil)
+		case n.T != nil && !n.Last:
+			tell("troca", n.T)
+		default:
+			lasting := false
+			for _, f := range fails {
+				lasting = lasting || rtrLasting(f.Why)
+			}
+			if lasting { // o passageiro sem outro provedor o próprio Claude mostra e repete
+				tell("parou", nil)
+			}
+		}
+	}
+	prev, prevWhy := k.From, k.Why
+	for n := 1; ; n++ {
+		t := *k.T
+		key := t.key()
+		row := base
+		if n > 1 {
+			row.Try = n
+		}
+		row.Provider, row.Used = t.P.ID, t.Model
+		if t.Logical != k.Logical {
+			row.Other = t.Logical
+		}
+		if prev != "" && (prev != t.P.ID || row.Other != "") {
+			row.Switched, row.From, row.FromWhy = true, prev, prevWhy
+		}
+		prev, prevWhy = "", ""
+		began := time.Now()
+		row.At = began.UnixMilli()
+
+		more := false // há para onde ir se este falhar
+		if auto {
+			tried[key] = true
+			next := p.mem.pick(s, asked, session, tried)
+			more = next.T != nil
+			delete(tried, key)
+		}
+		ans, bad := p.send(r, path, t, rtrSetModel(body, asked, from, to, t.Model), auto, more && stream)
+		if ans != nil {
+			row.Status = ans.res.StatusCode
+			if auto {
+				p.mem.served(s, t, session, k.Logical, began)
+				tell("troca", &t)
+			}
+			broke := p.relay(w, r, ans, t, &row)
+			if broke != nil && auto && broke.Out && !(rtrBrief(broke.Why) && k.Auto.Limit == rtrRepeat) {
+				// quebrou no meio: o erro já foi ao Claude, e o próximo pedido vai a outro
+				if f, first := p.mem.failed(s, t, *broke, began); first {
+					fails = append(fails, f)
+				}
+				tellNext()
+			}
+			note(row, began)
+			if row.Why == rtrWhyCut && !ans.ended {
+				panic(http.ErrAbortHandler) // o Claude precisa ver que a conexão caiu, e não um fim normal
+			}
+			return
+		}
+		row.Status, row.Why = bad.status, bad.v.Why
+		note(row, began)
+		if bad.gone {
+			tellNext()
+			return
+		}
+		brief := rtrBrief(bad.v.Why)
+		if !auto || !bad.v.Out || brief && k.Auto.Limit == rtrRepeat {
+			tellNext()
+			bad.write(w)
+			return
+		}
+		// um tropeço rápido não justifica perder o cache da conversa: repete uma vez no mesmo
+		if wait := rtrPause(bad.v, time.Since(began)); brief && more && !repeated[key] && wait > 0 {
+			repeated[key] = true
+			if !rtrSleep(r.Context(), wait) {
+				tellNext()
+				return
+			}
+			continue
+		}
+		f, first := p.mem.failed(s, t, bad.v, began)
+		if first {
+			fails = append(fails, f)
+		}
+		tried[key] = true
+		next := p.mem.pick(s, asked, session, tried)
+		if next.T != nil && n < rtrMaxTries && time.Since(t0) < rtrMaxTime && r.Context().Err() == nil {
+			prev, prevWhy = t.P.ID, bad.v.Why
+			next.Logical = k.Logical
+			k = next
+			continue
+		}
+		tellNext()
+		if r.Context().Err() != nil {
+			return
+		}
+		if rtrLasting(bad.v.Why) || next.Ask {
+			rtrFail(w, http.StatusBadRequest, "invalid_request_error", s.stopText(next, k.Logical, f, time.Now()), false)
+			return
+		}
+		bad.write(w)
 		return
+	}
+}
+
+const (
+	rtrMaxTries = 6               // tentativas de um pedido, contando as repetidas
+	rtrMaxTime  = 3 * time.Minute // depois disto não começa outra
+	rtrPeekWait = 2 * time.Second // quanto o primeiro evento é esperado antes de entregar os cabeçalhos
+)
+
+// rtrHeadWait: sem nenhum sinal do provedor neste tempo, vai para o próximo, se houver. Só na
+// resposta aos pedaços: a outra só começa quando está pronta. Trocável nos testes.
+var rtrHeadWait = 2 * time.Minute
+
+// rtrPause: quanto esperar para repetir no mesmo provedor; 0 = não vale a pena.
+func rtrPause(v rtrVerdict, took time.Duration) time.Duration {
+	if took > 5*time.Second {
+		return 0
+	}
+	if v.Until.IsZero() {
+		return time.Second
+	}
+	if d := time.Until(v.Until); d <= 5*time.Second {
+		return max(d, 10*time.Millisecond)
+	}
+	return 0
+}
+
+func rtrSleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+var rtrWhyText = map[string]string{"sem_credito": "está sem crédito ou sem cota", "recusada": "recusou a chave", "limite": "está no limite de uso",
+	"servidor": "está com problema", rtrWhyNet: "não respondeu", "modelo": "não tem mais este modelo"}
+
+func rtrUntilText(ms int64, now time.Time) string {
+	t := time.UnixMilli(ms)
+	if t.Sub(now) < 20*time.Hour {
+		return "às " + t.Format("15:04")
+	}
+	return "em " + t.Format("02/01") + " às " + t.Format("15:04")
+}
+
+// stopText: o que a pessoa lê no Claude quando ninguém atendeu por falta de crédito ou de chave.
+func (s *rtrSnap) stopText(k rtrPick, logical string, f rtrFailed, now time.Time) string {
+	prov, why := f.Provider, f.Why
+	if k.From != "" && k.Why != "" {
+		prov, why = k.From, k.Why
+	}
+	name, model := prov, logical
+	if p := s.provider(prov); p != nil {
+		name = p.Name
+	}
+	if m := s.cfg.model(logical); m != nil {
+		model = m.Name
+	}
+	const where = "Configurações > IA e voz > Claude Studio"
+	msg := name + " " + firstStr(rtrWhyText[why], "não atendeu")
+	if f.Provider == prov && f.Until > now.UnixMilli() && why == "sem_credito" {
+		msg += " (nova tentativa " + rtrUntilText(f.Until, now) + ")"
+	}
+	switch {
+	case k.Ask:
+		return msg + ". Escolha no Beth Studio quem continua com " + model + " (" + where + ") e envie a mensagem de novo."
+	case k.Stop:
+		return msg + ". Você pediu para parar neste caso. Para continuar, ponha crédito ou troque o provedor de " + model + " em " + where + "."
+	}
+	return msg + ", e nenhum outro provedor pode atender " + model + " agora. Ponha crédito, ou inclua outro provedor em " + where + "."
+}
+
+// rtrBad: uma tentativa que falhou antes de qualquer byte ir para o Claude.
+type rtrBad struct {
+	v      rtrVerdict
+	status int
+	head   http.Header
+	body   []byte
+	gone   bool   // o Claude desistiu
+	own    string // não houve resposta do provedor: o texto é nosso
+	retry  bool
+}
+
+// write entrega o erro do provedor como veio: o Claude Code se recupera lendo o texto dele.
+func (b *rtrBad) write(w http.ResponseWriter) {
+	if b.own != "" {
+		rtrFail(w, b.status, "api_error", b.own, b.retry)
+		return
+	}
+	for k, v := range b.head {
+		w.Header()[k] = v
+	}
+	w.WriteHeader(b.status)
+	_, _ = w.Write(b.body)
+}
+
+// rtrAns: um provedor que começou a responder.
+type rtrAns struct {
+	res    *http.Response
+	sent   time.Time
+	head   []byte // o que já foi lido para ver o primeiro evento
+	chunks <-chan []byte
+	err    *error // por que chunks fechou; ler só depois disso
+	ended  bool   // a resposta chegou ao fim normal
+	close  func()
+}
+
+// rtrPump lê o corpo em outra goroutine, para o primeiro evento poder ser esperado com prazo. Os
+// dois blocos se alternam: quem recebe um termina com ele antes de pedir o próximo.
+func rtrPump(body io.Reader, done <-chan struct{}) (<-chan []byte, *error) {
+	ch, last := make(chan []byte), new(error)
+	go func() {
+		defer close(ch)
+		var bufs [2][32 << 10]byte
+		for i := 0; ; i ^= 1 {
+			n, err := body.Read(bufs[i][:])
+			if n > 0 {
+				select {
+				case ch <- bufs[i][:n]:
+				case <-done:
+					*last = io.ErrUnexpectedEOF
+					return
+				}
+			}
+			if err != nil {
+				*last = err
+				return
+			}
+		}
+	}()
+	return ch, last
+}
+
+// rtrFirstEvent: o primeiro evento de um SSE. ok = já dá para decidir; e = ele é um erro.
+func rtrFirstEvent(b []byte) (e []byte, ok bool) {
+	for {
+		l, rest, full := bytes.Cut(b, []byte("\n"))
+		if !full {
+			return nil, len(b) > 64<<10
+		}
+		if d, is := bytes.CutPrefix(bytes.TrimRight(l, "\r"), []byte("data:")); is {
+			var t struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(d, &t) == nil && t.Type == "error" {
+				return bytes.TrimSpace(d), true
+			}
+			return nil, true
+		}
+		b = rest
+	}
+}
+
+// send faz uma tentativa. Volta com a resposta que começou, ou com a falha.
+func (p *rtrProxy) send(r *http.Request, path string, t rtrTarget, body []byte, peek, limited bool) (*rtrAns, *rtrBad) {
+	ctx, cancel := context.WithCancel(r.Context())
+	req, err := rtrRequest(ctx, r, path, t, body)
+	if err != nil {
+		cancel()
+		return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyNet}, status: http.StatusBadGateway, own: t.P.Name + ": " + err.Error() + "."}
+	}
+	var late atomic.Bool
+	if limited {
+		timer := time.AfterFunc(rtrHeadWait, func() { late.Store(true); cancel() })
+		defer timer.Stop()
 	}
 	sent := time.Now()
 	res, err := p.client.Do(req)
 	if err != nil {
+		cancel()
 		if r.Context().Err() != nil {
-			row.Why = rtrWhyCancel
-			return
+			return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyCancel}, gone: true}
 		}
-		row.Why, row.Status = rtrWhyNet, http.StatusBadGateway
 		// só o motivo em português: o erro do Go traz o endereço inteiro
-		rtrFail(w, http.StatusBadGateway, "api_error", t.P.Name+": "+cstNetErr(err), true)
-		return
-	}
-	defer res.Body.Close()
-	row.Status = res.StatusCode
-	p.relay(w, r, res, t, sent, &row)
-}
-
-// relay entrega a resposta do provedor ao Claude e mede.
-func (p *rtrProxy) relay(w http.ResponseWriter, r *http.Request, res *http.Response, t rtrTarget, sent time.Time, row *rtrRow) {
-	if res.StatusCode >= 300 && res.StatusCode < 400 {
-		// seguir levaria a chave, e devolver faria o Claude levar o token do Router
-		row.Why = "formato"
-		rtrFail(w, http.StatusBadGateway, "api_error", t.P.Name+" manda para outro endereço. Confira o endereço no cadastro.", false)
-		return
-	}
-	rtrCopyHeaders(w.Header(), res.Header, rtrDropRes)
-	if res.StatusCode >= 400 {
-		b, err := io.ReadAll(io.LimitReader(res.Body, rtrMaxErr))
-		if err != nil && r.Context().Err() != nil {
-			row.Why = rtrWhyCancel
-			return
+		msg := cstNetErr(err)
+		if late.Load() {
+			msg = "O servidor demorou demais para responder."
 		}
-		row.Why, _ = cstClassify(res.StatusCode, b, "")
+		return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyNet, Out: true, Account: true}, status: http.StatusBadGateway, own: t.P.Name + ": " + msg, retry: true}
+	}
+	done := make(chan struct{})
+	quit := func() { close(done); cancel(); _ = res.Body.Close() }
+	if res.StatusCode >= 300 && res.StatusCode < 400 {
+		quit()
+		// seguir levaria a chave, e devolver faria o Claude levar o token do Router
+		return nil, &rtrBad{v: rtrVerdict{Why: "formato"}, status: http.StatusBadGateway, own: t.P.Name + " manda para outro endereço. Confira o endereço no cadastro."}
+	}
+	failed := func(status int, b []byte) *rtrBad {
+		h := http.Header{}
+		rtrCopyHeaders(h, res.Header, rtrDropRes)
 		// alguns provedores repetem a chave recusada no erro
-		for k, vs := range w.Header() {
+		for k, vs := range h {
 			for i := range vs {
-				w.Header()[k][i] = strings.ReplaceAll(vs[i], t.Key, "(chave)")
+				h[k][i] = strings.ReplaceAll(vs[i], t.Key, "(chave)")
 			}
 		}
-		if bytes.Contains(b, []byte(t.Key)) {
-			b = bytes.ReplaceAll(b, []byte(t.Key), []byte("(chave)"))
-		}
-		w.Header().Del("Content-Length")
-		w.WriteHeader(res.StatusCode)
-		_, _ = w.Write(b)
-		return
+		b = bytes.ReplaceAll(b, []byte(t.Key), []byte("(chave)"))
+		h.Del("Content-Length")
+		return &rtrBad{status: status, head: h, body: b, v: rtrJudge(status, res.Header, b, t.Model, time.Now())}
 	}
-	m := &rtrMeter{stream: strings.HasPrefix(strings.ToLower(res.Header.Get("Content-Type")), "text/event-stream")}
+	if res.StatusCode >= 400 {
+		b, err := io.ReadAll(io.LimitReader(res.Body, rtrMaxErr))
+		quit()
+		if err != nil && r.Context().Err() != nil {
+			return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyCancel}, status: res.StatusCode, gone: true}
+		}
+		return nil, failed(res.StatusCode, b)
+	}
+	a := &rtrAns{res: res, sent: sent, close: quit}
+	a.chunks, a.err = rtrPump(res.Body, done)
+	if !peek || !rtrIsSSE(res) {
+		return a, nil
+	}
+	// alguns servidores dão o erro como primeiro evento, com status 200: ainda dá para trocar
+	timer := time.NewTimer(rtrPeekWait)
+	defer timer.Stop()
+	for {
+		select {
+		case c, ok := <-a.chunks:
+			if !ok {
+				quit()
+				if r.Context().Err() != nil {
+					return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyCancel}, status: res.StatusCode, gone: true}
+				}
+				return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyNet, Out: true, Account: true}, status: http.StatusBadGateway, own: t.P.Name + ": a conexão caiu antes da resposta.", retry: true}
+			}
+			a.head = append(a.head, c...)
+			e, ok := rtrFirstEvent(a.head)
+			if e != nil {
+				quit()
+				bad := failed(res.StatusCode, a.head)
+				bad.v = rtrJudge(rtrStreamStatus(e), res.Header, e, t.Model, time.Now())
+				return nil, bad
+			}
+			if ok {
+				return a, nil
+			}
+		case <-timer.C:
+			return a, nil
+		}
+	}
+}
+
+func rtrIsSSE(res *http.Response) bool {
+	return strings.HasPrefix(strings.ToLower(res.Header.Get("Content-Type")), "text/event-stream")
+}
+
+// relay entrega a resposta do provedor ao Claude e mede. Devolve o erro que veio no meio dela.
+func (p *rtrProxy) relay(w http.ResponseWriter, r *http.Request, a *rtrAns, t rtrTarget, row *rtrRow) *rtrVerdict {
+	defer a.close()
+	rtrCopyHeaders(w.Header(), a.res.Header, rtrDropRes)
+	m := &rtrMeter{stream: rtrIsSSE(a.res)}
 	row.Stream = m.stream
-	w.WriteHeader(res.StatusCode)
+	w.WriteHeader(a.res.StatusCode)
 	flush := func() {}
 	if f, ok := w.(http.Flusher); ok {
 		flush = f.Flush
 	}
-	flush()
-	buf := make([]byte, 32<<10)
-	var err error
-	for {
-		var n int
-		n, err = res.Body.Read(buf)
-		if n > 0 {
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				row.Why = rtrWhyCancel
-				break
-			}
-			flush()
-			m.feed(buf[:n], time.Now())
+	put := func(b []byte) bool {
+		if _, err := w.Write(b); err != nil {
+			row.Why = rtrWhyCancel
+			return false
 		}
-		if err != nil {
+		flush()
+		m.feed(b, time.Now())
+		return true
+	}
+	flush()
+	ok := len(a.head) == 0 || put(a.head)
+	for ok {
+		c, more := <-a.chunks
+		if !more {
+			a.ended = *a.err == io.EOF
 			break
 		}
+		ok = put(c)
 	}
-	if err == io.EOF {
+	if a.ended {
 		m.end()
 	}
 	row.In, row.Out, row.CacheR, row.CacheW = m.in, m.out, m.read, m.write
 	if !m.first.IsZero() {
-		row.First = max(1, m.first.Sub(sent).Milliseconds())
+		row.First = max(1, m.first.Sub(a.sent).Milliseconds())
 		row.Gen = m.last.Sub(m.first).Milliseconds()
 	}
 	switch {
@@ -357,17 +702,17 @@ func (p *rtrProxy) relay(w http.ResponseWriter, r *http.Request, res *http.Respo
 	case r.Context().Err() != nil && !m.done:
 		row.Why = rtrWhyCancel
 	case m.errBody != nil:
-		row.Why = rtrStreamWhy(m.errBody)
+		v := rtrJudge(rtrStreamStatus(m.errBody), a.res.Header, m.errBody, t.Model, time.Now())
+		row.Why = v.Why
+		return &v
 	case !m.done:
 		row.Why = rtrWhyCut
 	}
-	if err != io.EOF && row.Why == rtrWhyCut {
-		panic(http.ErrAbortHandler) // o Claude precisa ver que a conexão caiu, e não um fim normal
-	}
+	return nil
 }
 
-// rtrStreamWhy: o motivo de um erro que veio no meio do SSE, já com status 200.
-func rtrStreamWhy(b []byte) string {
+// rtrStreamStatus: o status que um erro dentro do SSE teria (ele chega com status 200).
+func rtrStreamStatus(b []byte) int {
 	var e struct {
 		Error struct {
 			Type string `json:"type"`
@@ -379,9 +724,8 @@ func rtrStreamWhy(b []byte) string {
 	if status == 0 {
 		status = 500
 	}
-	if cstNoCreditRe.Match(b) {
+	if status != 400 && rtrNoCreditRe.MatchString(rtrErrText(b)) {
 		status = 402
 	}
-	why, _ := cstClassify(status, b, "")
-	return why
+	return status
 }

@@ -18,7 +18,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +38,25 @@ const (
 var rtrHelperRe = regexp.MustCompile(`(?:\b` + cstKeyFlag + ` |/beth-studio/)` + rtrID + `\b`)
 
 func (c cstCfg) router() bool { return rtrHelperRe.MatchString(c.Helper) }
+
+// rtrToolIn: o programa que vira o Router, ao lado do Studio. No Mac é o bethstudio-tool do .app;
+// no Linux, que não instala esse, o próprio programa do Studio, que entende o mesmo subcomando.
+func rtrToolIn(self string, exists func(string) bool) string { return ponteMacToolIn(self, exists) }
+
+// rtrToolPath: trocável nos testes por ponteToolPath, que no Windows é o mesmo.
+func rtrToolPath() string {
+	if p := ponteToolPath(); p != "" || runtime.GOOS == "windows" {
+		return p
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if r, err := filepath.EvalSymlinks(self); err == nil {
+		self = r
+	}
+	return rtrToolIn(self, func(p string) bool { st, err := os.Stat(p); return err == nil && st.Mode().IsRegular() })
+}
 
 // --- o processo ----------------------------------------------------------------------------
 
@@ -77,10 +98,13 @@ func (k *rtrKeeper) ensure(ctx context.Context) error {
 		return k.set(rtrInfo{}, err)
 	}
 	token, _ := secrets.get(rtrTokenKey, nil)
-	tool := ponteToolPath()
+	tool := rtrToolPath()
 	mark := rtrExeMark(tool)
 	if tool == "" || mark == "" {
-		return k.set(rtrInfo{}, errors.New("não achei o bethstudio-tool.exe ao lado do Studio"))
+		return k.set(rtrInfo{}, errors.New("não achei o programa do Router ao lado do Studio"))
+	}
+	if ponteMacPathProblem(tool) != "" { // o caminho some quando o app fecha
+		return k.set(rtrInfo{}, errors.New("o macOS abriu o Beth Studio de uma cópia temporária. Arraste o Beth Studio para a pasta Aplicativos e abra de lá"))
 	}
 	i, err := rtrStatus(ctx, c.Port, token)
 	if err == nil && i.Exe == mark {
@@ -126,7 +150,7 @@ func (k *rtrKeeper) watch(ctx context.Context) {
 	k.st.Unlock()
 	if tell {
 		eventsLog.note("studio", "CLAUDE_ROUTER falhou: %v", err)
-		noteNotice(rtrName, "O claude-studio está sem resposta: "+err.Error()+". Veja Configurações > IA e voz > Claude Studio.")
+		rtrNotice(rtrName, "O claude-studio está sem resposta: "+err.Error()+". Veja Configurações > IA e voz > Claude Studio.")
 	}
 }
 
@@ -145,6 +169,7 @@ func (h *hub) runClaudeRouter(ctx context.Context) {
 			if c, err := rtrLoad(); err == nil {
 				if c.On {
 					rtrKeep.watch(ctx)
+					rtrWatchMem(ctx)
 				}
 				ip := ""
 				if c.WSL {
@@ -623,7 +648,7 @@ func rtrFreePort() (int, error) {
 
 func rtrTurnOn(ctx context.Context) error {
 	if !rtrSupported {
-		return errors.New("o Beth Studio Router ainda só existe no Windows")
+		return errors.New("o Beth Studio Router não existe neste sistema")
 	}
 	if !cst.op.TryLock() {
 		return errors.New("já há uma troca em andamento")

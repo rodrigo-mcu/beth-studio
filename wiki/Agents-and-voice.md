@@ -228,9 +228,9 @@ What to know:
 - Each card shows the balance, when the provider publishes one, and the requests and tokens of the last 30 days, with the last hour, the last minute and the busiest ones. They are counted from the conversations saved on this computer; errors, tests and deleted conversations do not count.
 - Keys stay in the encrypted vault. In WSL the key is also in a file only your user can read, inside the profile, because Claude needs it there.
 
-#### Beth Studio Router (optional, Windows)
+#### Beth Studio Router (optional)
 
-**Usar o Beth Studio Router**, off by default, puts a small program on this PC between `claude-studio` and your providers:
+**Usar o Beth Studio Router**, off by default, puts a small program on this computer (Windows, Mac or Linux) between `claude-studio` and your providers:
 
 - `/model` lists the models of all your providers. A session that is already open shows a changed list the next time you open `/model`.
 - **Quem atende cada modelo** is a table: models in the rows, providers in the columns. **Atende** marks who serves; click **Usar** under another provider to change. It applies to the next request of every open session, with the conversation kept.
@@ -238,7 +238,21 @@ What to know:
 - **Como cada um respondeu**, at the foot of the same columns: requests, failures, first answer and tokens per second, with the number of samples.
 - WSL needs one click on **Permitir no firewall** (administrator permission). Until then, WSL stays in the direct mode.
 
-The Studio starts this program, so after turning the PC on, open the Studio before using `claude-studio`. If a provider fails, nothing is switched by itself: choose another one. Turning the option off gives the profile back as it was.
+The Studio starts this program, so after turning the PC on, open the Studio before using `claude-studio`. Turning the option off gives the profile back as it was.
+
+**When a provider stops answering**, the Router can go to the next one in that model's list by itself. It only uses providers you put in the list, and only before the answer starts. The options are for all models, and each model can have its own:
+
+| What happened | Default | Other choices |
+| --- | --- | --- |
+| The credit or quota ended, or the key was refused | Switch and notify | Ask who continues; stop and notify |
+| Usage limit, server error or no answer | Try once more, then switch and notify | Only try again |
+| No provider of the list can answer | Stop and notify | Use another model that you choose |
+| The preferred provider is back | Return in the next conversation | Return in the next request |
+
+- A conversation, with its subagents, stays with the provider that is answering it. Changing the priority by hand moves all of them.
+- A provider without credit rests until the date it informs. With no date, it is tried again after 15 minutes, then at growing intervals up to 6 hours. It also comes back when its balance rises, when its test passes or when you click **Tentar agora** (Try now).
+- With "ask", Claude shows a message saying that a choice is needed. Choose in the Studio and send the question again.
+- An error about the request itself (a conversation that is too long, an image the model does not accept) goes to Claude as it came: another provider is not tried.
 
 ### Searching the sessions
 

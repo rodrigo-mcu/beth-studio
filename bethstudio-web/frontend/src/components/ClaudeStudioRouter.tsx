@@ -6,17 +6,23 @@ import { formatTokens } from "@/lib/chatContext";
 import { parseTokens } from "@/lib/claudeStudio";
 import { cstRefresh } from "@/lib/claudeStudioHook";
 import {
+  AUTO_OPTIONS,
+  askText,
   askable,
   choosable,
   failText,
   firstText,
   listText,
   move,
-  nobodyText,
   pickRoute,
   providerModels,
+  restShort,
+  restText,
+  setAuto,
+  whyNobody,
   speedText,
   statusText,
+  type RouterAuto,
   type RouterModel,
   type RouterSuggestion,
   type RouterSum,
@@ -102,6 +108,7 @@ export function ClaudeStudioRouter({
   );
 
   if (!view?.supported) return null;
+  const nameOf = (id: string) => providers.find((p) => p.id === id)?.name ?? "provedor removido";
   const status = statusText(view);
   const save = (m: RouterModel) => call("model", { model: m });
 
@@ -151,7 +158,29 @@ export function ClaudeStudioRouter({
 
       {on && (
         <>
+          {(view.asks ?? []).map((a) => (
+            <div key={a.model} className="bt-settings-panel bt-rtr-alert" role="alert">
+              <p>{askText(a, view, nameOf)}</p>
+              <span className="flex flex-wrap gap-1.5">
+                {a.options.map((id) => (
+                  <SettingsBtn key={id} tone="accent" disabled={!!busy} onClick={() => void call("answer", { id: a.model, provider: id }).then((ok) => ok && onMessage(`${nameOf(id)} continua. Envie a mensagem de novo no Claude`))}>
+                    {nameOf(id)}
+                  </SettingsBtn>
+                ))}
+              </span>
+            </div>
+          ))}
+
           <Board view={view} providers={providers} busy={!!busy} week={week} setWeek={setWeek} call={call} save={save} onMessage={onMessage} />
+
+          {view.auto && (
+            <>
+              <SettingsSectionLabel>Troca automática</SettingsSectionLabel>
+              <SettingsGroup>
+                <AutoRows keys={["credit", "limit"]} auto={view.auto} view={view} disabled={!!busy} onChange={(auto) => void call("auto", { auto })} />
+              </SettingsGroup>
+            </>
+          )}
 
           <SettingsSectionLabel>Modelo das sessões novas</SettingsSectionLabel>
           <SettingsGroup>
@@ -200,6 +229,82 @@ function ModelSelect({ label, models, value, disabled, onPick }: { label: string
   );
 }
 
+/** Perguntas da troca automática. general = as opções de um modelo, em que o vazio segue as gerais. */
+function AutoRows({
+  keys,
+  auto,
+  view,
+  disabled,
+  onChange,
+  general,
+  self,
+}: {
+  keys: string[];
+  auto: RouterAuto;
+  view: RouterView;
+  disabled: boolean;
+  onChange: (a: RouterAuto) => void;
+  general?: RouterAuto;
+  self?: string;
+}) {
+  // "Usar outro modelo" só vai ao Studio com o modelo já escolhido
+  const [other, setOther] = useState(false);
+  const others = view.models.filter((m) => !m.hidden && m.id !== self);
+  return (
+    <>
+      {AUTO_OPTIONS.filter((o) => keys.includes(o.key)).map((o) => {
+        const pending = o.key === "nobody" && other;
+        const value = pending ? "outro" : (auto[o.key] ?? "");
+        const base = o.choices.find((c) => c.value === general?.[o.key]) ?? o.choices[0];
+        return (
+          <SettingsRow key={o.key} label={o.label}>
+            <select
+              className={cn(field, "w-auto")}
+              aria-label={o.label}
+              disabled={disabled}
+              value={value}
+              onChange={(e) => {
+                const ask = o.key === "nobody" && e.target.value === "outro";
+                setOther(ask);
+                if (!ask) onChange(setAuto(auto, o.key, e.target.value));
+              }}
+            >
+              {general && <option value="">Igual ao geral ({base.label.toLowerCase()})</option>}
+              {o.choices
+                .filter((c) => c.value !== "outro" || others.length > 0)
+                .map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+            </select>
+            {o.key === "nobody" && value === "outro" && (
+              <select
+                className={cn(field, "w-auto")}
+                aria-label="Outro modelo"
+                disabled={disabled}
+                value={auto.other ?? ""}
+                onChange={(e) => {
+                  if (!e.target.value) return;
+                  setOther(false);
+                  onChange(setAuto(auto, "other", e.target.value));
+                }}
+              >
+                {!auto.other && <option value="">Escolha o modelo…</option>}
+                {others.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </SettingsRow>
+        );
+      })}
+    </>
+  );
+}
+
 type Measure = { label: string; hint: string; show: (s: RouterSum) => React.ReactNode };
 const MEASURES: Measure[] = [
   { label: "Requisições", hint: "Pedidos que passaram pelo Router", show: (s) => s.requests.toLocaleString("pt-BR") },
@@ -242,7 +347,7 @@ function Board({
         <caption>
           <span className="bt-rtr-title">Quem atende cada modelo</span>
           <span className="bt-rtr-sub">
-            Clique num provedor para passar o modelo para ele.
+            Clique em “Usar” para passar o modelo para outro provedor. Os que não estão atendendo ficam de reserva.
             {doubts.length > 0 && " “Adicionar” aparece quando outro provedor parece ter o mesmo modelo."}
           </span>
         </caption>
@@ -259,6 +364,9 @@ function Board({
         <tbody>
           {models.map((m) => {
             const ask = doubts.find((g) => g.model === m.id && keyOf(g) === asked);
+            const restOf = (p: string) => (view.rests ?? []).find((r) => r.provider === p && r.models.includes(m.id));
+            const rest = (view.rests ?? []).find((r) => r.models.includes(m.id) && `${m.id}|${r.provider}` === asked);
+            const first = m.routes.find((r) => !r.off)?.provider;
             return (
               <Fragment key={m.id}>
                 <tr>
@@ -268,7 +376,14 @@ function Board({
                       {m.routes.find((r) => r.provider === m.now)?.model ?? m.id}
                       {m.context ? `, contexto de ${formatTokens(m.context)}` : ""}
                     </span>
-                    {!m.now && <span className="mt-0.5 block text-[11.5px] text-status-warn">{nobodyText(m, view.lists, nameOf)}</span>}
+                    {!m.now && <span className="mt-0.5 block text-[11.5px] text-status-warn">{whyNobody(m, view, nameOf, now)}</span>}
+                    {m.now_model ? (
+                      <span className="mt-0.5 block text-[11.5px] text-status-warn">
+                        Agora responde o {view.models.find((x) => x.id === m.now_model)?.name ?? m.now_model}, pelo {nameOf(m.now)}
+                      </span>
+                    ) : (
+                      m.now && first && m.now !== first && <span className="mt-0.5 block text-[11.5px] text-text-2">Preferido: {nameOf(first)}</span>
+                    )}
                   </th>
                   {providers.map((p) => {
                     const r = m.routes.find((x) => x.provider === p.id);
@@ -297,8 +412,23 @@ function Board({
                           </span>
                         </td>
                       );
-                    const cur = m.now === p.id;
+                    const cur = m.now === p.id && !m.now_model;
+                    const off = restOf(p.id);
                     const noKey = !!view.lists[p.id]?.no_key;
+                    if (off && !noKey)
+                      return (
+                        <td key={p.id}>
+                          <button
+                            type="button"
+                            className="bt-rtr-cell bt-rtr-cell--rest"
+                            aria-expanded={rest === off}
+                            title={restText(off, now)}
+                            onClick={() => setAsked(rest === off ? "" : `${m.id}|${p.id}`)}
+                          >
+                            {restShort(off.why)}
+                          </button>
+                        </td>
+                      );
                     return (
                       <td key={p.id}>
                         <button
@@ -317,6 +447,20 @@ function Board({
                     );
                   })}
                 </tr>
+                {rest && (
+                  <tr>
+                    <td colSpan={providers.length + 1} className="bt-rtr-ask">
+                      <div>
+                        <p className="min-w-[240px] flex-1">
+                          {nameOf(rest.provider)}: {restText(rest, now)}
+                        </p>
+                        <SettingsBtn tone="accent" disabled={busy} onClick={() => void call("wake", { provider: rest.provider, name: rest.model }).then((ok) => ok && (setAsked(""), onMessage(`${nameOf(rest.provider)} voltou a atender`)))}>
+                          Tentar agora
+                        </SettingsBtn>
+                      </div>
+                    </td>
+                  </tr>
+                )}
                 {ask && (
                   <tr>
                     <td colSpan={providers.length + 1} className="bt-rtr-ask">
@@ -401,6 +545,23 @@ function Advanced({ view, providers, busy, call, save }: { view: RouterView; pro
   const age = (at: number) => ageText(at, Math.floor(Date.now() / 1000));
   return (
     <div className="space-y-3">
+      {view.auto && (
+        <SettingsGroup>
+          <AutoRows keys={["nobody", "back"]} auto={view.auto} view={view} disabled={!!busy} onChange={(auto) => void call("auto", { auto })} />
+        </SettingsGroup>
+      )}
+      {!!view.news?.length && (
+        <>
+          <SettingsSectionLabel>Últimas trocas</SettingsSectionLabel>
+          <ul className="bt-settings-panel space-y-1.5 text-[12px] text-text-1">
+            {view.news.map((n) => (
+              <li key={`${n.at}|${n.text}`}>
+                {n.text} <span className="text-text-3">{age(n.at)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <SettingsSectionLabel>Modelos no /model</SettingsSectionLabel>
       <SettingsGroup>
         {view.models.map((m, i) => (
@@ -549,6 +710,7 @@ function ModelForm({
           ))}
         </select>
       )}
+      {view.auto && start.id && <AutoRows keys={AUTO_OPTIONS.map((o) => o.key)} auto={m.auto ?? {}} general={view.auto} self={start.id} view={view} disabled={busy} onChange={(auto) => set({ auto })} />}
       <label className="flex items-center gap-1.5">
         <input type="checkbox" checked={!m.hidden} onChange={(e) => set({ hidden: !e.target.checked || undefined })} /> Mostrar no /model
       </label>

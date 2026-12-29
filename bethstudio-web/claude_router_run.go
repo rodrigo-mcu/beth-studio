@@ -10,6 +10,7 @@ package main
 // Ele sai sozinho quando a opção é desligada, e não depende do Studio para continuar.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,12 +53,30 @@ var (
 func rtrBase(port int) string { return "http://127.0.0.1:" + strconv.Itoa(port) }
 
 func rtrCall(ctx context.Context, method string, port int, path, token string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, rtrBase(port)+path, nil)
+	return rtrCallBody(ctx, method, port, path, token, nil)
+}
+
+func rtrCallBody(ctx context.Context, method string, port int, path, token string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, rtrBase(port)+path, body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("X-Api-Key", token)
 	return rtrLocal.Do(req)
+}
+
+// rtrTell pede ao Router uma mudança na memória dele (claude_router_mem.go).
+func rtrTell(ctx context.Context, port int, token string, o rtrOrder) error {
+	b, _ := json.Marshal(o)
+	res, err := rtrCallBody(ctx, http.MethodPost, port, "/beth/memoria", token, bytes.NewReader(b))
+	if err != nil {
+		return errRtrDown
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return errors.New("o Router não aceitou o pedido")
+	}
+	return nil
 }
 
 func rtrStatus(ctx context.Context, port int, token string) (rtrInfo, error) {
@@ -96,7 +115,7 @@ func newRtrServer(dir string, port int, mark string, logf func(string, ...any)) 
 	s := &rtrServer{load: newRtrLoader(dir), port: port, logf: logf, stop: make(chan struct{})}
 	st := &rtrStats{dir: filepath.Join(dir, rtrDirName)}
 	since := time.Now().Unix()
-	s.proxy = &rtrProxy{snap: s.load.get, client: rtrClient(), record: st.add, quit: s.quit, info: func() rtrInfo {
+	s.proxy = &rtrProxy{snap: s.load.get, mem: newRtrMem(dir), client: rtrClient(), record: st.add, quit: s.quit, info: func() rtrInfo {
 		i := rtrInfo{App: rtrApp, PID: os.Getpid(), Build: buildTime, Exe: mark, Since: since}
 		s.mu.Lock()
 		if i.WSLErr = s.wslErr; s.wslIP != "" && s.wslSrv != nil {

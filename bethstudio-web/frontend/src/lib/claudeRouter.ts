@@ -14,8 +14,45 @@ export interface RouterModel {
   context?: number;
   output?: number;
   routes: RouterRoute[];
-  /** quem atende o próximo pedido; "" = ninguém pode */
+  /** quem atende a próxima conversa; "" = ninguém pode agora */
   now: string;
+  /** o id do outro modelo que está respondendo no lugar deste */
+  now_model?: string;
+  /** as opções só deste modelo; o que falta segue as gerais */
+  auto?: RouterAuto;
+  /** as opções que valem para ele, já com as gerais */
+  rule?: RouterAuto;
+}
+
+/** O que fazer quando um provedor não atende (claude_router_auto.go). */
+export interface RouterAuto {
+  credit?: "trocar" | "perguntar" | "parar";
+  limit?: "trocar" | "repetir";
+  nobody?: "parar" | "outro";
+  /** o id do modelo usado com nobody = "outro" */
+  other?: string;
+  back?: "conversa" | "pedido";
+}
+
+/** Um provedor em descanso. Tempos em segundos. */
+export interface RouterRest {
+  provider: string;
+  /** o nome do modelo nesse provedor; "" = a conta toda */
+  model: string;
+  /** os modelos do /model que ele deixa de atender */
+  models: string[];
+  why: string;
+  since: number;
+  until: number;
+}
+
+/** A troca que espera a escolha da pessoa. */
+export interface RouterAsk {
+  model: string;
+  from: string;
+  why: string;
+  until?: number;
+  options: string[];
 }
 
 export interface RouterSide {
@@ -64,6 +101,12 @@ export interface RouterView {
   lists: Record<string, RouterList>;
   sides: RouterSide[];
   stats: Record<string, { today: RouterSum; week: RouterSum }>;
+  // da troca automática; um Studio anterior não os manda
+  auto?: RouterAuto;
+  rests?: RouterRest[];
+  asks?: RouterAsk[];
+  /** os últimos avisos, o mais novo primeiro */
+  news?: { at: number; text: string }[];
 }
 
 /** Quem a pessoa escolhe vai para o topo; os outros mantêm a ordem. */
@@ -132,4 +175,94 @@ export function listText(l: RouterList | undefined, age: (at: number) => string)
   const n = l.models?.length ?? 0;
   const base = `${n} ${n === 1 ? "modelo" : "modelos"}${l.at ? ` · lida ${age(l.at)}` : ""}`;
   return l.error ? `${base} · última leitura falhou: ${l.error}` : base;
+}
+
+// --- troca automática ---------------------------------------------------------------------
+
+type AutoKey = "credit" | "limit" | "nobody" | "back";
+
+/** As perguntas da tela, na ordem, com as respostas. A primeira resposta é o padrão. */
+export const AUTO_OPTIONS: { key: AutoKey; label: string; choices: { value: string; label: string }[] }[] = [
+  {
+    key: "credit",
+    label: "Quando o crédito de um provedor acabar",
+    choices: [
+      { value: "trocar", label: "Trocar e avisar" },
+      { value: "perguntar", label: "Perguntar quem continua" },
+      { value: "parar", label: "Parar e avisar" },
+    ],
+  },
+  {
+    key: "limit",
+    label: "Quando ele estiver no limite, com erro ou fora do ar",
+    choices: [
+      { value: "trocar", label: "Trocar e avisar" },
+      { value: "repetir", label: "Só tentar de novo" },
+    ],
+  },
+  {
+    key: "nobody",
+    label: "Se nenhum provedor puder atender o modelo",
+    choices: [
+      { value: "parar", label: "Parar e avisar" },
+      { value: "outro", label: "Usar outro modelo" },
+    ],
+  },
+  {
+    key: "back",
+    label: "Quando o preferido voltar a funcionar",
+    choices: [
+      { value: "conversa", label: "Voltar na próxima conversa" },
+      { value: "pedido", label: "Voltar no próximo pedido" },
+    ],
+  },
+];
+
+/** Muda uma opção. value "" = seguir a geral (só nas opções de um modelo). */
+export function setAuto(a: RouterAuto | undefined, key: AutoKey | "other", value: string): RouterAuto {
+  const out: Record<string, string | undefined> = { ...a, [key]: value || undefined };
+  if (key === "nobody" && value !== "outro") out.other = undefined;
+  if (key === "other") out.nobody = value ? "outro" : undefined;
+  return JSON.parse(JSON.stringify(out)) as RouterAuto;
+}
+
+const RESTS: Record<string, string> = {
+  sem_credito: "sem crédito ou sem cota",
+  recusada: "chave recusada",
+  limite: "no limite de uso",
+  servidor: "com problema",
+  rede: "sem resposta",
+  modelo: "não tem mais este modelo",
+};
+
+/** O motivo do descanso no espaço de uma célula da tabela. */
+export const restShort = (why: string) => ({ sem_credito: "Sem crédito", recusada: "Chave recusada", limite: "No limite", servidor: "Com problema", rede: "Sem resposta", modelo: "Não tem mais" })[why] ?? "Não atendeu";
+
+/** "às 14:30" hoje; "em 16/01 às 17:15" noutro dia. */
+export function untilText(until: number, now: number): string {
+  const d = new Date(until * 1000);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const hour = `às ${two(d.getHours())}:${two(d.getMinutes())}`;
+  return d.toDateString() === new Date(now * 1000).toDateString() ? hour : `em ${two(d.getDate())}/${two(d.getMonth() + 1)} ${hour}`;
+}
+
+/** "sem crédito ou sem cota · nova tentativa em 16/01 às 17:15" */
+export function restText(r: Pick<RouterRest, "why" | "until">, now: number): string {
+  return `${RESTS[r.why] ?? "não atendeu"} · nova tentativa ${untilText(r.until, now)}`;
+}
+
+/** "Silk está sem crédito ou sem cota. Quem continua com DeepSeek Flash?" */
+export function askText(a: RouterAsk, v: Pick<RouterView, "models">, nameOf: (id: string) => string): string {
+  const why = a.why === "recusada" ? "recusou a chave" : "está sem crédito ou sem cota";
+  return `${nameOf(a.from)} ${why}. Quem continua com ${v.models.find((m) => m.id === a.model)?.name ?? a.model}?`;
+}
+
+/** Os descansos que afetam um modelo. */
+export const restsOf = (v: Pick<RouterView, "rests">, model: string) => (v.rests ?? []).filter((r) => r.models.includes(model));
+
+/** Por que ninguém atende um modelo agora, contando os provedores em descanso. */
+export function whyNobody(m: RouterModel, v: Pick<RouterView, "lists" | "rests">, nameOf: (id: string) => string, now: number): string {
+  const rests = restsOf(v, m.id);
+  if (rests.length === 0) return nobodyText(m, v.lists, nameOf);
+  return `Ninguém atende agora: ${rests.map((r) => `${nameOf(r.provider)} ${restText(r, now)}`).join("; ")}.`;
 }

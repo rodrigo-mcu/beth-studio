@@ -33,10 +33,13 @@ const (
 	rtrID        = "router" // no lugar do id do provedor, no perfil
 	rtrName      = "Beth Studio Router"
 	rtrTokenKey  = "claude-studio:" + rtrID // no cofre
-	rtrPort      = 47941                    // 47920 e 47931 são da ponte
 	rtrMaxModels = 200
 	rtrMaxRoutes = 20
 )
+
+// rtrPort: a primeira porta tentada (47920 e 47931 são da ponte). Trocável nos testes, para não
+// disputar a do Router em uso neste PC.
+var rtrPort = 47941
 
 // rtrRoute: um provedor que atende um modelo, e o nome do modelo nele.
 type rtrRoute struct {
@@ -53,6 +56,8 @@ type rtrModel struct {
 	Context int        `json:"context,omitempty"`
 	Output  int        `json:"output,omitempty"`
 	Routes  []rtrRoute `json:"routes"`
+	// Auto: as opções da troca automática só deste modelo; vazio = as gerais.
+	Auto *rtrAuto `json:"auto,omitempty"`
 }
 
 // rtrSide: os modelos lógicos com que o Claude abre num lado, e se o perfil dele já aponta
@@ -71,6 +76,8 @@ type rtrCfg struct {
 	WSL    bool                `json:"wsl,omitempty"`
 	Models []rtrModel          `json:"models"`
 	Sides  map[string]*rtrSide `json:"sides,omitempty"`
+	// Auto: o que fazer quando um provedor não atende (claude_router_auto.go).
+	Auto rtrAuto `json:"auto"`
 	// Seeded: "provedor|modelo" que já virou modelo lógico uma vez (apagado não volta).
 	Seeded []string `json:"seeded,omitempty"`
 	// Ignored: sugestões que a pessoa recusou.
@@ -205,6 +212,8 @@ type rtrTarget struct {
 	P     cstProvider
 	Model string // o nome nesse provedor
 	Key   string
+	// Logical: o modelo da lista a que ele pertence
+	Logical string
 }
 
 // rtrHas: os nomes que um provedor atende: os digitados no cadastro e os que ele publica.
@@ -225,8 +234,8 @@ func rtrHas(p cstProvider, l rtrList, model string) (string, bool) {
 // candidates: quem pode atender este nome, em ordem de prioridade. logical = o id do modelo
 // lógico ("" = nome solto). known = alguém tem esse modelo, mesmo que não possa atender agora.
 //
-// É o único lugar que decide para onde um pedido vai. A troca automática (etapa 2) entra aqui:
-// tira da lista quem está sem crédito ou em descanso, e o proxy tenta o seguinte.
+// Quem desta lista recebe o pedido, com os descansos e as opções da pessoa, é decidido em
+// rtrSnap.pick (claude_router_auto.go).
 func (s *rtrSnap) candidates(name string) (out []rtrTarget, logical string, known bool) {
 	if m := s.cfg.model(rtrBare(name)); m != nil {
 		for _, r := range m.Routes {
@@ -234,7 +243,7 @@ func (s *rtrSnap) candidates(name string) (out []rtrTarget, logical string, know
 			if r.Off || p == nil || s.keys[p.ID] == "" {
 				continue
 			}
-			out = append(out, rtrTarget{*p, rtrBare(r.Model), s.keys[p.ID]})
+			out = append(out, rtrTarget{*p, rtrBare(r.Model), s.keys[p.ID], m.ID})
 		}
 		return out, m.ID, true
 	}
@@ -242,7 +251,7 @@ func (s *rtrSnap) candidates(name string) (out []rtrTarget, logical string, know
 		if n, ok := rtrHas(p, s.lists[p.ID], name); ok {
 			known = true
 			if s.keys[p.ID] != "" {
-				out = append(out, rtrTarget{p, n, s.keys[p.ID]})
+				out = append(out, rtrTarget{p, n, s.keys[p.ID], ""})
 			}
 		}
 	}
@@ -426,14 +435,15 @@ type rtrSuggestion struct {
 func (g rtrSuggestion) key() string { return g.Model + "|" + g.Provider + "|" + g.Name }
 
 // suggestions: provedores que parecem ter um modelo lógico, pelo nome. Só sugestão: quem junta
-// é a pessoa.
+// é a pessoa. Nada sobre um modelo fora do /model nem sobre um provedor sem chave.
 func (s *rtrSnap) suggestions() []rtrSuggestion {
 	out := []rtrSuggestion{}
 	type k struct {
 		base string
 		free bool
 	}
-	for i, m := range s.cfg.Models {
+	models := s.cfg.visible()
+	for i, m := range models {
 		want := map[k]bool{}
 		has := map[string]bool{}
 		for _, r := range m.Routes {
@@ -442,7 +452,7 @@ func (s *rtrSnap) suggestions() []rtrSuggestion {
 			has[r.Provider] = true
 		}
 		for _, p := range s.provs {
-			if has[p.ID] {
+			if has[p.ID] || s.keys[p.ID] == "" {
 				continue
 			}
 			names := append([]string{}, p.names()...)
@@ -455,7 +465,7 @@ func (s *rtrSnap) suggestions() []rtrSuggestion {
 				b, f := rtrKeyOf(n)
 				g := rtrSuggestion{m.ID, p.ID, rtrBare(n)}
 				if want[k{b, f}] && !containsStr(s.cfg.Ignored, g.key()) {
-					if !rtrServes(s.cfg.Models[:i], p.ID, n) { // o par inverso já foi perguntado
+					if !rtrServes(models[:i], p.ID, n) { // o par inverso já foi perguntado
 						out = append(out, g)
 					}
 					break
@@ -513,7 +523,23 @@ func rtrJoin(c *rtrCfg, g rtrSuggestion) error {
 		ms = append(ms, o)
 	}
 	c.Models = ms
+	for _, a := range c.autos() {
+		if a.Other != "" && c.model(a.Other) == nil {
+			a.Other = id
+		}
+	}
 	return nil
+}
+
+// autos: as opções gerais e as de cada modelo.
+func (c *rtrCfg) autos() []*rtrAuto {
+	out := []*rtrAuto{&c.Auto}
+	for i := range c.Models {
+		if a := c.Models[i].Auto; a != nil {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // rtrSeed cria um modelo lógico para cada modelo digitado no cadastro, com um provedor só.

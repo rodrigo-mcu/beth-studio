@@ -49,14 +49,22 @@ type rtrRow struct {
 	Stream   bool   `json:"stream,omitempty"`
 	Status   int    `json:"status,omitempty"`
 	Why      string `json:"why,omitempty"` // vazio = deu certo
-	Switched bool   `json:"switched"`      // etapa 2
-	First    int64  `json:"first_ms,omitempty"`
-	Gen      int64  `json:"gen_ms,omitempty"` // do primeiro ao último pedaço de conteúdo
-	Total    int64  `json:"total_ms"`
-	In       int64  `json:"in,omitempty"`
-	CacheR   int64  `json:"cache_read,omitempty"`
-	CacheW   int64  `json:"cache_write,omitempty"`
-	Out      int64  `json:"out,omitempty"`
+	// Try: a ordem desta tentativa no pedido (vazio = a primeira). Um pedido = uma linha sem ela.
+	Try int `json:"try,omitempty"`
+	// Switched: nesta tentativa a conversa saiu de From, pelo motivo FromWhy: um dos de cima, ou
+	// voltou (o preferido se recuperou) ou escolha (a pessoa mudou a prioridade).
+	Switched bool   `json:"switched"`
+	From     string `json:"from,omitempty"`
+	FromWhy  string `json:"from_why,omitempty"`
+	// Other: o modelo que respondeu no lugar do pedido, quando ninguém mais tinha o pedido
+	Other  string `json:"other,omitempty"`
+	First  int64  `json:"first_ms,omitempty"`
+	Gen    int64  `json:"gen_ms,omitempty"` // do primeiro ao último pedaço de conteúdo
+	Total  int64  `json:"total_ms"`
+	In     int64  `json:"in,omitempty"`
+	CacheR int64  `json:"cache_read,omitempty"`
+	CacheW int64  `json:"cache_write,omitempty"`
+	Out    int64  `json:"out,omitempty"`
 }
 
 type rtrStats struct {

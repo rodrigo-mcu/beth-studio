@@ -189,6 +189,8 @@ type cstBalance struct {
 	Text string `json:"text"`
 	Note string `json:"note"` // por que não há saldo para mostrar
 	At   int64  `json:"at"`
+	// value: o mesmo saldo em número, para saber se subiu; nil = o provedor não informa um
+	value *float64
 }
 
 var cstBalances = struct {
@@ -214,6 +216,13 @@ func cstBalanceDue(p cstProvider) bool {
 	defer cstBalances.Unlock()
 	old, ok := cstBalances.m[cstBalanceKey(p)]
 	return !ok || time.Since(time.Unix(old.At, 0)) >= cstBalanceTTL
+}
+
+func cstBalanceNow(p cstProvider) (cstBalance, bool) {
+	cstBalances.Lock()
+	defer cstBalances.Unlock()
+	b, ok := cstBalances.m[cstBalanceKey(p)]
+	return b, ok
 }
 
 // cstRefreshBalance consulta o saldo com a chave do cofre ou, no provedor que veio do perfil,
@@ -260,6 +269,7 @@ func cstFetchBalance(ctx context.Context, p cstProvider, key string, force bool)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	text, note := "", ""
+	var value *float64
 	why := func(s string) {
 		if note == "" { // o primeiro endereço é o principal
 			note = s
@@ -280,7 +290,7 @@ func cstFetchBalance(ctx context.Context, p cstProvider, key string, force bool)
 		_ = res.Body.Close()
 		if res.StatusCode == 200 {
 			if text = cstBalanceText(p.Catalog, b); text != "" {
-				note = ""
+				note, value = "", cstBalanceValue(p.Catalog, b)
 				break
 			}
 			why("o provedor não informou um saldo para esta chave")
@@ -289,7 +299,7 @@ func cstFetchBalance(ctx context.Context, p cstProvider, key string, force bool)
 		}
 	}
 	cstBalances.Lock()
-	cstBalances.m[id] = cstBalance{Text: text, Note: note, At: time.Now().Unix()}
+	cstBalances.m[id] = cstBalance{Text: text, Note: note, At: time.Now().Unix(), value: value}
 	cstBalances.Unlock()
 }
 
@@ -318,6 +328,59 @@ func cstPlanText(v any, cur string) string {
 		}
 	}
 	return out
+}
+
+// cstBalanceValue: quanto a conta ainda pode gastar, só para comparar com a leitura anterior. O
+// OpenCode Go informa a parte usada de cada período, que não serve para isso.
+func cstBalanceValue(catalog string, b []byte) *float64 {
+	var r struct {
+		Infos []struct {
+			Total string `json:"total_balance"`
+		} `json:"balance_infos"`
+		Wallet struct {
+			Nano string `json:"spendableNanocredits"`
+		} `json:"wallet"`
+		Plan struct {
+			Left float64 `json:"remaining"`
+		} `json:"plan"`
+	}
+	if catalog == "opencode-go" || json.Unmarshal(b, &r) != nil {
+		return nil
+	}
+	total, ok := 0.0, false
+	add := func(s string, by float64) {
+		if v, err := strconv.ParseFloat(s, 64); err == nil {
+			total, ok = total+v/by, true
+		}
+	}
+	switch catalog {
+	case "deepseek":
+		for _, i := range r.Infos {
+			add(i.Total, 1)
+		}
+	case "compute-cheap":
+		add(r.Wallet.Nano, 1e9)
+	default:
+		var o map[string]any
+		_ = json.Unmarshal(b, &o)
+		if d, is := o["data"].(map[string]any); is {
+			o = d
+		}
+		for _, k := range []string{"limit_remaining", "balanceUsd", "balance_usd", "available_balance_usd", "available_balance", "balance"} {
+			if v, has := o[k]; has && v != nil {
+				if add(fmt.Sprint(v), 1); ok {
+					break
+				}
+			}
+		}
+		if ok {
+			total += r.Plan.Left
+		}
+	}
+	if !ok {
+		return nil
+	}
+	return &total
 }
 
 // cstBalanceText: o saldo para mostrar; "" quando o formato não é um conhecido.
