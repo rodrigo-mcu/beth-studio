@@ -118,9 +118,15 @@ Compress-Archive -Path (Join-Path $uiStage '*') -DestinationPath (Join-Path $out
 Remove-Item -Recurse -Force $uiStage
 
 Step "Notas e somas de verificacao"
-$cl = Get-Content (Join-Path $Root 'CHANGELOG.md') -Raw
-$m = [regex]::Match($cl, "(?ms)^## \[(?:$([regex]::Escape($Version))|Unreleased)\][^\n]*\n(.*?)(?=^## \[|\z)")
-$body = if ($m.Success) { $m.Groups[1].Value.Trim() } else { '(no notes in CHANGELOG.md)' }
+$cl = Get-Content (Join-Path $Root 'CHANGELOG.md') -Raw -Encoding UTF8
+# Primeiro o bloco da versao: o [Unreleased] vem antes dele no arquivo e costuma estar vazio.
+$body = ''
+foreach ($name in $Version, 'Unreleased') {
+    $m = [regex]::Match($cl, "(?ms)^## \[$([regex]::Escape($name))\][^\n]*\n(.*?)(?=^## \[|\z)")
+    if ($m.Success) { $body = $m.Groups[1].Value.Trim() }
+    if ($body) { break }
+}
+if (-not $body) { throw "CHANGELOG.md sem notas para a versao $Version" }
 @"
 # Beth Studio $Version
 

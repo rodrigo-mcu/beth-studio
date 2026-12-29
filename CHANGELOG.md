@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-29
+
+Same features as 0.6.0, released hours earlier without the Mac file and without its notes. The full list is under 0.6.0 and 0.5.0 in the [changelog](https://github.com/rodrigo-mcu/beth-studio/blob/main/CHANGELOG.md).
+
+**Coming from 0.4.1?** Version 0.5.0 was not offered as a download, so this one also brings its new host. Running terminals keep the old host until it restarts: leave each Claude with `/exit` so **Retomar** can bring the sessions back, then use the tray's **Encerrar tudo** and open Beth Studio again.
+
+### New since 0.5.0
+
+- **Claude Studio**: change the API provider of a separate Claude Code with the session open, with usage and balance per provider. Your usual Claude is never touched.
+- **Buscar nas sessões**: search a text across the Claude Code sessions of your terminals.
+- **Mensagens da ponte**: see, search, erase and pause the messages between agents.
+- **Responder**: answer an agent message item by item, on the PC and on the phone.
+- **Kokoro**: a free reading voice that runs on your PC, and a button to hear the last answer.
+- **Continuar agentes parados pelo limite**, and the state of each message sent from the phone.
+- Fixed: terminals that froze for 15 seconds, a few times a day.
+
+### Fixed
+
+- The macOS `.dmg` was missing from 0.6.0 because the Mac build failed.
+- Release notes came out empty since 0.4.0.
+
 ## [0.6.0] - 2026-12-29
 
 **Version 0.5.0 was not offered as a download, so if you come from 0.4.1 this release also brings everything listed under 0.5.0**, including its new host (patches 0206–0221). Running terminals keep the old host until it restarts: leave each Claude with `/exit` so **Retomar** can bring the sessions back, then use the tray's **Encerrar tudo** and open Beth Studio again.

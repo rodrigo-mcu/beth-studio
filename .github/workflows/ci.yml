@@ -97,6 +97,26 @@ jobs:
         working-directory: .
         run: bash -n install-bethstudio-linux.sh
 
+  studio-macos:
+    name: Studio no macOS (compila)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: bethstudio-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bethstudio-web/go.mod
+          cache-dependency-path: bethstudio-web/go.sum
+      # Sem isto, um erro só do Mac aparece apenas no release (0.6.0 saiu sem o .dmg).
+      - name: Build and vet
+        run: |
+          set -euo pipefail
+          go build -o /dev/null .
+          go vet -unsafeptr=false .
+
   studio:
     name: Studio (Go + React) tests
     runs-on: windows-latest
