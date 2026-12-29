@@ -72,3 +72,26 @@ export function isRect(v: unknown): v is Rect {
   const r = v as Record<string, unknown>;
   return ["x", "y", "w", "h"].every((k) => typeof r[k] === "number" && Number.isFinite(r[k] as number));
 }
+
+// ---------- Configurações maximizada ----------
+
+const MAX_KEY = "bethstudio.settingsMax";
+
+export function loadSettingsMax(st: () => Pick<Storage, "getItem">): boolean {
+  try {
+    return st().getItem(MAX_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveSettingsMax(st: () => Pick<Storage, "setItem">, max: boolean): void {
+  try {
+    st().setItem(MAX_KEY, max ? "1" : "0");
+  } catch {
+    // sem armazenamento: vale só enquanto a janela estiver aberta
+  }
+}
+
+/** Faixa do topo que fica livre: é onde estão os botões da janela do Studio (a barra de abas, 28 px; no Mac, 40). */
+export const maximizedTop = (frameless: boolean, macTitlebar: boolean) => (macTitlebar ? 40 : frameless ? 28 : 0);

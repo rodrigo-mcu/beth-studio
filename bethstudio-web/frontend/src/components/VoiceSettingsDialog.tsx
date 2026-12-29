@@ -406,7 +406,7 @@ function ProvidersTab({
       {list.length === 0 ? (
         <p className="text-[12px] text-text-3">Nenhum provedor por chave com “{q.trim()}”.</p>
       ) : (
-        <div className="grid gap-2 md:grid-cols-2">
+        <div className="bt-cards grid gap-2 md:grid-cols-2">
           {list.map((p) => (
             <ProviderCard key={p.id} conn={conn} p={p} v={v} save={save} apply={apply} setMsg={setMsg} />
           ))}

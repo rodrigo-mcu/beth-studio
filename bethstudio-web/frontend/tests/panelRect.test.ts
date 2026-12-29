@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LOOSE_GRIP_H, LOOSE_GRIP_W, PANEL_MARGIN, PANEL_MIN_H, PANEL_MIN_W, clampRect, defaultRect, dockRect, looseRect, isRect, moveRect, resizeRect } from "../src/lib/panelRect.ts";
+import { LOOSE_GRIP_H, LOOSE_GRIP_W, PANEL_MARGIN, PANEL_MIN_H, PANEL_MIN_W, clampRect, defaultRect, dockRect, looseRect, isRect, moveRect, resizeRect, loadSettingsMax, saveSettingsMax, maximizedTop } from "../src/lib/panelRect.ts";
 
 const VW = 1200;
 const VH = 800;
@@ -76,4 +76,21 @@ test("janela solta: sai em parte da tela, mas a barra do título continua ao alc
 test("janela solta: o Studio encolheu, ela volta ao alcance", () => {
   const r = looseRect({ x: 1000, y: 700, w: 1040, h: 704 }, 640, 400);
   assert.deepEqual([r.x, r.y], [640 - LOOSE_GRIP_W, 400 - LOOSE_GRIP_H]);
+});
+
+test("Configurações maximizada: lembrada, padrão restaurada, sem armazenamento não quebra", () => {
+  const kept = new Map<string, string>();
+  const st = () => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+  assert.equal(loadSettingsMax(st), false);
+  saveSettingsMax(st, true);
+  assert.equal(loadSettingsMax(st), true);
+  saveSettingsMax(st, false);
+  assert.equal(loadSettingsMax(st), false);
+  const broken = (): never => {
+    throw new Error("sem armazenamento");
+  };
+  assert.equal(loadSettingsMax(broken), false);
+  saveSettingsMax(broken, true);
+  // a faixa dos botões da janela só existe na janela própria e no Mac
+  assert.deepEqual([maximizedTop(true, false), maximizedTop(false, true), maximizedTop(false, false)], [28, 40, 0]);
 });

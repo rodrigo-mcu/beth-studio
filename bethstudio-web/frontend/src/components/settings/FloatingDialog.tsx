@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
-import { looseRect } from "@/lib/panelRect";
+import { Maximize2, Minimize2, X } from "lucide-react";
+import { loadSettingsMax, looseRect, maximizedTop, saveSettingsMax } from "@/lib/panelRect";
 import { cn } from "@/lib/utils";
+import { isFrameless, isMacTitlebar } from "@/lib/windowFrame";
 
 /**
  * A janela de Configurações: abre centralizada, com o fundo escuro. Arrastada pela barra do título,
@@ -11,13 +12,21 @@ import { cn } from "@/lib/utils";
  * Solta, ela usa left/top (nunca transform): os menus e diálogos abertos de dentro são position:fixed
  * e têm de continuar medidos pela tela inteira.
  *
+ * `maximizable`: botão (e duplo clique na barra) que faz a janela ocupar o Studio; lembrado neste PC.
+ *
  * `place`: nasce solta, sem fundo escuro, no lugar que ela devolve para o tamanho dado (janela do Responder).
  */
-export function FloatingDialog({ title, icon, className, onClose, place, children }: { title: string; icon?: ReactNode; className?: string; onClose: () => void; place?: (w: number, h: number) => { x: number; y: number }; children: ReactNode }) {
+export function FloatingDialog({ title, icon, className, onClose, place, maximizable, children }: { title: string; icon?: ReactNode; className?: string; onClose: () => void; place?: (w: number, h: number) => { x: number; y: number }; maximizable?: boolean; children: ReactNode }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const endDrag = useRef<(() => void) | null>(null);
-  const loose = pos !== null || !!place;
+  const [max, setMax] = useState(() => !!maximizable && loadSettingsMax(() => localStorage));
+  const loose = !max && (pos !== null || !!place);
+  const toggleMax = () => {
+    saveSettingsMax(() => localStorage, !max);
+    setPos(null); // restaurada, volta ao centro
+    setMax(!max);
+  };
   const reset = () => {
     const el = box.current;
     const p = place && el ? place(el.offsetWidth, el.offsetHeight) : null;
@@ -41,7 +50,7 @@ export function FloatingDialog({ title, icon, className, onClose, place, childre
 
   const startDrag = (e: RPointerEvent<HTMLDivElement>) => {
     const el = box.current;
-    if (!el || e.button !== 0 || (e.target as Element).closest("button")) return;
+    if (!el || max || e.button !== 0 || (e.target as Element).closest("button")) return;
     const bar = e.currentTarget;
     const { pointerId, clientX, clientY } = e;
     const from = el.getBoundingClientRect();
@@ -71,7 +80,8 @@ export function FloatingDialog({ title, icon, className, onClose, place, childre
 
   return (
     <div
-      className={cn("bt-modal fixed inset-0 flex items-start justify-center pt-[5vh]", loose ? "bt-modal--loose z-[56]" : "z-[80] bg-black/50 backdrop-blur-xl")}
+      className={cn("bt-modal fixed inset-0 flex items-start justify-center pt-[5vh]", loose ? "bt-modal--loose z-[56]" : "z-[80] bg-black/50 backdrop-blur-xl", max && "bt-modal--max")}
+      style={max ? { top: maximizedTop(isFrameless(), isMacTitlebar()) } : undefined}
       onMouseDown={loose ? undefined : onClose}
     >
       <div
@@ -82,18 +92,23 @@ export function FloatingDialog({ title, icon, className, onClose, place, childre
         aria-label={title}
         // com o foco nela, Esc fecha mesmo depois de um clique num espaço vazio
         tabIndex={-1}
-        style={pos ? { position: "fixed", left: pos.x, top: pos.y } : place ? { position: "fixed", opacity: 0 } /* invisível, mas já aceita o foco */ : undefined}
+        style={max ? undefined : pos ? { position: "fixed", left: pos.x, top: pos.y } : place ? { position: "fixed", opacity: 0 } /* invisível, mas já aceita o foco */ : undefined}
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === "Escape" && onClose()}
       >
         <div
-          className="bt-settings__chrome cursor-grab touch-none select-none active:cursor-grabbing"
-          title={loose ? "Arraste para mover · duplo clique volta ao lugar" : "Arraste para mover"}
+          className={cn("bt-settings__chrome touch-none select-none", !max && "cursor-grab active:cursor-grabbing")}
+          title={maximizable ? (max ? "Duplo clique restaura" : "Arraste para mover · duplo clique maximiza") : loose ? "Arraste para mover · duplo clique volta ao lugar" : "Arraste para mover"}
           onPointerDown={startDrag}
-          onDoubleClick={(e) => !(e.target as Element).closest("button") && reset()}
+          onDoubleClick={(e) => !(e.target as Element).closest("button") && (maximizable ? toggleMax() : reset())}
         >
           {icon}
           <div className="bt-settings__chrome-title">{title}</div>
+          {maximizable && (
+            <button type="button" className="bt-settings__chrome-close" title={max ? "Restaurar" : "Maximizar"} aria-label={max ? "Restaurar" : "Maximizar"} onClick={toggleMax}>
+              {max ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </button>
+          )}
           <button type="button" className="bt-settings__chrome-close" title="Fechar" aria-label="Fechar" onClick={onClose}>
             <X size={15} />
           </button>

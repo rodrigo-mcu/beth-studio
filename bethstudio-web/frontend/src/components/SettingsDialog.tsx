@@ -224,7 +224,7 @@ export function SettingsDialog(p: Props) {
   );
 
   return (
-    <FloatingDialog title="Configurações" icon={<Settings size={15} className="text-accent-text" />} className="bt-settings" onClose={p.onClose}>
+    <FloatingDialog title="Configurações" icon={<Settings size={15} className="text-accent-text" />} className="bt-settings" onClose={p.onClose} maximizable>
         <div className="bt-settings__body">
           <nav className="bt-settings-nav" aria-label="Seções">
             {settingsNavGroups().map((g) => (

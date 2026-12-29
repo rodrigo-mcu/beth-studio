@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { affectedText, defaultSide, formFromCatalog, keyStatus, paneOptions, openText, paceText, parseTokens, peakText, permissionModes, providerHost, providerOrder, requestsText, shortCount, tokensText, type CstSide } from "../src/lib/claudeStudio.ts";
+import { readFileSync } from "node:fs";
+import { affectedText, defaultSide, formFromCatalog, keyStatus, paneOptions, openText, paceText, parseTokens, peakText, permissionModes, providerHost, providerOrder, providerSite, PROVIDER_SITES, requestsText, shortCount, tokensText, type CstSide } from "../src/lib/claudeStudio.ts";
 import { contextLine } from "../src/lib/chatContext.ts";
 
 const t = (ok: boolean, code: string) => ({ ok, code, msg: "", at: 1 });
@@ -81,4 +82,19 @@ test("Claude Studio: modos de permissão", () => {
   assert.equal(permissionModes("bypassPermissions").length, 4);
   // um modo escrito à mão no arquivo não some da lista
   assert.deepEqual(permissionModes("plan").at(-1), ["plan", "plan"]);
+});
+
+test("Claude Studio: página do provedor só para o que é mesmo do catálogo", () => {
+  // a lista do Go (claude_studio.go): todo id tem página https, sem chave no endereço
+  const go = readFileSync(new URL("../../claude_studio.go", import.meta.url), "utf8");
+  const catalog = [...go.matchAll(/\{ID: "([^"]+)", Name: "[^"]+", BaseURL: "([^"]+)"/g)].map(([, id, base_url]) => ({ id, base_url }));
+  assert.ok(catalog.length >= 10);
+  for (const c of catalog) {
+    const u = new URL(PROVIDER_SITES[c.id]);
+    assert.equal(u.protocol, "https:", c.id);
+    assert.equal(u.search + u.username + u.password, "", c.id);
+    assert.equal(providerSite({ catalog: c.id, base_url: `${c.base_url}/x` }, catalog), u.href, c.id);
+  }
+  assert.equal(providerSite({ catalog: "deepseek", base_url: "https://outro.exemplo/anthropic" }, catalog), undefined);
+  assert.equal(providerSite({ base_url: "https://api.deepseek.com/anthropic" }, catalog), undefined);
 });

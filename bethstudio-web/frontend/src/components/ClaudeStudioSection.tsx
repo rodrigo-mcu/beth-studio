@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, Loader2, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, Loader2, Plus } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { cn } from "@/lib/utils";
 import {
@@ -16,6 +16,7 @@ import {
   permissionModes,
   providerHost,
   providerOrder,
+  providerSite,
   requestsText,
   tokensText,
   type CstCatalogItem,
@@ -27,6 +28,7 @@ import {
 } from "@/lib/claudeStudio";
 import { cstRefresh } from "@/lib/claudeStudioHook";
 import { formatTokens } from "@/lib/chatContext";
+import { openExternal } from "@/lib/links";
 import { ageText } from "@/lib/usageLimits";
 import { AccountIcon } from "./AiAccounts";
 import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
@@ -144,6 +146,18 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
     } catch (e) {
       report(e);
     }
+  };
+  const siteButton = (p: { catalog?: string; base_url: string }, label: string) => {
+    const url = providerSite(p, view.catalog);
+    return (
+      url && (
+        <SettingsBtn title={`${url} (abre no navegador)`} onClick={() => void openExternal(conn, url).catch(report)}>
+          <span className="flex items-center gap-1">
+            <ExternalLink size={12} aria-hidden /> {label}
+          </span>
+        </SettingsBtn>
+      )
+    );
   };
   const confirmBox = (p: CstProvider) => (
     <div className="mt-2 space-y-2 border-t border-border pt-2 text-[12px] text-text-2">
@@ -278,6 +292,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
               <SettingsBtn disabled={!!busy} onClick={() => (setRemoving(""), setConfirm(null), setForm(formFromProvider(p)))}>
                 Editar
               </SettingsBtn>
+              {siteButton(p, "Abrir site")}
             </div>
           )
         )}
@@ -379,6 +394,13 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
                 </button>
               ))}
             </div>
+            {view.catalog
+              .filter((c) => c.id === form.catalog)
+              .map((c) => (
+                <div key={c.id} className="mb-2">
+                  {siteButton({ catalog: c.id, base_url: c.base_url }, "Abrir site para criar conta ou pegar a chave")}
+                </div>
+              ))}
             <ProviderForm
               key={form.catalog || "outro"}
               start={form}

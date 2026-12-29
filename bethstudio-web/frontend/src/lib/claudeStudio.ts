@@ -213,6 +213,29 @@ export function providerHost(url: string): string {
   }
 }
 
+/** O painel de cada provedor do catálogo (saldo, recarga e chaves), conferido em 2026-12-29. */
+export const PROVIDER_SITES: Record<string, string> = {
+  silk: "https://platform.silkcompute.com/login",
+  malibu: "https://malibu.tech/console/keys/",
+  opencheap: "https://app.opencheap.si/",
+  "compute-cheap": "https://compute.cheap/app/credits",
+  "opencode-go": "https://opencode.ai/console/go",
+  "opencode-zen": "https://opencode.ai/console",
+  deepseek: "https://platform.deepseek.com/",
+  openrouter: "https://openrouter.ai/settings/credits",
+  zai: "https://z.ai/manage-apikey/apikey-list",
+  kimi: "https://platform.kimi.ai/console/api-keys",
+};
+
+/**
+ * A página do provedor, ou nada. Só quando ele é mesmo o do catálogo (mesmo endereço de API, como
+ * cstCatalogOf no Go): nunca se adivinha um site pelo endereço da API.
+ */
+export function providerSite(p: { catalog?: string; base_url: string }, catalog: { id: string; base_url: string }[]): string | undefined {
+  const c = catalog.find((x) => x.id === p.catalog);
+  return c && providerHost(c.base_url) === providerHost(p.base_url) ? PROVIDER_SITES[c.id] : undefined;
+}
+
 /** O lado que a página mostra primeiro: com terminais abertos, depois com perfil, depois ligado. */
 export function defaultSide(sides: CstSide[]): string {
   const score = (s: CstSide) => (s.running && !s.error ? 4 : 0) + (s.terminals.length ? 2 : 0) + (s.exists ? 1 : 0);
