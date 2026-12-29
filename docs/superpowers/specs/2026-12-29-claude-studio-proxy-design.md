@@ -1,0 +1,108 @@
+# Claude Studio: proxy local que escolhe o provedor
+
+Pedido do Rodrigo em 2026-12-29. Estado: aprovado para a etapa 1, que começa depois do mapa dos
+grupos de agentes. Nada programado ainda.
+
+## Problema
+
+Hoje a troca de provedor regrava o `settings.json` do perfil do `claude-studio`. Cada servidor
+recusa uma coisa diferente (blocos `tool_reference`, imagens), a falta de crédito para a conversa
+até a pessoa trocar à mão, e o Studio só conta o que o Claude grava no histórico, sem erros nem
+tempos.
+
+## Decisões do Rodrigo
+
+- O `claude-studio` fala com um endereço fixo neste PC, e o proxy escolhe o provedor de cada pedido.
+- O proxy sabe **quais provedores têm o modelo pedido** e só manda para eles.
+- Troca automática quando o crédito acaba: **configurável**.
+- Cair para outro modelo (ex.: do sem censura para o normal): **configurável**.
+- Contar as requisições e ter um **painel de estatísticas** (tempo de resposta, tok/s etc.) que
+  ajude a definir a prioridade dos provedores.
+- O Claude Code oficial (`~/.claude`) fica de fora, como sempre.
+
+## Modelos
+
+- **Modelo lógico**: o nome que a pessoa escolhe e o Claude pede (ex.: "DeepSeek V4.1 Flash sem
+  censura"). Tem uma lista em ordem de prioridade de *provedor + nome do modelo naquele provedor*,
+  porque o mesmo modelo muda de nome (`-uncensored`, `-unrestricted`, prefixo do vendedor).
+- **Quem tem o quê**: o proxy lê o `/v1/models` de cada provedor cadastrado, guarda com a data e
+  relê de tempos em tempos. Provedor sem essa lista: vale o que a pessoa cadastrou e o que já
+  respondeu.
+- O Studio **sugere** equivalentes pelo nome; quem confirma é a pessoa. Sem censura e normal nunca
+  são tratados como iguais sozinhos.
+- Nome pedido que não é um modelo lógico: vai a quem tiver exatamente esse modelo. Ninguém tem:
+  erro claro, sem trocar por outro.
+- "Modelo não existe" respondido por um provedor tira aquele par da escolha até a próxima leitura.
+
+## Escolha do provedor
+
+1. Os provedores do modelo pedido, na ordem da pessoa, menos os desligados, sem chave, sem crédito
+   ou em descanso.
+2. A conversa **fica no mesmo provedor** enquanto ele servir: trocar perde o cache do histórico.
+3. Configurações, gerais e por modelo lógico:
+
+| Opção | Valores | Padrão |
+|---|---|---|
+| Quando o crédito acabar | trocar e avisar / perguntar / parar e avisar | trocar e avisar |
+| Limite de uso, erro 5xx ou queda | trocar e avisar / só tentar de novo | trocar e avisar |
+| Se ninguém mais tiver o modelo | parar e avisar / usar outro modelo escolhido | parar e avisar |
+| Voltar ao preferido quando ele se recuperar | na próxima conversa / no próximo pedido | na próxima conversa |
+
+- Só entram na troca os provedores que a pessoa pôs na lista do modelo, porque o histórico inteiro
+  vai para eles.
+- Depois que a resposta começou a chegar ao Claude, não há troca: o erro é repassado.
+- Pedido recusado por conteúdo ou formato (400) não é falta de crédito e não gira a lista toda.
+- "Perguntar": o proxy responde com erro claro, e o Studio mostra a escolha; nada fica pendurado.
+
+## O proxy
+
+- Processo próprio, separado do Studio: reiniciar o Studio não derruba conversa. O Studio o inicia,
+  confere e reabre se cair. Atualizar o programa espera os pedidos em andamento.
+- Só o formato do Claude (`/v1/messages`, `count_tokens`, `/v1/models`), sem conversão para outros.
+- Escuta em `127.0.0.1` e, para o WSL, na placa do WSL, como a ponte (`ponte_wsl_listen.go`), com
+  token próprio. Nunca na rede.
+- Repassa cabeçalhos e corpo como chegam (lista aberta), sem guardar a resposta antes de entregar:
+  os `ping` do SSE também passam. Muda só o endereço, a chave, o nome do modelo e o ajuste que o
+  servidor exige. Referência: https://code.claude.com/docs/en/llm-gateway-protocol
+- Ajustes por servidor saem do perfil e vêm para cá: sem `tool_reference`/`defer_loading` e com o
+  cabeçalho que ignora imagens no Compute Cheap. O perfil não precisa mais mudar a cada troca.
+- Trocar de provedor no meio da conversa: assinaturas de raciocínio de outro servidor podem ser
+  recusadas; conferir com os provedores reais antes de ligar a troca automática.
+- Chaves só no cofre e na memória do proxy. Nem chave nem texto da conversa em log ou estatística.
+- Opção desligada por padrão. Desligar devolve o perfil ao modo direto de hoje, também se o proxy
+  não subir.
+
+## Medidas
+
+Uma linha por tentativa, sem conteúdo, desde a etapa 1: hora, provedor, modelo pedido e usado,
+conversa e subagente (`x-claude-code-session-id`, `x-claude-code-agent-id`), tipo do pedido
+(`x-claude-code-request-class`), situação, motivo da falha, houve troca, tempos e tokens (novos, de
+cache, de saída).
+
+- **Primeira resposta**: do envio ao primeiro pedaço de conteúdo (não o `ping`).
+- **tok/s**: tokens de saída ÷ tempo entre o primeiro e o último pedaço. Resposta curta demais não
+  entra, porque distorce.
+- **Tempo total**, **taxa de sucesso**, **falhas por motivo**, **aproveitamento do cache**,
+  requisições por minuto, trocas.
+- **Custo** só com preço conhecido ou digitado pela pessoa; senão "sem dados". Saldo onde o provedor
+  informa.
+- Mediana e p95, não só média, e sempre com o número de amostras. Poucas amostras: a tela diz.
+
+## Painel
+
+Configurações › IA e voz › Claude Studio, com tela própria: período (hoje, 7 e 30 dias), filtro por
+modelo, uma tabela comparando os provedores **do mesmo modelo**, gráficos ao longo do tempo e a
+lista das últimas falhas e trocas. A prioridade é mudada ali mesmo. O Studio pode sugerir uma ordem
+e dizer por quê; quem aplica é a pessoa.
+
+## Etapas
+
+1. Proxy, quem tem cada modelo, prioridade e troca manual, contagem e medidas gravadas.
+2. Troca automática, com as opções acima.
+3. Painel. As medidas já existem desde a etapa 1.
+
+## `claude-router-go`
+
+Referência de ideias (catálogo de modelos, repetição, registro de pedidos). Não será embutido: são
+28 mil linhas com banco, painel e conversão para outros formatos, e não encontramos nele a troca
+por falta de crédito.
