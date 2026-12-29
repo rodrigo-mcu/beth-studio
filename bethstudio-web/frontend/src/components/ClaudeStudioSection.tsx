@@ -10,7 +10,6 @@ import {
   keyStatus,
   MODEL_TIP,
   openText,
-  paceText,
   parseTokens,
   peakText,
   permissionModes,
@@ -18,7 +17,6 @@ import {
   providerOrder,
   providerSite,
   requestsText,
-  tokensText,
   type CstCatalogItem,
   type CstForm,
   type CstProvider,
@@ -243,18 +241,6 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
               <dd className="text-text-1">
                 {requestsText(used)} <span className="text-text-3">em {usage.days} dias</span>
               </dd>
-              {used.total.requests > 0 && (
-                <>
-                  <dt className="text-text-2">Agora</dt>
-                  <dd className="text-text-1">{paceText(used)}</dd>
-                  <dt className="text-text-2">Pico</dt>
-                  <dd className="text-text-1">{peakText(used)}</dd>
-                  <dt className="text-text-2">Tokens</dt>
-                  <dd className="text-text-1" title={used.today.requests ? `Hoje: ${tokensText(used.today)}` : undefined}>
-                    {tokensText(used.total)}
-                  </dd>
-                </>
-              )}
             </>
           )}
           {cur && (
@@ -333,21 +319,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
     );
   };
 
-  return (
-    <div className="space-y-3">
-      <ClaudeStudioRouter
-        conn={conn}
-        providers={view.providers}
-        onMessage={onMessage}
-        onChange={(on, reload) => {
-          setRouted(on);
-          if (reload) conn.api<CstView>("/api/claude-studio").then(setView, report);
-        }}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <SettingsSectionLabel>Provedores</SettingsSectionLabel>
-          {view.sides.length > 1 && (
+  const sideSeg = view.sides.length > 1 && (
               <div className="bt-term-grid-seg" role="group" aria-label="Onde o Claude roda">
                 {view.sides.map((s) => (
                   <button
@@ -365,8 +337,12 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
                   </button>
                 ))}
               </div>
-            )}
-        </div>
+            );
+
+  const cards = (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {!routed && sideSeg}
         {side?.can_undo && !routed && (
           <SettingsBtn
             disabled={!!busy || !ready}
@@ -381,15 +357,6 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
       {ready && !inUse && !routed && view.providers.length > 0 && <SettingsHint>Nenhum provedor em uso em {side?.label}. Clique em Usar num dos cartões.</SettingsHint>}
       {(err || view.error) && <SettingsHint className="text-status-err">{err || view.error}</SettingsHint>}
 
-      {view.providers.length > 0 && (
-        <SettingsHint>
-          {usage === "lendo"
-            ? "Contando as requisições…"
-            : usage === "erro"
-              ? "Não consegui contar as requisições."
-              : `Requisições e tokens são das conversas gravadas neste computador, no Windows e no WSL; erros e testes não entram.${usage.other.total.requests ? ` Sem provedor identificado: ${requestsText(usage.other)}.` : ""}${usage.missing.length ? ` Não deu para ler: ${usage.missing.join(", ")}.` : ""}`}
-        </SettingsHint>
-      )}
       <div className="grid items-start gap-2 md:grid-cols-2" data-testid="cst-cards">
         {providerOrder(view.providers, inUse?.id).map(card)}
         {form && !form.id ? (
@@ -443,9 +410,14 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
           </button>
         )}
       </div>
-      <SettingsHint>O Claude de sempre (~/.claude) nunca é alterado. {MODEL_TIP}</SettingsHint>
-
-      <SettingsSectionLabel>Comando claude-studio</SettingsSectionLabel>
+    </>
+  );
+  const sessions = (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <SettingsSectionLabel>Comando claude-studio</SettingsSectionLabel>
+        {sideSeg}
+      </div>
       <SettingsGroup>
         <SettingsRow
           label="Abrir o Claude com este provedor"
@@ -505,6 +477,82 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
           </>
         )}
       </SettingsGroup>
+      <SettingsHint>O Claude de sempre (~/.claude) nunca é alterado. {MODEL_TIP}</SettingsHint>
+
+    </>
+  );
+  const usagePart = (
+    <>
+      <SettingsSectionLabel>Uso gravado nas conversas</SettingsSectionLabel>
+      {typeof usage !== "string" && <UsageTable usage={usage} providers={view.providers} />}
+      {view.providers.length > 0 && (
+        <SettingsHint>
+          {usage === "lendo"
+            ? "Contando as requisições…"
+            : usage === "erro"
+              ? "Não consegui contar as requisições."
+              : `Requisições e tokens são das conversas gravadas neste computador, no Windows e no WSL; erros e testes não entram.${usage.other.total.requests ? ` Sem provedor identificado: ${requestsText(usage.other)}.` : ""}${usage.missing.length ? ` Não deu para ler: ${usage.missing.join(", ")}.` : ""}`}
+        </SettingsHint>
+      )}
+    </>
+  );
+
+  return (
+    <ClaudeStudioRouter
+      conn={conn}
+      providers={view.providers}
+      onMessage={onMessage}
+      onChange={(on, reload) => {
+        setRouted(on);
+        if (reload) conn.api<CstView>("/api/claude-studio").then(setView, report);
+      }}
+      cards={cards}
+      sessions={sessions}
+      usage={usagePart}
+    />
+  );
+}
+
+/** Requisições e tokens de cada provedor, lado a lado. */
+function UsageTable({ usage, providers }: { usage: CstUsageView; providers: CstProvider[] }) {
+  const n = (v: number) => v.toLocaleString("pt-BR");
+  const rows = providers.filter((p) => usage.providers[p.id]?.total.requests);
+  if (!rows.length) return null;
+  return (
+    <div className="bt-settings-panel bt-cst-usage">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Provedor</th>
+            <th scope="col">Hoje</th>
+            <th scope="col">{usage.days} dias</th>
+            <th scope="col">Última hora</th>
+            <th scope="col">Maior hora</th>
+            <th scope="col">Maior minuto</th>
+            <th scope="col">Entrada</th>
+            <th scope="col">Saída</th>
+            <th scope="col">Lido do cache</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => {
+            const u = usage.providers[p.id];
+            return (
+              <tr key={p.id}>
+                <th scope="row">{p.name}</th>
+                <td>{n(u.today.requests)}</td>
+                <td>{n(u.total.requests)}</td>
+                <td>{n(u.last_hour)}</td>
+                <td title={peakText(u)}>{n(u.peak_hour.requests)}</td>
+                <td title={peakText(u)}>{n(u.peak_minute.requests)}</td>
+                <td>{formatTokens(u.total.input)}</td>
+                <td>{formatTokens(u.total.output)}</td>
+                <td>{formatTokens(u.total.cache_read)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

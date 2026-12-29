@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Loader2, Plus } from "lucide-react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, Loader2, Pencil, Plus } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { cn } from "@/lib/utils";
 import { formatTokens } from "@/lib/chatContext";
@@ -33,7 +33,8 @@ import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionL
 
 // Configurações > Claude Studio > Beth Studio Router (claude_router_api.go): desligado por padrão.
 // Uma tabela só: modelos nas linhas, provedores nas colunas. O cruzamento diz quem atende (e troca
-// com um clique) e o rodapé mede cada provedor na mesma coluna. O resto fica em Avançado.
+// com um clique). A página inteira do Claude Studio fica em abas; as que são da seção
+// (Provedores, Sessões) chegam prontas.
 
 const field = "h-7 min-w-0 max-w-full bt-field bg-bg-term px-2 text-[12px] text-text-1 outline-none";
 const DOT = { ok: "bg-status-ok", bad: "bg-status-err", wait: "bg-status-warn" };
@@ -46,17 +47,24 @@ export function ClaudeStudioRouter({
   providers,
   onMessage,
   onChange,
+  cards,
+  sessions,
+  usage,
 }: {
   conn: Connection;
   providers: Names;
   onMessage: (m: string) => void;
   /** a seção relê o perfil e esconde a troca direta enquanto o Router está ligado */
   onChange: (on: boolean, reload: boolean) => void;
+  /** as abas da seção; com o Router desligado são só elas */
+  cards: ReactNode;
+  sessions: ReactNode;
+  usage: ReactNode;
 }) {
   const [view, setView] = useState<RouterView | null>(null);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
-  const [more, setMore] = useState(false);
+  const [picked, setPicked] = useState(loadTab);
   const [week, setWeek] = useState(false);
   const on = !!view?.on;
 
@@ -107,14 +115,20 @@ export function ClaudeStudioRouter({
     [conn],
   );
 
-  if (!view?.supported) return null;
   const nameOf = (id: string) => providers.find((p) => p.id === id)?.name ?? "provedor removido";
-  const status = statusText(view);
   const save = (m: RouterModel) => call("model", { model: m });
+  const tabs = CST_TABS.filter((t) => on || !t.router);
+  const tab = tabs.find((t) => t.id === picked)?.id ?? tabs[0].id;
+  const pick = (id: string) => {
+    setPicked(id);
+    saveTab(id);
+  };
+  const status = view ? statusText(view) : { tone: "wait" as const, text: "" };
+  const lost = on && !!view?.models.some((m) => !m.hidden && !m.now);
 
   return (
     <div className="space-y-3" data-testid="cst-router">
-      <SettingsGroup>
+      {view?.supported && <SettingsGroup>
         <SettingsRow
           label={
             <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
@@ -130,7 +144,7 @@ export function ClaudeStudioRouter({
           hint={
             on
               ? "Uma troca de provedor vale no pedido seguinte, em todas as sessões abertas."
-              : "Um programa neste PC que junta no /model os modelos configurados em cada provedor (outros entram em Avançado) e troca de provedor sem mexer no Claude. Desligar volta ao que está hoje."
+              : "Um programa neste PC que junta no /model os modelos configurados em cada provedor (outros entram na aba Modelos) e troca de provedor sem mexer no Claude. Desligar volta ao que está hoje."
           }
         >
           {on && status.tone === "bad" && (
@@ -149,73 +163,165 @@ export function ClaudeStudioRouter({
             />
           )}
         </SettingsRow>
-      </SettingsGroup>
+      </SettingsGroup>}
       {err && (
         <SettingsHint className="text-status-err">
           <span role="alert">{err}</span>
         </SettingsHint>
       )}
 
-      {on && (
-        <>
-          {(view.asks ?? []).map((a) => (
-            <div key={a.model} className="bt-settings-panel bt-rtr-alert" role="alert">
-              <p>{askText(a, view, nameOf)}</p>
-              <span className="flex flex-wrap gap-1.5">
-                {a.options.map((id) => (
-                  <SettingsBtn key={id} tone="accent" disabled={!!busy} onClick={() => void call("answer", { id: a.model, provider: id }).then((ok) => ok && onMessage(`${nameOf(id)} continua. Envie a mensagem de novo no Claude`))}>
-                    {nameOf(id)}
-                  </SettingsBtn>
-                ))}
-              </span>
-            </div>
-          ))}
+      {on &&
+        (view?.asks ?? []).map((a) => (
+          <div key={a.model} className="bt-settings-panel bt-rtr-alert" role="alert">
+            <p>{askText(a, view!, nameOf)}</p>
+            <span className="flex flex-wrap gap-1.5">
+              {a.options.map((id) => (
+                <SettingsBtn key={id} tone="accent" disabled={!!busy} onClick={() => void call("answer", { id: a.model, provider: id }).then((ok) => ok && onMessage(`${nameOf(id)} continua. Envie a mensagem de novo no Claude`))}>
+                  {nameOf(id)}
+                </SettingsBtn>
+              ))}
+            </span>
+          </div>
+        ))}
 
-          <Board view={view} providers={providers} busy={!!busy} week={week} setWeek={setWeek} call={call} save={save} onMessage={onMessage} />
-
-          {view.auto && (
-            <>
-              <SettingsSectionLabel>Troca automática</SettingsSectionLabel>
-              <SettingsGroup>
-                <AutoRows keys={["credit", "limit"]} auto={view.auto} view={view} disabled={!!busy} onChange={(auto) => void call("auto", { auto })} />
-              </SettingsGroup>
-            </>
-          )}
-
-          <SettingsSectionLabel>Modelo das sessões novas</SettingsSectionLabel>
-          <SettingsGroup>
-            {view.sides.map((s) => (
-              <SettingsRow
-                key={s.id}
-                label={s.label}
-                hint={s.error ? <span className="text-status-warn">{s.error}</span> : s.on ? undefined : "Preparando…"}
-              >
-                {s.code === "firewall" ? (
-                  <SettingsBtn tone="accent" disabled={!!busy} title="O Windows pede a permissão de administrador. A regra vale só para a rede do WSL." onClick={() => void call("firewall", {})}>
-                    {busy === "firewall" ? "Aguardando…" : "Permitir no firewall"}
-                  </SettingsBtn>
-                ) : s.code === "fora" ? (
-                  <SettingsBtn disabled={!!busy} onClick={() => void call("apply", { side: s.id })}>
-                    Aplicar
-                  </SettingsBtn>
-                ) : (
-                  s.on && (
-                    <ModelSelect label={`Modelo de início em ${s.label}`} models={view.models} value={s.main} disabled={!!busy} onPick={(main) => void call("start", { side: s.id, main, fast: s.fast === s.main ? main : s.fast })} />
-                  )
-                )}
-              </SettingsRow>
-            ))}
-          </SettingsGroup>
-
-          <button type="button" className="flex items-center gap-1 text-[12px] text-text-2 hover:text-text-1" aria-expanded={more} onClick={() => setMore(!more)}>
-            {more ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Avançado do Router
+      <div
+        className="bt-cst-tabs"
+        role="tablist"
+        aria-label="Claude Studio"
+        onKeyDown={(e) => {
+          const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+          if (!by) return;
+          const next = tabs[(tabs.findIndex((t) => t.id === tab) + by + tabs.length) % tabs.length].id;
+          pick(next);
+          e.currentTarget.querySelector<HTMLElement>(`#cst-tab-${next}`)?.focus();
+        }}
+      >
+        {tabs.map((t) => (
+          <button key={t.id} id={`cst-tab-${t.id}`} type="button" role="tab" aria-selected={t.id === tab} aria-controls="cst-tabpanel" tabIndex={t.id === tab ? 0 : -1} className="bt-cst-tab" onClick={() => pick(t.id)}>
+            {t.label}
+            {t.id === "modelos" && lost && <span className="h-1.5 w-1.5 rounded-full bg-status-warn" role="img" aria-label="há modelo sem provedor" />}
           </button>
-          {more && <Advanced view={view} providers={providers} busy={busy} call={call} save={save} />}
-        </>
-      )}
+        ))}
+      </div>
+
+      <div id="cst-tabpanel" role="tabpanel" aria-labelledby={`cst-tab-${tab}`} className="space-y-3">
+        {tab === "modelos" && view && <Board view={view} providers={providers} busy={!!busy} call={call} save={save} onMessage={onMessage} />}
+
+        {tab === "troca" && view?.auto && (
+          <>
+            <SettingsGroup>
+              <AutoRows keys={AUTO_OPTIONS.map((o) => o.key)} auto={view.auto} view={view} disabled={!!busy} onChange={(auto) => void call("auto", { auto })} />
+            </SettingsGroup>
+            <SettingsHint>Vale para todos os modelos. Para um modelo ter regra própria, use o lápis dele na aba Modelos.</SettingsHint>
+            <SettingsSectionLabel>Últimas trocas</SettingsSectionLabel>
+            {view.news?.length ? (
+              <ul className="bt-settings-panel space-y-1.5 text-[12px] text-text-1">
+                {view.news.map((n) => (
+                  <li key={`${n.at}|${n.text}`}>
+                    {n.text} <span className="text-text-3">{age(n.at)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <SettingsHint>Nenhuma até agora. Quando um provedor parar de atender, a troca aparece aqui.</SettingsHint>
+            )}
+          </>
+        )}
+
+        {tab === "provedores" && (
+          <>
+            {cards}
+            {on && view && (
+              <SettingsGroup>
+                <SettingsRow
+                  label="Lista de modelos de cada provedor"
+                  hint={providers.map((p) => (
+                    <span key={p.id} className="block">
+                      {p.name}: {listText(view.lists[p.id], age)}
+                    </span>
+                  ))}
+                >
+                  <SettingsBtn disabled={!!busy} onClick={() => void call("refresh", {})}>
+                    {busy === "refresh" ? "Lendo…" : "Ler de novo"}
+                  </SettingsBtn>
+                </SettingsRow>
+              </SettingsGroup>
+            )}
+          </>
+        )}
+
+        {tab === "sessoes" && (
+          <>
+            {on && view && view.sides.map((s) => (
+              <Fragment key={s.id}>
+                <SettingsSectionLabel>{s.label}</SettingsSectionLabel>
+                <SettingsGroup>
+                  {s.on && !s.error ? (
+                    <>
+                      <SettingsRow label="Modelo das sessões novas">
+                        <ModelSelect label={`Modelo de início em ${s.label}`} models={view.models} value={s.main} disabled={!!busy} onPick={(main) => void call("start", { side: s.id, main, fast: s.fast === s.main ? main : s.fast })} />
+                      </SettingsRow>
+                      <SettingsRow label="Tarefas rápidas" hint="O modelo que o Claude usa para resumos e títulos.">
+                        <ModelSelect label={`Tarefas rápidas em ${s.label}`} models={view.models} value={s.fast} disabled={!!busy} onPick={(fast) => void call("start", { side: s.id, main: s.main, fast })} />
+                      </SettingsRow>
+                    </>
+                  ) : (
+                    <SettingsRow label="Beth Studio Router" hint={s.error ? <span className="text-status-warn">{s.error}</span> : "Preparando…"}>
+                      {s.code === "firewall" ? (
+                        <SettingsBtn tone="accent" disabled={!!busy} title="O Windows pede a permissão de administrador. A regra vale só para a rede do WSL." onClick={() => void call("firewall", {})}>
+                          {busy === "firewall" ? "Aguardando…" : "Permitir no firewall"}
+                        </SettingsBtn>
+                      ) : (
+                        s.code === "fora" && (
+                          <SettingsBtn disabled={!!busy} onClick={() => void call("apply", { side: s.id })}>
+                            Aplicar
+                          </SettingsBtn>
+                        )
+                      )}
+                    </SettingsRow>
+                  )}
+                </SettingsGroup>
+              </Fragment>
+            ))}
+            {sessions}
+          </>
+        )}
+
+        {tab === "estatisticas" && (
+          <>
+            {on && view && <Measures view={view} providers={providers} week={week} setWeek={setWeek} />}
+            {usage}
+          </>
+        )}
+      </div>
     </div>
   );
 }
+
+/** As abas da página. router = só existem com o Router ligado. */
+const CST_TABS: { id: string; label: string; router?: boolean }[] = [
+  { id: "modelos", label: "Modelos", router: true },
+  { id: "troca", label: "Troca automática", router: true },
+  { id: "provedores", label: "Provedores" },
+  { id: "sessoes", label: "Sessões" },
+  { id: "estatisticas", label: "Estatísticas" },
+];
+const TAB_KEY = "bethstudio.cstTab"; // Ferramentas também grava, para abrir direto numa aba
+function loadTab(): string {
+  try {
+    return localStorage.getItem(TAB_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+function saveTab(id: string) {
+  try {
+    localStorage.setItem(TAB_KEY, id);
+  } catch {
+    // sem armazenamento: só não é lembrada
+  }
+}
+const age = (at: number) => ageText(at, Math.floor(Date.now() / 1000));
 
 function ModelSelect({ label, models, value, disabled, onPick }: { label: string; models: RouterModel[]; value: string; disabled: boolean; onPick: (id: string) => void }) {
   return (
@@ -318,8 +424,6 @@ function Board({
   view,
   providers,
   busy,
-  week,
-  setWeek,
   call,
   save,
   onMessage,
@@ -327,20 +431,19 @@ function Board({
   view: RouterView;
   providers: Names;
   busy: boolean;
-  week: boolean;
-  setWeek: (v: boolean) => void;
   call: Call;
   save: (m: RouterModel) => Promise<boolean>;
   onMessage: (m: string) => void;
 }) {
   const [asked, setAsked] = useState("");
+  // o modelo aberto no lápis; "+" = um novo
+  const [open, setOpen] = useState("");
   const nameOf = (id: string) => providers.find((p) => p.id === id)?.name ?? "provedor removido";
-  const models = view.models.filter((m) => !m.hidden);
-  const doubts = askable(view).filter((g) => models.some((m) => m.id === g.model));
+  const models = view.models;
+  const doubts = askable(view).filter((g) => models.some((m) => m.id === g.model && !m.hidden));
   const doubtOf = (m: string, p: string) => doubts.find((g) => g.model === m && g.provider === p);
   const keyOf = (g: RouterSuggestion) => `${g.model}|${g.provider}`;
   const now = Math.floor(Date.now() / 1000);
-  const sum = (p: string) => view.stats[p]?.[week ? "week" : "today"];
   return (
     <div className="bt-settings-panel bt-rtr-board" data-testid="cst-board">
       <table>
@@ -359,10 +462,13 @@ function Board({
                 {p.name}
               </th>
             ))}
+            <th scope="col" className="bt-rtr-edit">
+              <span className="sr-only">Editar</span>
+            </th>
           </tr>
         </thead>
         <tbody>
-          {models.map((m) => {
+          {models.map((m, i) => {
             const ask = doubts.find((g) => g.model === m.id && keyOf(g) === asked);
             const restOf = (p: string) => (view.rests ?? []).find((r) => r.provider === p && r.models.includes(m.id));
             const rest = (view.rests ?? []).find((r) => r.models.includes(m.id) && `${m.id}|${r.provider}` === asked);
@@ -372,6 +478,7 @@ function Board({
                 <tr>
                   <th scope="row">
                     <span className="block text-[13px] text-text-1">{m.name}</span>
+                    {m.hidden && <span className="block text-[11.5px] text-text-2">Fora do /model</span>}
                     <span className="block text-[11px] text-text-3 [overflow-wrap:anywhere]">
                       {m.routes.find((r) => r.provider === m.now)?.model ?? m.id}
                       {m.context ? `, contexto de ${formatTokens(m.context)}` : ""}
@@ -406,7 +513,7 @@ function Board({
                     if (!r)
                       return (
                         <td key={p.id}>
-                          <span className="bt-rtr-none" title={`${p.name} não está ligado a este modelo. Para ligar, use Avançado do Router.`}>
+                          <span className="bt-rtr-none" title={`${p.name} não está ligado a este modelo. Para ligar, use o lápis desta linha.`}>
                             <span aria-hidden>–</span>
                             <span className="sr-only">não tem</span>
                           </span>
@@ -446,10 +553,15 @@ function Board({
                       </td>
                     );
                   })}
+                  <td className="bt-rtr-edit">
+                    <button type="button" className="bt-rtr-pencil" title={`Editar ${m.name}`} aria-label={`Editar ${m.name}`} aria-expanded={open === m.id} onClick={() => setOpen(open === m.id ? "" : m.id)}>
+                      <Pencil size={13} aria-hidden />
+                    </button>
+                  </td>
                 </tr>
                 {rest && (
                   <tr>
-                    <td colSpan={providers.length + 1} className="bt-rtr-ask">
+                    <td colSpan={providers.length + 2} className="bt-rtr-ask">
                       <div>
                         <p className="min-w-[240px] flex-1">
                           {nameOf(rest.provider)}: {restText(rest, now)}
@@ -461,9 +573,36 @@ function Board({
                     </td>
                   </tr>
                 )}
+                {open === m.id && (
+                  <tr>
+                    <td colSpan={providers.length + 2} className="bt-rtr-ask">
+                      <ModelForm
+                        key={JSON.stringify(m)}
+                        start={m}
+                        view={view}
+                        providers={providers}
+                        busy={busy}
+                        onSave={(x) => void save(x).then((ok) => ok && setOpen(""))}
+                        onCancel={() => setOpen("")}
+                        onRemove={models.length > 1 ? () => void call("remove", { id: m.id }).then((ok) => ok && setOpen("")) : undefined}
+                        order={
+                          <span className="flex items-center gap-1.5">
+                            Posição no /model
+                            <IconBtn label={`Subir ${m.name}`} disabled={busy || i === 0} onClick={() => void call("order", { ids: move(models, i, -1).map((x) => x.id) })}>
+                              <ArrowUp size={13} />
+                            </IconBtn>
+                            <IconBtn label={`Descer ${m.name}`} disabled={busy || i === models.length - 1} onClick={() => void call("order", { ids: move(models, i, 1).map((x) => x.id) })}>
+                              <ArrowDown size={13} />
+                            </IconBtn>
+                          </span>
+                        }
+                      />
+                    </td>
+                  </tr>
+                )}
                 {ask && (
                   <tr>
-                    <td colSpan={providers.length + 1} className="bt-rtr-ask">
+                    <td colSpan={providers.length + 2} className="bt-rtr-ask">
                       <div>
                         <div className="bt-rtr-pair">
                           <p>
@@ -496,6 +635,27 @@ function Board({
             );
           })}
         </tbody>
+      </table>
+      {open === "+" ? (
+        <div className="bt-rtr-new">
+          <ModelForm start={{ id: "", name: "", routes: [], now: "" }} view={view} providers={providers} busy={busy} onSave={(x) => void call("model", { new: true, model: x }).then((ok) => ok && setOpen(""))} onCancel={() => setOpen("")} />
+        </div>
+      ) : (
+        <button type="button" className="bt-rtr-add" disabled={busy} onClick={() => setOpen("+")}>
+          <Plus size={13} aria-hidden /> Adicionar modelo
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** O que o Router mediu de cada provedor. */
+function Measures({ view, providers, week, setWeek }: { view: RouterView; providers: Names; week: boolean; setWeek: (v: boolean) => void }) {
+  const now = Math.floor(Date.now() / 1000);
+  const sum = (p: string) => view.stats[p]?.[week ? "week" : "today"];
+  return (
+    <div className="bt-settings-panel bt-rtr-board">
+      <table>
         <tbody className="bt-rtr-measures">
           <tr>
             <th scope="rowgroup" colSpan={providers.length + 1}>
@@ -510,6 +670,14 @@ function Board({
                 </span>
               </div>
             </th>
+          </tr>
+          <tr className="bt-rtr-names">
+            <td />
+            {providers.map((p) => (
+              <th key={p.id} scope="col">
+                {p.name}
+              </th>
+            ))}
           </tr>
           {MEASURES.map((x) => (
             <tr key={x.label}>
@@ -539,100 +707,6 @@ function Board({
   );
 }
 
-function Advanced({ view, providers, busy, call, save }: { view: RouterView; providers: Names; busy: string; call: Call; save: (m: RouterModel) => Promise<boolean> }) {
-  const [open, setOpen] = useState("");
-  const [adding, setAdding] = useState(false);
-  const age = (at: number) => ageText(at, Math.floor(Date.now() / 1000));
-  return (
-    <div className="space-y-3">
-      {view.auto && (
-        <SettingsGroup>
-          <AutoRows keys={["nobody", "back"]} auto={view.auto} view={view} disabled={!!busy} onChange={(auto) => void call("auto", { auto })} />
-        </SettingsGroup>
-      )}
-      {!!view.news?.length && (
-        <>
-          <SettingsSectionLabel>Últimas trocas</SettingsSectionLabel>
-          <ul className="bt-settings-panel space-y-1.5 text-[12px] text-text-1">
-            {view.news.map((n) => (
-              <li key={`${n.at}|${n.text}`}>
-                {n.text} <span className="text-text-3">{age(n.at)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <SettingsSectionLabel>Modelos no /model</SettingsSectionLabel>
-      <SettingsGroup>
-        {view.models.map((m, i) => (
-          <div key={m.id}>
-            <SettingsRow label={<span className={m.hidden ? "text-text-3" : undefined}>{m.name}</span>} hint={<span className="break-all">{m.hidden ? "fora do /model" : m.id}</span>}>
-              <IconBtn label={`Subir ${m.name}`} disabled={!!busy || i === 0} onClick={() => void call("order", { ids: move(view.models, i, -1).map((x) => x.id) })}>
-                <ArrowUp size={13} />
-              </IconBtn>
-              <IconBtn label={`Descer ${m.name}`} disabled={!!busy || i === view.models.length - 1} onClick={() => void call("order", { ids: move(view.models, i, 1).map((x) => x.id) })}>
-                <ArrowDown size={13} />
-              </IconBtn>
-              <SettingsBtn disabled={!!busy} onClick={() => setOpen(open === m.id ? "" : m.id)}>
-                {open === m.id ? "Fechar" : "Editar"}
-              </SettingsBtn>
-            </SettingsRow>
-            {open === m.id && (
-              <ModelForm
-                key={JSON.stringify(m)}
-                start={m}
-                view={view}
-                providers={providers}
-                busy={!!busy}
-                onSave={(x) => void save(x).then((ok) => ok && setOpen(""))}
-                onRemove={view.models.length > 1 ? () => void call("remove", { id: m.id }).then((ok) => ok && setOpen("")) : undefined}
-              />
-            )}
-          </div>
-        ))}
-      </SettingsGroup>
-      {adding ? (
-        <div className="bt-settings-panel">
-          <ModelForm
-            start={{ id: "", name: "", routes: [], now: "" }}
-            view={view}
-            providers={providers}
-            busy={!!busy}
-            onSave={(x) => void call("model", { new: true, model: x }).then((ok) => ok && setAdding(false))}
-            onCancel={() => setAdding(false)}
-          />
-        </div>
-      ) : (
-        <SettingsBtn disabled={!!busy} onClick={() => setAdding(true)}>
-          Adicionar modelo
-        </SettingsBtn>
-      )}
-
-      <SettingsGroup>
-        {view.sides
-          .filter((s) => s.on)
-          .map((s) => (
-            <SettingsRow key={s.id} label={`Tarefas rápidas em ${s.label}`} hint="O modelo que o Claude usa para resumos e títulos.">
-              <ModelSelect label={`Tarefas rápidas em ${s.label}`} models={view.models} value={s.fast} disabled={!!busy} onPick={(fast) => void call("start", { side: s.id, main: s.main, fast })} />
-            </SettingsRow>
-          ))}
-        <SettingsRow
-          label="Lista de modelos dos provedores"
-          hint={providers.map((p) => (
-            <span key={p.id} className="block">
-              {p.name}: {listText(view.lists[p.id], age)}
-            </span>
-          ))}
-        >
-          <SettingsBtn disabled={!!busy} onClick={() => void call("refresh", {})}>
-            {busy === "refresh" ? "Lendo…" : "Ler de novo"}
-          </SettingsBtn>
-        </SettingsRow>
-      </SettingsGroup>
-    </div>
-  );
-}
-
 function IconBtn({ label, disabled, onClick, children }: { label: string; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" className="bt-settings-btn" title={label} aria-label={label} disabled={disabled} onClick={onClick}>
@@ -649,6 +723,7 @@ function ModelForm({
   onSave,
   onRemove,
   onCancel,
+  order,
 }: {
   start: RouterModel;
   view: RouterView;
@@ -657,6 +732,7 @@ function ModelForm({
   onSave: (m: RouterModel) => void;
   onRemove?: () => void;
   onCancel?: () => void;
+  order?: ReactNode;
 }) {
   const [m, setM] = useState(start);
   const [removing, setRemoving] = useState(false);
@@ -664,7 +740,7 @@ function ModelForm({
   const free = providers.filter((p) => !m.routes.some((r) => r.provider === p.id));
   const setRoute = (i: number, r: Partial<RouterModel["routes"][number]>) => set({ routes: m.routes.map((x, j) => (j === i ? { ...x, ...r } : x)) });
   return (
-    <div className="space-y-2 px-3 pb-3 pt-1 text-[11.5px] text-text-2">
+    <div className="bt-rtr-form">
       <div className="grid gap-2 md:grid-cols-2">
         <label className="block">
           Nome no /model
@@ -710,10 +786,12 @@ function ModelForm({
           ))}
         </select>
       )}
+      {view.auto && start.id && <div className="text-text-1">Troca automática só deste modelo</div>}
       {view.auto && start.id && <AutoRows keys={AUTO_OPTIONS.map((o) => o.key)} auto={m.auto ?? {}} general={view.auto} self={start.id} view={view} disabled={busy} onChange={(auto) => set({ auto })} />}
       <label className="flex items-center gap-1.5">
         <input type="checkbox" checked={!m.hidden} onChange={(e) => set({ hidden: !e.target.checked || undefined })} /> Mostrar no /model
       </label>
+      {order}
       <div className="flex flex-wrap gap-1.5">
         <SettingsBtn tone="accent" disabled={busy || !m.name.trim() || m.routes.length === 0 || m.routes.some((r) => !r.model)} onClick={() => onSave(m)}>
           Salvar
