@@ -193,6 +193,7 @@ The Studio listens only on the local (loopback) interface, on a random port. Eve
 | `/api/phone/setup`, `/api/remote`, `/totp`, `/revoke` | Phone and remote Studio setup, and remote sessions. |
 | `/api/phone/devices/pairing` | Makes the one-time pairing link for the QR code (5 minutes). `{"app":true}` makes the `bethstudio://pair?domain=&token=` link that opens the app. |
 | `/api/ui-prefs` | Copy of the page's preferences in the data folder, so they survive a new port. |
+| `/api/claude-studio` and sub-routes (`panes`, `usage`, `save`, `remove`, `test`, `use`, `undo`, `options`, `install`, `open`, `balance`) | Claude Studio: providers, switching, usage per provider, permission mode and mouse (PC only). No answer carries a key. |
 | `/api/hibernate` | Hibernation state, including why terminals did not hibernate (`blocks`, `diag`). |
 | `/api/agent-phase`, `/setup` | Agent state from the Claude/Codex hook, and registering the hook (PC only). |
 | `/api/mcp-catalog`, `/save`, `/apply` | MCP servers for all agents (PC only). |

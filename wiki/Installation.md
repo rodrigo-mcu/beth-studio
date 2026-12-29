@@ -4,7 +4,7 @@ Beth Studio installs from a single file, `BethStudio-Setup.exe`. The installatio
 
 ## Requirements
 
-- Windows. Beth Studio currently runs only on Windows (see the [FAQ](FAQ)).
+- Windows 10 or 11. This page covers Windows; for macOS and Linux see the [FAQ](FAQ).
 - Microsoft Edge **WebView2 Runtime**. It ships with Windows 11 and current Windows 10. The Studio uses WebView2 to draw its window.
 - To build from source, see [Build from source](Build-from-source).
 

@@ -34,6 +34,8 @@ In many terminals, the terminals and the graphical interface live in the same pr
 | Tray | Its own icon, system menu, "Encerrar tudo" (Quit everything) with confirmation | [Tray and supervision](wiki/Tray-and-supervision.md) |
 | Connections | SSH, serial ports and an SFTP window | [SSH, serial and SFTP](wiki/SSH-serial-and-SFTP.md) |
 | Agents and voice | Notice when an agent is waiting, voice dictation with optional correction | [Agents and voice](wiki/Agents-and-voice.md) |
+| Claude Studio | Change the API provider of a separate Claude Code with the session open, with usage and balance per provider | [Agents and voice](wiki/Agents-and-voice.md#claude-studio-another-api-provider) |
+| Agent sessions | Search a text in all Claude Code sessions, agent chat, bridge between agents | [Agents and voice](wiki/Agents-and-voice.md#searching-the-sessions) |
 | Database | PostgreSQL, MySQL/MariaDB, SQL Server and SQLite | [Database](wiki/Database.md) |
 | Remote | The Studio in a browser and a dedicated page for the phone | [Phone and remote access](wiki/Phone-and-remote-access.md) |
 | System | Task manager with CPU, memory, GPU, disk and per-terminal usage | [System monitor](wiki/System-monitor.md) |
@@ -66,7 +68,7 @@ On the repository's **[Releases](../../releases/latest)** page, download:
 
 Verify the file with `SHA256SUMS.txt`. Requires Windows 10 or 11.
 
-> **Linux and macOS.** Beth Studio runs only on Windows today. There are plans to port it to Linux and macOS (without WSL, which is a Windows feature), starting with Linux and an interface opened in the browser. There is no date or delivery commitment yet. Details in the [FAQ](wiki/FAQ.md).
+> **macOS and Linux.** **macOS** (Apple Silicon, macOS 14 or later) has a `.dmg` in the release. It is newer and less tested than the Windows version, and Apple has not notarized it: the first time, right-click the app and choose **Open**. **Linux** is planned, with no date. Details in the [FAQ](wiki/FAQ.md).
 
 Help and project limits: [`SUPPORT.md`](SUPPORT.md). To build a release yourself: [`RELEASING.md`](RELEASING.md).
 

@@ -7,7 +7,8 @@ Beth Studio is maintained by one person, in their spare time. This file says wha
 | | Status |
 | --- | --- |
 | **Windows 10 / 11 (64-bit)** | Supported. This is where the project is developed and tested. |
-| **Linux and macOS** | Not yet. There is a plan in `docs/`, and help is welcome (open an issue first). |
+| **macOS** | Early version for Apple Silicon (macOS 14 or later), less tested than Windows. |
+| **Linux** | Not yet. There is a plan in `docs/`, and help is welcome (open an issue first). |
 | **Native terminal window** | Removed. Beth Studio is the web interface (the Studio, in a WebView2 window or in the browser) plus the persistent host. |
 | **Version** | Only the latest published version receives fixes. |
 

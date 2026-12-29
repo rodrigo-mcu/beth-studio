@@ -41,7 +41,11 @@ The phone app (see [Phone and remote access](Phone-and-remote-access)) has a lis
 
 **Claude's suggestion on the phone** (on by default). In a Claude Code terminal, what is in Claude's input box on the PC shows above the phone's field: the dimmed next-prompt suggestion as "Sugestão: …" (Suggestion), or text already typed on the PC as "Na caixa do PC: …" (In the PC box). **Enviar** sends it; **Editar** (Edit) brings it into the phone field. Before sending an edited PC draft, the Studio clears the PC box with Ctrl+E Ctrl+U, Delete and Backspace (never Esc or Ctrl+C, so a running turn is not interrupted) and waits until the PC shows it empty. The Studio reads this from the screen it already sends to the phone, so there is no extra screen reading. Turn it off in the phone's **Texto e tema** (Text and theme) menu.
 
-**Listening to the answer.** The speaker button at the top of a Claude terminal reads the last answer aloud, with pause and speed. By default it uses the device's own voice and no text leaves for a voice service. In **Texto e tema > Voz da leitura** (Text and theme > Reading voice), or on the PC in **Configurações > Ouvir respostas**, you can choose ElevenLabs, Fish Audio or Mistral with your own key; the text read is then sent to that service.
+**Listening to the answer.** The speaker button at the top of a Claude terminal reads the last answer aloud, with pause and speed. By default it uses the device's own voice and no text leaves for a voice service. In **Texto e tema > Voz da leitura** (Text and theme > Reading voice), or on the PC in **Configurações > Ouvir respostas**, you can choose ElevenLabs, Fish Audio or Mistral with your own key; the text read is then sent to that service. **Kokoro** is a free voice that runs on the PC (Windows, 358 MB, downloaded only when you click **Baixar**); with it the text never leaves the PC.
+
+On the PC, the speaker button in the terminal bar reads the last answer with the same voice.
+
+**Message state.** Below each message you send, the phone shows **Enviando…** (Sending), **Na fila** (Queued), **Entregue ao PC** (Delivered to the PC) or **Não enviada** (Not sent), with **Tentar de novo** (Try again).
 
 **Text size.** In the bubble chat, **A−/A+** goes from 80% to 250%; on the terminal screen it stays 10 to 20 px.
 
@@ -200,9 +204,39 @@ In the folder panel (**Mudanças**, Changes) and in a file diff, **Pedir revisã
 
 ### Agent chat and Claude's questions
 
-**Configurações > Chat do agente** (Agent chat). A Claude Code terminal can show the conversation as messages, over the terminal or beside it (**Ctrl+Shift+K**), in the **Balões** (Bubbles) or **Fluido** (Fluid) style. The chat only reads the conversation; what you send is typed into the terminal.
+**Configurações > Chat do agente** (Agent chat). A Claude Code terminal can show the conversation as messages, over the terminal or beside it (**Ctrl+Shift+K**), in the **Balões** (Bubbles), **Fluido** (Fluid) or **Margem** (Margin) style. The chat only reads the conversation; what you send is typed into the terminal.
 
 On the same page, **Perguntas do Claude em painel** (Claude's questions in a panel) turns the questions at the end of an answer into a list. You answer the ones you want and the Studio sends one message.
+
+**Responder** (Reply), next to copy in each agent message, quotes the message, or the part you selected, in a window where you answer below each item. The agent receives only the items you answered. It also exists on the phone.
+
+### Claude Studio: another API provider
+
+**Configurações > IA e voz > Claude Studio** (PC only) changes the API provider of a Claude Code that has its own folder, with the session open. Your usual Claude (`~/.claude`) is never changed. The folder is `~/.claude-silk` when it already exists, otherwise `~/.claude-studio`, separately on Windows and in each WSL distro.
+
+1. Choose **Windows** or the WSL distro at the top.
+2. Click **Adicionar provedor** (Add provider), pick one from the list (Silk, Malibu, OpenCheap, Compute Cheap, OpenCode Go, OpenCode Zen, DeepSeek, OpenRouter, Z.ai, Kimi) or another address, and paste the key.
+3. Click **Usar** (Use), then **Testar e trocar** (Test and switch). Each model gets one short question first; if the test fails, nothing changes. **Voltar ao anterior** (Back to the previous one) undoes the last switch.
+4. Click **Instalar comando** (Install command) once. From then on, `claude-studio` in a terminal opens this Claude.
+
+What to know:
+
+- The switch applies to every open session of that side on its next question, and the whole conversation goes to the new provider. A session fixed on a model with `/model` keeps asking for the old one: use `/model` again.
+- **Permissões** (Permissions: ask, accept edits, automatic or bypass) and **Claude sem mouse** (Claude without the mouse, so selecting and scrolling stay with the terminal) apply to sessions opened from then on. With bypass, Claude acts without asking; the deny rules of the profile still apply.
+- Each card shows the balance, when the provider publishes one, and the requests and tokens of the last 30 days, with the last hour, the last minute and the busiest ones. They are counted from the conversations saved on this computer; errors, tests and deleted conversations do not count.
+- Keys stay in the encrypted vault. In WSL the key is also in a file only your user can read, inside the profile, because Claude needs it there.
+
+### Searching the sessions
+
+**Ferramentas > Buscar nas sessões** (Tools > Search the sessions; Claude Code only, PC only) finds a text in the Claude Code sessions of your terminals, on Windows and in WSL, and takes you to the terminal. You choose where to look (conversation, memory, instructions, saved state) and whether to include ended sessions. Each result says if the session is active, hibernated, stopped or ended. On Windows, a stopped or ended session can be erased: it goes to a trash folder first, and **Desfazer** (Undo) brings it back.
+
+### Bridge messages
+
+**Ferramentas > Mensagens da ponte** (Tools > Bridge messages) shows what the agents sent each other and what was never delivered. You can search, erase messages (with the count before), pause one agent or the whole bridge, and use **Interromper** (Interrupt) to stop everything at once.
+
+### Continuing agents stopped by a usage limit
+
+After you solve a limit in one terminal, **Ferramentas > Continuar agentes parados pelo limite** (Continue agents stopped by the limit) lists the other Claude terminals that stopped on it, says who will continue and who stays out, and sends `continue` to the ones you confirm.
 
 ### Hibernating idle agents
 

@@ -41,6 +41,8 @@ Nothing, by default. These are the exceptions, all triggered by you:
 | Model and price list | A catalog request, with none of your data | Public provider pages, when looking up models |
 | Reading answers aloud with a voice service (optional; the default is the device's own voice) | The text that is read | The service you chose (ElevenLabs, Fish Audio or Mistral) |
 | AI usage (the Provedores de IA page, the sidebar option) | A usage request with the account's own sign-in or key; for Claude accounts added in the Studio, a minimal call with the text "ok" | The account's provider (Claude, OpenCode Go) |
+| Claude Studio (optional) | The conversation of the Claude Code sessions opened with it, including the earlier part when you switch; a short test question; a balance request | The API provider you chose. Read its privacy policy: the Studio shows a note for the ones known to route through third parties |
+| Kokoro voice (optional) | Nothing of yours: a one-time download when you click **Baixar** | The text is read on the PC and does not leave it |
 | Account login (Grok Build, Codex) | OAuth device flow | The provider's authentication servers |
 | Themes | Nothing: the Studio does not download themes, it only reads the files in `%APPDATA%\bethstudio\themes` | Does not leave your computer |
 | SSH, serial, database | The traffic of the connection you configured | The host or database you chose |

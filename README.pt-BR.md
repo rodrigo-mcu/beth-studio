@@ -36,6 +36,8 @@ Em muitos terminais, o terminal e a interface gráfica vivem no mesmo processo. 
 | Bandeja | Ícone próprio, menu do sistema, "Encerrar tudo" com confirmação | [Bandeja e supervisão](wiki/Tray-and-supervision.md) |
 | Conexões | SSH, portas seriais e janela SFTP | [SSH, serial e SFTP](wiki/SSH-serial-and-SFTP.md) |
 | Agentes e voz | Aviso de agente esperando, ditado por voz com correção opcional | [Agentes e voz](wiki/Agents-and-voice.md) |
+| Claude Studio | Trocar o provedor de API de um Claude Code separado com a sessão aberta, com uso e saldo por provedor | [Agentes e voz](wiki/Agents-and-voice.md#claude-studio-another-api-provider) |
+| Sessões dos agentes | Buscar um texto em todas as sessões do Claude Code, chat do agente, ponte entre agentes | [Agentes e voz](wiki/Agents-and-voice.md#searching-the-sessions) |
 | Banco de dados | PostgreSQL, MySQL/MariaDB, SQL Server e SQLite | [Banco de dados](wiki/Database.md) |
 | Remoto | Studio no navegador e página própria para o celular | [Celular e acesso remoto](wiki/Phone-and-remote-access.md) |
 | Sistema | Gerenciador de tarefas com CPU, memória, GPU, disco e por terminal | [Monitor do sistema](wiki/System-monitor.md) |
@@ -68,7 +70,7 @@ Na página **[Releases](../../releases/latest)** do repositório, baixe:
 
 Confira o arquivo com `SHA256SUMS.txt`. Requer Windows 10 ou 11.
 
-> **Linux e macOS.** Hoje o Beth Studio só roda no Windows. Há planos de portá-lo para Linux e para macOS (sem WSL, que é do Windows), começando pelo Linux e por uma interface aberta no navegador. Ainda não há data nem compromisso de entrega. Detalhes em [Perguntas frequentes](wiki/FAQ.md).
+> **macOS e Linux.** O **macOS** (Apple Silicon, macOS 14 ou mais novo) tem um `.dmg` no release. Ele é mais novo e menos testado que a versão do Windows, e a Apple ainda não o notarizou: na primeira vez, clique no app com o botão direito e escolha **Abrir**. O **Linux** está planejado, sem data. Detalhes em [Perguntas frequentes](wiki/FAQ.md).
 
 Ajuda e limites do projeto: [`SUPPORT.md`](SUPPORT.md). Para gerar um release você mesmo: [`RELEASING.md`](RELEASING.md).
 

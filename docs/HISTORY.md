@@ -856,3 +856,19 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
 - Página aberta com a janela escondida não lia as contas por até 5 minutos.
   Agora lê ao abrir e quando a janela volta a aparecer.
 - A 0.5.0 reúne o trabalho desde a 0.4.1, com o host novo (patches 0206 a 0221).
+
+## 2026-12-29 — Claude Studio completo e versão 0.6.0
+
+- Claude Studio (`caa8f85` a `88062ff`): o provedor de API é trocado no
+  `settings.json` de um perfil próprio (`~/.claude-silk` ou `~/.claude-studio`),
+  que o Claude relê sozinho. O `~/.claude` nunca é gravado.
+- O uso por provedor é contado nas conversas gravadas no perfil, não no
+  provedor: funciona com todos e nada sai do computador.
+- **Permissões** e **Claude sem mouse** entraram porque o perfil do Windows
+  não tinha o que o atalho `claude-sem-mouse` do Rodrigo passa por fora. Ficam
+  no arquivo do perfil, por lado; o Claude só os lê ao abrir.
+- Compute Cheap entrou na lista pronta. O saldo dele vem em nanocréditos
+  (1.000.000.000 = US$ 1). Não foi testado com uma chave real.
+- A 0.5.0 ficou como rascunho no GitHub (o commit da tag não tinha
+  `[publicar]`), enquanto o site já a anunciava. A 0.6.0 é a primeira pública
+  desde a 0.4.1 e leva junto o host da 0.5.0.
