@@ -27,6 +27,7 @@ test("faixa mostra quem ficou de fora e o motivo", () => {
   assert.match(offerReasonText(big) ?? "", /1339 MB/);
   assert.match(offerReasonText(empty) ?? "", /sem conversa gravada/);
   assert.equal(offerReasonText(o(1)), null);
+  assert.match(offerReasonText({ ...o(1), reason: "grupo" }) ?? "", /Abrir grupo/);
   assert.equal(
     resumeBannerText([o(1), big, empty]),
     '3 terminais tinham uma sessão do Claude antes do reinício. Retomar? 2 ficam de fora de "Retomar todas" (o motivo está em Escolher).',

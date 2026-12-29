@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -48,13 +49,16 @@ type resumeQueueItem struct {
 	At    int64  `json:"at,omitempty"`
 	// After: não digitar antes disto (o shell do terminal novo ainda está subindo)
 	After int64 `json:"after,omitempty"`
+	// From: a origem deste item (resumeQueueState.Source é a da última entrega); só o que
+	// veio sozinho (rqAuto) espera "Abrir grupo"
+	From string `json:"from,omitempty"`
 }
 
 func (it resumeQueueItem) pending() bool { return it.State == rqQueued || it.State == rqTyping }
 
 type resumeQueueState struct {
 	Host      string `json:"host"`
-	Source    string `json:"source"` // pausa | restauracao | grupo
+	Source    string `json:"source"` // pausa | restauracao | restauracao_pedida | grupo
 	CreatedAt int64  `json:"created_at"`
 	BatchSize int    `json:"batch_size,omitempty"` // 0 = todos de uma vez
 	GapMs     int64  `json:"gap_ms,omitempty"`
@@ -62,6 +66,8 @@ type resumeQueueState struct {
 	// Items: o que o Studio digita sozinho; Offers: a faixa (o que ficou para a pessoa)
 	Items  []resumeQueueItem `json:"items"`
 	Offers []resumeOffer     `json:"offers"`
+	// Waiting: terminais recriados de membros de grupo, para "Abrir grupo" (agent_groups_hold.go)
+	Waiting []resumeOffer `json:"waiting,omitempty"`
 }
 
 type resumeQueueDeps struct {
@@ -80,6 +86,8 @@ type resumeQueueDeps struct {
 	// onResult: avisa a pausa (sessão, situação)
 	onResult func(sid, state string)
 	logf     func(format string, args ...any)
+	// held: a conversa é de um grupo (com o id de agora); nil = sem grupos
+	held func(o resumeOffer) (resumeOffer, bool)
 }
 
 type resumeQueue struct {
@@ -92,6 +100,7 @@ type resumeQueue struct {
 	openedAt  time.Time
 	published bool // a faixa guardada já foi mostrada neste Studio
 	busy      bool
+	waiting   atomic.Bool // há Waiting: lido a cada tecla, sem a trava
 }
 
 // resumeQueueWaitProcs: quanto o Studio reaberto espera a primeira leitura dos processos.
@@ -108,15 +117,20 @@ func newResumeQueue(d resumeQueueDeps) *resumeQueue {
 		return q
 	}
 	q.st = st
+	q.waiting.Store(len(st.Waiting) > 0)
 	pending, unsure := 0, 0
 	for i := range q.st.Items {
 		it := &q.st.Items[i]
+		if it.From == "" { // gravada por um Studio que não anotava a origem de cada item
+			it.From = st.Source
+		}
 		switch it.State {
 		case rqQueued:
 			pending++
 		case rqTyping:
 			// não se sabe se o comando chegou ao terminal: não digita de novo
 			it.State = rqUnsure
+			q.usedLocked(it.PaneID) // pode ter um comando pela metade: "Abrir grupo" não digita nele
 			o := it.resumeOffer
 			o.Reason = rqUnsure
 			q.st.Offers = append(q.st.Offers, o)
@@ -152,6 +166,7 @@ func (q *resumeQueue) Start(source, host string, run, band []resumeOffer, batch 
 		NextAt: now.Add(first).UnixMilli(), Offers: append([]resumeOffer{}, band...)}
 	inQueue := map[string]bool{}
 	if q.st.Host == host {
+		st.Waiting = q.st.Waiting
 		for _, it := range q.st.Items {
 			if it.pending() {
 				st.Items = append(st.Items, it)
@@ -165,9 +180,10 @@ func (q *resumeQueue) Start(source, host string, run, band []resumeOffer, batch 
 			dup = append(dup, o.SessionID)
 			continue
 		}
-		st.Items = append(st.Items, resumeQueueItem{resumeOffer: o, State: rqQueued})
+		st.Items = append(st.Items, resumeQueueItem{resumeOffer: o, State: rqQueued, From: source})
 	}
 	q.st = st
+	q.waiting.Store(len(st.Waiting) > 0)
 	q.reopened = false
 	q.published = true
 	q.persistLocked()
@@ -188,6 +204,7 @@ func (q *resumeQueue) Add(source, host string, o resumeOffer, wait time.Duration
 	now := q.d.now()
 	if q.st.Host != "" && q.st.Host != host {
 		q.st = resumeQueueState{} // terminais de outro host já não existem
+		q.waiting.Store(false)
 	}
 	pending := false
 	for _, it := range q.st.Items {
@@ -208,7 +225,7 @@ func (q *resumeQueue) Add(source, host string, o resumeOffer, wait time.Duration
 		}
 		q.st.Items, q.st.Source, q.st.CreatedAt = keep, source, now.UnixMilli()
 	}
-	it := resumeQueueItem{resumeOffer: o, State: rqQueued}
+	it := resumeQueueItem{resumeOffer: o, State: rqQueued, From: source}
 	if wait > 0 {
 		it.After = now.Add(wait).UnixMilli()
 	}
@@ -256,6 +273,7 @@ func (q *resumeQueue) SetOffers(host string, offers []resumeOffer) {
 	defer q.mu.Unlock()
 	if host != "" && q.st.Host != "" && q.st.Host != host {
 		q.st = resumeQueueState{Host: host}
+		q.waiting.Store(false)
 	}
 	if q.st.Host == "" {
 		q.st.Host = host
@@ -331,26 +349,14 @@ func (q *resumeQueue) Tick() {
 		return
 	}
 	if q.st.Host != "" && q.st.Host != host {
-		// os terminais da fila eram de outro host: já não existem
-		var lost []string
-		n := 0
-		for i := range q.st.Items {
-			if q.st.Items[i].State == rqQueued {
-				q.st.Items[i].State = rqHostGone
-				lost = append(lost, q.st.Items[i].SessionID)
-				n++
-			}
-		}
-		if n > 0 || len(q.st.Offers) > 0 {
-			q.d.logf("RETOMAR descartada motivo=host_mudou pendentes=%d na_faixa=%d", n, len(q.st.Offers))
-		}
-		q.st = resumeQueueState{Host: host}
-		q.persistLocked()
+		lost := q.dropOldHostLocked(host)
 		q.mu.Unlock()
-		for _, sid := range lost {
-			q.d.onResult(sid, rqHostGone)
-		}
+		q.tellLost(lost)
 		return
+	}
+	// antes de qualquer espera: "Abrir grupo" não pode achar que a conversa já está voltando
+	if q.holdLocked() {
+		q.published = false
 	}
 	if !q.published && len(q.st.Offers) > 0 {
 		// Studio reaberto: a faixa guardada volta
@@ -406,6 +412,20 @@ func (q *resumeQueue) Tick() {
 		return true
 	}
 	for _, o := range batch {
+		q.mu.Lock()
+		var offers []resumeOffer
+		if q.holdLocked() { // entrou num grupo enquanto o lote era digitado
+			offers = append(offers, q.st.Offers...)
+		}
+		it := q.itemLocked(o.PaneID, o.SessionID)
+		skip := it != nil && it.State == rqGroup
+		q.mu.Unlock()
+		if offers != nil {
+			q.d.showOffers(offers)
+		}
+		if skip {
+			continue
+		}
 		state := q.check(host, o, live, createdAt)
 		if state == "" {
 			// antes de digitar: um Studio que feche agora não digita de novo
@@ -489,6 +509,7 @@ func newHubResumeQueue(h *hub) *resumeQueue {
 			}
 		},
 		logf: func(format string, args ...any) { eventsLog.note("studio", format, args...) },
+		held: groupHeld,
 	})
 	// o que o Studio anterior acabou de digitar: o Claude pode ainda não ter aparecido
 	for _, it := range q.st.Items {

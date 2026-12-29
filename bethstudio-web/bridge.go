@@ -219,6 +219,7 @@ func (b *bridge) write(v any) error {
 		b.stdin = nil
 		return err
 	}
+	b.hub.notePaneSend(v) // agent_groups_hold.go
 	return nil
 }
 

@@ -32,6 +32,7 @@ export function offerReasonText(o: ResumeOffer): string | null {
   if (o.no_history) return "sem conversa gravada: não dá para retomar";
   if ((o.history_mb ?? 0) > 0) return `histórico de ${o.history_mb} MB: não é retomada sozinha (retomar lê tudo na memória)`;
   if (o.reason === "incerta") return "o Studio fechou enquanto digitava o comando: confira o terminal antes";
+  if (o.reason === "grupo") return "está num grupo: espera “Abrir grupo” (ou retome aqui)";
   if (o.ended || o.reason === "encerrada") return "você tinha saído do Claude";
   return null;
 }

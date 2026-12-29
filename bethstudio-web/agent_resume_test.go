@@ -22,7 +22,11 @@ func TestAgentHookRecordsPaneSession(t *testing.T) {
 		t.Fatalf("host %q", host)
 	}
 
-	// fora de um terminal do Studio: nada
+	// fora de um terminal do Studio: nada. O teste pode estar rodando dentro de um: os pais
+	// dele têm WEZTERM_PANE, e o gancho o acharia por eles
+	tree := hookPaneOfParents
+	hookPaneOfParents = func() (int, bool) { return -1, false }
+	t.Cleanup(func() { hookPaneOfParents = tree })
 	t.Setenv("WEZTERM_PANE", "")
 	agentHookMain(nil, strings.NewReader(`{"session_id":"`+testSID+`","hook_event_name":"SessionStart"}`))
 	if files, _ := filepath.Glob(filepath.Join(dir, "agent-sessions", "*.json")); len(files) != 0 {
@@ -219,11 +223,11 @@ func TestClassifyOffersSemConversaFicaNaFaixaSemTrocarDeSessao(t *testing.T) {
 		t.Fatalf("log: %q", logs)
 	}
 	// "retomar sozinho": só a aberta, com conversa e dentro do limite
-	run, rest := splitAutoResume(got, true)
+	run, rest := splitAutoResume(got, true, nil)
 	if len(run) != 1 || run[0].PaneID != 2 || len(rest) != 3 {
 		t.Fatalf("auto: run %+v rest %+v", run, rest)
 	}
-	if run, rest := splitAutoResume(got, false); len(run) != 0 || len(rest) != 4 {
+	if run, rest := splitAutoResume(got, false, nil); len(run) != 0 || len(rest) != 4 {
 		t.Fatal("perguntar: tudo na faixa")
 	}
 }

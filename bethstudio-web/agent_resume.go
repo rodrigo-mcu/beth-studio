@@ -85,6 +85,9 @@ func agentRecordFile(dir, host string, pane int) string {
 	return filepath.Join(dir, fmt.Sprintf("%s-%d.json", h, pane))
 }
 
+// hookPaneOfParents: trocada nos testes, que rodam dentro de um terminal do Studio.
+var hookPaneOfParents = hookPaneFromProcessTree
+
 // agentHookMain roda dentro do hook do Claude: nunca falha, nunca escreve na
 // saída (o Claude mostraria) e termina rápido.
 func agentHookMain(args []string, in io.Reader) int {
@@ -107,7 +110,7 @@ func agentHookMain(args []string, in io.Reader) int {
 	if err != nil || pane < 0 {
 		// O Claude (ou quem o abriu) pode ter tirado a variável do ambiente do hook, mas
 		// o shell do terminal a mantém: procura nos processos pais.
-		if n, ok := hookPaneFromProcessTree(); ok {
+		if n, ok := hookPaneOfParents(); ok {
 			pane, err = n, nil
 		}
 	}
@@ -442,7 +445,7 @@ type resumeOffer struct {
 	// para a pessoa saber, sem botão de retomar.
 	NoHistory bool `json:"no_history,omitempty"`
 	// Reason: por que ficou na faixa em vez de ser retomada sozinha (encerrada,
-	// grande, sem_conversa, incerta, ...).
+	// grande, sem_conversa, incerta, grupo, ...).
 	Reason string `json:"reason,omitempty"`
 	// Profile: o perfil em que a conversa foi achada ("Abrir grupo"), para quando a leitura das
 	// distros ligadas ainda não viu a que acabou de subir.
@@ -737,11 +740,13 @@ func (h *hub) resumeIn(o resumeOffer, tmpl string) (err error) {
 }
 
 // afterRestoreResume: chamado no fim da restauração.
-// force: o comando `restaurar --retomar` pediu para retomar sozinho, mesmo com
+// file.Retomar: o comando `restaurar --retomar` pediu para retomar sozinho, mesmo com
 // "Retomar sessões" em perguntar ou desligado.
-func (h *hub) afterRestoreResume(specs []paneSpec, m map[int]int, force bool) {
+func (h *hub) afterRestoreResume(file specsFile, m map[int]int) {
+	specs := file.Specs
+	h.noteGroupTerminals(specs, m)
 	cfg := settings.agentResume()
-	if force {
+	if file.Retomar {
 		cfg.Mode = "auto"
 	}
 	// pausa combinada em andamento: ela retoma (em lotes) as sessões dos agentes que
@@ -757,20 +762,32 @@ func (h *hub) afterRestoreResume(specs []paneSpec, m map[int]int, force bool) {
 	if cfg.Mode == "off" || len(offers) == 0 {
 		return
 	}
-	run, rest := splitAutoResume(offers, cfg.Mode == "auto")
+	source, held := rqAuto, groupHeld
+	if file.Asked || file.Retomar {
+		source, held = rqAsked, nil
+	}
+	run, rest := splitAutoResume(offers, cfg.Mode == "auto", held)
 	// o shell novo ainda está subindo (perfil do PowerShell, WSL): 3 s antes do primeiro
-	h.startResumeQueue("restauracao", run, rest, 0, 0, 3*time.Second)
+	h.startResumeQueue(source, run, rest, 0, 0, 3*time.Second)
 }
 
 // splitAutoResume: com "retomar sozinho", as abertas, com conversa gravada e
-// dentro do limite vão para a fila; o resto fica na faixa.
-func splitAutoResume(offers []resumeOffer, auto bool) (run, rest []resumeOffer) {
+// dentro do limite vão para a fila; o resto fica na faixa. held (nil = ninguém): quem está
+// num grupo espera "Abrir grupo" (agent_groups_hold.go).
+func splitAutoResume(offers []resumeOffer, auto bool, held func(resumeOffer) (resumeOffer, bool)) (run, rest []resumeOffer) {
 	for _, o := range offers {
-		if auto && !o.Ended && o.resumable() {
-			run = append(run, o)
-		} else {
+		if !auto || o.Ended || !o.resumable() {
 			rest = append(rest, o)
+			continue
 		}
+		if held != nil {
+			if x, ok := held(o); ok {
+				x.Reason = rqGroup
+				rest = append(rest, x)
+				continue
+			}
+		}
+		run = append(run, o)
 	}
 	return run, rest
 }

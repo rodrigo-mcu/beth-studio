@@ -61,6 +61,9 @@ type specsFile struct {
 	// Retomar: retomar as sessões dos agentes sozinho, mesmo com "Retomar
 	// sessões" em perguntar (pedido pelo comando `restaurar --retomar`).
 	Retomar bool `json:"retomar,omitempty"`
+	// Asked: a pessoa pediu esta restauração (clique, comando). Sem isso ela é automática, e
+	// não retoma a conversa de quem está num grupo (agent_groups_hold.go).
+	Asked bool `json:"asked,omitempty"`
 }
 
 var (

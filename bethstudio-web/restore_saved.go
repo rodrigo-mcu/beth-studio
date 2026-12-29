@@ -127,7 +127,7 @@ func (c *restoreCoordinator) startKeptOpt(host string, specs []paneSpec, retomar
 		c.timer = nil
 	}
 	c.mu.Unlock()
-	file := specsFile{Version: specsVersion, SavedAt: c.d.now().Format(time.RFC3339), HostID: host, Specs: specs, KeepLayout: true, Retomar: retomar}
+	file := specsFile{Version: specsVersion, SavedAt: c.d.now().Format(time.RFC3339), HostID: host, Specs: specs, KeepLayout: true, Retomar: retomar, Asked: true}
 	c.d.freeze(true)
 	if c.d.saveMarker != nil {
 		_ = c.d.saveMarker(file)

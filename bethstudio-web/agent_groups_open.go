@@ -573,7 +573,7 @@ func newHubGroups(ctx context.Context, h *hub) *groupOpener {
 	logf := func(format string, args ...any) { eventsLog.note("studio", format, args...) }
 	store := openGroupStore(filepath.Join(dataDir(), agentGroupsFile), logf)
 	if store.bad != nil {
-		logf("GRUPO nao li os grupos gravados (%s): a ponte fica sem separacao por grupo", oneLine(store.bad.Error()))
+		logf("GRUPO nao li os grupos gravados (%s): a ponte fica sem separacao por grupo, e a retomada automatica vale para todos", oneLine(store.bad.Error()))
 	}
 	store.changed = ponte.groupsChanged
 	agentGroups.Store(store)
@@ -626,7 +626,7 @@ func newHubGroups(ctx context.Context, h *hub) *groupOpener {
 		},
 		paneLive: func(pane int) bool { return settings.liveHas([]int{pane}) },
 		placed: func(j *groupJob, m groupMember, host string, pane int, fresh bool) {
-			if fresh {
+			if fresh && !h.takeGroupPending(m.Session, pane) {
 				groupIdentity(m, host, pane)
 			}
 			if err := store.Placed(j.group, j.member, m.Session, host, pane, time.Now()); err != nil {
@@ -675,8 +675,22 @@ func groupHistory(m groupMember) (int64, string, bool) {
 	return st.Size(), claudeProfileOf(p), true
 }
 
-// takeSessionOffer tira da faixa a oferta desta conversa.
+// takeSessionOffer: o terminal que a restauração recriou para esta conversa, da faixa ou do
+// que ficou guardado para o grupo. Se a pessoa já o usou, não serve.
 func (h *hub) takeSessionOffer(sid string) (resumeOffer, bool) {
+	o, ok := h.takeBandOffer(sid)
+	if h.resumeQ != nil {
+		if w, used, has := h.resumeQ.TakeWaiting(sid); used {
+			return resumeOffer{}, false
+		} else if has && !ok {
+			return w, true
+		}
+	}
+	return o, ok
+}
+
+// takeBandOffer tira da faixa a oferta desta conversa.
+func (h *hub) takeBandOffer(sid string) (resumeOffer, bool) {
 	h.mu.Lock()
 	pane, found := 0, false
 	for _, o := range h.resumeList {

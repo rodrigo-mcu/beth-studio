@@ -144,7 +144,7 @@ func (c *restoreCoordinator) wslWatch(list []byte, host string) bool {
 			return
 		}
 		if planned || (c.d.wslAuto != nil && c.d.wslAuto()) {
-			if c.reopenWSL() {
+			if c.reopenLost(false, planned) { // "reabrir sozinho" não é pedido da pessoa
 				return
 			}
 			// a vez está ocupada: pergunta na faixa em vez de perder os terminais
@@ -181,7 +181,10 @@ func (c *restoreCoordinator) lostSpecs(gone []int) []paneSpec {
 func (c *restoreCoordinator) reopenWSL() bool { return c.reopenWSLOpt(false) }
 
 // reopenWSLOpt: reopenWSL com "retomar as sessões sozinho" (comando `restaurar --retomar`).
-func (c *restoreCoordinator) reopenWSLOpt(retomar bool) bool {
+func (c *restoreCoordinator) reopenWSLOpt(retomar bool) bool { return c.reopenLost(retomar, true) }
+
+// reopenLost: asked = a pessoa pediu (specsFile.Asked).
+func (c *restoreCoordinator) reopenLost(retomar, asked bool) bool {
 	c.mu.Lock()
 	lost := c.wsl.pending
 	if len(lost) == 0 || c.running {
@@ -196,7 +199,7 @@ func (c *restoreCoordinator) reopenWSLOpt(retomar bool) bool {
 	c.mu.Unlock()
 	// KeepLayout: o host continua em uso; só os terminais WSL voltam (com o nome e o
 	// lugar na aba de cada um: restore_identity.go) e os outros ficam como estão
-	file := specsFile{Version: specsVersion, SavedAt: c.d.now().Format(time.RFC3339), HostID: host, Specs: lost, KeepLayout: true, Retomar: retomar}
+	file := specsFile{Version: specsVersion, SavedAt: c.d.now().Format(time.RFC3339), HostID: host, Specs: lost, KeepLayout: true, Retomar: retomar, Asked: asked}
 	c.d.freeze(true)
 	if c.d.saveMarker != nil {
 		_ = c.d.saveMarker(file)

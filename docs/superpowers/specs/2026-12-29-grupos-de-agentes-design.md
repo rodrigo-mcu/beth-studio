@@ -59,10 +59,40 @@ Limites conhecidos: um Claude morto sem avisar, com o terminal aberto, ainda con
 no Mac não há leitura de processos, só os registros; cliques no segundo em que o host cai não
 fazem nada (os agentes ainda aparecem abertos).
 
-Teste isolado com `BETHSTUDIO_HOST_ID`: o host não grava `hosts\<id>.pid`, e sem ele não há
-restauração nem registro de sessão; o teste precisa criá-lo com o PID do host. O terminal usa o
+Teste isolado com `BETHSTUDIO_HOST_ID`: sem `hosts\<id>.pid` não há restauração nem registro de
+sessão. Crie-o com o PID do host só se ele não existir: regravá-lo muda a identidade do host (é a
+hora do arquivo) e descarta a fila. O terminal usa o
 PATH do Windows, não o do Studio: `claude` abre o verdadeiro. Chame o falso pelo caminho
 completo e troque o comando em Retomar sessões.
+
+## Retomada automática espera o grupo (2026-12-29)
+
+Decisão do Rodrigo: com "Retomar sessões" no automático, quem está num grupo não volta sozinho;
+espera "Abrir grupo". Código: `agent_groups_hold.go`.
+
+- **Sozinho** (não retoma membro): restauração após queda do host; WSL com "reabrir sozinho";
+  restauração interrompida que era automática; fila `retomadas.json` de origem `restauracao`,
+  inclusive a gravada por versão anterior.
+- **Pedido** (vale para todos): faixa, "Reabrir" da queda do WSL (PC e celular), reinício do WSL
+  pedido com reabertura, "Restaurar" lista guardada, página de início, `restaurar`, pausa
+  combinada, acordar da hibernação. `specsFile.Asked` marca a restauração pedida; cada item da
+  fila guarda a origem (`from`).
+- **O terminal do membro volta, sem a conversa**, para não perder o lugar na aba, o nome e a
+  aparência. A fila guarda qual terminal é de qual conversa (`waiting`), em qualquer opção de
+  "Retomar sessões" e mesmo se a oferta for esquecida; a receita também o leva, para uma segunda
+  queda antes do clique. "Abrir grupo" digita nele. Se algo já foi executado nele (um Enter), ele
+  é da pessoa e o grupo abre outro.
+- No automático, o membro também aparece na faixa, com o motivo `grupo`.
+- **Terminal que ainda esperava a pasta ou o WSL:** se abrir depois, fica guardado para o grupo;
+  se o grupo abrir antes, ele não abre mais.
+- **Conversa trocada logo antes da queda** (`/clear`): grupo e receita são postos de acordo antes
+  de restaurar.
+- **Entrou no grupo com a retomada andando:** o que já foi digitado segue; o que está na fila
+  passa a esperar.
+- `agent-groups.json` ilegível: tudo como antes dos grupos, e o `events.log` registra.
+
+Limite: um comando enviado por fora do Studio (`bethstudio cli send-text`) não conta como uso do
+terminal.
 
 ## Ponte só dentro deste grupo (2026-12-29)
 

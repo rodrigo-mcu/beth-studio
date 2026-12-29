@@ -228,7 +228,7 @@ func newHubRestore(h *hub) *restoreCoordinator {
 			snap := settings.snapshot()
 			specs := buildSpecsWith(enrichNow(list), settings.spawnedMap(), snap.Layout, fb)
 			specs = attachPaneNames(specs, settings.paneNamesCopy(), snap.Layout)
-			return attachAgentSessions(specs, recs)
+			return h.attachGroupWaiting(attachAgentSessions(specs, recs))
 		},
 		freeze: settings.setFrozen,
 		active: func() bool {
@@ -303,7 +303,7 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 	defer cancel()
 	// conversa de um grupo que já está aberta noutro terminal: não recria o antigo
-	file.Specs = h.dropGroupSpecs(file.Specs)
+	file.Specs = h.dropGroupSpecs(h.groupCurrentSpecs(file.Specs))
 	log.Printf("restore: recriando %d terminais depois da queda do host", len(file.Specs))
 	lifeLog(fmt.Sprintf("host novo e vazio; recriando %d terminais da receita", len(file.Specs)))
 	// copia ANTES de recriar: recordSpawn apaga a aparencia do terminal antigo cujo id coincide com o novo
@@ -363,7 +363,7 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 	if len(res.Pending) > 0 {
 		h.startPendingRetry()
 	}
-	h.afterRestoreResume(file.Specs, res.Map, file.Retomar)
+	h.afterRestoreResume(file, res.Map)
 	// o WSL caiu e a pergunta ainda não foi respondida: a faixa volta a perguntar
 	// (uma restauração no meio do caminho trocou o evento da faixa)
 	if distro, n := c.pendingWSL(); n > 0 {
@@ -407,10 +407,10 @@ func (h *hub) pendingDeps() pendingDeps {
 		},
 		open: env.Spawn,
 		revive: func(p restorePending, newPane int) {
-			host := settings.hostID()
-			settings.reviveLeaf(p.PaneID, newPane, p.OldHost, host)
-			settings.adoptIdentity(newPane, p.Name, p.Look, host)
-			lifeLog(fmt.Sprintf("terminal pendente #%d aberto como #%d", p.PaneID, newPane))
+			h.revivePending(p, newPane)
+			spec := p.Spec
+			spec.PaneID = p.PaneID
+			h.noteGroupTerminals([]paneSpec{spec}, map[int]int{p.PaneID: newPane})
 		},
 		discard: func(p restorePending) {
 			settings.removeGoneLeaf(p.PaneID, p.OldHost)
@@ -422,6 +422,14 @@ func (h *hub) pendingDeps() pendingDeps {
 		},
 		publish: h.publishPending,
 	}
+}
+
+// revivePending passa a folha, o nome e a aparência do pendente para o terminal novo.
+func (h *hub) revivePending(p restorePending, newPane int) {
+	host := settings.hostID()
+	settings.reviveLeaf(p.PaneID, newPane, p.OldHost, host)
+	settings.adoptIdentity(newPane, p.Name, p.Look, host)
+	lifeLog(fmt.Sprintf("terminal pendente #%d aberto como #%d", p.PaneID, newPane))
 }
 
 // publishPending reenvia o último evento `restore` com a lista de pendentes nova.

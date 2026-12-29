@@ -185,7 +185,6 @@ func main() {
 		// Retomadas pendentes (agent_resume_queue.go): o Studio reaberto continua de onde
 		// parou. Antes do supervisor e da restauração, que entregam a fila nova.
 		hub.resumeQ = newHubResumeQueue(hub)
-		go hub.runResumeQueue(ctx)
 		go hub.sup.Run(ctx)
 		// Restauracao dos terminais depois de uma queda (restore*.go) e gate do WSL.
 		hub.wslGate = newWSLGate(execRunner)
@@ -197,6 +196,7 @@ func main() {
 		}
 		// Grupos de agentes (agent_groups.go): sem grupo criado, só confere se o arquivo existe.
 		hub.groups = newHubGroups(ctx, hub)
+		go hub.runResumeQueue(ctx) // depois dos grupos: a fila precisa saber quem espera o clique
 		// Reiniciar com pausa combinada (pausa.go): estado persistido e respostas pela ponte.
 		hub.pausa = newHubPausa(hub)
 		go hub.runPausa(ctx)
