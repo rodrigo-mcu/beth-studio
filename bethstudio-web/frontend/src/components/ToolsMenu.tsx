@@ -1,10 +1,22 @@
 import { useEffect, useRef } from "react";
-import { FastForward } from "lucide-react";
+import { FastForward, Search } from "lucide-react";
 import { menuFocusStep } from "@/lib/limitStopped";
 import { GlassMenu, MenuItem } from "./GlassMenu";
 
 /** Menu "Ferramentas" da lateral (ao lado de Configurações). Setas, Enter e Esc funcionam. */
-export function ToolsMenu({ x, y, onLimit, onClose }: { x: number; y: number; onLimit: () => void; onClose: (byKey: boolean) => void }) {
+export function ToolsMenu({
+  x,
+  y,
+  onLimit,
+  onSearchSessions,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  onLimit: () => void;
+  onSearchSessions?: () => void;
+  onClose: (byKey: boolean) => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const esc = useRef(false);
   const items = () => Array.from(box.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
@@ -33,6 +45,17 @@ export function ToolsMenu({ x, y, onLimit, onClose }: { x: number; y: number; on
             onLimit();
           }}
         />
+        {onSearchSessions && (
+          <MenuItem
+            icon={<Search size={14} />}
+            symbol="magnifyingglass"
+            label="Buscar nas sessões"
+            onClick={() => {
+              onClose(false);
+              onSearchSessions();
+            }}
+          />
+        )}
       </div>
     </GlassMenu>
   );
