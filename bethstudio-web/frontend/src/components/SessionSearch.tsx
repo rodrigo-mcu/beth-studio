@@ -1,0 +1,189 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FileText, Loader2, Search } from "lucide-react";
+import type { Connection } from "@/lib/connection";
+import {
+  defaultScopes,
+  highlightParts,
+  scopeLabel,
+  searchSessions,
+  type SessGroup,
+  type SessHit,
+  type SessScopes,
+  type SessSearchResult,
+} from "@/lib/sessionSearch";
+import { AppSheet, SettingsBtn, SettingsHint } from "./settings/SettingsUI";
+
+/**
+ * "Buscar nas sessões" (session_search.go): procura um texto em todas as sessões de Claude
+ * Code abertas agora (WSL e Windows) e mostra em qual terminal ele aparece, com os trechos.
+ * Só leitura. Os trechos são mostrados exatamente como estão (o dono quer ver o conteúdo);
+ * nada vai para log em disco.
+ */
+export function SessionSearch({
+  conn,
+  labelOf,
+  onGoToPane,
+  onClose,
+}: {
+  conn: Connection;
+  /** nome do terminal como a barra mostra (nome do agente na ponte quando houver) */
+  labelOf?: (pane: number) => string;
+  onGoToPane?: (pane: number) => void;
+  onClose: () => void;
+}) {
+  const [term, setTerm] = useState("");
+  const [fold, setFold] = useState(true);
+  const [word, setWord] = useState(false);
+  const [regex, setRegex] = useState(false);
+  const [scopes, setScopes] = useState<SessScopes>(defaultScopes);
+  const [res, setRes] = useState<SessSearchResult | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => input.current?.focus(), []);
+
+  const noScope = !scopes.conversa && !scopes.memoria && !scopes.instrucoes && !scopes.estado;
+
+  const run = useCallback(() => {
+    if (!term.trim() || noScope) return;
+    setBusy(true);
+    setErr(null);
+    searchSessions(conn, { term, fold, word, regex, scopes })
+      .then((r) => setRes(r))
+      .catch((e: unknown) => {
+        setErr(e instanceof Error ? e.message : String(e));
+        setRes(null);
+      })
+      .finally(() => setBusy(false));
+  }, [conn, term, fold, word, regex, scopes, noScope]);
+
+  const toggleScope = (k: keyof SessScopes) => setScopes((s) => ({ ...s, [k]: !s[k] }));
+  const req = { term, fold, word, regex };
+
+  const paneName = (g: SessGroup) => labelOf?.(g.pane) || (g.cwd ? g.cwd.split(/[\\/]/).filter(Boolean).pop() : "") || `Terminal ${g.pane}`;
+
+  const hitLine = (h: SessHit, i: number) => (
+    <li key={i} className="rounded border border-border bg-bg-panel px-2 py-1">
+      <div className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-text-3">
+        <span className="font-medium text-text-2">{scopeLabel(h.scope)}</span>
+        <span className="truncate">{h.file}</span>
+        {h.role && <span>· {h.role}</span>}
+        {h.date && <span>· {h.date}</span>}
+        <span>· linha ~{h.line}</span>
+      </div>
+      <div className="mt-0.5 whitespace-pre-wrap break-words font-mono text-[12px] leading-snug text-text-1">
+        {highlightParts(h.snippet, req).map((p, j) =>
+          p.hit ? (
+            <mark key={j} className="rounded bg-accent/30 px-0.5 text-text-1">
+              {p.text}
+            </mark>
+          ) : (
+            <span key={j}>{p.text}</span>
+          ),
+        )}
+      </div>
+    </li>
+  );
+
+  const group = (g: SessGroup) => (
+    <li key={`${g.pane}-${g.session ?? ""}`} className="space-y-1.5 rounded border border-border bg-bg-2 p-2">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <button
+          type="button"
+          className="truncate text-left font-semibold text-text-1 hover:underline"
+          title={onGoToPane ? "Ir para o terminal" : undefined}
+          onClick={() => onGoToPane?.(g.pane)}
+        >
+          {paneName(g)}
+        </button>
+        {g.side && <span className="text-[11px] text-text-3">{g.side === "wsl" ? "WSL" : "Windows"}</span>}
+        {g.profile && <span className="text-[11px] text-text-3">· perfil {g.profile}</span>}
+        {g.sess_short && <span className="text-[11px] text-text-3">· {g.sess_short}</span>}
+        <span className="text-[11px] text-accent-text">
+          · {g.count} {g.count === 1 ? "ocorrência" : "ocorrências"}
+        </span>
+        {onGoToPane && (
+          <span className="ml-auto">
+            <SettingsBtn onClick={() => onGoToPane(g.pane)}>Ir para o terminal</SettingsBtn>
+          </span>
+        )}
+      </div>
+      {g.note && <div className="text-[11px] text-status-warn">{g.note}</div>}
+      {g.hits.length > 0 && <ul className="space-y-1">{g.hits.map(hitLine)}</ul>}
+      {g.count > g.hits.length && (
+        <div className="text-[11px] text-text-3">… e mais {g.count - g.hits.length} (mostrando os primeiros trechos).</div>
+      )}
+    </li>
+  );
+
+  return (
+    <AppSheet title="Buscar nas sessões" icon={<Search size={15} className="text-text-2" />} onClose={onClose} width="lg">
+      <div className="space-y-3 text-[13px]">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            run();
+          }}
+          className="space-y-2"
+        >
+          <div className="flex gap-2">
+            <input
+              ref={input}
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
+              placeholder="texto ou termo (ex.: libblas)"
+              className="min-w-0 flex-1 rounded border border-border bg-bg-panel px-2 py-1.5 text-text-1 outline-none focus:border-accent"
+              aria-label="Texto a buscar"
+            />
+            <SettingsBtn disabled={busy || !term.trim() || noScope} onClick={run}>
+              {busy ? <Loader2 size={14} className="animate-spin" /> : "Buscar"}
+            </SettingsBtn>
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-text-2">
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={fold} onChange={() => setFold((v) => !v)} /> sem acento/maiúscula
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={word} onChange={() => setWord((v) => !v)} disabled={regex} /> palavra inteira
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={regex} onChange={() => setRegex((v) => !v)} /> expressão regular
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-text-2">
+            <span className="text-text-3">Onde buscar:</span>
+            {(["conversa", "memoria", "instrucoes", "estado"] as (keyof SessScopes)[]).map((k) => (
+              <label key={k} className="flex items-center gap-1.5">
+                <input type="checkbox" checked={scopes[k]} onChange={() => toggleScope(k)} /> {scopeLabel(k)}
+              </label>
+            ))}
+          </div>
+        </form>
+
+        {err && <div className="text-status-err">{err}</div>}
+        {res && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 text-[12px] text-text-2">
+              <FileText size={13} className="text-text-3" />
+              {res.groups.length > 0
+                ? `${res.groups.length} ${res.groups.length === 1 ? "terminal" : "terminais"} com o termo`
+                : "Nenhum terminal aberto tem esse termo"}
+              <span className="text-text-3">
+                ({res.panes} {res.panes === 1 ? "terminal aberto" : "terminais abertos"}, {res.scanned} arquivos, {res.elapsed_ms} ms)
+              </span>
+            </div>
+            {res.partial && <div className="text-[12px] text-status-warn">{res.note || "Resultado parcial."}</div>}
+            {res.groups.length > 0 && <ul className="max-h-[56vh] space-y-2 overflow-y-auto pr-1">{res.groups.map(group)}</ul>}
+          </div>
+        )}
+        {!res && !err && (
+          <SettingsHint>
+            Procura o texto em todas as sessões de Claude Code abertas agora (WSL e Windows): na conversa, na memória, nas instruções (CLAUDE.md,
+            AGENTS.md) e no estado salvo. Lê só os arquivos das sessões abertas — o termo e os trechos não vão para log.
+          </SettingsHint>
+        )}
+      </div>
+    </AppSheet>
+  );
+}

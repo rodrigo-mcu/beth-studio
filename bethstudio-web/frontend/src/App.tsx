@@ -52,6 +52,7 @@ import { IdleTerminals } from "@/components/IdleTerminals";
 import { LimitStoppedDialog } from "@/components/LimitStoppedDialog";
 import { PonteMensagens } from "@/components/PonteMensagens";
 import { ToolsMenu } from "@/components/ToolsMenu";
+import { SessionSearch } from "@/components/SessionSearch";
 import { ProcsAlertBell } from "@/components/ProcsAlertBell";
 import { NewTerminalDialog } from "@/components/NewTerminalDialog";
 import { GitTasksDialog } from "@/components/GitTasksDialog";
@@ -386,6 +387,8 @@ export function App() {
   // "Continuar agentes parados pelo limite" (limit_continue.go) e o menu Ferramentas da lateral
   const [limitOpen, setLimitOpen] = useState(false);
   const [bridgeMsgs, setBridgeMsgs] = useState(false);
+  // "Buscar nas sessões" (session_search.go): procurar um texto nas sessões abertas
+  const [sessSearchOpen, setSessSearchOpen] = useState(false);
   const [toolsMenu, setToolsMenu] = useState<{ x: number; y: number } | null>(null);
   const toolsClosedAt = useRef(0);
   const toolsButton = useRef<HTMLElement | null>(null);
@@ -2538,6 +2541,7 @@ export function App() {
           conn={conn}
           onLimit={() => setLimitOpen(true)}
           onBridge={() => setBridgeMsgs(true)}
+          onSearchSessions={!isRemote() ? () => setSessSearchOpen(true) : undefined}
           onClose={(byKey) => {
             toolsClosedAt.current = byKey ? 0 : Date.now();
             setToolsMenu(null);
@@ -2554,6 +2558,20 @@ export function App() {
             return storedName(pane) || (info ? paneLabel(info) : "");
           }}
           onClose={() => setLimitOpen(false)}
+        />
+      )}
+      {sessSearchOpen && !isRemote() && (
+        <SessionSearch
+          conn={conn}
+          labelOf={(pane) => {
+            const info = paneById.get(pane);
+            return storedName(pane) || (info ? paneLabel(info) : "");
+          }}
+          onGoToPane={(id) => {
+            setSessSearchOpen(false);
+            goPane(id);
+          }}
+          onClose={() => setSessSearchOpen(false)}
         />
       )}
       {idleOpen && (
