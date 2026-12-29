@@ -1909,6 +1909,186 @@ html .bt-modal.bt-modal--loose {
 .bt-modal > .bt-dialog:focus {
   outline: none;
 }
+/* Beth Studio Router (ClaudeStudioRouter.tsx): a mesa modelo × provedor. As medidas usam as mesmas
+   colunas; muitos provedores rolam de lado com o nome do modelo parado. */
+.bt-rtr-board {
+  --rtr-bg: rgb(var(--bt-bg-card));
+}
+html.bt-style-original .bt-rtr-board {
+  --rtr-bg: rgb(var(--bt-bg-panel));
+}
+html .bt-settings-panel.bt-rtr-board.bt-rtr-board {
+  overflow-x: auto;
+  padding: 0;
+  background: var(--rtr-bg);
+  color: rgb(var(--bt-text-1));
+}
+.bt-rtr-board table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.bt-rtr-board caption {
+  padding: 12px 14px 8px;
+  text-align: left;
+}
+.bt-rtr-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(var(--bt-text-1));
+}
+.bt-rtr-sub {
+  display: block;
+  max-width: 75ch;
+  margin-top: 2px;
+  line-height: 1.4;
+  color: rgb(var(--bt-text-2));
+}
+.bt-rtr-board th {
+  text-align: left;
+  font-weight: 400;
+}
+.bt-rtr-board :is(th, td) {
+  padding: 7px 6px;
+  vertical-align: middle;
+}
+.bt-rtr-board :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 190px;
+  padding-left: 14px;
+  background: var(--rtr-bg);
+}
+.bt-rtr-board :is(th, td):last-child {
+  padding-right: 14px;
+}
+.bt-rtr-board thead th {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgb(var(--bt-text-2));
+}
+.bt-rtr-board thead th:not(:first-child) {
+  font-weight: 600;
+  color: rgb(var(--bt-text-1));
+}
+.bt-rtr-board :is(thead th, tbody td):not(:first-child) {
+  width: 132px;
+  min-width: 116px;
+}
+.bt-rtr-board thead th:not(:first-child),
+.bt-rtr-measures td {
+  padding-left: 16px;
+}
+.bt-rtr-board tbody tr {
+  border-top: 1px solid rgb(var(--bt-border) / 0.7);
+}
+.bt-rtr-cell {
+  display: flex;
+  width: 100%;
+  min-height: 30px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  white-space: nowrap;
+  color: rgb(var(--bt-text-2));
+}
+.bt-rtr-cell:hover:not(:disabled) {
+  color: rgb(var(--bt-text-1));
+  background: rgb(var(--bt-bg-hover));
+}
+.bt-rtr-cell:focus-visible {
+  outline: 2px solid rgb(var(--bt-accent));
+  outline-offset: 1px;
+}
+.bt-rtr-cell:disabled {
+  opacity: 0.55;
+}
+.bt-rtr-cell--on,
+.bt-rtr-cell--on:hover:not(:disabled) {
+  font-weight: 600;
+  color: rgb(var(--bt-text-1));
+  border-color: rgb(var(--bt-accent) / 0.55);
+  background: rgb(var(--bt-accent) / 0.14);
+}
+.bt-rtr-cell--ask {
+  justify-content: center;
+  border: 1px dashed rgb(var(--bt-border-strong));
+}
+.bt-rtr-plug {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+}
+.bt-rtr-cell--on .bt-rtr-plug {
+  border-color: rgb(var(--bt-accent));
+  background: rgb(var(--bt-accent));
+}
+.bt-rtr-none {
+  display: block;
+  padding-left: 10px;
+  color: rgb(var(--bt-text-3));
+}
+.bt-rtr-board td.bt-rtr-ask {
+  padding: 0 14px 10px;
+}
+.bt-rtr-board tbody tr:has(> .bt-rtr-ask) {
+  border-top: 0;
+}
+.bt-rtr-ask > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: rgb(var(--bt-bg-hover) / 0.6);
+}
+.bt-rtr-pair {
+  min-width: 240px;
+  flex: 1;
+}
+.bt-rtr-pair p {
+  font-weight: 600;
+}
+.bt-rtr-pair dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 14px;
+  margin-top: 5px;
+}
+.bt-rtr-pair dt {
+  color: rgb(var(--bt-text-2));
+}
+.bt-rtr-pair dd {
+  word-break: break-all;
+}
+.bt-rtr-measures :is(th, td) {
+  padding-block: 4px;
+  vertical-align: top;
+}
+.bt-rtr-measures th {
+  color: rgb(var(--bt-text-2));
+}
+.bt-rtr-board .bt-rtr-measures tr:not(:first-child) {
+  border-top: 0;
+}
+.bt-rtr-measures tr:first-child th {
+  padding-block: 10px 4px;
+}
+.bt-rtr-measures tr:last-child :is(th, td) {
+  padding-bottom: 12px;
+}
+
 /* Configurações maximizada (settings/FloatingDialog.tsx): o Studio inteiro, menos a faixa dos
    botões da janela. Cartões ganham colunas; linhas e textos não esticam. */
 .bt-modal.bt-modal--max {
@@ -1923,7 +2103,7 @@ html .bt-modal.bt-modal--max > .bt-settings {
   width: 100%;
   max-width: 1500px;
 }
-.bt-modal--max :is(.bt-settings-group, .bt-settings-panel, .bt-settings-hint, .bt-settings-choice-grid, .bt-rtr-head) {
+.bt-modal--max :is(.bt-settings-group, .bt-settings-panel, .bt-settings-hint, .bt-settings-choice-grid) {
   max-width: 860px;
 }
 .bt-modal--max :is([data-testid="cst-cards"], .bt-cards) {

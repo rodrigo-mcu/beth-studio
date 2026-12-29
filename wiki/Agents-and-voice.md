@@ -233,9 +233,9 @@ What to know:
 **Usar o Beth Studio Router**, off by default, puts a small program on this PC between `claude-studio` and your providers:
 
 - `/model` lists the models of all your providers. A session that is already open shows a changed list the next time you open `/model`.
-- **Quem atende cada modelo**: choose the provider of a model. It applies to the next request of every open session, with the conversation kept.
-- When another provider seems to have the same model, the Studio asks. **É o mesmo** makes them one line in `/model`.
-- **Como cada provedor respondeu**: requests, failures, first answer and tokens per second, with the number of samples.
+- **Quem atende cada modelo** is a table: models in the rows, providers in the columns. **Atende** marks who serves; click **Usar** under another provider to change. It applies to the next request of every open session, with the conversation kept.
+- **Adicionar** appears under a provider that seems to have the same model. It shows both names before you confirm; then you can choose that provider for the model.
+- **Como cada um respondeu**, at the foot of the same columns: requests, failures, first answer and tokens per second, with the number of samples.
 - WSL needs one click on **Permitir no firewall** (administrator permission). Until then, WSL stays in the direct mode.
 
 The Studio starts this program, so after turning the PC on, open the Studio before using `claude-studio`. If a provider fails, nothing is switched by itself: choose another one. Turning the option off gives the profile back as it was.

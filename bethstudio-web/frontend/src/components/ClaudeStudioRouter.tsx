@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Loader2, Plus } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { cn } from "@/lib/utils";
 import { formatTokens } from "@/lib/chatContext";
@@ -18,13 +18,16 @@ import {
   speedText,
   statusText,
   type RouterModel,
+  type RouterSuggestion,
+  type RouterSum,
   type RouterView,
 } from "@/lib/claudeRouter";
 import { ageText } from "@/lib/usageLimits";
 import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
 // Configurações > Claude Studio > Beth Studio Router (claude_router_api.go): desligado por padrão.
-// Em cima, o que se usa todo dia: quem atende cada modelo. O resto fica em Avançado.
+// Uma tabela só: modelos nas linhas, provedores nas colunas. O cruzamento diz quem atende (e troca
+// com um clique) e o rodapé mede cada provedor na mesma coluna. O resto fica em Avançado.
 
 const field = "h-7 min-w-0 max-w-full bt-field bg-bg-term px-2 text-[12px] text-text-1 outline-none";
 const DOT = { ok: "bg-status-ok", bad: "bg-status-err", wait: "bg-status-warn" };
@@ -99,7 +102,6 @@ export function ClaudeStudioRouter({
   );
 
   if (!view?.supported) return null;
-  const nameOf = (id: string) => providers.find((p) => p.id === id)?.name ?? "provedor removido";
   const status = statusText(view);
   const save = (m: RouterModel) => call("model", { model: m });
 
@@ -107,13 +109,28 @@ export function ClaudeStudioRouter({
     <div className="space-y-3" data-testid="cst-router">
       <SettingsGroup>
         <SettingsRow
-          label="Usar o Beth Studio Router"
+          label={
+            <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+              Usar o Beth Studio Router
+              {on && (
+                <span className={cn("flex items-center gap-1.5 text-[12px]", status.tone === "bad" ? "text-status-err" : "text-text-2")}>
+                  <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", DOT[status.tone])} />
+                  {status.text}
+                </span>
+              )}
+            </span>
+          }
           hint={
             on
-              ? "O claude-studio passa pelo Router. Trocar de provedor vale no pedido seguinte de todas as sessões."
+              ? "Uma troca de provedor vale no pedido seguinte, em todas as sessões abertas."
               : "Um programa neste PC que junta no /model os modelos configurados em cada provedor (outros entram em Avançado) e troca de provedor sem mexer no Claude. Desligar volta ao que está hoje."
           }
         >
+          {on && status.tone === "bad" && (
+            <SettingsBtn disabled={!!busy} onClick={() => void call("retry", {})}>
+              Tentar de novo
+            </SettingsBtn>
+          )}
           {busy === "on" || busy === "off" ? (
             <Loader2 size={14} className="animate-spin text-text-2 motion-reduce:animate-none" aria-label="Aguarde" />
           ) : (
@@ -125,22 +142,6 @@ export function ClaudeStudioRouter({
             />
           )}
         </SettingsRow>
-        {on && (
-          <SettingsRow
-            label={
-              <span className="flex items-center gap-2">
-                <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", DOT[status.tone])} />
-                <span className={status.tone === "bad" ? "text-status-err" : undefined}>{status.text}</span>
-              </span>
-            }
-          >
-            {status.tone === "bad" && (
-              <SettingsBtn disabled={!!busy} onClick={() => void call("retry", {})}>
-                Tentar de novo
-              </SettingsBtn>
-            )}
-          </SettingsRow>
-        )}
       </SettingsGroup>
       {err && (
         <SettingsHint className="text-status-err">
@@ -150,82 +151,15 @@ export function ClaudeStudioRouter({
 
       {on && (
         <>
-          {askable(view).length > 0 && (
-            <SettingsGroup>
-              {askable(view)
-                .slice(0, 3).map((g) => {
-                const m = view.models.find((x) => x.id === g.model);
-                return (
-                  <SettingsRow
-                    key={`${g.model}|${g.provider}|${g.name}`}
-                    label={`${m?.name ?? g.model}: ${nameOf(g.provider)} também tem?`}
-                    hint={
-                      <>
-                        Lá o nome é <b className="break-all font-normal text-text-1">{g.name}</b>. Se for o mesmo modelo, ele vira um só no /model.
-                      </>
-                    }
-                  >
-                    <SettingsBtn tone="accent" disabled={!!busy} onClick={() => void call("join", g)}>
-                      É o mesmo
-                    </SettingsBtn>
-                    <SettingsBtn disabled={!!busy} onClick={() => void call("ignore", g)}>
-                      Não
-                    </SettingsBtn>
-                  </SettingsRow>
-                );
-              })}
-            </SettingsGroup>
-          )}
+          <Board view={view} providers={providers} busy={!!busy} week={week} setWeek={setWeek} call={call} save={save} onMessage={onMessage} />
 
-          <SettingsSectionLabel>Quem atende cada modelo</SettingsSectionLabel>
-          <SettingsGroup>
-            {view.models
-              .filter((m) => !m.hidden)
-              .map((m) => (
-                <SettingsRow
-                  key={m.id}
-                  label={m.name}
-                  hint={
-                    m.now ? (
-                      <span className="break-all">
-                        {m.routes.find((r) => r.provider === m.now)?.model}
-                        {m.context ? ` · ${formatTokens(m.context)}` : ""}
-                      </span>
-                    ) : (
-                      <span className="text-status-warn">{nobodyText(m, view.lists, nameOf)}</span>
-                    )
-                  }
-                >
-                  {m.routes.length > 1 ? (
-                    <select
-                      className={cn(field, "w-auto")}
-                      aria-label={`Quem atende ${m.name}`}
-                      disabled={!!busy}
-                      value={m.now}
-                      onChange={(e) => void save(pickRoute(m, e.target.value)).then((ok) => ok && onMessage(`${m.name}: ${nameOf(e.target.value)} atende a partir do próximo pedido`))}
-                    >
-                      {!m.now && <option value="">ninguém</option>}
-                      {m.routes.map((r) => (
-                        <option key={r.provider} value={r.provider} disabled={view.lists[r.provider]?.no_key}>
-                          {nameOf(r.provider)}
-                          {view.lists[r.provider]?.no_key ? " (sem chave)" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="text-[12px] text-text-2">{nameOf(m.routes[0].provider)}</span>
-                  )}
-                </SettingsRow>
-              ))}
-          </SettingsGroup>
-
-          <SettingsSectionLabel>Onde o Claude roda</SettingsSectionLabel>
+          <SettingsSectionLabel>Modelo das sessões novas</SettingsSectionLabel>
           <SettingsGroup>
             {view.sides.map((s) => (
               <SettingsRow
                 key={s.id}
                 label={s.label}
-                hint={s.error ? <span className="text-status-warn">{s.error}</span> : s.on ? "O modelo com que as sessões novas abrem." : "Preparando…"}
+                hint={s.error ? <span className="text-status-warn">{s.error}</span> : s.on ? undefined : "Preparando…"}
               >
                 {s.code === "firewall" ? (
                   <SettingsBtn tone="accent" disabled={!!busy} title="O Windows pede a permissão de administrador. A regra vale só para a rede do WSL." onClick={() => void call("firewall", {})}>
@@ -243,8 +177,6 @@ export function ClaudeStudioRouter({
               </SettingsRow>
             ))}
           </SettingsGroup>
-
-          <Stats view={view} providers={providers} week={week} setWeek={setWeek} />
 
           <button type="button" className="flex items-center gap-1 text-[12px] text-text-2 hover:text-text-1" aria-expanded={more} onClick={() => setMore(!more)}>
             {more ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Avançado do Router
@@ -268,59 +200,198 @@ function ModelSelect({ label, models, value, disabled, onPick }: { label: string
   );
 }
 
-function Stats({ view, providers, week, setWeek }: { view: RouterView; providers: Names; week: boolean; setWeek: (v: boolean) => void }) {
-  const rows = providers.map((p) => ({ p, s: view.stats[p.id]?.[week ? "week" : "today"] })).filter((r) => (r.s?.requests ?? 0) > 0);
+type Measure = { label: string; hint: string; show: (s: RouterSum) => React.ReactNode };
+const MEASURES: Measure[] = [
+  { label: "Requisições", hint: "Pedidos que passaram pelo Router", show: (s) => s.requests.toLocaleString("pt-BR") },
+  { label: "Falhas", hint: "Pedidos que o provedor não atendeu", show: (s) => s.failures.toLocaleString("pt-BR") },
+  { label: "Primeira resposta", hint: "Tempo típico até começar a responder; entre parênteses, quantos pedidos foram medidos", show: firstText },
+  { label: "Tokens por segundo", hint: "Velocidade típica; entre parênteses, quantos pedidos foram medidos", show: speedText },
+];
+
+/** A mesa: modelo × provedor. Clicar num cruzamento livre passa o modelo para aquele provedor. */
+function Board({
+  view,
+  providers,
+  busy,
+  week,
+  setWeek,
+  call,
+  save,
+  onMessage,
+}: {
+  view: RouterView;
+  providers: Names;
+  busy: boolean;
+  week: boolean;
+  setWeek: (v: boolean) => void;
+  call: Call;
+  save: (m: RouterModel) => Promise<boolean>;
+  onMessage: (m: string) => void;
+}) {
+  const [asked, setAsked] = useState("");
+  const nameOf = (id: string) => providers.find((p) => p.id === id)?.name ?? "provedor removido";
+  const models = view.models.filter((m) => !m.hidden);
+  const doubts = askable(view).filter((g) => models.some((m) => m.id === g.model));
+  const doubtOf = (m: string, p: string) => doubts.find((g) => g.model === m && g.provider === p);
+  const keyOf = (g: RouterSuggestion) => `${g.model}|${g.provider}`;
   const now = Math.floor(Date.now() / 1000);
+  const sum = (p: string) => view.stats[p]?.[week ? "week" : "today"];
   return (
-    <>
-      <div className="bt-rtr-head flex items-center justify-between gap-2">
-        <SettingsSectionLabel>Como cada provedor respondeu</SettingsSectionLabel>
-        <div className="flex gap-1.5" role="group" aria-label="Período">
-          {[false, true].map((w) => (
-            <button key={String(w)} type="button" aria-pressed={week === w} className={cn("bt-settings-btn", week === w && "bt-settings-btn--accent")} onClick={() => setWeek(w)}>
-              {w ? "7 dias" : "Hoje"}
-            </button>
-          ))}
-        </div>
-      </div>
-      {rows.length === 0 ? (
-        <SettingsHint>Nenhum pedido passou pelo Router {week ? "nos últimos 7 dias" : "hoje"}.</SettingsHint>
-      ) : (
-        <div className="bt-settings-panel overflow-x-auto p-2.5">
-          <table className="w-full text-left text-[12px] tabular-nums text-text-1">
-            <thead className="text-[11px] text-text-2">
-              <tr>
-                <th className="pb-1 pr-3 font-normal">Provedor</th>
-                <th className="pb-1 pr-3 font-normal">Requisições</th>
-                <th className="pb-1 pr-3 font-normal">Falhas</th>
-                <th className="pb-1 pr-3 font-normal">1ª resposta</th>
-                <th className="pb-1 font-normal">Tokens por segundo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(({ p, s }) => (
-                <tr key={p.id} className="border-t border-border align-top">
-                  <td className="py-1 pr-3">{p.name}</td>
-                  <td className="py-1 pr-3">{s!.requests.toLocaleString("pt-BR")}</td>
-                  <td className="py-1 pr-3">
-                    {s!.failures.toLocaleString("pt-BR")}
-                    {s!.failures > 0 && s!.last_fail && (
+    <div className="bt-settings-panel bt-rtr-board" data-testid="cst-board">
+      <table>
+        <caption>
+          <span className="bt-rtr-title">Quem atende cada modelo</span>
+          <span className="bt-rtr-sub">
+            Clique num provedor para passar o modelo para ele.
+            {doubts.length > 0 && " “Adicionar” aparece quando outro provedor parece ter o mesmo modelo."}
+          </span>
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Modelo</th>
+            {providers.map((p) => (
+              <th key={p.id} scope="col" title={p.name}>
+                {p.name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {models.map((m) => {
+            const ask = doubts.find((g) => g.model === m.id && keyOf(g) === asked);
+            return (
+              <Fragment key={m.id}>
+                <tr>
+                  <th scope="row">
+                    <span className="block text-[13px] text-text-1">{m.name}</span>
+                    <span className="block text-[11px] text-text-3 [overflow-wrap:anywhere]">
+                      {m.routes.find((r) => r.provider === m.now)?.model ?? m.id}
+                      {m.context ? `, contexto de ${formatTokens(m.context)}` : ""}
+                    </span>
+                    {!m.now && <span className="mt-0.5 block text-[11.5px] text-status-warn">{nobodyText(m, view.lists, nameOf)}</span>}
+                  </th>
+                  {providers.map((p) => {
+                    const r = m.routes.find((x) => x.provider === p.id);
+                    const g = r ? undefined : doubtOf(m.id, p.id);
+                    if (g)
+                      return (
+                        <td key={p.id}>
+                          <button
+                            type="button"
+                            className="bt-rtr-cell bt-rtr-cell--ask"
+                            aria-expanded={ask === g}
+                            aria-label={`Adicionar ${p.name} a ${m.name}`}
+                            disabled={busy}
+                            onClick={() => setAsked(ask === g ? "" : keyOf(g))}
+                          >
+                            <Plus size={12} aria-hidden /> Adicionar
+                          </button>
+                        </td>
+                      );
+                    if (!r)
+                      return (
+                        <td key={p.id}>
+                          <span className="bt-rtr-none" title={`${p.name} não está ligado a este modelo. Para ligar, use Avançado do Router.`}>
+                            <span aria-hidden>–</span>
+                            <span className="sr-only">não tem</span>
+                          </span>
+                        </td>
+                      );
+                    const cur = m.now === p.id;
+                    const noKey = !!view.lists[p.id]?.no_key;
+                    return (
+                      <td key={p.id}>
+                        <button
+                          type="button"
+                          className={cn("bt-rtr-cell", cur && "bt-rtr-cell--on")}
+                          aria-pressed={cur}
+                          aria-label={`${m.name} com ${p.name}`}
+                          title={noKey ? "Falta a chave: digite em Editar, no cartão do provedor" : `Nome neste provedor: ${r.model}`}
+                          disabled={busy || noKey}
+                          onClick={() => !cur && void save(pickRoute(m, p.id)).then((ok) => ok && onMessage(`${m.name}: ${p.name} atende a partir do próximo pedido`))}
+                        >
+                          <span aria-hidden className="bt-rtr-plug" />
+                          {noKey ? "Sem chave" : cur ? "Atende" : "Usar"}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+                {ask && (
+                  <tr>
+                    <td colSpan={providers.length + 1} className="bt-rtr-ask">
+                      <div>
+                        <div className="bt-rtr-pair">
+                          <p>
+                            {nameOf(ask.provider)} também pode atender {m.name}?
+                          </p>
+                          <dl>
+                            {m.routes.map((r) => (
+                              <Fragment key={r.provider}>
+                                <dt>Hoje, no {nameOf(r.provider)}</dt>
+                                <dd>{r.model}</dd>
+                              </Fragment>
+                            ))}
+                            <dt>No {nameOf(ask.provider)}</dt>
+                            <dd>{ask.name}</dd>
+                          </dl>
+                        </div>
+                        <span className="flex shrink-0 gap-1.5">
+                          <SettingsBtn tone="accent" disabled={busy} onClick={() => void call("join", ask).then((ok) => ok && setAsked(""))}>
+                            Sim, adicionar
+                          </SettingsBtn>
+                          <SettingsBtn disabled={busy} onClick={() => void call("ignore", ask).then((ok) => ok && setAsked(""))}>
+                            Não, é outro modelo
+                          </SettingsBtn>
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+        </tbody>
+        <tbody className="bt-rtr-measures">
+          <tr>
+            <th scope="rowgroup" colSpan={providers.length + 1}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="bt-rtr-title">Como cada um respondeu</span>
+                <span className="bt-term-grid-seg" role="group" aria-label="Período">
+                  {[false, true].map((w) => (
+                    <button key={String(w)} type="button" aria-pressed={week === w} className={cn("bt-term-grid-seg__btn", week === w && "bt-term-grid-seg__btn--on")} onClick={() => setWeek(w)}>
+                      {w ? "7 dias" : "Hoje"}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            </th>
+          </tr>
+          {MEASURES.map((x) => (
+            <tr key={x.label}>
+              <th scope="row" title={x.hint}>
+                {x.label}
+              </th>
+              {providers.map((p) => {
+                const s = sum(p.id);
+                const failed = x.label === "Falhas" && !!s?.failures;
+                return (
+                  <td key={p.id} className={cn(!s?.requests && "text-text-3")}>
+                    <span className={cn(failed && "text-status-err")}>{s?.requests ? x.show(s) : "–"}</span>
+                    {failed && s?.last_fail && (
                       <span className="block text-[11px] text-text-3">
-                        {failText(s!.last_fail)}
-                        {s!.last_at ? `, ${ageText(Math.floor(s!.last_at / 1000), now)}` : ""}
+                        {failText(s.last_fail)}
+                        {s.last_at ? `, ${ageText(Math.floor(s.last_at / 1000), now)}` : ""}
                       </span>
                     )}
                   </td>
-                  <td className="py-1 pr-3">{firstText(s!)}</td>
-                  <td className="py-1">{speedText(s!)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-1.5 text-[11px] text-text-3">Valores típicos; entre parênteses, quantos pedidos foram medidos. O texto das conversas não é guardado.</p>
-        </div>
-      )}
-    </>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

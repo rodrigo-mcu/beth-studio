@@ -344,28 +344,29 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
           if (reload) conn.api<CstView>("/api/claude-studio").then(setView, report);
         }}
       />
-      {view.sides.length > 1 && (
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Onde o Claude roda">
-          {view.sides.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              aria-pressed={s.id === sideId}
-              className={cn("bt-settings-btn", s.id === sideId && "bt-settings-btn--accent")}
-              onClick={() => {
-                setPicked(s.id);
-                setConfirm(null);
-                setFail(null);
-              }}
-            >
-              {s.label}
-            </button>
-          ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <SettingsSectionLabel>Provedores</SettingsSectionLabel>
+          {view.sides.length > 1 && (
+              <div className="bt-term-grid-seg" role="group" aria-label="Onde o Claude roda">
+                {view.sides.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-pressed={s.id === sideId}
+                    className={cn("bt-term-grid-seg__btn", s.id === sideId && "bt-term-grid-seg__btn--on")}
+                    onClick={() => {
+                      setPicked(s.id);
+                      setConfirm(null);
+                      setFail(null);
+                    }}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            )}
         </div>
-      )}
-
-      <div className="flex items-center justify-between gap-2">
-        <SettingsSectionLabel>Provedores</SettingsSectionLabel>
         {side?.can_undo && !routed && (
           <SettingsBtn
             disabled={!!busy || !ready}
