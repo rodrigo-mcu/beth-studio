@@ -8,7 +8,8 @@ package main
 // host. A conversa troca de id durante o uso (/clear, /resume, retomada com id novo), então
 // o membro guarda também o terminal onde ela foi vista por último: quando o registro
 // daquele terminal (agent_resume.go) passa a mostrar outra sessão, o membro vai junto. Um
-// Claude novo aberto depois no mesmo terminal ("startup") não é continuação, e não troca.
+// Claude novo aberto depois ("startup") não é continuação: só fica com o lugar do membro pelo
+// nome que a pessoa deu (agent_groups_return.go).
 //
 // Cada conversa está em um grupo só. Nada da conversa é gravado aqui.
 
@@ -40,7 +41,9 @@ type groupMember struct {
 	ID    string `json:"id"`
 	Agent string `json:"agent"` // "claude"
 	Name  string `json:"name,omitempty"`
-	Side  string `json:"side"` // windows | wsl
+	// NameByBridge: quem escolheu o nome foi um agente, pela ponte; não serve para reconhecê-lo
+	NameByBridge bool   `json:"name_by_bridge,omitempty"`
+	Side         string `json:"side"` // windows | wsl
 	// Kind e ShellID: o shell do terminal (paneSpec)
 	Kind    string `json:"kind"`
 	ShellID string `json:"shell_id"`
@@ -58,6 +61,8 @@ type groupMember struct {
 	// Host e Pane: onde a conversa foi vista por último (Pane -1 = o terminal é de outro agora)
 	Host string `json:"host,omitempty"`
 	Pane int    `json:"pane"`
+	// Left: unix (s) de quando a conversa deixou de estar aberta neste Host (0 = aberta, ou não se sabe)
+	Left int64 `json:"left_at,omitempty"`
 }
 
 type agentGroup struct {
@@ -73,6 +78,8 @@ type agentGroup struct {
 	// Pending: agentes abertos por um membro pela ponte cuja conversa ainda não é conhecida
 	// (agent_groups_pending.go)
 	Pending []groupPending `json:"bridge_pending,omitempty"`
+	// Removed: conversas que a pessoa tirou do grupo; não voltam pelo nome
+	Removed []string `json:"removed_sessions,omitempty"`
 }
 
 type agentGroupsData struct {
@@ -86,6 +93,7 @@ func (d agentGroupsData) clone() agentGroupsData {
 		g.Members = append([]groupMember{}, g.Members...)
 		g.Guests = append([]groupMember(nil), g.Guests...)
 		g.Pending = append([]groupPending(nil), g.Pending...)
+		g.Removed = append([]string(nil), g.Removed...)
 		for _, l := range [][]groupMember{g.Members, g.Guests} {
 			for j := range l {
 				l[j].Prev = append([]string(nil), l[j].Prev...)
@@ -158,7 +166,10 @@ type groupStore struct {
 	// dead: pendente -> desde quando o terminal dele não existe; told: o que já foi ao log
 	dead map[string]time.Time
 	told map[string]bool
-	now  func() time.Time // nil = time.Now
+	// seen: conversa -> última vez vista aberta; toldBack: ver returnLog (agent_groups_return.go)
+	seen     map[string]int64
+	toldBack map[string]bool
+	now      func() time.Time // nil = time.Now
 }
 
 // agentGroups: o cadastro do Studio; nil nos modos sem supervisor.
@@ -424,6 +435,7 @@ func (s *groupStore) Allow(id string, guests []groupMember) error {
 			if !agentSessionIDRe.MatchString(m.Session) {
 				return errors.New("não sei qual é a conversa deste agente")
 			}
+			g.welcome(m.Session)
 			same := func(x groupMember) bool { return x.Session == m.Session }
 			if slices.ContainsFunc(g.Members, same) || slices.ContainsFunc(g.Guests, same) {
 				continue
@@ -443,6 +455,9 @@ func (s *groupStore) Disallow(id, guest string) error {
 		g := d.group(id)
 		if g == nil {
 			return errGroupGone
+		}
+		if x := findMember(g.Guests, guest); x != nil {
+			g.forget(*x)
 		}
 		n := len(g.Guests)
 		g.Guests = slices.DeleteFunc(g.Guests, func(x groupMember) bool { return x.ID == guest })
@@ -497,6 +512,7 @@ func (d *agentGroupsData) put(id string, members []groupMember) error {
 		if !agentSessionIDRe.MatchString(m.Session) {
 			return errors.New("não sei qual é a conversa deste agente")
 		}
+		d.group(id).welcome(m.Session)
 		already := false
 		for i := range d.Groups {
 			g := &d.Groups[i]
@@ -549,9 +565,12 @@ func (s *groupStore) Remove(id, member string) error {
 		if g == nil {
 			return errGroupGone
 		}
-		if !g.drop(member) {
+		x := g.member(member)
+		if x == nil {
 			return errMemberGone
 		}
+		g.forget(*x)
+		g.drop(member)
 		return nil
 	})
 }
@@ -594,7 +613,7 @@ func (s *groupStore) Placed(id, member, sid, host string, pane int, now time.Tim
 		if m == nil || m.Session != sid {
 			return errMemberGone
 		}
-		m.Host, m.Pane, m.SessionAt = host, pane, now.Unix()
+		m.Host, m.Pane, m.SessionAt, m.Left = host, pane, now.Unix(), 0
 		return nil
 	})
 }
@@ -608,8 +627,13 @@ type groupFollowIn struct {
 	Live map[int]bool
 	// Old: o registro de um terminal de outro host (o que caiu)
 	Old func(host string, pane int) (agentRecord, bool)
-	// Name: o nome que a pessoa deu ao terminal ou à sessão ("" = nenhum)
+	// Name: o nome do terminal ou da sessão ("" = nenhum)
 	Name func(pane int, sid string) string
+	// Given, Place e Held: a volta pelo nome (agent_groups_return.go). Given: só o nome dado pela
+	// pessoa; Place: o terminal de um registro; Held: por que a conversa do membro ainda pode voltar
+	Given func(pane int, sid string) string
+	Place func(r agentRecord) (groupMember, bool)
+	Held  func(m groupMember, pane int) string
 }
 
 // openIn: o terminal vivo em que a sessão está aberta, pelo registro.
@@ -642,6 +666,15 @@ func (s *groupStore) Follow(in groupFollowIn) (changed bool, err error) {
 		return false, nil
 	}
 	s.settlePending(in)
+	changed, err = s.followSessions(in)
+	if err != nil {
+		return changed, err
+	}
+	back, err := s.returnByName(in)
+	return changed || back, err
+}
+
+func (s *groupStore) followSessions(in groupFollowIn) (changed bool, err error) {
 	s.mu.Lock()
 	empty := len(s.d.Groups) == 0 || s.bad != nil
 	d := s.d.clone()
@@ -668,18 +701,14 @@ func (s *groupStore) Follow(in groupFollowIn) (changed bool, err error) {
 				key = g.ID + "#" + key // o mesmo agente pode estar em mais de uma lista
 			}
 			if r, ok := openIn(in.Recs, in.Live, m.Session); ok {
-				m.Host, m.Pane = in.Host, r.Pane
+				m.Host, m.Pane, m.Left = in.Host, r.Pane, 0
 				if r.At > m.SessionAt {
 					m.SessionAt = r.At
 				}
 				if p := claudeProfileDir(r.Profile); p != "" {
 					m.Profile = p
 				}
-				if in.Name != nil {
-					if n := in.Name(r.Pane, m.Session); n != "" {
-						m.Name = n
-					}
-				}
+				m.rename(in, r.Pane)
 			} else if m.Pane >= 0 && m.Host != "" {
 				var r agentRecord
 				if m.Host == in.Host {
@@ -690,13 +719,13 @@ func (s *groupStore) Follow(in groupFollowIn) (changed bool, err error) {
 				}
 				if ok && r.SessionID != m.Session && r.At >= m.SessionAt && agentSessionIDRe.MatchString(r.SessionID) {
 					if r.Source == "startup" || current[r.SessionID] {
-						m.Pane = -1 // o terminal agora é de outra conversa
+						m.Pane, m.Left = -1, r.At // o terminal agora é de outra conversa
 					} else {
 						m.Prev = append(append([]string(nil), m.Prev...), m.Session)
 						if len(m.Prev) > agMaxPrev {
 							m.Prev = m.Prev[len(m.Prev)-agMaxPrev:]
 						}
-						m.Session, m.SessionAt, m.Profile = r.SessionID, r.At, claudeProfileDir(r.Profile)
+						m.Session, m.SessionAt, m.Profile, m.Left = r.SessionID, r.At, claudeProfileDir(r.Profile), 0
 						if r.Cwd != "" {
 							m.Cwd = r.Cwd
 						}
@@ -758,5 +787,6 @@ func (s *groupStore) Follow(in groupFollowIn) (changed bool, err error) {
 
 func sameMember(a, b groupMember) bool {
 	return a.Session == b.Session && a.Host == b.Host && a.Pane == b.Pane && a.SessionAt == b.SessionAt &&
-		a.Profile == b.Profile && a.Name == b.Name && a.Cwd == b.Cwd
+		a.Profile == b.Profile && a.Name == b.Name && a.Cwd == b.Cwd &&
+		a.Left == b.Left && a.NameByBridge == b.NameByBridge
 }

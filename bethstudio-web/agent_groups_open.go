@@ -741,7 +741,10 @@ func (h *hub) groupFollow(store *groupStore) {
 		Old: func(host string, pane int) (agentRecord, bool) {
 			return readAgentRecord(agentRecordFile(dir, host, pane))
 		},
-		Name: func(pane int, sid string) string { return groupAgentName(names, pane, sid) },
+		Name:  func(pane int, sid string) string { return groupAgentName(names, host, pane, sid) },
+		Given: func(pane int, sid string) string { return groupNameGiven(names, host, pane, sid) },
+		Place: h.groupPlaceOf(host),
+		Held:  h.groupHeldBy,
 	})
 	if err != nil {
 		store.logf("GRUPO nao gravei a conversa nova: %s", oneLine(err.Error()))
@@ -749,9 +752,18 @@ func (h *hub) groupFollow(store *groupStore) {
 }
 
 // groupAgentName: o nome do terminal, senão o da conversa.
-func groupAgentName(names map[string]*PaneName, pane int, sid string) string {
-	if n := names[fmt.Sprint(pane)]; n != nil && strings.TrimSpace(n.Name) != "" {
-		return n.Name
+func groupAgentName(names map[string]*PaneName, host string, pane int, sid string) string {
+	if n := groupPaneName(names, host, pane); n != "" {
+		return n
 	}
 	return sessionNames.Name(sid)
+}
+
+// groupPaneName: o nome do terminal. O número se repete a cada host, e o nome de um terminal do
+// host anterior fica guardado por dias: só vale o deste.
+func groupPaneName(names map[string]*PaneName, host string, pane int) string {
+	if n := names[fmt.Sprint(pane)]; n != nil && n.HostID == host && strings.TrimSpace(n.Name) != "" {
+		return n.Name
+	}
+	return ""
 }

@@ -232,11 +232,9 @@ func (s *groupStore) joinPending(in groupFollowIn, p groupPending, r agentRecord
 	if m.Cwd == "" {
 		m.Cwd = p.Member.Cwd
 	}
-	m.Name = p.Member.Name
-	if in.Name != nil && p.Member.Host == in.Host {
-		if n := in.Name(m.Pane, m.Session); n != "" {
-			m.Name = n
-		}
+	m.Name, m.NameByBridge = p.Member.Name, true // quem o escolheu foi o agente que abriu
+	if p.Member.Host == in.Host {
+		m.rename(in, m.Pane)
 	}
 	joined := false
 	err := s.mutate(func(d *agentGroupsData) error {

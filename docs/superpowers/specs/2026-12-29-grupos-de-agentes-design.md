@@ -161,3 +161,12 @@ ponte fica aberta e o `events.log` registra.
 Codex e OpenCode nos grupos, quando o chat deles estiver fechado; limite por
 memória livre na hora de abrir. Tarefas agendadas dentro da sessão, comandos em
 segundo plano e respostas pela metade não voltam após o reinício.
+
+## Volta pelo nome (Rodrigo, 2026-12-29)
+
+`agent_groups_return.go`, no fim de `Follow`. Chave = lado + distro + nome dado pela pessoa. Exige um só
+agente e um só Claude vivo com a chave, aberto (`startup`/`resume`) depois da saída (`left_at`), sem
+retomada possível (`groupHeldBy`) e fora de `removed_sessions`. `name_by_bridge` marca o nome escolhido
+por um agente, que não vale. A conversa antiga vai para `Prev`. `/register` de conversa desconhecida e
+`/send` releem os registros quando há grupo fechado: sem isso, quem voltou falava com quem é de fora
+por até 5 s.

@@ -40,6 +40,11 @@ func newHubPonteCmd(h *hub) *ponteCmdCoord {
 			return h.waitAgentIn(ctx, pane, tool, autoAgentWait)
 		},
 		paste: h.pastePrompt,
+		renamed: func(pane int, name string) {
+			if r, ok := recordAt(agentRecordsFor(agentSessionsDir(), settings.hostID()), pane); ok {
+				sessionNames.ByAgent(r.SessionID, name)
+			}
+		},
 		screen: func(pane int) (string, error) {
 			return h.requestScrollback(pane, scrollbackTimeout)
 		},

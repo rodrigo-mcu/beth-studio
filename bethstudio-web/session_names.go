@@ -89,7 +89,7 @@ func sameSessionName(title, name string) bool {
 type sessionNameRec struct {
 	Name string `json:"name"`
 	At   int64  `json:"at"`             // unix s
-	From string `json:"from,omitempty"` // rename | studio | herdado
+	From string `json:"from,omitempty"` // rename | studio | herdado | ponte (sessionNameByAgent)
 }
 
 type sessionNameData struct {
@@ -187,6 +187,26 @@ func (s *sessionNameStore) Name(sid string) string {
 	return s.d.Sessions[sid].Name
 }
 
+// sessionNameByAgent: o nome veio de um /rename que outro agente digitou pela ponte.
+const sessionNameByAgent = "ponte"
+
+// ByAgent: outro agente deu este nome à sessão, pela ponte.
+func (s *sessionNameStore) ByAgent(sid, name string) { s.Remember(-1, sid, name, sessionNameByAgent) }
+
+// Given: o nome da sessão, se quem o deu foi a pessoa.
+func (s *sessionNameStore) Given(sid string) string {
+	n := s.Name(sid)
+	if n == "" {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.d.Sessions[sid].From == sessionNameByAgent {
+		return ""
+	}
+	return n
+}
+
 // Remember grava o nome da sessão (e, com pane >= 0, que o terminal mostra esse nome).
 func (s *sessionNameStore) Remember(pane int, sid, name, from string) {
 	name = cleanSessionName(name)
@@ -210,6 +230,9 @@ func (s *sessionNameStore) rememberLocked(sid, name, from string) bool {
 		// renova o prazo uma vez por dia (sem gravar a cada leitura)
 		if s.nowT().Unix()-cur.At < 86400 {
 			return false
+		}
+		if cur.From == sessionNameByAgent {
+			from = sessionNameByAgent // lido de volta do .jsonl: continua sendo o dado pelo agente
 		}
 	}
 	s.d.Sessions[sid] = sessionNameRec{Name: name, At: s.nowT().Unix(), From: from}

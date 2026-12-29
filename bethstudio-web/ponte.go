@@ -2140,7 +2140,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		// para servidores antigos que mandam o nome velho ou o da pasta.
 		if req.Session != "" && ponteGroupsOn() && s.hub != nil && s.hub.groups != nil {
 			if _, known := groupOfSession(req.Session); !known {
-				s.hub.groupFollow(agentGroups.Load()) // um agente de grupo reaberto com outro id
+				s.hub.groupFollowNew(agentGroups.Load()) // um agente de grupo reaberto com outro id
 			}
 		}
 		a, err := ponte.join(ponteJoin{ID: req.ID, Name: req.Name, Side: normSide(req.Side), Cwd: req.Cwd, PID: req.PID, Session: req.Session,
@@ -2180,6 +2180,10 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		// alguém pode ter sido renomeado agora (/rename): relê os nomes antes
 		// de achar o destino (no máximo a cada ponteNamesMinGap)
 		ponte.refreshNames(false)
+		// quem voltou numa conversa nova pode ter entrado na ponte antes de o gancho a registrar
+		if ponteGroupsOn() && s.hub != nil && s.hub.groups != nil {
+			s.hub.groupFollowNew(agentGroups.Load())
+		}
 		m, err := ponte.sendUID(req.ID, req.PID, req.To, req.Text, req.UID)
 		if err != nil {
 			code := http.StatusBadRequest

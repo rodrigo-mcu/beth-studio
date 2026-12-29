@@ -194,7 +194,8 @@ func (h *hub) groupCandidates() ([]groupCandidate, map[int]groupMember) {
 			continue
 		}
 		m := groupMemberFrom(s, r, host)
-		m.Name = groupAgentName(names, s.PaneID, r.SessionID)
+		m.Name = groupAgentName(names, host, s.PaneID, r.SessionID)
+		m.NameByBridge = m.Name != "" && groupNameGiven(names, host, s.PaneID, r.SessionID) == ""
 		members[s.PaneID] = m
 		c := groupCandidate{Pane: s.PaneID, Name: groupLabel(m.Name, m.Cwd), Side: m.Side, Distro: m.Distro, Cwd: m.Cwd}
 		if ref, ok := groupOfSession(r.SessionID); ok && ref.Current {

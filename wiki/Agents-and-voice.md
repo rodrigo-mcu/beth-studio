@@ -261,6 +261,7 @@ The Studio starts this program, so after turning the PC on, open the Studio befo
   - Agents of another PC, and agents that cannot be in a group (Codex, for example), always count as outside and cannot be let in.
   - While a group is closed, the `ponte enviar` command typed in a terminal cannot send, because Beth Studio cannot tell which conversation it comes from.
   - If an agent of the group opens another Claude Code through the bridge, the new one joins the group by itself, coordinated by the one that opened it. Other tools (Codex, for example) cannot join a group yet, so it cannot open them.
+- To let an agent come back to its group in a new conversation, give the tab a name or use `/rename`. If it leaves and you open another Claude with that name on the same side (Windows or the same distro), it takes its place again in a few seconds; the folder may be different. It does not come back by itself if two agents have the same name, if the name is generic, if the previous conversation can still be resumed, or if you removed it from the group.
 
 On Windows, an agent only shows up in the list if the hook of **Configurações > Retomar sessões** (Settings > Resume sessions) is installed.
 

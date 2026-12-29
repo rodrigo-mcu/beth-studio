@@ -93,8 +93,10 @@ type ponteCmdDeps struct {
 	// waitAgent espera o processo do agente aparecer no terminal
 	waitAgent func(ctx context.Context, pane int, tool string) error
 	// paste cola o texto (bracketed paste) e dá Enter
-	paste  func(pane int, text string) error
-	screen func(pane int) (string, error)
+	paste func(pane int, text string) error
+	// renamed: o texto colado era um /rename (nil = ninguém quer saber)
+	renamed func(pane int, name string)
+	screen  func(pane int) (string, error)
 	// phase: running | waiting | ready | "" (não sabe)
 	phase func(pane int) string
 	// alive: o terminal ainda existe
@@ -372,7 +374,9 @@ func (c *ponteCmdCoord) Open(ctx context.Context, cl ponteCaller, r ponteOpenReq
 		defer cancel()
 		err := c.d.waitAgent(wctx, pane, tool)
 		if err == nil && strings.TrimSpace(prompt) != "" {
-			err = c.d.paste(pane, prompt)
+			if err = c.d.paste(pane, prompt); err == nil && cl.ID != ponteCmdStudio {
+				c.noteRename(pane, prompt)
+			}
 			c.markSent(pane)
 		}
 		if err != nil {
@@ -395,6 +399,15 @@ func (c *ponteCmdCoord) Open(ctx context.Context, cl ponteCaller, r ponteOpenReq
 		return *ch, "O terminal está aberto; o agente ainda está subindo e o prompt vai quando ele aparecer" + seat.note(), nil
 	case <-ctx.Done():
 		return *ch, "O terminal está aberto; o prompt vai quando o agente aparecer" + seat.note(), nil
+	}
+}
+
+var ponteCmdRenameRe = regexp.MustCompile(`^\s*/rename[ \t]+(\S[^\r\n]*)`)
+
+// noteRename: um agente deu nome à sessão de outro; esse nome não é da pessoa (session_names.go).
+func (c *ponteCmdCoord) noteRename(pane int, text string) {
+	if m := ponteCmdRenameRe.FindStringSubmatch(text); m != nil && c.d.renamed != nil {
+		c.d.renamed(pane, m[1])
 	}
 }
 
@@ -526,6 +539,9 @@ func (c *ponteCmdCoord) Write(cl ponteCaller, ref, text string) (int, error) {
 	if err := c.d.paste(pane, text); err != nil {
 		c.d.logf("PONTE_CMD op=escrever dono=%s terminal=%d resultado=falhou", cl.ID, pane)
 		return pane, err
+	}
+	if cl.ID != ponteCmdStudio {
+		c.noteRename(pane, text)
 	}
 	c.markSent(pane)
 	c.d.logf("PONTE_CMD op=escrever dono=%s terminal=%d tamanho=%d resultado=ok", cl.ID, pane, len(text))
