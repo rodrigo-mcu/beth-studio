@@ -153,6 +153,7 @@ function useTalk(conn: Connection, pane: number, onText: (text: string, notice: 
 }
 
 export function ReplySheet({
+  agent,
   conn,
   pane,
   to,
@@ -160,6 +161,7 @@ export function ReplySheet({
   onSend,
   onClose,
 }: {
+  agent: string;
   conn: Connection;
   pane: number;
   to: ReplyTo;
@@ -221,7 +223,7 @@ export function ReplySheet({
 
   const bad = problem || mic.problem;
   return createPortal(
-    <div className="pv rp-sheet" role="dialog" aria-modal="true" aria-label="Responder ao Claude" onKeyDown={(e) => e.key === "Escape" && close()}>
+    <div className="pv rp-sheet" role="dialog" aria-modal="true" aria-label={`Responder ao ${agent}`} onKeyDown={(e) => e.key === "Escape" && close()}>
       <header className="rp-head">
         <button type="button" className="rp-cancel" onClick={close}>
           Cancelar

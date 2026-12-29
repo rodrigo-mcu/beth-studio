@@ -2214,12 +2214,12 @@ export function App() {
                       agent={snap.agents[pane]}
                       chat={
                         !isRemote() && chatSt.panes[String(pane)]
-                          ? { mode: effectiveMode(chatSt, pane), onMode: (m: ChatMode) => setChatMode(pane, m), waiting: !!snap.agents[pane], changes: chatChanges(pane) }
+                          ? { mode: effectiveMode(chatSt, pane), onMode: (m: ChatMode) => setChatMode(pane, m), waiting: !!snap.agents[pane], agent: chatSt.panes[String(pane)].agent, changes: chatChanges(pane) }
                           : undefined
                       }
                       listen={!isRemote() && !!chatSt.panes[String(pane)]}
                       msgQueue={mq.enabled && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent) ? { view: mq.views[String(pane)], onView: setMq } : undefined}
-                      questions={!isRemote() && !readOnly && !!chatSt.questions && !!chatSt.panes[String(pane)]}
+                      questions={!isRemote() && !readOnly && !!chatSt.questions && !!chatSt.panes[String(pane)] && !chatSt.panes[String(pane)].agent}
                       agentNote={!!(papeis?.enabled && papeis.note && (paneById.get(pane)?.agent_name || paneById.get(pane)?.agent || paneById.get(pane)?.tool))}
                       hibernate={
                         hib.settings.on || hib.panes[String(pane)]

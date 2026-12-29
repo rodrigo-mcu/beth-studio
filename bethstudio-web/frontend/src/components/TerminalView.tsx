@@ -145,7 +145,7 @@ interface Props {
   /** fila de mensagens ao agente (msg_queue.go): ausente = desligada ou terminal sem agente */
   msgQueue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void };
   /** chat nativo do agente (chat_api.go): ausente = terminal sem conversa gravada (ou remoto) */
-  chat?: { mode: ChatMode; onMode: (m: ChatMode) => void; waiting: boolean; changes?: ChatChanges };
+  chat?: { mode: ChatMode; onMode: (m: ChatMode) => void; waiting: boolean; agent?: string; changes?: ChatChanges };
   /** "Ouvir a última resposta do agente": só em terminal cuja conversa o Studio sabe ler */
   listen?: boolean;
   /** hibernar agentes parados (hibernate.go): ausente = opção desligada */
@@ -2048,6 +2048,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             pane={paneId}
             mode="chat"
             waiting={chat.waiting}
+            agent={chat.agent}
             changes={chat.changes}
             paths={paneCtxRef.current}
             shortcuts={settings?.shortcuts}
@@ -2074,6 +2075,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             pane={paneId}
             mode="both"
             waiting={chat.waiting}
+            agent={chat.agent}
             changes={chat.changes}
             paths={paneCtxRef.current}
             shortcuts={settings?.shortcuts}

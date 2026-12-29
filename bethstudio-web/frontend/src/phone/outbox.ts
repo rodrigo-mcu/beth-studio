@@ -45,7 +45,7 @@ export interface OutMsg {
   long: boolean;
   /** o que foi digitado de fato, quando não é imagens + body */
   wire?: string;
-  /** o terminal é do Claude: a mensagem deve aparecer na conversa */
+  /** o agente do terminal tem conversa legível: a mensagem deve aparecer na conversa */
   chat: boolean;
   /** pasta do terminal no envio: depois de reiniciar o PC, o número pode ser de outro */
   cwd?: string;

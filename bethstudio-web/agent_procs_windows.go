@@ -205,6 +205,12 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 	h.mu.Unlock()
 
 	feedFollowSessions(linux, list) // a sessão atual do Claude no WSL, sem depender do hook
+	if werr == nil {
+		noteAgentData(win, winByPID, now)
+	}
+	if h.chat != nil {
+		h.chat.live.feed(win, linux, running) // a conversa do Codex e do OpenCode (chat_agents.go)
+	}
 
 	agents := paneAgents(win, nil)
 	cwds := wslPaneCwds(list)

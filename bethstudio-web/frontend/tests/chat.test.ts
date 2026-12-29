@@ -193,3 +193,25 @@ test("applyPoll: a fila muda sem mudar a revisão e, igual, não redesenha", () 
   assert.equal(applyPoll(q, poll({ queued: [{ id: "q9", text: "espera" }] })), q);
   assert.deepEqual(applyPoll(q, poll({})).queued, []);
 });
+
+test("chat: Codex e OpenCode: conversa nova ou incerta tira a de antes da tela; erro passageiro não", () => {
+  const cheio = applyPoll(EMPTY_CHAT, poll({ agent: "codex", session: "a", reset: true, items: [item("m1", 1)], usage: { tokens: 10, limit: 100 } }));
+  assert.equal(cheio.agent, "codex");
+  assert.equal(cheio.usage?.limit, 100);
+  const erro = applyPoll(cheio, poll({ agent: "codex", state: "erro", session: undefined }));
+  assert.equal(erro.items.length, 1);
+  const nova = applyPoll(cheio, poll({ agent: "codex", state: "sem_arquivo", session: "b" }));
+  assert.deepEqual([nova.items.length, nova.session, nova.rev, nova.switched, nova.usage], [0, "b", 0, true, null]);
+  // o Claude segue como era
+  const claude = applyPoll(applyPoll(EMPTY_CHAT, poll({ items: [item("m1", 1)] })), poll({ state: "sem_arquivo" }));
+  assert.equal(claude.items.length, 1);
+  assert.equal(claude.agent, "");
+});
+
+test("chat: textos de estado dizem o nome do agente e não falam do Claude", () => {
+  for (const s of ["sem_sessao", "sem_arquivo", "sessao_ambigua", "erro"]) {
+    assert.match(stateMessage(s, "codex"), /Codex/);
+    assert.doesNotMatch(stateMessage(s, "opencode"), /Claude/);
+  }
+  assert.match(stateMessage("sem_arquivo"), /Claude/);
+});

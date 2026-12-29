@@ -166,7 +166,13 @@ func main() {
 	br := newBridge(exe, hub)
 	hub.bridge = br
 	// Chat nativo (chat_api.go): opcional; sem ninguém pedindo não há leitor nenhum.
-	hub.chat = newHubChat()
+	hub.chat = newHubChat(func() map[int]string {
+		m := map[int]string{}
+		for _, p := range hub.sysmonPanes() {
+			m[p.ID] = p.Title
+		}
+		return m
+	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

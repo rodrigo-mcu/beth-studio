@@ -2,6 +2,7 @@
 // separar dias, resumir ações do agente, medir o campo e o divisor. Testadas em
 // tests/chatView.test.ts. Nada aqui lê ou guarda o conteúdo da conversa.
 import type { ChatBlock, ChatItem } from "./chat.ts";
+import { patchLines } from "./chatPatch.ts";
 import { classifyUser, displayItem, type SystemNote } from "./chatSystem.ts";
 
 /** Pausa que encerra um grupo de mensagens do mesmo lado. */
@@ -206,6 +207,10 @@ export function editStat(b: ChatBlock): { add: number; del: number } | null {
     return null; // entrada cortada no meio
   }
   if (!m || typeof m !== "object") return null;
+  if (typeof m.patch === "string") {
+    const ls = patchLines(m.patch);
+    return { add: ls.filter((l) => l.kind === "add").length, del: ls.filter((l) => l.kind === "del").length };
+  }
   if (typeof m.content === "string") return { add: lines(m.content), del: 0 };
   if (Array.isArray(m.edits)) {
     let add = 0;

@@ -81,7 +81,7 @@ func (c *chatCoord) Questions(pane int) chatQuestions {
 	}
 	now := c.deps.now()
 	rec, ok := c.recordFor(pane, c.deps.records(), now)
-	if !ok {
+	if !ok || !rec.isClaude() {
 		return chatQuestions{State: chatStNoSession, Items: []claudeQuestion{}}
 	}
 	c.mu.Lock()

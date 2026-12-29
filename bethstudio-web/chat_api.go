@@ -1,7 +1,7 @@
 package main
 
 // chat_api.go — chat nativo (fase 1): a visão de conversa de um terminal de agente, lida do
-// transcrito do Claude. Opcional: o padrão é "Só terminal" e, sem ninguém pedindo, nenhum
+// transcrito do Claude (ou do Codex e do OpenCode: chat_agents.go). Opcional: o padrão é "Só terminal" e, sem ninguém pedindo, nenhum
 // leitor existe (custo zero). Cada leitor só vive enquanto a janela o consulta (terminal
 // visível em modo chat/os dois); parado por 30 s, é descartado.
 //
@@ -69,9 +69,53 @@ type chatReader struct {
 	path     string
 	state    string
 	tail     *claudeTail
+	oc       *ocTail // conversa do OpenCode (tail é a base dela); nil nos outros agentes
 	lastPoll time.Time
 	lastTry  time.Time
 	started  int64 // início da sessão (unix), do registro do hook
+	agent    string // "" = Claude
+}
+
+func (r *chatReader) refresh() (bool, bool, error) {
+	if r.oc != nil {
+		return r.oc.refresh()
+	}
+	return r.tail.refresh()
+}
+
+func (r *chatReader) older() (bool, error) {
+	if r.oc != nil {
+		return r.oc.older()
+	}
+	return r.tail.older()
+}
+
+// phase: no Codex e no OpenCode, um turno aberto antes de o processo nascer não está andando:
+// o agente anterior caiu no meio dele.
+func (r *chatReader) phase() string {
+	t := r.tail
+	if r.agent == "" || t.phase != "busy" {
+		return t.phase
+	}
+	var last time.Time
+	if r.oc != nil {
+		last = time.UnixMilli(r.oc.since)
+	} else if n := len(t.recs); n > 0 {
+		last, _ = time.Parse(time.RFC3339, t.recs[n-1].TS)
+	}
+	if !last.IsZero() && last.Unix() < r.started-2 {
+		return "ready"
+	}
+	return t.phase
+}
+
+// openTail abre o leitor da conversa do registro (Codex e OpenCode; o do Claude é claudeTail).
+func (c *chatCoord) openTail(rec agentRecord, o chatBuildOpts) (*claudeTail, *ocTail) {
+	if rec.Agent == "opencode" {
+		t := newOCTail(rec.SessionID, c.live.deps.ask(rec.Side, rec.distro), o, c.deps.now)
+		return t.base(), t
+	}
+	return newCodexTail(rec.path, o), nil
 }
 
 type chatCoord struct {
@@ -82,6 +126,7 @@ type chatCoord struct {
 	deps    chatDeps
 	bgSeen  map[int]chatBGLink // por terminal; ver recordFor
 	cq      map[int]*cqEntry   // perguntas por terminal (claude_questions_api.go)
+	live    *chatLive          // Codex e OpenCode abertos (chat_agents.go); nil = só Claude
 }
 
 // chatBGLink: o resultado guardado da procura da sessão em segundo plano de um terminal.
@@ -104,7 +149,7 @@ func newChatCoord(d chatDeps) *chatCoord {
 				c.prefs.Internal = p.Internal
 				c.prefs.Questions = p.Questions
 				for k, v := range p.Sessions {
-					if agentSessionIDRe.MatchString(k) && chatModeValid(v) {
+					if chatKeyRe.MatchString(k) && chatModeValid(v) {
 						if c.prefs.Sessions == nil {
 							c.prefs.Sessions = map[string]string{}
 						}
@@ -128,6 +173,9 @@ func (c *chatCoord) saveLocked() error {
 type chatPaneState struct {
 	Session string `json:"session"`
 	View    string `json:"view"` // "" = segue o padrão
+	// Agent: codex ou opencode; ausente = Claude. Neles a sessão pode vir vazia (conversa
+	// nova, ou não dá para saber qual é): a janela mostra o motivo.
+	Agent string `json:"agent,omitempty"`
 }
 
 type chatState struct {
@@ -141,6 +189,13 @@ type chatState struct {
 // State: os terminais que têm o chat disponível (sessão gravada pelo hook) e a escolha de cada um.
 func (c *chatCoord) State() chatState {
 	recs := c.deps.records()
+	live := map[int]agentRecord{}
+	for _, pane := range c.live.panes() {
+		own, has := chatRecordFor(recs, pane)
+		if rec, ok := c.live.record(pane, own, has, false); ok {
+			live[pane] = rec
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st := chatState{Default: c.prefs.Default, Internal: c.prefs.Internal, Questions: c.prefs.Questions, MaxReaders: chatMaxReaders, Panes: map[string]chatPaneState{}}
@@ -161,6 +216,16 @@ func (c *chatCoord) State() chatState {
 		if _, has := st.Panes[strconv.Itoa(pane)]; !has && l.sid != "" && c.deps.now().Sub(l.at) < 6*chatBGTTL {
 			st.Panes[strconv.Itoa(pane)] = chatPaneState{Session: l.sid, View: c.prefs.Sessions[l.sid]}
 		}
+	}
+	for pane, rec := range live {
+		view := c.prefs.Sessions[rec.SessionID]
+		if view == "" {
+			view = c.prefs.Sessions[rec.proc]
+		}
+		if view == "" && rec.state != chatStOK && rec.state != chatStNoFile {
+			view = "terminal" // sem conversa para mostrar, o padrão "Chat" não tapa a tela do agente
+		}
+		st.Panes[strconv.Itoa(pane)] = chatPaneState{Session: rec.SessionID, View: view, Agent: rec.Agent}
 	}
 	return st
 }
@@ -194,19 +259,29 @@ func (c *chatCoord) SetView(pane int, mode string) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	keys := []string{rec.SessionID}
+	if rec.proc != "" { // Codex e OpenCode: vale também para a próxima conversa deste processo
+		if keys = []string{rec.proc}; rec.SessionID != "" {
+			keys = append(keys, rec.SessionID)
+		}
+	}
 	if mode == "" {
-		delete(c.prefs.Sessions, rec.SessionID)
+		for _, k := range keys {
+			delete(c.prefs.Sessions, k)
+		}
 	} else {
 		if c.prefs.Sessions == nil {
 			c.prefs.Sessions = map[string]string{}
 		}
-		if len(c.prefs.Sessions) >= chatMaxViews {
+		for len(c.prefs.Sessions)+len(keys) > chatMaxViews {
 			for k := range c.prefs.Sessions { // lista cheia: esquece uma qualquer
 				delete(c.prefs.Sessions, k)
 				break
 			}
 		}
-		c.prefs.Sessions[rec.SessionID] = mode
+		for _, k := range keys {
+			c.prefs.Sessions[k] = mode
+		}
 	}
 	return c.saveLocked()
 }
@@ -230,6 +305,7 @@ type chatPoll struct {
 	// Queued: mensagens da pessoa que o Claude ainda não leu (sempre a lista inteira)
 	Queued []chatQueued `json:"queued,omitempty"`
 	Stats    chatStats  `json:"stats"`
+	Agent    string     `json:"agent,omitempty"` // codex | opencode; ausente = Claude
 }
 
 type chatPollReq struct {
@@ -287,6 +363,14 @@ func (c *chatCoord) Poll(req chatPollReq) chatPoll {
 	now := c.deps.now()
 	recs := c.deps.records()
 	rec, ok := c.recordFor(req.Pane, recs, now)
+	p := c.poll(req, now, recs, rec, ok)
+	if ok && !rec.isClaude() {
+		p.Agent = rec.Agent
+	}
+	return p
+}
+
+func (c *chatCoord) poll(req chatPollReq, now time.Time, recs []agentRecord, rec agentRecord, ok bool) chatPoll {
 	if !ok {
 		c.drop(req.Pane)
 		st := chatStNoSession
@@ -306,9 +390,22 @@ func (c *chatCoord) Poll(req chatPollReq) chatPoll {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.lastPoll, r.started = now, rec.At
-	if r.session != rec.SessionID || r.internal != internal {
-		r.session, r.internal, r.tail, r.path = rec.SessionID, internal, nil, ""
+	agent := ""
+	if !rec.isClaude() {
+		agent = rec.Agent
+	}
+	if r.session != rec.SessionID || r.internal != internal || r.agent != agent {
+		r.session, r.internal, r.agent, r.tail, r.oc, r.path = rec.SessionID, internal, agent, nil, nil, ""
 		r.lastTry = time.Time{}
+	}
+	if agent != "" && rec.state != chatStOK {
+		r.tail, r.oc, r.state = nil, nil, rec.state
+		return chatPoll{State: rec.state, Session: rec.SessionID, Items: []chatItem{}, Reset: true}
+	}
+	if r.tail == nil && agent != "" {
+		r.path = rec.path
+		r.tail, r.oc = c.openTail(rec, chatBuildOpts{Internal: internal})
+		r.tail.epoch = c.nextEpoch()
 	}
 	if r.tail == nil {
 		if !r.lastTry.IsZero() && now.Sub(r.lastTry) < chatRetryEvery {
@@ -327,10 +424,10 @@ func (c *chatCoord) Poll(req chatPollReq) chatPoll {
 		r.tail = newClaudeTail(path, chatBuildOpts{Internal: internal})
 		r.tail.epoch = c.nextEpoch()
 	}
-	_, reloaded, err := r.tail.refresh()
+	_, reloaded, err := r.refresh()
 	if err != nil {
 		if os.IsNotExist(err) {
-			r.tail, r.state = nil, chatStNoFile
+			r.tail, r.oc, r.state = nil, nil, chatStNoFile
 		} else {
 			r.state = chatStError
 			c.deps.logf("CHAT erro pane=%d tipo=leitura", req.Pane)
@@ -353,9 +450,15 @@ func chatSnapshot(r *chatReader, req chatPollReq, all bool, now time.Time) chatP
 			items = append(items, it)
 		}
 	}
-	return chatPoll{State: chatStOK, Session: r.session, Epoch: t.epoch, Rev: t.rev, Reset: full, Items: items, Phase: t.phase,
-		HasOlder: t.hasOlder(), Usage: t.usage,
-		Queued: chatQueueAlive(t.queue, t.compact, t.phase, t.lastMod, now, r.started), Stats: chatStats{Lines: t.lines, Skipped: t.skipped, ReadKB: t.readBytes >> 10}}
+	older, queued := t.hasOlder(), t.queue
+	if r.oc != nil { // a fila do OpenCode vem do banco dele: o que está lá ainda espera
+		older = r.oc.hasOlder()
+	} else {
+		queued = chatQueueAlive(t.queue, t.compact, t.phase, t.lastMod, now, r.started)
+	}
+	return chatPoll{State: chatStOK, Session: r.session, Epoch: t.epoch, Rev: t.rev, Reset: full, Items: items, Phase: r.phase(),
+		HasOlder: older, Usage: t.usage,
+		Queued: queued, Stats: chatStats{Lines: t.lines, Skipped: t.skipped, ReadKB: t.readBytes >> 10}}
 }
 
 // recordFor: a sessão que este terminal mostra.
@@ -366,6 +469,9 @@ func chatSnapshot(r *chatReader, req chatPollReq, all bool, now time.Time) chatP
 // guardada por chatBGTTL: nada de ler arquivos a cada consulta.
 func (c *chatCoord) recordFor(pane int, recs []agentRecord, now time.Time) (agentRecord, bool) {
 	rec, ok := chatRecordFor(recs, pane)
+	if live, has := c.live.record(pane, rec, ok, true); has {
+		return live, true
+	}
 	if c.deps.bg.clients == nil {
 		return rec, ok
 	}
@@ -461,12 +567,21 @@ func (c *chatCoord) Last(pane int) chatLast {
 	if !ok {
 		return chatLast{State: chatStNoSession}
 	}
-	path, st := chatResolvePath(rec, c.deps.paths)
-	if st != chatStOK {
-		return chatLast{State: st, Session: rec.SessionID}
+	r := chatReader{}
+	if rec.isClaude() {
+		path, st := chatResolvePath(rec, c.deps.paths)
+		if st != chatStOK {
+			return chatLast{State: st, Session: rec.SessionID}
+		}
+		r.tail = newClaudeTail(path, chatBuildOpts{})
+	} else {
+		if rec.state != chatStOK {
+			return chatLast{State: rec.state, Session: rec.SessionID}
+		}
+		r.tail, r.oc = c.openTail(rec, chatBuildOpts{})
 	}
-	t := newClaudeTail(path, chatBuildOpts{})
-	if _, _, err := t.refresh(); err != nil {
+	t := r.tail
+	if _, _, err := r.refresh(); err != nil {
 		if os.IsNotExist(err) {
 			return chatLast{State: chatStNoFile, Session: rec.SessionID}
 		}
@@ -513,7 +628,7 @@ func (c *chatCoord) Older(pane int) chatPoll {
 	if r.tail == nil {
 		return chatPoll{State: r.state, Items: []chatItem{}, Reset: true}
 	}
-	if _, err := r.tail.older(); err != nil {
+	if _, err := r.older(); err != nil {
 		c.deps.logf("CHAT erro pane=%d tipo=leitura-antiga", pane)
 	}
 	return chatSnapshot(r, chatPollReq{Pane: pane}, true, c.deps.now())
@@ -540,8 +655,8 @@ func (c *chatCoord) Readers() int {
 
 func chatPrefsPath() string { return filepath.Join(dataDir(), "chat-view.json") }
 
-func newHubChat() *chatCoord {
-	return newChatCoord(chatDeps{
+func newHubChat(titles func() map[int]string) *chatCoord {
+	c := newChatCoord(chatDeps{
 		records: func() []agentRecord { return agentRecordsFor(agentSessionsDir(), settings.hostID()) },
 		paths:   defaultChatPathDeps(),
 		bg:      defaultBgDeps(),
@@ -563,6 +678,8 @@ func newHubChat() *chatCoord {
 		},
 		save: func(b []byte) error { return writeDurableWithBackup(chatPrefsPath(), b) },
 	})
+	c.live = newChatLive(chatLiveDeps{now: time.Now, titles: titles, ask: ocAskFor, glob: globFiles})
+	return c
 }
 
 // sendListening: uma leitura em voz alta por vez entre as janelas deste PC (a principal e as dos

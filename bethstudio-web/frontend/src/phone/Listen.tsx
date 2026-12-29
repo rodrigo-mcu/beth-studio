@@ -69,7 +69,7 @@ export function useListen(conn: Connection, pane: number, menu: AgentMenu | null
       if (paneRef.current !== pane) return;
       const chunks = answerChunks(m, menuRef.current);
       if (chunks.length) readAloud("reply", chunks);
-      else setNote(m.state === "ok" ? "Ainda não há resposta para ler." : stateMessage(m.state));
+      else setNote(m.state === "ok" ? "Ainda não há resposta para ler." : stateMessage(m.state, m.agent));
     } catch {
       setNote("Sem conexão com o PC. Toque em Ouvir de novo.");
     } finally {

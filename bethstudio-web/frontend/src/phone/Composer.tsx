@@ -31,7 +31,7 @@ import { outbox } from "./outbox";
 import { OutLine } from "./OutStatus";
 import { screenLooksLikePrompt } from "@/lib/msgQueue";
 import { clearTake, loadTake, saveTake } from "./takeStore";
-import { AGENT_NAMES, QUICK_KEYS, modelCommands, type AgentKind } from "./text";
+import { AGENT_NAMES, QUICK_KEYS, modelCommands, readsChat, type AgentKind } from "./text";
 import { ACTION_LABEL, nativeVoiceStatus, webVoiceStatus, type VoiceAction, type VoiceStatus } from "./voiceStatus";
 import type { AgentCommand, AgentMenu } from "@/lib/agentMenu";
 import { MenuCard } from "./MenuCard";
@@ -649,7 +649,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, 
   };
 
   const post = (body: string, d: { images: string[]; edit: string; voice: boolean; long: boolean }) =>
-    outbox.send(conn, { pane: paneId, body, ...d, chat: agentKind === "claude", cwd, session: seen?.session, afterSeq: seen?.seq });
+    outbox.send(conn, { pane: paneId, body, ...d, chat: readsChat(agentKind), cwd, session: seen?.session, afterSeq: seen?.seq });
 
   /** Mensagem que não foi volta para o campo, depois do que já estiver escrito. */
   const editSent = (id: string) => {

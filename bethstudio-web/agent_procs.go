@@ -47,6 +47,8 @@ type apNode struct {
 	Session   string      // Windows: a sessão do claude no registro do próprio Claude
 	SessName  string      // Windows: o nome que a pessoa deu à sessão (registro do Claude)
 	Live      *claudeLive // WSL: a sessão atual do claude, pelo registro dele (agent_resume_follow.go)
+	Held      []codexHeld // Codex: as conversas que o processo mantém abertas (chat_agents.go)
+	OtherData bool        // OpenCode com os dados fora da pasta padrão (chat_agents.go)
 }
 
 // apKey identifica um processo sem confundir PIDs reciclados.
@@ -677,7 +679,7 @@ func (s *server) serveAgentProcs(w http.ResponseWriter, r *http.Request) {
 
 // apLinuxScript: uma linha por processo, a pasta de cada claude e a linha SS com o
 // arquivo de sessão dele (só comandos internos do sh: nenhum processo a mais).
-const apLinuxScript = `now=$(date +%s); echo NOW $now; ps -eo pid=,ppid=,etimes=,times=,rss=,comm=,args= 2>/dev/null; ps -eo pid=,args= 2>/dev/null | grep -iE 'claude|codex|opencode|cursor-agent|grok|gemini|muse|^ *[0-9]+ -[a-z]*sh( |$)' | while read p rest; do e=; c=; for w in $(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^WEZTERM_PANE=/P/p;s/^CLAUDE_CONFIG_DIR=/C/p'); do case $w in P*) e=${w#P};; C*) c=${w#C};; esac; done; t=$(readlink /proc/$p/fd/0 2>/dev/null); echo "AG $p ${e:--} ${t:--} $(readlink /proc/$p/cwd 2>/dev/null)"; case "$rest" in *claude*) if [ -n "$c" ]; then echo "CF $p $c"; fi; f=${c:-$HOME/.claude}/sessions/$p.json; if [ -r "$f" ]; then s=; j=; { read -r s < /proc/$p/stat; read -r j < "$f"; } 2>/dev/null; set -- ${s##*) }; printf 'SS %s %s %s\n' "$p" "${20:--}" "$j"; fi;; esac; done`
+const apLinuxScript = `now=$(date +%s); echo NOW $now; ps -eo pid=,ppid=,etimes=,times=,rss=,comm=,args= 2>/dev/null; ps -eo pid=,args= 2>/dev/null | grep -iE 'claude|codex|opencode|cursor-agent|grok|gemini|muse|^ *[0-9]+ -[a-z]*sh( |$)' | while read p rest; do e=; c=; for w in $(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^WEZTERM_PANE=/P/p;s/^CLAUDE_CONFIG_DIR=/C/p'); do case $w in P*) e=${w#P};; C*) c=${w#C};; esac; done; t=$(readlink /proc/$p/fd/0 2>/dev/null); echo "AG $p ${e:--} ${t:--} $(readlink /proc/$p/cwd 2>/dev/null)"; case "$rest" in *claude*) if [ -n "$c" ]; then echo "CF $p $c"; fi; f=${c:-$HOME/.claude}/sessions/$p.json; if [ -r "$f" ]; then s=; j=; { read -r s < /proc/$p/stat; read -r j < "$f"; } 2>/dev/null; set -- ${s##*) }; printf 'SS %s %s %s\n' "$p" "${20:--}" "$j"; fi;; *app-server*) ;; *codex*) ls -l /proc/$p/fd 2>/dev/null | sed -n 's/^.* -> \(.*[/]thread-writer-locks[/][0-9a-f-]*[.]lock\)$/\1/p;s/^.* -> \(.*[/]rollout-[^/]*[.]jsonl\)$/\1/p' | sort -u | while read -r x; do stat -c "CX $p %.Y %n" "$x" 2>/dev/null; done;; *opencode*) if tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep -v "^HOME=$HOME$" | grep -qE '^(HOME|XDG_DATA_HOME|OPENCODE_DB)=.'; then echo "OX $p"; fi;; esac; done`
 
 // parseLinuxProcs lê a saída de apLinuxScript.
 func parseLinuxProcs(out string) []apNode {
@@ -687,6 +689,8 @@ func parseLinuxProcs(out string) []apNode {
 	ttyOf := map[int]string{}
 	liveOf := map[int]*claudeLive{}
 	profOf := map[int]string{}
+	heldOf := map[int][]codexHeld{}
+	otherOf := map[int]bool{}
 	var nodes []apNode
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
@@ -726,6 +730,20 @@ func parseLinuxProcs(out string) []apNode {
 			}
 			continue
 		}
+		if f[0] == "CX" {
+			if p := strings.SplitN(line, " ", 4); len(p) == 4 {
+				if pid, err := strconv.Atoi(p[1]); err == nil {
+					heldOf[pid] = append(heldOf[pid], codexHeld{Path: p[3], MTime: parseStatTime(p[2])})
+				}
+			}
+			continue
+		}
+		if f[0] == "OX" && len(f) == 2 {
+			if pid, err := strconv.Atoi(f[1]); err == nil {
+				otherOf[pid] = true
+			}
+			continue
+		}
 		if f[0] == "CWD" && len(f) >= 3 {
 			if pid, err := strconv.Atoi(f[1]); err == nil {
 				cwd[pid] = strings.Join(f[2:], " ")
@@ -754,6 +772,7 @@ func parseLinuxProcs(out string) []apNode {
 	for i := range nodes {
 		nodes[i].Cwd = cwd[nodes[i].PID]
 		nodes[i].TTY = ttyOf[nodes[i].PID]
+		nodes[i].Held, nodes[i].OtherData = heldOf[nodes[i].PID], otherOf[nodes[i].PID]
 		if l := liveOf[nodes[i].PID]; l != nil {
 			l.Profile = profOf[nodes[i].PID]
 			nodes[i].Live = l
@@ -763,6 +782,17 @@ func parseLinuxProcs(out string) []apNode {
 		}
 	}
 	return nodes
+}
+
+// parseStatTime: "1700000000.123456789" (stat %.Y) em nanossegundos.
+func parseStatTime(s string) int64 {
+	sec, frac, _ := strings.Cut(strings.Replace(s, ",", ".", 1), ".")
+	n, err := strconv.ParseInt(sec, 10, 64)
+	if err != nil {
+		return 0
+	}
+	ns, _ := strconv.ParseInt((frac + "000000000")[:9], 10, 64)
+	return n*1e9 + ns
 }
 
 // apOrphanKind: o que um processo órfão é, pela linha de comando.

@@ -2,6 +2,7 @@
 // mudou. Só enxerga as ferramentas de edição; o que um comando do terminal alterou não aparece aqui.
 // Funções puras, testadas em tests/chatFiles.test.ts.
 import type { ChatBlock } from "./chat.ts";
+import { patchLines, type EditLine } from "./chatPatch.ts";
 import { toolKind, toolStatus } from "./chatView.ts";
 import { folderKey, folderSep } from "./worktree.ts";
 
@@ -58,12 +59,14 @@ function editPath(b: ChatBlock): string {
 export function editStatOf(b: ChatBlock): Stat | null {
   const m = inputOf(b);
   if (!m || toolKind(b.tool) !== "edit" || /"replace_all"\s*:\s*true/.test(b.input ?? "")) return null; // replace_all: troca em vários lugares
+  if (typeof m.patch === "string") return statOf(patchLines(m.patch));
   // escrever por cima de um arquivo que existia: a conversa não guarda o que saiu
   if (typeof m.content === "string" && !/^File created/i.test((b.result ?? "").trim())) return null;
   if (!["content", "edits", "new_string", "old_string"].some((k) => k in m)) return null;
-  const all = recordedEdits([b]).parts.flat();
-  return { add: all.filter((l) => l.kind === "add").length, del: all.filter((l) => l.kind === "del").length };
+  return statOf(recordedEdits([b]).parts.flat());
 }
+
+const statOf = (all: EditLine[]): Stat => ({ add: all.filter((l) => l.kind === "add").length, del: all.filter((l) => l.kind === "del").length });
 
 // os blocos são os mesmos objetos entre consultas: cada edição é lida uma vez só
 const cache = new WeakMap<ChatBlock, { path: string; stat: Stat | null }>();
@@ -100,11 +103,6 @@ export function sameFiles(a: FileChange[], b: FileChange[]): boolean {
   return a === b || (a.length === b.length && a.every((f, i) => f.path === b[i].path && f.edits.length === b[i].edits.length && f.edits.every((e, j) => e === b[i].edits[j])));
 }
 
-export interface EditLine {
-  kind: "ctx" | "add" | "del";
-  text: string;
-}
-
 /** Comparação linha a linha (maior sequência comum). Os trechos têm no máximo 4 KB: o servidor corta acima disso. */
 function pairLines(from: unknown, to: unknown): EditLine[] {
   const a = linesOf(from);
@@ -130,8 +128,12 @@ export function recordedEdits(edits: ChatBlock[]): { parts: EditLine[][]; missin
   let missing = 0;
   for (const b of edits) {
     const m = inputOf(b);
-    if (!m) {
+    if (!m || m.patch_cut) {
       missing++;
+      continue;
+    }
+    if (typeof m.patch === "string") {
+      parts.push(patchLines(m.patch));
       continue;
     }
     if (Array.isArray(m.edits)) for (const e of m.edits as Array<Record<string, unknown>>) parts.push(pairLines(e?.old_string, e?.new_string));

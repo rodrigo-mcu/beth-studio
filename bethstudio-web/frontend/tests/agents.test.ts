@@ -135,3 +135,10 @@ test("troca de pasta do agente passa o caminho separadamente do comando", () => 
   assert.equal(agentFolder("/Volumes", "file://mac/Users/brian", "login"), "/Volumes");
   assert.equal(AGENT_COMMAND.cursor, "cursor-agent");
 });
+
+import { screenLooksWorking } from "../src/lib/agents.ts";
+test("OpenCode ocupado: 'esc interrupt' no rodapé conta como trabalhando", () => {
+  assert.equal(screenLooksWorking("texto\n ■⬝⬝ esc interrupt"), true);
+  assert.equal(screenLooksWorking("texto\n ■⬝⬝ esc again to interrupt"), true);
+  assert.equal(screenLooksWorking("como usar interrupt em C"), false);
+});

@@ -23,11 +23,12 @@ export const QUICK_KEYS: { label: string; aria: string; data: string }[] = [
   { label: "Esc", aria: "Esc", data: "\x1b" },
 ];
 
-export type AgentKind = "claude" | "codex" | "gemini" | "other";
+export type AgentKind = "claude" | "codex" | "opencode" | "gemini" | "other";
 
 export const AGENT_NAMES: Record<AgentKind, string> = {
   claude: "Claude Code",
   codex: "Codex",
+  opencode: "OpenCode",
   gemini: "Gemini CLI",
   other: "Agente",
 };
@@ -58,7 +59,13 @@ export function modelCommands(kind: AgentKind): { label: string; text: string }[
       pick,
     ];
   }
+  if (kind === "opencode") return [{ ...pick, text: "/models" }];
   return [pick];
+}
+
+/** Agentes cuja conversa o Studio sabe ler (chat_api.go, chat_agents.go). */
+export function readsChat(kind: AgentKind | null | undefined): boolean {
+  return kind === "claude" || kind === "codex" || kind === "opencode";
 }
 
 // Símbolo de status que os agentes põem no começo do título (✳ ◐ ⠋ …).

@@ -206,6 +206,8 @@ In the folder panel (**Mudanças**, Changes) and in a file diff, **Pedir revisã
 
 **Configurações > Chat do agente** (Agent chat). A Claude Code terminal can show the conversation as messages, over the terminal or beside it (**Ctrl+Shift+K**), in the **Balões** (Bubbles), **Fluido** (Fluid) or **Margem** (Margin) style. The chat only reads the conversation; what you send is typed into the terminal.
 
+**Codex and OpenCode** (after 0.6.1). The same chat works for Codex and OpenCode, on Windows and WSL, on the PC and on the phone. Codex is matched by the conversation file its process keeps open, and OpenCode by the title it sets on the terminal. When the match is not certain (two agents in one terminal, tmux, two OpenCode conversations with the same title in one folder, or OpenCode data outside its default folder), the chat says so and shows no conversation. Permission requests stay in the terminal.
+
 On the same page, **Perguntas do Claude em painel** (Claude's questions in a panel) turns the questions at the end of an answer into a list. You answer the ones you want and the Studio sends one message.
 
 **Responder** (Reply), next to copy in each agent message, quotes the message, or the part you selected, in a window where you answer below each item. The agent receives only the items you answered. It also exists on the phone.

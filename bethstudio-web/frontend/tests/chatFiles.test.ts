@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { diffReason, dirLabel, editStatOf, fileChanges, recordedEdits } from "../src/lib/chatFiles.ts";
 import { changedFiles, fluidRows, type TurnRow } from "../src/lib/chatFluid.ts";
-import { buildRows } from "../src/lib/chatView.ts";
+import { buildRows, editStat } from "../src/lib/chatView.ts";
 import { diffFolder } from "../src/lib/worktree.ts";
 import type { ChatBlock, ChatItem } from "../src/lib/chat.ts";
 
@@ -95,4 +95,15 @@ test("pasta do painel: a do terminal se for do mesmo repositório, senão a raiz
   assert.equal(diffFolder("C:\\r2", "C:/r"), "C:\\r");
   assert.equal(diffFolder("", "//wsl.localhost/Debian/home/r"), "\\\\wsl.localhost\\Debian\\home\\r");
   assert.equal(diffFolder("/Users/b/x", "/Users/b/r"), "/Users/b/r");
+});
+
+test("edição gravada como diff (Codex, OpenCode): conta, mostra e assume quando foi cortada", () => {
+  const b = (input: unknown): ChatBlock => ({ kind: "tool", tool: "Edit", has_result: true, input: JSON.stringify(input) });
+  const um = b({ file_path: "a.go", patch: "--- a/a.go\n+++ b/a.go\n@@ -1,2 +1,2 @@\n ctx\n-velho\n--- sql\n+novo\n\\ No newline at end of file\n" });
+  assert.deepEqual(editStatOf(um), { add: 1, del: 2 });
+  assert.deepEqual(editStat(um), { add: 1, del: 2 });
+  assert.deepEqual(recordedEdits([um]).parts[0].map((l) => l.kind + l.text), ["ctxctx", "delvelho", "del-- sql", "addnovo"]);
+  const cortada = b({ file_path: "a.go", patch_cut: true });
+  assert.equal(editStatOf(cortada), null);
+  assert.equal(recordedEdits([cortada]).missing, 1);
 });

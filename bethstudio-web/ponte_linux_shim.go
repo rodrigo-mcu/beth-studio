@@ -7,7 +7,7 @@ package main
 // "ouvir sozinho" do Claude (ponte_hook.go). Só entra no build
 //
 //	GOOS=linux go build -tags ponteshim -o bethstudio-ponte-linux-amd64 \
-//	  ponte_mcp.go ponte_cli.go ponte_comanda_client.go ponte_hook.go ponte_v2_shared.go ponte_linux_shim.go
+//	  ponte_mcp.go ponte_cli.go ponte_comanda_client.go ponte_hook.go ponte_v2_shared.go ponte_linux_shim.go opencode_db.go
 //
 // (build.ps1 faz isso). O Studio o instala em ~/.local/bin/bethstudio-ponte
 // (ponte v2: docs/superpowers/specs/2026-12-03-ponte-v2-design.md) e os
@@ -361,6 +361,12 @@ func main() {
 		case "--version", "versao", "versão":
 			fmt.Printf("%s (protocolo %d)\n", ponteBinDesc(), ponteProtoVersion)
 			os.Exit(0)
+		case ocReaderFlag: // chat do OpenCode: só leitura do banco dele (opencode_db.go)
+			home, err := os.UserHomeDir()
+			if err != nil {
+				os.Exit(1)
+			}
+			os.Exit(ocServe(ocDefaultDB(home), os.Stdin, os.Stdout))
 		case ponteMCPFlag:
 			args = args[1:]
 		}

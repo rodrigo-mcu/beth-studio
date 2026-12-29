@@ -34,7 +34,7 @@ const READY_TITLE_CURSOR = /✅\s*Ready/i;
 // Cursor TUI: status ao vivo no rodapé (legado "ctrl+c to stop"; UI nova
 // "Calling 38.2k tokens" / Thinking… / Generating…). Só o final da tela.
 const WORKING_SCREEN =
-  /(?:ctrl\+c to stop|\bCalling\s+[\d.,]+\s*k?\s*tokens|\bCalling[.…]+|\bThinking[.…]+|\bGenerating[.…]+|\bEsc to (?:cancel|interrupt|stop))/i;
+  /(?:ctrl\+c to stop|\bCalling\s+[\d.,]+\s*k?\s*tokens|\bCalling[.…]+|\bThinking[.…]+|\bGenerating[.…]+|\bEsc to (?:cancel|interrupt|stop)|\besc (?:again to )?interrupt\b)/i;
 
 /** Título com spinner / status de “trabalhando” (Claude ou Cursor). */
 export function titleLooksWorking(title: string): boolean {

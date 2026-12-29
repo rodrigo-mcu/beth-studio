@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Agent chat for Codex and OpenCode**, on the PC and on the phone, on Windows and WSL. It opens as chat for those who already use Chat as the default view. The Studio shows a conversation only when it is sure which one belongs to the terminal (for example, not inside tmux, or with two OpenCode conversations of the same title in one folder); otherwise it says so and leaves the terminal on screen. Their files are only read. Claude's questions panel stays Claude only.
+
 ## [0.6.1] - 2026-12-29
 
 Same features as 0.6.0, released hours earlier without the Mac file and without its notes. The full list is under 0.6.0 and 0.5.0 in the [changelog](https://github.com/rodrigo-mcu/beth-studio/blob/main/CHANGELOG.md).

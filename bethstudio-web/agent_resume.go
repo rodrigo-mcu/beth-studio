@@ -48,7 +48,16 @@ type agentRecord struct {
 	Profile string `json:"profile,omitempty"`
 	At        int64  `json:"at"`             // unix: último SessionStart
 	Ended     int64  `json:"ended,omitempty"`
+
+	// só do Codex e do OpenCode (chat_agents.go), nunca gravados
+	distro string
+	path   string // o arquivo da conversa (Codex)
+	state  string // chatSt*
+	proc   string // o processo: chave da visão enquanto não há conversa
 }
+
+// isClaude: registro do hook do Claude (os antigos não dizem o agente).
+func (r agentRecord) isClaude() bool { return r.Agent != "codex" && r.Agent != "opencode" }
 
 func agentSessionsDir() string { return filepath.Join(ponteDataDir(), "agent-sessions") }
 

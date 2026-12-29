@@ -53,6 +53,7 @@ type claudeUsage struct {
 	CacheRead   int64
 	CacheCreate int64
 	Output      int64
+	Window      int64 // só o Codex: a janela do modelo, dita por ele
 }
 
 type claudeBlock struct {
@@ -511,6 +512,7 @@ type chatCtxUsage struct {
 	Tokens int64  `json:"tokens"`
 	Output int64  `json:"output,omitempty"`
 	Model  string `json:"model,omitempty"`
+	Limit  int64  `json:"limit,omitempty"` // a janela do modelo, só quando o próprio agente a informa
 }
 
 // chatLastUsage: a contagem da última resposta do agente no caminho da conversa (ignora

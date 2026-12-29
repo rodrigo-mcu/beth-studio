@@ -99,3 +99,9 @@ test("comandos de modelo por agente", () => {
   assert.deepEqual(modelCommands("codex").map((c) => c.text), ["/model"]);
   assert.deepEqual(modelCommands("other").map((c) => c.text), ["/model"]);
 });
+
+import { readsChat } from "../src/phone/text.ts";
+test("agentes cuja conversa o celular lê; o OpenCode troca de modelo com /models", () => {
+  assert.deepEqual((["claude", "codex", "opencode", "gemini", "other", null] as const).map(readsChat), [true, true, true, false, false, false]);
+  assert.equal(modelCommands("opencode")[0].text, "/models");
+});

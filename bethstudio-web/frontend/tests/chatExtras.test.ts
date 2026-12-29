@@ -222,3 +222,9 @@ test("ponte do Falar: só aceita texto de um terminal", () => {
   assert.equal(parseInsert({ pane: 2, text: "  " }), null);
   assert.equal(parseInsert(null), null);
 });
+
+test("contexto: a janela informada pelo agente vale; sem ela, Codex e OpenCode não têm % suposta", () => {
+  assert.equal(contextLine({ tokens: 50_000, model: "gpt-x", limit: 100_000 }, "auto", 0, false), "contexto 50 mil tokens (50%) · gpt-x");
+  assert.equal(contextLine({ tokens: 50_000, model: "claude-opus-5" }, "1m", 0, false), "contexto 50 mil tokens · Opus 5");
+  assert.equal(contextLine({ tokens: 50_000, model: "claude-opus-5" }, "200k"), "contexto 50 mil tokens (25%) · Opus 5");
+});

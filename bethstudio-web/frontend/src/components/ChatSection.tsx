@@ -123,7 +123,7 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
               />
             ))}
           </div>
-          <SettingsRow label="Mostrar o pensamento do agente" hint="Inclui no chat os blocos de raciocínio que o Claude grava na conversa. Desligado por padrão.">
+          <SettingsRow label="Mostrar o pensamento do agente" hint="Inclui no chat os blocos de raciocínio que o agente grava na conversa. Desligado por padrão.">
             <SettingsSwitch
               on={cur.internal}
               disabled={st === null}
@@ -134,9 +134,9 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
         </SettingsGroup>
       </div>
       <SettingsHint>
-        Mostra a conversa do Claude Code (lida do arquivo que ele grava) como mensagens, no Windows e no WSL. O agente continua no terminal de sempre: o que você escreve no
-        chat vai ao terminal como se tivesse digitado. Escolha por terminal no botão do chat na barra dele (ou Ctrl+Shift+K). A largura vale só no modo Só chat; nos estilos Fluido e Margem ela muda a coluna central, e o texto mantém o tamanho de linha confortável. A janela de contexto só serve para a porcentagem no rodapé do chat (os tokens vêm do que o Claude gravou na última resposta). Só funciona em terminais cuja sessão o
-        Retomar sessões gravou. Pedidos de permissão e telas do agente (/model, /config…) continuam no terminal: o chat avisa e abre o terminal num clique. Com
+        Mostra a conversa do Claude Code, do Codex ou do OpenCode (lida do que eles gravam no disco) como mensagens, no Windows e no WSL. O agente continua no terminal de sempre: o que você escreve no
+        chat vai ao terminal como se tivesse digitado. Escolha por terminal no botão do chat na barra dele (ou Ctrl+Shift+K). A largura vale só no modo Só chat; nos estilos Fluido e Margem ela muda a coluna central, e o texto mantém o tamanho de linha confortável. A janela de contexto só serve para a porcentagem no rodapé do chat (os tokens vêm do que o agente gravou na última resposta; no Codex a janela é a que ele informa). No Claude, só funciona em terminais cuja sessão o
+        Retomar sessões gravou; no Codex e no OpenCode, quando dá para saber com certeza qual conversa é a do terminal. Pedidos de permissão e telas do agente (/model, /config…) continuam no terminal: o chat avisa e abre o terminal num clique. Com
         &quot;Só terminal&quot; nada é lido. No máximo 6 conversas ao vivo ao mesmo tempo, só dos terminais à vista.
       </SettingsHint>
     </>

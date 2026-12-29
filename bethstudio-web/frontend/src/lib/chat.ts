@@ -1,6 +1,8 @@
 // Chat nativo do agente (chat_api.go): tipos e funções puras da janela, testadas em
 // tests/chat.test.ts. Opcional: o padrão é "Só terminal" e nada é lido nem montado.
 
+import { agentLabel } from "../shared/agentNames.ts";
+
 export type ChatMode = "terminal" | "chat" | "both";
 
 export interface ChatBlock {
@@ -32,6 +34,8 @@ export interface ChatItem {
 export interface ChatPaneState {
   session: string;
   view: string;
+  /** codex | opencode; ausente = Claude (chat_agents.go) */
+  agent?: string;
 }
 
 export interface ChatState {
@@ -62,7 +66,9 @@ export interface ChatPoll {
   phase?: string;
   has_older: boolean;
   /** contexto da última resposta do agente: só contagens e o nome do modelo */
-  usage?: { tokens: number; output?: number; model?: string };
+  usage?: { tokens: number; output?: number; model?: string; limit?: number };
+  /** codex | opencode; ausente = Claude */
+  agent?: string;
   /** a fila inteira; ausente = vazia, ou exe antigo */
   queued?: ChatQueued[];
   stats: { lines: number; skipped: number; read_kb: number };
@@ -76,13 +82,15 @@ export interface ChatModel {
   items: ChatItem[];
   phase: string;
   hasOlder: boolean;
-  usage: { tokens: number; output?: number; model?: string } | null;
+  usage: { tokens: number; output?: number; model?: string; limit?: number } | null;
   queued: ChatQueued[];
   /** a conversa trocou de sessão (/clear, /resume): a janela mostra "nova sessão" */
   switched: boolean;
+  /** "" = Claude */
+  agent: string;
 }
 
-export const EMPTY_CHAT: ChatModel = { state: "", session: "", epoch: 0, rev: 0, items: [], phase: "", hasOlder: false, usage: null, queued: [], switched: false };
+export const EMPTY_CHAT: ChatModel = { state: "", session: "", epoch: 0, rev: 0, items: [], phase: "", hasOlder: false, usage: null, queued: [], switched: false, agent: "" };
 
 export function isChatMode(v: string | undefined): v is ChatMode {
   return v === "terminal" || v === "chat" || v === "both";
@@ -114,7 +122,7 @@ export function wantsReader(m: ChatMode): boolean {
 }
 
 function sameUsage(a: ChatModel["usage"], b: ChatModel["usage"]): boolean {
-  return a === b || (!!a && !!b && a.tokens === b.tokens && a.model === b.model);
+  return a === b || (!!a && !!b && a.tokens === b.tokens && a.model === b.model && a.limit === b.limit);
 }
 
 function sameQueue(a: ChatQueued[], b: ChatQueued[]): boolean {
@@ -123,13 +131,19 @@ function sameQueue(a: ChatQueued[], b: ChatQueued[]): boolean {
 
 /** Junta a resposta do servidor ao que a janela já tem (mensagens por id, ordem por seq). */
 export function applyPoll(prev: ChatModel, poll: ChatPoll): ChatModel {
+  const agent = poll.agent ?? "";
+  // Codex e OpenCode: o terminal passou a mostrar outra conversa (ou não dá para saber qual). A de
+  // antes não fica na tela. "erro" e "limite" são passageiros e não mexem nela.
+  if (poll.state !== "ok" && agent && poll.state !== "erro" && poll.state !== "limite") {
+    return { ...EMPTY_CHAT, state: poll.state, session: poll.session ?? "", agent, switched: prev.items.length > 0 || prev.switched };
+  }
   if (poll.state !== "ok") {
-    return { ...prev, state: poll.state, session: poll.session ?? prev.session };
+    return { ...prev, state: poll.state, session: poll.session ?? prev.session, agent };
   }
   const session = poll.session ?? "";
   const queued = sameQueue(poll.queued ?? [], prev.queued) ? prev.queued : (poll.queued ?? []);
   // nada mudou: devolve o mesmo objeto, para o React não redesenhar a conversa a cada consulta
-  if (!poll.reset && poll.items.length === 0 && prev.state === "ok" && poll.rev === prev.rev && poll.epoch === prev.epoch && session === prev.session && (poll.phase ?? "") === prev.phase && poll.has_older === prev.hasOlder && queued === prev.queued && sameUsage(poll.usage ?? null, prev.usage)) return prev;
+  if (!poll.reset && poll.items.length === 0 && prev.agent === agent && prev.state === "ok" && poll.rev === prev.rev && poll.epoch === prev.epoch && session === prev.session && (poll.phase ?? "") === prev.phase && poll.has_older === prev.hasOlder && queued === prev.queued && sameUsage(poll.usage ?? null, prev.usage)) return prev;
   const switched = prev.session !== "" && session !== prev.session ? true : prev.switched;
   let items: ChatItem[];
   if (poll.reset) {
@@ -142,7 +156,7 @@ export function applyPoll(prev: ChatModel, poll: ChatPoll): ChatModel {
     items = [...byId.values()];
   }
   if (items !== prev.items) items.sort((a, b) => a.seq - b.seq);
-  return { state: "ok", session, epoch: poll.epoch, rev: poll.rev, items, phase: poll.phase ?? "", hasOlder: poll.has_older, usage: poll.usage ?? null, queued, switched };
+  return { state: "ok", session, epoch: poll.epoch, rev: poll.rev, items, phase: poll.phase ?? "", hasOlder: poll.has_older, usage: poll.usage ?? null, queued, switched, agent };
 }
 
 /** Quando consultar de novo: rápido com o agente ocupado, devagar com ele pronto. */
@@ -158,7 +172,20 @@ export function needsTerminal(waiting: boolean, screenLooksPrompt: boolean): boo
 }
 
 /** Texto de quando o chat não pode mostrar a conversa. */
-export function stateMessage(state: string): string {
+export function stateMessage(state: string, agent = ""): string {
+  const name = agent && agentLabel(agent)?.label;
+  if (name) {
+    switch (state) {
+      case "sem_arquivo":
+        return `Conversa nova do ${name}: ela aparece aqui depois da primeira mensagem.`;
+      case "sessao_ambigua":
+        return `O ${name} está aberto neste terminal, mas o Studio não conseguiu saber com certeza qual conversa é a dele, e não mostra outra no lugar. Use a tela do terminal.`;
+      case "sem_sessao":
+        return `Ainda não achei a conversa do ${name} deste terminal. Tentando de novo.`;
+      case "erro":
+        return `Não consegui ler a conversa do ${name} agora. Tentando de novo.`;
+    }
+  }
   switch (state) {
     case "sem_sessao":
       return "Este terminal ainda não tem uma conversa gravada para o chat. Ela aparece depois que o Claude começa uma sessão com o Retomar sessões ligado.";

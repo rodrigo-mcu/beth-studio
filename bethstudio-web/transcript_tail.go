@@ -47,6 +47,22 @@ type claudeTail struct {
 
 	queue   []chatQueued // na fila do Claude (transcript_queue.go)
 	compact string
+
+	codex bool // o arquivo é um rollout do Codex (transcript_codex.go)
+}
+
+func (t *claudeTail) decode(line []byte, seq int64) (claudeRec, decodeStatus) {
+	if t.codex {
+		return decodeCodexLine(line, seq)
+	}
+	return decodeClaudeLine(line, seq)
+}
+
+func (t *claudeTail) build() ([]chatItem, string) {
+	if t.codex {
+		return codexBuild(t.recs, t.opts)
+	}
+	return chatBuild(t.recs, t.opts)
 }
 
 func newClaudeTail(path string, o chatBuildOpts) *claudeTail {
@@ -115,7 +131,7 @@ func (t *claudeTail) load(f *os.File, size int64) error {
 	t.off, t.head = end, end
 	t.prepend(data[:nl+1], s, end)
 	for tries := 1; tries < tailMaxBlocks && t.head > 0; tries++ {
-		if items, _ := chatBuild(t.recs, t.opts); len(items) >= tailWantItems {
+		if items, _ := t.build(); len(items) >= tailWantItems {
 			break
 		}
 		s2 := tailMax(0, t.head-tailBlock)
@@ -187,7 +203,7 @@ func (t *claudeTail) decodeLines(data []byte, base int64) []claudeRec {
 		}
 		if len(bytes.TrimSpace(line)) > 0 {
 			t.lines++
-			rec, st := decodeClaudeLine(line, base+int64(pos))
+			rec, st := t.decode(line, base+int64(pos))
 			switch st {
 			case decOK:
 				out = append(out, rec)
@@ -244,7 +260,19 @@ func itemPrint(it *chatItem) uint64 {
 
 // rebuild refaz os itens e marca a revisão dos que mudaram. Devolve true se algo mudou.
 func (t *claudeTail) rebuild(force bool) bool {
-	items, phase := chatBuild(t.recs, t.opts)
+	items, phase := t.build()
+	changed := t.mark(items, phase, force)
+	if t.codex {
+		t.usage = codexUsage(t.recs)
+		return changed
+	}
+	t.usage = chatLastUsage(t.recs)
+	t.queue, t.compact = chatQueue(t.recs)
+	return changed
+}
+
+// mark troca os itens e marca a revisão dos que mudaram.
+func (t *claudeTail) mark(items []chatItem, phase string, force bool) bool {
 	next := make(map[string]itemMark, len(items))
 	changed := force || phase != t.phase || t.prev == nil
 	var newRev int64
@@ -274,8 +302,6 @@ func (t *claudeTail) rebuild(force bool) bool {
 		t.rev++
 	}
 	t.prev, t.items, t.phase = next, items, phase
-	t.usage = chatLastUsage(t.recs)
-	t.queue, t.compact = chatQueue(t.recs)
 	return changed
 }
 

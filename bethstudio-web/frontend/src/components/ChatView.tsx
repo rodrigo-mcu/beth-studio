@@ -1,8 +1,9 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowDown, ChevronRight, Download, Info, List, MessageSquareDashed, MoreHorizontal, Pencil, Search, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { queueText, screenLooksLikePrompt, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
 import { cn } from "@/lib/utils";
+import { agentLabel } from "@/shared/agentNames";
 import { useCstPanes } from "@/lib/claudeStudioHook";
 import {
   applyPoll,
@@ -57,7 +58,8 @@ import { ChatComposer, type ComposerHandle, type ComposerQueue } from "./ChatCom
 
 const PAGE = 80; // mensagens desenhadas de uma vez (o resto sob "Mostrar anteriores")
 const FLUID_PAGES = 4; // no Fluido os turnos prontos são uma linha e a resposta: cabem mais mensagens por vez
-const AGENT = "Claude"; // o transcrito lido hoje é o do Claude Code
+/** O nome do agente deste terminal nos balões. */
+const AgentName = createContext("Claude");
 
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -188,6 +190,7 @@ function UserBody({ conn, id, text }: { conn: Connection; id: string; text: stri
 
 const GroupView = memo(GroupViewInner, sameRow);
 function GroupViewInner({ row, conn, onResend, bare }: { row: Extract<ChatRow, { type: "group" }>; conn: Connection; onResend?: (t: string) => void; /** sem "Você" e hora: já estão na margem */ bare?: boolean }) {
+  const agentName = useContext(AgentName);
   if (row.side === "user") {
     return (
       <div className="bc-grp" data-side="user">
@@ -238,7 +241,7 @@ function GroupViewInner({ row, conn, onResend, bare }: { row: Extract<ChatRow, {
         ),
       )}
       <div className="bc-meta">
-        {row.time ? `${AGENT} · ${row.time}` : AGENT}
+        {row.time ? `${agentName} · ${row.time}` : agentName}
         <ListenReply id={row.key} segments={row.segments} className="bc-listen" />
       </div>
     </div>
@@ -274,6 +277,7 @@ export function ChatView({
   pane,
   mode,
   waiting,
+  agent,
   readOnly,
   onShowTerminal,
   queue,
@@ -291,6 +295,8 @@ export function ChatView({
   mode: ChatMode;
   /** o agente avisou que espera uma resposta (evento waiting) */
   waiting: boolean;
+  /** codex | opencode; ausente = Claude */
+  agent?: string;
   readOnly: boolean;
   onShowTerminal: () => void;
   /** fila de mensagens (ligada e terminal com agente): ausente = Enter sempre envia */
@@ -311,6 +317,10 @@ export function ChatView({
 }) {
   const [model, setModel] = useState<ChatModel>(EMPTY_CHAT);
   const modelRef = useRef<ChatModel>(EMPTY_CHAT);
+  const agentId = model.state ? model.agent : (agent ?? "");
+  const agentName = agentLabel(agentId || "claude")?.label ?? "Agente";
+  const agentRef = useRef(agentName);
+  agentRef.current = agentName;
   const [screenPrompt, setScreenPrompt] = useState(false);
   const [shown, setShown] = useState(PAGE);
   const listRef = useRef<HTMLDivElement>(null);
@@ -491,7 +501,7 @@ export function ChatView({
   const exportMd = () => {
     setMenuOpen(false);
     const now = new Date();
-    downloadText(exportFileName(now), chatToMarkdown(modelRef.current.items, { agent: AGENT, now, hasOlder: modelRef.current.hasOlder }), "text/markdown;charset=utf-8");
+    downloadText(exportFileName(now), chatToMarkdown(modelRef.current.items, { agent: agentRef.current, now, hasOlder: modelRef.current.hasOlder }), "text/markdown;charset=utf-8");
     setFlash("Conversa exportada: veja o download");
     window.setTimeout(() => setFlash(""), 3500);
   };
@@ -836,11 +846,12 @@ export function ChatView({
           <ListenPane.Provider value={pane}>
           <ImagePathCtx.Provider value={imagePaths}>
           <KeepCtx.Provider value={fluid ? keptChoices : null}>
+          <AgentName.Provider value={agentName}>
           <div className="bc-col">
             {model.state !== "ok" && (
               <div className="bc-empty">
                 <MessageSquareDashed size={22} aria-hidden />
-                <p>{stateMessage(model.state)}</p>
+                <p>{stateMessage(model.state, model.agent || agent)}</p>
               </div>
             )}
             {model.state === "ok" && model.switched && <div className="bc-note-center">O terminal começou outra sessão: esta é a conversa nova.</div>}
@@ -932,6 +943,7 @@ export function ChatView({
               </div>
             )}
           </div>
+          </AgentName.Provider>
           </KeepCtx.Provider>
           </ImagePathCtx.Provider>
           </ListenPane.Provider>
@@ -964,7 +976,8 @@ export function ChatView({
         session={model.session}
         readOnly={readOnly}
         busy={phaseBusy}
-        agent={AGENT}
+        agent={agentName}
+        kind={agentId}
         fluid={fluid}
         plain={margin}
         usage={model.usage}
@@ -982,7 +995,7 @@ export function ChatView({
         <ReplyDialog
           key={`${reply.key}#${reply.n}`}
           to={reply.to}
-          agent={AGENT}
+          agent={agentName}
           pane={pane}
           storeKey={reply.key}
           anchor={() => listRef.current?.closest(".bc-root")?.getBoundingClientRect()}

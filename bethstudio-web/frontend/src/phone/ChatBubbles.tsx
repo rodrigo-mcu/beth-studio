@@ -8,6 +8,7 @@ import { applyPoll, EMPTY_CHAT, needsTerminal, pollDelayMs, stateMessage, type C
 import { actionsSummary, buildRows, decorateCode, followEnd, isNearBottom, shortArg, toolKind, type ChatRow } from "@/lib/chatView";
 import { extractUserImages, hideImageMarkdown } from "@/lib/chatImages";
 import { screenLooksLikePrompt } from "@/lib/msgQueue";
+import { agentLabel } from "@/shared/agentNames";
 import { phoneChatRoute } from "@/lib/phoneChat";
 import { canSpeak } from "@/lib/deviceVoice";
 import { ListenBubble } from "./Listen";
@@ -128,7 +129,7 @@ function Note({ title, raw }: { title: string; raw: string }) {
   );
 }
 
-const Group = memo(function Group({ row }: { row: Extract<ChatRow, { type: "group" }> }) {
+const Group = memo(function Group({ row, agent }: { row: Extract<ChatRow, { type: "group" }>; agent: string }) {
   if (row.side === "user") {
     return (
       <div className="pc-grp" data-side="user">
@@ -171,7 +172,7 @@ const Group = memo(function Group({ row }: { row: Extract<ChatRow, { type: "grou
         ),
       )}
       <div className="pc-meta">
-        {row.time ? `Claude · ${row.time}` : "Claude"}
+        {row.time ? `${agent} · ${row.time}` : agent}
         {canSpeak() && row.segments.some((s) => s.kind === "text") && <ListenBubble id={row.key} segments={row.segments} />}
       </div>
     </div>
@@ -250,6 +251,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
   }, [conn, pane]);
 
   const items = model.items;
+  const agentName = agentLabel(model.agent || "claude")?.label ?? "Agente";
 
   // Envios deste celular que ainda não estão na conversa (outbox.ts). Conferidos no mesmo desenho
   // em que a mensagem de verdade chega: o balão provisório sai sem piscar e sem repetir.
@@ -262,7 +264,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
   );
   const pending = useMemo(() => {
     const gone = new Set(seen.gone.map((g) => g.id));
-    // fora do Claude a mensagem entregue não vira conversa: não fica balão esperando
+    // em agente sem conversa legível a mensagem entregue não vira conversa: não fica balão esperando
     return sent.filter((m) => !gone.has(m.id) && (m.chat || m.state !== "delivered"));
   }, [sent, seen]);
   useEffect(() => {
@@ -371,7 +373,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
           {model.state !== "ok" && (
             <div className="pc-empty">
               <MessageSquareDashed size={24} aria-hidden />
-              <p>{stateMessage(model.state)}</p>
+              <p>{stateMessage(model.state, model.agent)}</p>
             </div>
           )}
           {model.state === "ok" && model.switched && <div className="pc-center">O terminal começou outra sessão: esta é a conversa nova.</div>}
@@ -401,7 +403,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
               ) : r.type === "note" ? (
                 <Note key={r.key} title={r.note.title} raw={r.note.raw} />
               ) : (
-                <Group key={r.key} row={r} />
+                <Group key={r.key} row={r} agent={agentName} />
               ),
             )}
           </FilesProvider>
@@ -430,7 +432,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
             ))}
         </div>
       </div>
-      {reply && onReply && <ReplySheet conn={conn} pane={pane} to={reply.to} storeKey={reply.key} onSend={onReply} onClose={() => setReply(null)} />}
+      {reply && onReply && <ReplySheet agent={agentName} conn={conn} pane={pane} to={reply.to} storeKey={reply.key} onSend={onReply} onClose={() => setReply(null)} />}
       {away && (
         <button
           type="button"

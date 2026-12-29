@@ -73,6 +73,8 @@ export const ChatComposer = forwardRef<
     readOnly: boolean;
     busy: boolean;
     agent: string;
+    /** codex | opencode; "" = Claude */
+    kind?: string;
     /** estilo Fluido: rodapé fora da caixa do campo */
     fluid?: boolean;
     /** estilo Margem: rodapé em frases, sem ponto do meio */
@@ -87,7 +89,7 @@ export const ChatComposer = forwardRef<
     onSent: () => void;
     onViewImages?: (images: { src: string; name: string }[], start: number) => void;
   }
->(function ChatComposer({ conn, pane, session, readOnly, busy, agent, fluid = false, plain = false, usage, ctxWindow, providerWindow, queue, dictationElsewhere, onSent, onViewImages }, ref) {
+>(function ChatComposer({ conn, pane, session, readOnly, busy, agent, kind = "", fluid = false, plain = false, usage, ctxWindow, providerWindow, queue, dictationElsewhere, onSent, onViewImages }, ref) {
   const key = draftKey(session, pane);
   const keyRef = useRef(key);
   const [draft, setDraft] = useState(() => readDraft(store, key));
@@ -286,6 +288,7 @@ export const ChatComposer = forwardRef<
   const stop = () => {
     if (readOnly) return;
     if (!conn.send(pane, ESC_BYTE)) setNote("Sem conexão com o PC: não deu para interromper.");
+    else if (kind === "opencode") window.setTimeout(() => conn.send(pane, ESC_BYTE), 150); // ele pede Esc duas vezes
   };
 
   const onKey = (e: RKeyboardEvent<HTMLTextAreaElement>) => {
@@ -302,7 +305,7 @@ export const ChatComposer = forwardRef<
     }
   };
 
-  const line = contextLine(usage, ctxWindow, providerWindow);
+  const line = contextLine(usage, ctxWindow, providerWindow, !kind);
   const ctx = plain ? line.replace(" · ", ", ") : line;
   const badge = queue ? queueBadge(queue.count) : "";
   // no estilo Fluido o rodapé fica fora da caixa do campo
@@ -329,7 +332,7 @@ export const ChatComposer = forwardRef<
             {ctx}
           </span>
         )}
-        {!isRemote() && <ClaudeStudioChip conn={conn} pane={pane} readOnly={readOnly} onMessage={setNote} />}
+        {!isRemote() && !kind && <ClaudeStudioChip conn={conn} pane={pane} readOnly={readOnly} onMessage={setNote} />}
       </span>
       <span className="bc-foot-r">
         {badge && (

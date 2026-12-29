@@ -1,6 +1,7 @@
 // Página de conferência visual do chat: só desenvolvimento (npm run dev, /dev/chat-preview.html),
 // NÃO entra no build. Usa mensagens inventadas e uma conexão falsa; não toca o Studio nem o host.
 // Parâmetros: ?theme=dark|light|navy&mode=chat|both&busy=1&band=1&away=1&bubble=neutral|accent|amber
+// &agent=codex|opencode (conversa inventada desse agente) &state=sessao_ambigua (o chat recusado)
 // &compare=1 (três cores lado a lado) &queue=3 (fila ligada, N na fila) &usage=1 (contexto no rodapé)
 import { createRoot } from "react-dom/client";
 import { useState, type CSSProperties } from "react";
@@ -173,6 +174,25 @@ if (q.get("talk") === "erp") {
   );
   if (!live) items.push(A("e8", 10, day(0, 14, 53), [{ kind: "text", text: "Faltam 8 peças do M2989 e uma fonte.\n\n### O que falta\n\n| Produto | Pedido | Entregue | Falta | Previsão |\n| --- | --- | --- | --- | --- |\n| M2989 leitor facial | 50 | 42 | 8 | sexta, com a ordem 8812 |\n| M2912 módulo de relé | 10 | 10 | 0 | entregue |\n| Fonte 12 V 5 A | 10 | 9 | 1 | em estoque, separar |\n\n### Como consultar\n\nO comando mostra só o que está pendente:\n\n```sh\nmcu erp pedido 20353 --pendente --formato tabela\nmcu erp estoque M2989\n```\n\nNa tela, é a aba **Entregas** do pedido." }]));
 }
+// ?agent=codex|opencode: uma conversa como o Studio a entrega para esses agentes (edição gravada como diff)
+const agentParam = q.get("agent") ?? "";
+if (agentParam) {
+  const patch = "--- a/src/relogio.ts\n+++ b/src/relogio.ts\n@@ -1,3 +1,4 @@\n export function hora(d: Date) {\n-  return d.getHours();\n+  const h = d.getHours();\n+  return String(h).padStart(2, \"0\");\n }";
+  items.length = 0;
+  items.push(
+    U("x1", 1, day(0, 9, 2), "O relógio mostra 9:05 em vez de 09:05.\nCorrige e roda os testes."),
+    A("x2", 2, day(0, 9, 3), [
+      { kind: "thinking", text: "O número da hora sai sem o zero à esquerda." },
+      { kind: "text", text: "Vou ler o formatador e corrigir." },
+      tool("Read", "src/relogio.ts"),
+      tool("Edit", "src/relogio.ts", { input: JSON.stringify({ file_path: "src/relogio.ts", patch }) }),
+      tool("Bash", "npm test", { input: JSON.stringify({ command: "npm test" }), result: "12 testes passaram" }),
+    ]),
+    A("x3", 3, day(0, 9, 4), [{ kind: "text", text: "Pronto: a hora agora sai com **dois dígitos**.\n\n```ts\nreturn String(h).padStart(2, \"0\");\n```\n\nOs 12 testes passaram." }]),
+    U("x4", 4, day(0, 9, 10), "E os minutos?"),
+    A("x5", 5, day(0, 9, 11), [{ kind: "text", text: "Os minutos já usam dois dígitos; não mudei nada neles." }]),
+  );
+}
 const styleParam = (q.get("style") as ChatStyle | null) ?? undefined;
 const stepsParam = (q.get("steps") as ChatSteps | null) ?? undefined;
 const pushed: ChatItem[] = [];
@@ -198,6 +218,7 @@ const conn = {
       return { state: "ok", session: "demo", epoch: 1, rev, reset: true, items: [...items], phase: "idle", has_older: olderLeft > 0, stats: { lines: 0, skipped: 0, read_kb: 0 } };
     }
     if (path === "/api/chat/poll") {
+      if (q.get("state")) return { state: q.get("state"), agent: agentParam, epoch: 1, rev: 0, reset: true, items: [], has_older: false };
       const pn = body?.pane ?? 1;
       const sent = sentBy.get(pn) ?? 0;
       const first = sent === 0 || body?.epoch === 0; // janela nova (troca de modo) recebe tudo de novo
@@ -215,14 +236,15 @@ const conn = {
         extra.push(A(`g${rev}`, 200000 + rev, day(0, 12, 0), [{ kind: "text", text: `Mensagem nova ${rev}: ${md.slice(0, 200)}` }]));
       }
       sentBy.set(pn, sent + 1);
-      const p: ChatPoll = { usage: q.get("usage") === "0" ? undefined : { tokens: 138_705, model: "claude-sonnet-5-5" }, state: "ok", session: "demo", epoch: 1, rev, reset: first, items: first ? items : extra, phase: busy ? "busy" : "idle", has_older: olderLeft > 0, stats: { lines: 0, skipped: 0, read_kb: 0 } };
+      const model = { codex: "gpt-5-codex", opencode: "modelo-exemplo" }[agentParam] ?? "claude-sonnet-5-5";
+      const p: ChatPoll = { ...(agentParam ? { agent: agentParam } : {}), usage: q.get("usage") === "0" ? undefined : { tokens: 138_705, model }, state: "ok", session: "demo", epoch: 1, rev, reset: first, items: first ? items : extra, phase: busy ? "busy" : "idle", has_older: olderLeft > 0, stats: { lines: 0, skipped: 0, read_kb: 0 } };
       return p;
     }
     if (q.get("page")) {
       if (path === "/api/chat") return { default: "terminal", internal: false, questions: false };
       throw new Error("sem servidor na página de conferência"); // as outras seções mostram o estado de falha delas
     }
-    return {};
+    return { panes: {} };
   },
   getBlob: async (u: string): Promise<{ blob: Blob; headers: Headers }> => {
     if (u.includes("nao-existe")) throw new Error("o arquivo não existe (ou já foi movido/apagado)");
@@ -273,7 +295,7 @@ function Demo() {
   return (
     <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
       <header className="bt-termbar" style={{ display: "flex", alignItems: "center", gap: 6, height: 34, padding: "0 10px", background: "rgb(var(--bt-bg-panel))" }}>
-        <span style={{ flex: 1, fontSize: 12 }}>claude · beth-studio</span>
+        <span style={{ flex: 1, fontSize: 12 }}>{agentParam || "claude"} · beth-studio</span>
         <ChatModeSwitch mode={mode} onMode={setMode} />
       </header>
       <div ref={split.boxRef} className={`flex min-h-0 flex-1 ${mode === "both" && split.stacked ? "flex-col" : ""}`}>

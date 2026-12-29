@@ -25,7 +25,7 @@ import { VoicePicker } from "./VoicePicker";
 import { voiceLabel } from "@/lib/readingVoice";
 import { ListenBar, ListenButton, useListen } from "./Listen";
 import { ThemePicker } from "./theme";
-import { detectAgent, screenLines, waitedFor, type AgentKind } from "./text";
+import { detectAgent, readsChat, screenLines, waitedFor, type AgentKind } from "./text";
 import { cachedScreen, rememberScreen } from "./screenCache";
 import { NativeMenuItems, QueueBadge, queueLabel, useNativeMenu } from "./nativeMenu";
 
@@ -66,7 +66,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
   // O banner do agente (Codex etc.) sai da tela com o tempo: guarda o que já foi visto neste terminal.
   const agentKind = useMemo(() => {
     const byProc = info.agent_name; // pelo processo (agent_ident.go): mais certo que a tela
-    const k = byProc === "claude" || byProc === "codex" || byProc === "gemini" ? byProc : byProc ? "other" : detectAgent(info.title, screen, info.agent);
+    const k = byProc === "claude" || byProc === "codex" || byProc === "opencode" || byProc === "gemini" ? byProc : byProc ? "other" : detectAgent(info.title, screen, info.agent);
     const seen = seenAgent.get(info.pane_id);
     if (k && k !== "other") seenAgent.set(info.pane_id, k);
     return k === "other" || !k ? (seen ?? k) : k;
@@ -87,10 +87,10 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
     return conn.onAgentMenu(info.pane_id, setAgentMenu);
   }, [conn, info.pane_id]);
 
-  // Ouvir a resposta: só o Claude grava a conversa que o celular sabe ler (phone_chat.go).
+  // Ouvir a resposta: só nos agentes cuja conversa o Studio sabe ler (phone_chat.go).
   const speech = useListen(conn, info.pane_id, agentMenu, view === "chat");
-  const isClaude = agentKind === "claude";
-  const canListen = isClaude && canSpeak();
+  const reads = readsChat(agentKind);
+  const canListen = reads && canSpeak();
   const [voices, setVoices] = useState(false);
 
   const setView = (p: ViewPrefs) => {
@@ -259,7 +259,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
                 }}
               />
             </label>
-            {isClaude && (
+            {reads && (
               <button
                 type="button"
                 onClick={() => {

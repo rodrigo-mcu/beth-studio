@@ -6,6 +6,8 @@ export interface ChatUsage {
   tokens: number;
   output?: number;
   model?: string;
+  /** a janela do modelo, quando o próprio agente a informa (Codex) */
+  limit?: number;
 }
 
 export type ContextWindow = "auto" | "200k" | "1m";
@@ -55,10 +57,10 @@ export function contextPercent(tokens: number, win: number | null): number | nul
   return Math.min(100, Math.max(0, Math.round((tokens / win) * 100)));
 }
 
-/** A linha do rodapé; vazia sem dados. */
-export function contextLine(u: ChatUsage | null | undefined, setting: ContextWindow, provider = 0): string {
+/** A linha do rodapé; vazia sem dados. `guess` false (Codex, OpenCode): a % só sai da janela que o agente informou. */
+export function contextLine(u: ChatUsage | null | undefined, setting: ContextWindow, provider = 0, guess = true): string {
   if (!u || !(u.tokens > 0)) return "";
-  const pct = contextPercent(u.tokens, windowSize(setting, u.tokens, u.model, provider));
+  const pct = contextPercent(u.tokens, u.limit || (guess ? windowSize(setting, u.tokens, u.model, provider) : null));
   const base = `contexto ${formatTokens(u.tokens)} tokens${pct === null ? "" : ` (${pct}%)`}`;
   const name = modelLabel(u.model);
   return name ? `${base} · ${name}` : base;
