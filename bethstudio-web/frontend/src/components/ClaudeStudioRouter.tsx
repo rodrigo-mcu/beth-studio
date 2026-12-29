@@ -7,11 +7,10 @@ import { parseTokens } from "@/lib/claudeStudio";
 import { cstRefresh } from "@/lib/claudeStudioHook";
 import {
   AUTO_OPTIONS,
+  CST_TAB_KEY as TAB_KEY,
   askText,
   askable,
   choosable,
-  failText,
-  firstText,
   listText,
   move,
   pickRoute,
@@ -20,15 +19,15 @@ import {
   restText,
   setAuto,
   whyNobody,
-  speedText,
+  sideText,
   statusText,
   type RouterAuto,
   type RouterModel,
   type RouterSuggestion,
-  type RouterSum,
   type RouterView,
 } from "@/lib/claudeRouter";
 import { ageText } from "@/lib/usageLimits";
+import { ClaudeStudioStats } from "./ClaudeStudioStats";
 import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
 // Configurações > Claude Studio > Beth Studio Router (claude_router_api.go): desligado por padrão.
@@ -65,7 +64,12 @@ export function ClaudeStudioRouter({
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [picked, setPicked] = useState(loadTab);
-  const [week, setWeek] = useState(false);
+  // Ferramentas > Estatísticas do Router muda a aba com a página já aberta, aqui ou na outra janela
+  useEffect(() => {
+    const go = (e: StorageEvent) => e.key === TAB_KEY && setPicked(loadTab());
+    window.addEventListener("storage", go);
+    return () => window.removeEventListener("storage", go);
+  }, []);
   const on = !!view?.on;
 
   // o provedor cadastrado ou apagado na seção muda a lista daqui
@@ -258,6 +262,7 @@ export function ClaudeStudioRouter({
                 <SettingsGroup>
                   {s.on && !s.error ? (
                     <>
+                      <SettingsRow label="Beth Studio Router" hint={sideText(s, Math.floor(Date.now() / 1000))} />
                       <SettingsRow label="Modelo das sessões novas">
                         <ModelSelect label={`Modelo de início em ${s.label}`} models={view.models} value={s.main} disabled={!!busy} onPick={(main) => void call("start", { side: s.id, main, fast: s.fast === s.main ? main : s.fast })} />
                       </SettingsRow>
@@ -289,7 +294,7 @@ export function ClaudeStudioRouter({
 
         {tab === "estatisticas" && (
           <>
-            {on && view && <Measures view={view} providers={providers} week={week} setWeek={setWeek} />}
+            {view?.supported && <ClaudeStudioStats conn={conn} view={view} providers={providers} onPick={(m, p) => void save(pickRoute(m, p)).then((ok) => ok && onMessage(`${m.name}: ${nameOf(p)} atende a partir do próximo pedido`))} onOpenModels={() => pick("modelos")} />}
             {usage}
           </>
         )}
@@ -306,7 +311,6 @@ const CST_TABS: { id: string; label: string; router?: boolean }[] = [
   { id: "sessoes", label: "Sessões" },
   { id: "estatisticas", label: "Estatísticas" },
 ];
-const TAB_KEY = "bethstudio.cstTab"; // Ferramentas também grava, para abrir direto numa aba
 function loadTab(): string {
   try {
     return localStorage.getItem(TAB_KEY) ?? "";
@@ -410,14 +414,6 @@ function AutoRows({
     </>
   );
 }
-
-type Measure = { label: string; hint: string; show: (s: RouterSum) => React.ReactNode };
-const MEASURES: Measure[] = [
-  { label: "Requisições", hint: "Pedidos que passaram pelo Router", show: (s) => s.requests.toLocaleString("pt-BR") },
-  { label: "Falhas", hint: "Pedidos que o provedor não atendeu", show: (s) => s.failures.toLocaleString("pt-BR") },
-  { label: "Primeira resposta", hint: "Tempo típico até começar a responder; entre parênteses, quantos pedidos foram medidos", show: firstText },
-  { label: "Tokens por segundo", hint: "Velocidade típica; entre parênteses, quantos pedidos foram medidos", show: speedText },
-];
 
 /** A mesa: modelo × provedor. Clicar num cruzamento livre passa o modelo para aquele provedor. */
 function Board({
@@ -645,64 +641,6 @@ function Board({
           <Plus size={13} aria-hidden /> Adicionar modelo
         </button>
       )}
-    </div>
-  );
-}
-
-/** O que o Router mediu de cada provedor. */
-function Measures({ view, providers, week, setWeek }: { view: RouterView; providers: Names; week: boolean; setWeek: (v: boolean) => void }) {
-  const now = Math.floor(Date.now() / 1000);
-  const sum = (p: string) => view.stats[p]?.[week ? "week" : "today"];
-  return (
-    <div className="bt-settings-panel bt-rtr-board">
-      <table>
-        <tbody className="bt-rtr-measures">
-          <tr>
-            <th scope="rowgroup" colSpan={providers.length + 1}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="bt-rtr-title">Como cada um respondeu</span>
-                <span className="bt-term-grid-seg" role="group" aria-label="Período">
-                  {[false, true].map((w) => (
-                    <button key={String(w)} type="button" aria-pressed={week === w} className={cn("bt-term-grid-seg__btn", week === w && "bt-term-grid-seg__btn--on")} onClick={() => setWeek(w)}>
-                      {w ? "7 dias" : "Hoje"}
-                    </button>
-                  ))}
-                </span>
-              </div>
-            </th>
-          </tr>
-          <tr className="bt-rtr-names">
-            <td />
-            {providers.map((p) => (
-              <th key={p.id} scope="col">
-                {p.name}
-              </th>
-            ))}
-          </tr>
-          {MEASURES.map((x) => (
-            <tr key={x.label}>
-              <th scope="row" title={x.hint}>
-                {x.label}
-              </th>
-              {providers.map((p) => {
-                const s = sum(p.id);
-                const failed = x.label === "Falhas" && !!s?.failures;
-                return (
-                  <td key={p.id} className={cn(!s?.requests && "text-text-3")}>
-                    <span className={cn(failed && "text-status-err")}>{s?.requests ? x.show(s) : "–"}</span>
-                    {failed && s?.last_fail && (
-                      <span className="block text-[11px] text-text-3">
-                        {failText(s.last_fail)}
-                        {s.last_at ? `, ${ageText(Math.floor(s.last_at / 1000), now)}` : ""}
-                      </span>
-                    )}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }

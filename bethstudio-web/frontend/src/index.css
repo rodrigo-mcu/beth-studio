@@ -1980,8 +1980,7 @@ html .bt-settings-panel.bt-rtr-board.bt-rtr-board {
   width: 132px;
   min-width: 116px;
 }
-.bt-rtr-board thead th:not(:first-child),
-.bt-rtr-measures td {
+.bt-rtr-board thead th:not(:first-child) {
   padding-left: 16px;
 }
 .bt-rtr-board tbody tr {
@@ -2088,22 +2087,6 @@ html .bt-settings-panel.bt-rtr-alert.bt-rtr-alert {
 .bt-rtr-pair dd {
   word-break: break-all;
 }
-.bt-rtr-measures :is(th, td) {
-  padding-block: 4px;
-  vertical-align: top;
-}
-.bt-rtr-measures th {
-  color: rgb(var(--bt-text-2));
-}
-.bt-rtr-board .bt-rtr-measures tr:not(:first-child) {
-  border-top: 0;
-}
-.bt-rtr-measures tr:first-child th {
-  padding-block: 10px 4px;
-}
-.bt-rtr-measures tr:last-child :is(th, td) {
-  padding-bottom: 12px;
-}
 
 .bt-rtr-board .bt-rtr-edit {
   width: 44px;
@@ -2148,11 +2131,6 @@ html .bt-settings-panel.bt-rtr-alert.bt-rtr-alert {
 .bt-rtr-add:hover:not(:disabled) {
   color: rgb(var(--bt-text-1));
   background: rgb(var(--bt-bg-hover) / 0.6);
-}
-.bt-rtr-board .bt-rtr-names th {
-  padding-left: 16px;
-  font-weight: 600;
-  color: rgb(var(--bt-text-1));
 }
 /* Abas da página do Claude Studio: ficam no topo ao rolar. */
 .bt-cst-tabs {
@@ -2217,6 +2195,392 @@ html .bt-settings-panel.bt-cst-usage.bt-cst-usage {
 }
 .bt-cst-usage tbody tr {
   border-top: 1px solid rgb(var(--bt-border) / 0.7);
+}
+
+/* Estatísticas do Beth Studio Router (ClaudeStudioStats.tsx). Verde = o melhor da medida; as outras
+   barras são neutras. As cores numeradas são dos provedores e só entram no nome e nos gráficos. */
+.bt-rst {
+  --rst-1: #257de0;
+  --rst-2: #f47230;
+  --rst-3: #00b894;
+  --rst-4: #f2a600;
+  --rst-5: #ee7fac;
+  --rst-6: #008a17;
+  --rst-7: #6a4ce2;
+  --rst-8: #ec4647;
+  container-type: inline-size;
+  font-size: 12px;
+  color: rgb(var(--bt-text-1));
+}
+html.dark .bt-rst {
+  --rst-1: #338ced;
+  --rst-2: #e76624;
+  --rst-3: #00a888;
+  --rst-4: #d28e05;
+  --rst-5: #e24d8b;
+  --rst-6: #0aac23;
+  --rst-7: #9887ef;
+  --rst-8: #eb6263;
+}
+.bt-rst [data-slot] { --rst-c: rgb(var(--bt-text-3)); }
+.bt-rst [data-slot="1"] { --rst-c: var(--rst-1); }
+.bt-rst [data-slot="2"] { --rst-c: var(--rst-2); }
+.bt-rst [data-slot="3"] { --rst-c: var(--rst-3); }
+.bt-rst [data-slot="4"] { --rst-c: var(--rst-4); }
+.bt-rst [data-slot="5"] { --rst-c: var(--rst-5); }
+.bt-rst [data-slot="6"] { --rst-c: var(--rst-6); }
+.bt-rst [data-slot="7"] { --rst-c: var(--rst-7); }
+.bt-rst [data-slot="8"] { --rst-c: var(--rst-8); }
+.bt-rst-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.bt-rst-select {
+  height: 28px;
+  min-width: 0;
+  max-width: 260px;
+  padding: 0 8px;
+}
+.bt-rst-link {
+  margin-left: auto;
+  color: rgb(var(--bt-accent-text));
+}
+.bt-rst-link:hover {
+  text-decoration: underline;
+}
+.bt-rst :is(button, .bt-rst-plot):focus-visible {
+  outline: 2px solid rgb(var(--bt-accent));
+  outline-offset: 2px;
+}
+.bt-rst-list {
+  display: grid;
+  gap: 12px;
+  transition: opacity 0.15s;
+}
+.bt-rst-list--old {
+  opacity: 0.55;
+}
+html .bt-settings-panel.bt-rst-card.bt-rst-card,
+html .bt-settings-panel.bt-rst-empty.bt-rst-empty {
+  min-width: 0;
+  max-width: none;
+  padding: 14px 16px;
+}
+.bt-rst-card > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 16px;
+  color: rgb(var(--bt-text-2));
+}
+.bt-rst-card h3 {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgb(var(--bt-text-1));
+  overflow-wrap: anywhere;
+}
+.bt-rst-verdict {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.bt-rst-verdict > p {
+  display: flex;
+  gap: 7px;
+}
+.bt-rst-verdict svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: rgb(var(--bt-ok));
+}
+.bt-rst-verdict b {
+  font-weight: 600;
+}
+.bt-rst :is(.bt-rst-rest, .bt-rst-note) {
+  font-size: 12px;
+  color: rgb(var(--bt-text-2));
+}
+.bt-rst-warn {
+  font-size: 12px;
+  color: rgb(var(--bt-warn));
+}
+.bt-rst-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+.bt-rst-table :is(th, td) {
+  padding: 9px 20px 9px 0;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+}
+.bt-rst-table thead th {
+  padding-block: 4px;
+  color: rgb(var(--bt-text-2));
+}
+.bt-rst-table thead th:first-child {
+  width: 24%;
+}
+.bt-rst-table thead th:nth-child(5) {
+  width: 104px;
+}
+.bt-rst-table tbody tr {
+  border-top: 1px solid rgb(var(--bt-border) / 0.7);
+}
+.bt-rst-table :is(th, td):last-child {
+  padding-right: 0;
+}
+.bt-rst-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.bt-rst :is(.bt-rst-name, .bt-rst-legend, .bt-rst-tip) i {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--rst-c);
+}
+.bt-rst-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: rgb(var(--bt-text-2));
+}
+th > .bt-rst-sub {
+  padding-left: 17px;
+}
+.bt-rst-val {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: 14px;
+  line-height: 18px;
+}
+.bt-rst-val--few {
+  color: rgb(var(--bt-text-2));
+}
+.bt-rst-val em {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 600;
+  color: rgb(var(--bt-ok));
+}
+.bt-rst-track {
+  position: relative;
+  display: block;
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 0 3px 3px 0;
+  background: rgb(var(--bt-bg-hover) / 0.7);
+}
+.bt-rst-track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  min-width: 2px;
+  border-radius: 0 3px 3px 0;
+}
+.bt-rst-track .bt-rst-far {
+  background: rgb(var(--bt-text-2) / 0.35);
+}
+.bt-rst-fill {
+  background: rgb(var(--bt-text-2));
+}
+.bt-rst-fill--best {
+  background: rgb(var(--bt-ok));
+}
+.bt-rst-fill--bad {
+  background: rgb(var(--bt-err));
+}
+.bt-rst-table .bt-rst-none {
+  color: rgb(var(--bt-text-2));
+}
+.bt-rst-table .bt-rst-act {
+  text-align: right;
+}
+.bt-rst-now {
+  display: inline-block;
+  padding: 3px 9px;
+  border: 1px solid rgb(var(--bt-accent) / 0.55);
+  border-radius: 6px;
+  background: rgb(var(--bt-accent) / 0.14);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bt-rst-more {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  color: rgb(var(--bt-text-2));
+}
+.bt-rst-more:hover {
+  color: rgb(var(--bt-text-1));
+}
+.bt-rst-details {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.bt-rst-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.bt-rst-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.bt-rst-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px 22px;
+}
+.bt-rst-charts figure {
+  min-width: 0;
+}
+.bt-rst-charts figcaption,
+.bt-rst-details h4 {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.bt-rst-plot {
+  position: relative;
+  border-radius: 4px;
+}
+.bt-rst-plot svg {
+  display: block;
+}
+.bt-rst-plot text {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  fill: rgb(var(--bt-text-2));
+}
+.bt-rst-grid {
+  stroke: rgb(var(--bt-border));
+}
+.bt-rst-base,
+.bt-rst-cross {
+  stroke: rgb(var(--bt-border-strong));
+}
+.bt-rst-plot path {
+  fill: none;
+  stroke: var(--rst-c);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bt-rst-plot circle {
+  fill: var(--rst-c);
+  stroke: rgb(var(--bt-bg-card));
+  stroke-width: 2;
+}
+.bt-rst-tip {
+  position: absolute;
+  top: 4px;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  padding: 6px 9px;
+  border: 1px solid rgb(var(--bt-border-strong));
+  border-radius: 6px;
+  background: rgb(var(--bt-bg-card));
+  font-size: 11.5px;
+  white-space: nowrap;
+  color: rgb(var(--bt-text-2));
+  pointer-events: none;
+}
+.bt-rst-tip span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bt-rst .bt-rst-tip i {
+  width: 12px;
+  height: 2px;
+}
+.bt-rst-tip b {
+  color: rgb(var(--bt-text-1));
+}
+.bt-rst-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px 28px;
+}
+.bt-rst-cols li {
+  padding-block: 2px;
+  line-height: 1.45;
+  color: rgb(var(--bt-text-2));
+}
+.bt-rst-cols li b {
+  font-weight: 600;
+  color: rgb(var(--bt-text-1));
+}
+.bt-rst-mini {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.bt-rst-mini :is(th, td) {
+  padding: 4px 0 4px 14px;
+  text-align: right;
+  font-weight: 400;
+}
+.bt-rst-mini :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.bt-rst-mini thead th {
+  color: rgb(var(--bt-text-2));
+}
+.bt-rst-mini tbody tr {
+  border-top: 1px solid rgb(var(--bt-border) / 0.7);
+}
+/* Estreita: cada provedor vira um bloco, com o nome da medida ao lado do valor. */
+@container (max-width: 640px) {
+  .bt-rst-table thead {
+    display: none;
+  }
+  .bt-rst-table tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 16px;
+    padding: 10px 0;
+  }
+  .bt-rst-table :is(th, td) {
+    padding: 0;
+  }
+  .bt-rst-table :is(th, .bt-rst-none[colspan]) {
+    grid-column: 1 / -1;
+    padding-right: 110px;
+  }
+  .bt-rst-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: rgb(var(--bt-text-2));
+  }
+  .bt-rst-table .bt-rst-act {
+    position: absolute;
+    top: 10px;
+    right: 0;
+  }
 }
 
 /* Configurações em janela separada (SettingsWindowApp.tsx). Cartões ganham colunas; linhas e

@@ -236,7 +236,8 @@ What to know:
 - **Quem atende cada modelo** is a table: models in the rows, providers in the columns. **Atende** marks who serves; click **Usar** under another provider to change. It applies to the next request of every open session, with the conversation kept.
 - **Adicionar** appears under a provider that seems to have the same model. It shows both names before you confirm; then you can choose that provider for the model.
 - The page has tabs: **Modelos**, **Troca automática**, **Provedores**, **Sessões** and **Estatísticas**. The pencil in a model row edits its name, position in `/model`, providers and own switching rule.
-- **Estatísticas**: requests, failures, first answer and tokens per second, with the number of samples.
+- **Estatísticas** (also in **Ferramentas > Estatísticas do Router**) compares the providers of each model; see below.
+- **Sessões** says, for Windows and for WSL, if that side goes through the Router and when its last request was.
 - WSL needs one click on **Permitir no firewall** (administrator permission). Until then, WSL stays in the direct mode.
 
 The Studio starts this program, so after turning the PC on, open the Studio before using `claude-studio`. Turning the option off gives the profile back as it was.
@@ -254,6 +255,14 @@ The Studio starts this program, so after turning the PC on, open the Studio befo
 - A provider without credit rests until the date it informs. With no date, it is tried again after 15 minutes, then at growing intervals up to 6 hours. It also comes back when its balance rises, when its test passes or when you click **Tentar agora** (Try now).
 - With "ask", Claude shows a message saying that a choice is needed. Choose in the Studio and send the question again.
 - An error about the request itself (a conversation that is too long, an image the model does not accept) goes to Claude as it came: another provider is not tried.
+
+**Comparing the providers.** In **Estatísticas**, choose **Hoje**, **7 dias** or **30 dias** (today, 7 or 30 days), a model and where the requests came from. Each model has one card:
+
+- The sentence at the top says who started answering first, wrote faster or failed less. **melhor** (better) appears only with enough requests and a difference that is not chance; otherwise the card says that there are few requests or no clear difference.
+- The values are typical ones: half of the requests were below, half above. "1 em 20 passa de 12 s" means that one request in 20 waited more than 12 seconds.
+- **Usar** puts that provider first for the model. **Ordem de prioridade** opens the full list.
+- **Evolução, tokens e trocas** (Evolution, tokens and switches) opens the charts, the tokens, the reasons of the failures and the automatic switches. **Ver em tabela** shows the same numbers as a table.
+- With more than one WSL distribution using the Router, the origin is only "WSL": they share one network. Measurements made before this version have no origin.
 
 ### Searching the sessions
 

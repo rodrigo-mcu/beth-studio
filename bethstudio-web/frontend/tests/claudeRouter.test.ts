@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AUTO_OPTIONS, askText, restText, restsOf, setAuto, untilText, whyNobody, askable, choosable, failText, firstText, nobodyText, listText, move, pickRoute, speedText, statusText, type RouterModel } from "../src/lib/claudeRouter.ts";
+import { AUTO_OPTIONS, askText, restText, restsOf, setAuto, untilText, whyNobody, askable, choosable, failText, nobodyText, listText, move, pickRoute, sideText, statusText, type RouterModel } from "../src/lib/claudeRouter.ts";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
@@ -19,13 +19,20 @@ test("Router: situação e números", () => {
   assert.equal(statusText({ running: true, active: 2 }).text, "Funcionando · 2 pedidos em andamento");
   assert.deepEqual(statusText({ running: false, active: 0, error: "caiu" }), { tone: "bad", text: "Caiu" });
   assert.equal(statusText({ running: false, active: 0 }).tone, "wait");
-  const s = { requests: 9, failures: 1, first_ms: 840, first_n: 8, tps: 61.44, tps_n: 7 };
-  assert.equal(firstText(s), "0,8 s (8)");
-  assert.equal(speedText(s), "61,4 (7)");
-  assert.equal(speedText({ ...s, tps_n: 0 }), "–");
   assert.equal(listText({ at: 1, models: [{ id: "a" }] }, () => "há 5 min"), "1 modelo · lida há 5 min");
   assert.equal(listText({ no_key: true, models: null }, () => ""), "sem chave");
   assert.equal(listText(undefined, () => ""), "ainda não lida");
+});
+
+test("Router: cada lado diz se está passando por ele", () => {
+  const now = 100_000;
+  assert.equal(sideText({ on: true, last_at: now - 60 }, now), "Passando pelo Router, último pedido há 60 s");
+  assert.equal(sideText({ on: true }, now), "Ligado, nenhum pedido ainda");
+  assert.match(sideText({ on: true, old: true }, now), /desde a atualização/);
+  assert.equal(sideText({ on: true, error: "Falta permitir", last_at: now }, now), "Falta permitir");
+  assert.equal(sideText({ on: false }, now), "Preparando…");
+  assert.match(sideText({ on: true, last_at: now - 600, shared: "wsl" }, now), /do WSL há 10 min, sem dizer de qual distro/);
+  assert.match(sideText({ on: true, last_at: now, shared: "windows+wsl" }, now), /rede espelhada/);
 });
 
 test("Router: todo motivo de falha do Go tem texto", () => {

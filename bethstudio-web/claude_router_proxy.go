@@ -55,7 +55,8 @@ type rtrProxy struct {
 	client *http.Client
 	record func(rtrRow)
 	info   func() rtrInfo
-	quit   func() // encerra depois dos pedidos em andamento
+	side   func(*http.Request) string // de que lado o pedido veio; nil = não sabe
+	quit   func()                     // encerra depois dos pedidos em andamento
 	active atomic.Int64
 }
 
@@ -235,6 +236,9 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 		Agent: rtrIDText(r.Header.Get("X-Claude-Code-Agent-Id")), Class: rtrIDText(r.Header.Get("X-Claude-Code-Request-Class"))}
 	if strings.HasSuffix(path, "/count_tokens") {
 		base.Kind = "count"
+	}
+	if p.side != nil {
+		base.Side = p.side(r)
 	}
 	note := func(row rtrRow, since time.Time) {
 		row.Total = time.Since(since).Milliseconds()

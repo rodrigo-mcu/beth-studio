@@ -2,10 +2,9 @@ package main
 
 // claude_router_stats.go — as medidas do Router: uma linha JSON por tentativa, sem conteúdo da
 // conversa, sem chave e sem token, em <dados>/claude-studio-router/medidas-AAAA-MM-DD.NN.jsonl.
-// O proxy grava; o Studio lê (a seção mostra o resumo; o painel da etapa 3 lerá as linhas).
+// O proxy grava; o Studio lê (claude_router_board.go).
 
 import (
-	"bufio"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -20,7 +19,7 @@ const (
 	rtrDirName    = "claude-studio-router"
 	rtrStatsDays  = 31
 	rtrStatsFile  = 8 << 20
-	rtrStatsTotal = 64 << 20
+	rtrStatsTotal = 256 << 20 // perto de 700 mil linhas: 30 dias de uso pesado
 	// resposta curta demais distorce o tok/s
 	rtrMinTokens = 20
 	rtrMinGenMS  = 300
@@ -42,13 +41,16 @@ type rtrRow struct {
 	Logical  string `json:"logical,omitempty"`
 	Asked    string `json:"asked"`
 	Used     string `json:"used,omitempty"`
-	Session  string `json:"session,omitempty"`
-	Agent    string `json:"agent,omitempty"`
-	Class    string `json:"class,omitempty"` // main, subagent, workflow, compaction, auxiliary
-	Kind     string `json:"kind"`            // messages | count
-	Stream   bool   `json:"stream,omitempty"`
-	Status   int    `json:"status,omitempty"`
-	Why      string `json:"why,omitempty"` // vazio = deu certo
+	// Side: de que lado veio, pelo endereço em que o pedido chegou (rtrServer.side): windows, local,
+	// wsl:<distro>, wsl ou windows+wsl. Vazio = medida de antes deste campo.
+	Side    string `json:"side,omitempty"`
+	Session string `json:"session,omitempty"`
+	Agent   string `json:"agent,omitempty"`
+	Class   string `json:"class,omitempty"` // main, subagent, workflow, compaction, auxiliary
+	Kind    string `json:"kind"`            // messages | count
+	Stream  bool   `json:"stream,omitempty"`
+	Status  int    `json:"status,omitempty"`
+	Why     string `json:"why,omitempty"` // vazio = deu certo
 	// Try: a ordem desta tentativa no pedido (vazio = a primeira). Um pedido = uma linha sem ela.
 	Try int `json:"try,omitempty"`
 	// Switched: nesta tentativa a conversa saiu de From, pelo motivo FromWhy: um dos de cima, ou
@@ -141,122 +143,6 @@ func (s *rtrStats) prune(now time.Time) {
 			}
 		}
 	}
-}
-
-// --- o resumo da seção ----------------------------------------------------------------------
-
-// rtrSum: um provedor num período. As medianas vêm com o número de amostras.
-type rtrSum struct {
-	Requests int     `json:"requests"`
-	Failures int     `json:"failures"`
-	First    int64   `json:"first_ms"`
-	FirstN   int     `json:"first_n"`
-	Tps      float64 `json:"tps"`
-	TpsN     int     `json:"tps_n"`
-	// LastFail: a última falha do período
-	LastFail string `json:"last_fail,omitempty"`
-	LastAt   int64  `json:"last_at,omitempty"`
-
-	first, tps []float64
-}
-
-func (s *rtrSum) add(r rtrRow) {
-	if r.Why == rtrWhyCancel {
-		return
-	}
-	s.Requests++
-	if r.Why != "" {
-		s.Failures++
-		if r.At >= s.LastAt {
-			s.LastFail, s.LastAt = r.Why, r.At
-		}
-		return
-	}
-	if r.First > 0 {
-		s.first = append(s.first, float64(r.First))
-	}
-	if r.Out >= rtrMinTokens && r.Gen >= rtrMinGenMS {
-		s.tps = append(s.tps, float64(r.Out)*1000/float64(r.Gen))
-	}
-}
-
-func rtrMedian(v []float64) float64 {
-	if len(v) == 0 {
-		return 0
-	}
-	sort.Float64s(v)
-	if n := len(v); n%2 == 0 {
-		return (v[n/2-1] + v[n/2]) / 2
-	}
-	return v[len(v)/2]
-}
-
-func (s *rtrSum) close() {
-	s.First, s.FirstN = int64(rtrMedian(s.first)), len(s.first)
-	s.Tps, s.TpsN = rtrMedian(s.tps), len(s.tps)
-	s.first, s.tps = nil, nil
-}
-
-type rtrPeriods struct {
-	Today rtrSum `json:"today"`
-	Week  rtrSum `json:"week"`
-}
-
-// rtrSummary: hoje e os últimos 7 dias, por provedor.
-func rtrSummary(dir string, now time.Time) map[string]*rtrPeriods {
-	out := map[string]*rtrPeriods{}
-	today := now.Format("2006-01-02")
-	from := now.AddDate(0, 0, -6).Format("2006-01-02")
-	for _, n := range rtrStatsFiles(dir) {
-		day := rtrStatsRe.FindStringSubmatch(n)[1]
-		if day < from || day > today {
-			continue
-		}
-		f, err := os.Open(filepath.Join(dir, n))
-		if err != nil {
-			continue
-		}
-		sc := bufio.NewScanner(f)
-		sc.Buffer(nil, 64<<10)
-		for sc.Scan() {
-			var r rtrRow
-			if json.Unmarshal(sc.Bytes(), &r) != nil || r.Provider == "" || r.Kind != "messages" {
-				continue
-			}
-			p := out[r.Provider]
-			if p == nil {
-				p = &rtrPeriods{}
-				out[r.Provider] = p
-			}
-			p.Week.add(r)
-			if day == today {
-				p.Today.add(r)
-			}
-		}
-		_ = f.Close()
-	}
-	for _, p := range out {
-		p.Today.close()
-		p.Week.close()
-	}
-	return out
-}
-
-var rtrSumCache struct {
-	sync.Mutex
-	at  time.Time
-	dir string
-	v   map[string]*rtrPeriods
-}
-
-func rtrSummaryCached() map[string]*rtrPeriods {
-	rtrSumCache.Lock()
-	defer rtrSumCache.Unlock()
-	dir := filepath.Join(dataDir(), rtrDirName)
-	if rtrSumCache.v == nil || rtrSumCache.dir != dir || time.Since(rtrSumCache.at) > 10*time.Second {
-		rtrSumCache.v, rtrSumCache.dir, rtrSumCache.at = rtrSummary(dir, time.Now()), dir, time.Now()
-	}
-	return rtrSumCache.v
 }
 
 // rtrIDText: um identificador que veio num cabeçalho, curto e sem nada estranho.

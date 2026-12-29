@@ -101,7 +101,7 @@ cache, de saída).
 
 ## Painel
 
-Configurações › IA e voz › Claude Studio, com tela própria: período (hoje, 7 e 30 dias), filtro por
+Configurações › IA e voz › Claude Studio, na aba Estatísticas (ver "Etapa 3: como ficou"): período (hoje, 7 e 30 dias), filtro por
 modelo, uma tabela comparando os provedores **do mesmo modelo**, gráficos ao longo do tempo e a
 lista das últimas falhas e trocas. A prioridade é mudada ali mesmo. O Studio pode sugerir uma ordem
 e dizer por quê; quem aplica é a pessoa.
@@ -127,7 +127,7 @@ Código: `bethstudio-web/claude_router*.go`, `frontend/src/components/ClaudeStud
   instância só. Na atualização, a versão nova pede a porta, e a antiga termina o que está em
   andamento (até 30 min) antes de sair.
 - **Arquivos** (o proxy só lê): `claude-studio-router.json`, `claude-studio-modelos.json` e as medidas
-  em `claude-studio-router/medidas-*.jsonl` (31 dias, 64 MB no total). Token e chaves no cofre.
+  em `claude-studio-router/medidas-*.jsonl` (31 dias, 256 MB no total; eram 64 MB até a etapa 3). Token e chaves no cofre.
 - **Escolha**: só em `rtrSnap.candidates` (`claude_router.go`). A etapa 2 entra ali. O motivo de cada
   falha já é classificado e gravado.
 - **`/model`**: `modelPicker` no perfil. A descoberta só aceita ids com "claude" ou "anthropic" e só é
@@ -187,6 +187,28 @@ Troca automática, avisos e Mac/Linux (2026-12-29). Código em `bethstudio-web/`
   num arquivo 0600 do perfil. No Mac o programa é o `bethstudio-tool` do `.app`; no Linux, o próprio
   `bethstudio-web`. Com o app aberto de uma cópia temporária do macOS, o Router não liga e diz por quê.
   Ainda não foi testado num Mac nem num Linux de verdade.
+
+## Etapa 3: como ficou
+
+Aba **Estatísticas** (2026-12-29). Código em `bethstudio-web/`: `claude_router_board.go` (leitura e contas),
+`frontend/src/components/ClaudeStudioStats.tsx` e `frontend/src/lib/claudeStats.ts`. Rota
+`GET /api/claude-studio/router/stats?dias=1|7|30&model=&side=`.
+
+- **De que lado veio** (`side`): pelo endereço local em que o Router recebeu a conexão. 127.0.0.1 é
+  `windows`; o endereço da placa do WSL é `wsl:<distro>` com uma só distro aplicada e `wsl` com mais de
+  uma, porque todas usam a mesma rede. Com a rede espelhada do WSL os dois chegam por 127.0.0.1:
+  `windows+wsl`. Fora do Windows, `local`. Medida antiga não tem o campo: "não registrado".
+- **Quem foi melhor**: mediana com intervalo de 95%; só há vencedor se os intervalos não se encostam.
+  Falhas, por teste de duas proporções. Mínimo de 20 medidas (30 tentativas nas falhas). A pior
+  espera (p95) só é comparável a partir de cerca de 110 medidas. Sem nota única: cada medida diz o seu.
+- **O que conta**: a falha é de quem falhou, mesmo que outro tenha respondido depois. Cancelada pela
+  pessoa não é falha. Troca feita à mão não é troca automática. Primeira resposta só em streaming.
+- **Custo**: não aparece. O Studio não tem o preço de cada provedor.
+- **Leitura**: só o que foi acrescentado aos arquivos desde a última vez, em contagens compactas, e só
+  quando a aba pergunta (a cada 15 s, visível). A memória é solta 3 min depois. Com 500 mil linhas
+  (201 MB): 30 dias em cerca de 1,1 s na primeira vez e 0,15 s depois, com 23 MB guardados.
+- **Limite dos arquivos**: 64 MB guardavam cerca de 170 mil linhas, menos que 30 dias de uso pesado.
+- **Abrir pelo menu**: Ferramentas grava `bethstudio.cstTab` e abre Configurações na seção.
 
 ## Conta do ChatGPT (Codex)
 

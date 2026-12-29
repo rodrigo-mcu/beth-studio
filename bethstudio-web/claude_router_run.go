@@ -21,7 +21,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -124,7 +126,47 @@ func newRtrServer(dir string, port int, mark string, logf func(string, ...any)) 
 		s.mu.Unlock()
 		return i
 	}}
+	s.proxy.side = s.side
 	return s
+}
+
+// side: de que lado um pedido veio, pelo endereço deste computador em que ele chegou. O WSL entra
+// pela placa dele, que é uma só para todas as distros; na rede espelhada, pelo mesmo do Windows.
+func (s *rtrServer) side(r *http.Request) string {
+	if runtime.GOOS != "windows" {
+		return "local"
+	}
+	a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if !ok {
+		return ""
+	}
+	h, _, err := net.SplitHostPort(a.String())
+	if err != nil {
+		return ""
+	}
+	s.mu.Lock()
+	wsl := s.wslIP
+	s.mu.Unlock()
+	var distros []string
+	for id, x := range s.load.get().cfg.Sides {
+		if strings.HasPrefix(id, "wsl:") && x != nil && x.Applied {
+			distros = append(distros, id)
+		}
+	}
+	switch ip := net.ParseIP(h); {
+	case ip == nil:
+		return ""
+	case wsl != "" && wsl != "127.0.0.1" && h == wsl:
+		if len(distros) == 1 {
+			return distros[0]
+		}
+		return rtrSideWSL
+	case !ip.IsLoopback():
+		return ""
+	case wsl == "127.0.0.1" && len(distros) > 0:
+		return rtrSideMix
+	}
+	return "windows"
 }
 
 func (s *rtrServer) quit() { s.stopOne.Do(func() { close(s.stop) }) }

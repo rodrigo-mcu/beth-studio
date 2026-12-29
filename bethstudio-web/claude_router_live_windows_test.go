@@ -290,7 +290,7 @@ func TestClaudeRouterLive(t *testing.T) {
 	cstMust(t, rtrTurnOn(ctx))
 	time.Sleep(4 * time.Second)
 	l.ask("DOIS", "A")
-	if rows := rtrSummary(filepath.Join(dataDir(), rtrDirName), time.Now()); len(rows) == 0 {
+	if b := rtrBoardOf(filepath.Join(dataDir(), rtrDirName), time.Now(), 1); len(b.Models) == 0 {
 		t.Error("a sessão aberta não passou pelo Router")
 	}
 	busca := l.ask("BUSCA", "A")

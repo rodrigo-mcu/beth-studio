@@ -48,6 +48,7 @@ import { CHAT_STATE_EVENT } from "@/lib/chatPrefs";
 import { OPEN_CLAUDE_STUDIO } from "@/lib/claudeStudioHook";
 import type { SettingsSection } from "@/lib/settingsSection";
 import { startSettingsRelay } from "@/lib/settingsRelay";
+import { chooseCstTab } from "@/lib/claudeRouter";
 import { loadSettingsWindow, onSettingsMessage, parseSettingsEvent, saveSettingsWindow, settingsChannel, type SettingsMessage } from "@/lib/settingsWindow";
 import { TaskManager } from "@/components/TaskManager";
 import { IdleTerminals } from "@/components/IdleTerminals";
@@ -2589,6 +2590,14 @@ export function App() {
           onBridge={() => setBridgeMsgs(true)}
           onGroups={!readOnly && !isRemote() ? () => setGroupsOpen(true) : undefined}
           onSearchSessions={!isRemote() ? () => setSessSearchOpen(true) : undefined}
+          onRouterStats={
+            !readOnly && !isRemote()
+              ? () => {
+                  chooseCstTab("estatisticas");
+                  openSettings("claude-studio");
+                }
+              : undefined
+          }
           onClose={(byKey) => {
             toolsClosedAt.current = byKey ? 0 : Date.now();
             setToolsMenu(null);

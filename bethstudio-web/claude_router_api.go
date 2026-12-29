@@ -3,6 +3,7 @@ package main
 // claude_router_api.go — /api/claude-studio/router. Só no PC, como o resto do Claude Studio.
 //
 //	GET  .../router                        -> rtrView
+//	GET  .../router/stats?dias&model&side  -> rtrBoard (o painel; claude_router_board.go)
 //	POST .../router/on | off | retry       -> rtrView
 //	POST .../router/firewall               -> rtrView (pede a permissão de administrador)
 //	POST .../router/apply {side}           -> rtrView (volta a usar o Router num perfil mudado à mão)
@@ -46,6 +47,11 @@ type rtrSideView struct {
 	Fast  string `json:"fast"`
 	Error string `json:"error,omitempty"`
 	Code  string `json:"code,omitempty"` // firewall | fora
+	// LastAt: o último pedido que chegou deste lado em 7 dias. Shared (wsl | windows+wsl): a conexão
+	// só diz o grupo. Old: há pedidos de antes de o lado ser gravado.
+	LastAt int64  `json:"last_at,omitempty"`
+	Shared string `json:"shared,omitempty"`
+	Old    bool   `json:"old,omitempty"`
 }
 
 type rtrListView struct {
@@ -67,7 +73,6 @@ type rtrView struct {
 	Suggestions []rtrSuggestion        `json:"suggestions"`
 	Lists       map[string]rtrListView `json:"lists"`
 	Sides       []rtrSideView          `json:"sides"`
-	Stats       map[string]*rtrPeriods `json:"stats"`
 	// Auto: as opções gerais da troca automática, já com os padrões
 	Auto  rtrAuto       `json:"auto"`
 	Rests []rtrRestView `json:"rests"`
@@ -77,7 +82,7 @@ type rtrView struct {
 }
 
 func rtrState(ctx context.Context) (rtrView, error) {
-	v := rtrView{Supported: rtrSupported, Models: []rtrModelView{}, Suggestions: []rtrSuggestion{}, Lists: map[string]rtrListView{}, Sides: []rtrSideView{}, Stats: map[string]*rtrPeriods{},
+	v := rtrView{Supported: rtrSupported, Models: []rtrModelView{}, Suggestions: []rtrSuggestion{}, Lists: map[string]rtrListView{}, Sides: []rtrSideView{},
 		Rests: []rtrRestView{}, Asks: []rtrAskView{}, News: []rtrNewsView{}}
 	s, err := rtrSnapNow()
 	if err != nil {
@@ -113,6 +118,7 @@ func rtrState(ctx context.Context) (rtrView, error) {
 		}
 		v.Lists[p.ID] = x
 	}
+	last := rtrReader.lastSeen(rtrStatsDir(), now)
 	for _, sd := range cstSides(ctx) {
 		x := s.cfg.Sides[sd.ID]
 		if !sd.Exists && x == nil {
@@ -120,6 +126,8 @@ func rtrState(ctx context.Context) (rtrView, error) {
 		}
 		m := rtrSideModels(s.cfg, sd.ID)
 		w := rtrSideView{ID: sd.ID, Label: sd.Label, On: x != nil && x.Applied, Main: rtrBare(m.Main), Fast: rtrBare(m.full().Haiku)}
+		w.LastAt, w.Shared = rtrSideSeen(last, sd)
+		w.Old = last[""] > 0
 		rtrSideErrs.Lock()
 		if e := rtrSideErrs.m[sd.ID]; e != nil {
 			w.Error = e.Error()
@@ -134,7 +142,6 @@ func rtrState(ctx context.Context) (rtrView, error) {
 		}
 		v.Sides = append(v.Sides, w)
 	}
-	v.Stats = rtrSummaryCached()
 	return v, nil
 }
 
@@ -329,6 +336,10 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 			return
 		}
 		reply()
+		return
+	}
+	if path == "/stats" && r.Method == http.MethodGet {
+		serveRtrBoard(w, r)
 		return
 	}
 	if r.Method != http.MethodPost || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {

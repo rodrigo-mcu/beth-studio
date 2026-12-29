@@ -441,7 +441,7 @@ func TestClaudeRouterModelsAndCount(t *testing.T) {
 	if r, _ := l.a.last(); r.URL.String() != "/v1/messages/count_tokens?beta=true" {
 		t.Error(r.URL)
 	}
-	if l.rows(1)[0].Kind != "count" || len(rtrSummary(filepath.Join(l.dir, rtrDirName), time.Now())) != 0 {
+	if l.rows(1)[0].Kind != "count" || len(rtrBoardOf(filepath.Join(l.dir, rtrDirName), time.Now(), 1).Models) != 0 {
 		t.Error("a contagem de tokens entrou nas requisições")
 	}
 }
@@ -635,6 +635,11 @@ func TestClaudeRouterNamesAndSuggestions(t *testing.T) {
 	}
 }
 
+// rtrBoardOf: o painel de uma pasta, sem filtros nem configuração.
+func rtrBoardOf(dir string, now time.Time, days int) *rtrBoard {
+	return new(rtrStore).board(dir, now, days, "", "", &rtrCfg{})
+}
+
 func TestClaudeRouterStats(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
@@ -643,7 +648,7 @@ func TestClaudeRouterStats(t *testing.T) {
 		cstMust(t, os.WriteFile(filepath.Join(dir, "medidas-"+now.AddDate(0, 0, day).Format("2006-01-02")+".00.jsonl"), []byte(fmt.Sprintf(`{"at":%d,"provider":"p","asked":"m","kind":"messages","why":"limite"}`+"\n", i)), 0o600))
 	}
 	add := func(why string, first, gen, out int64) {
-		s.add(rtrRow{At: now.UnixMilli(), Provider: "p", Asked: "m", Kind: "messages", Why: why, First: first, Gen: gen, Out: out})
+		s.add(rtrRow{At: now.UnixMilli(), Provider: "p", Asked: "m", Kind: "messages", Stream: true, Why: why, First: first, Gen: gen, Out: out})
 	}
 	add("", 100, 1000, 50)
 	add("", 300, 1000, 150)
@@ -653,12 +658,12 @@ func TestClaudeRouterStats(t *testing.T) {
 	if n := len(rtrStatsFiles(dir)); n != 4 { // o de 40 dias saiu
 		t.Errorf("%d arquivos", n)
 	}
-	p := rtrSummary(dir, now)["p"]
-	if p.Today.Requests != 5 || p.Today.Failures != 2 || p.Today.First != 200 || p.Today.FirstN != 3 || p.Today.Tps != 100 || p.Today.TpsN != 2 || p.Today.LastFail != "sem_credito" {
-		t.Errorf("%+v", p.Today)
+	p := rtrBoardOf(dir, now, 1).Models[0].Providers[0]
+	if p.Requests != 5 || p.Failures != 2 || p.First.V != 200 || p.First.N != 3 || p.Tps.V != 100 || p.Tps.N != 2 || p.Why["sem_credito"] != 1 || p.Cancelled != 1 {
+		t.Errorf("%+v", p)
 	}
-	if p.Week.Requests != 7 {
-		t.Errorf("%+v", p.Week)
+	if p := rtrBoardOf(dir, now, 7).Models[0].Providers[0]; p.Requests != 7 {
+		t.Errorf("%+v", p)
 	}
 	big := filepath.Join(dir, "medidas-"+now.Format("2006-01-02")+".00.jsonl")
 	cstMust(t, os.Truncate(big, rtrStatsFile+1))

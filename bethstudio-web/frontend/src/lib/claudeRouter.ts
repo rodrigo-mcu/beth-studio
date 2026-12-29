@@ -1,5 +1,6 @@
 // Beth Studio Router (claude_router_api.go): o proxy local do Claude Studio.
 // Só dados e textos; testado em tests/claudeRouter.test.ts. Nenhuma chave nem token chega aqui.
+import { ageText } from "./usageLimits.ts";
 
 export interface RouterRoute {
   provider: string;
@@ -63,6 +64,12 @@ export interface RouterSide {
   fast: string;
   error?: string;
   code?: "firewall" | "fora" | string;
+  /** o último pedido deste lado em 7 dias (s) */
+  last_at?: number;
+  /** a conexão só diz o grupo: "wsl" = alguma distro; "windows+wsl" = rede espelhada */
+  shared?: "wsl" | "windows+wsl" | string;
+  /** há pedidos de antes de o Router gravar o lado */
+  old?: boolean;
 }
 
 export interface RouterSuggestion {
@@ -78,17 +85,6 @@ export interface RouterList {
   models: { id: string; name?: string; context?: number }[] | null;
 }
 
-export interface RouterSum {
-  requests: number;
-  failures: number;
-  first_ms: number;
-  first_n: number;
-  tps: number;
-  tps_n: number;
-  last_fail?: string;
-  last_at?: number;
-}
-
 export interface RouterView {
   supported: boolean;
   on: boolean;
@@ -100,13 +96,23 @@ export interface RouterView {
   suggestions: RouterSuggestion[];
   lists: Record<string, RouterList>;
   sides: RouterSide[];
-  stats: Record<string, { today: RouterSum; week: RouterSum }>;
   // da troca automática; um Studio anterior não os manda
   auto?: RouterAuto;
   rests?: RouterRest[];
   asks?: RouterAsk[];
   /** os últimos avisos, o mais novo primeiro */
   news?: { at: number; text: string }[];
+}
+
+/** "Passando pelo Router, último pedido há 1 min": este lado está usando o Router? */
+export function sideText(s: Pick<RouterSide, "on" | "error" | "last_at" | "shared" | "old">, now: number): string {
+  if (s.error) return s.error;
+  if (!s.on) return "Preparando…";
+  if (!s.last_at) return s.old ? "Ligado, nenhum pedido ainda desde a atualização do Router" : "Ligado, nenhum pedido ainda";
+  const age = ageText(s.last_at, now);
+  if (s.shared === "wsl") return `Ligado. Último pedido do WSL ${age}, sem dizer de qual distro`;
+  if (s.shared) return `Ligado. Último pedido ${age}, do Windows ou do WSL: com a rede espelhada não dá para separar`;
+  return `Passando pelo Router, último pedido ${age}`;
 }
 
 /** Quem a pessoa escolhe vai para o topo; os outros mantêm a ordem. */
@@ -140,16 +146,6 @@ const FAILS: Record<string, string> = {
   cortada: "resposta cortada",
 };
 export const failText = (why: string) => FAILS[why] ?? "erro";
-
-const num = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
-
-/** "0,8 s (12)": a mediana e em quantos pedidos ela foi medida. */
-export function firstText(s: RouterSum): string {
-  return s.first_n ? `${num(s.first_ms / 1000)} s (${num(s.first_n)})` : "–";
-}
-export function speedText(s: RouterSum): string {
-  return s.tps_n ? `${num(s.tps)} (${num(s.tps_n)})` : "–";
-}
 
 /** Perguntar "também tem?" só de quem pode atender: provedor sem chave fica para depois. */
 export const askable = (v: Pick<RouterView, "suggestions" | "lists">) => v.suggestions.filter((g) => !v.lists[g.provider]?.no_key);
@@ -265,4 +261,20 @@ export function whyNobody(m: RouterModel, v: Pick<RouterView, "lists" | "rests">
   const rests = restsOf(v, m.id);
   if (rests.length === 0) return nobodyText(m, v.lists, nameOf);
   return `Ninguém atende agora: ${rests.map((r) => `${nameOf(r.provider)} ${restText(r, now)}`).join("; ")}.`;
+}
+
+// --- a página em abas ---------------------------------------------------------------------
+
+/** A aba aberta de Configurações > Claude Studio. */
+export const CST_TAB_KEY = "bethstudio.cstTab";
+
+/** Escolhe a aba antes de abrir a página, ou com ela aberta: a janela separada recebe o evento
+ * "storage" do navegador, e esta página, o mesmo evento daqui. */
+export function chooseCstTab(id: string) {
+  try {
+    localStorage.setItem(CST_TAB_KEY, id);
+  } catch {
+    return; // sem armazenamento: abre na aba de sempre
+  }
+  window.dispatchEvent(new StorageEvent("storage", { key: CST_TAB_KEY }));
 }
