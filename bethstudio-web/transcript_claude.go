@@ -169,8 +169,12 @@ func toolBrief(input json.RawMessage) string {
 	return ""
 }
 
-// cleanUserText: o texto de comando de barra vira "/comando args"; o resto fica como está.
+// cleanUserText: o texto de comando de barra vira "/comando args" e o texto colado perde as
+// marcas do Claude (transcript_pasted.go); o resto fica como está.
 func cleanUserText(s string) string {
+	if t := unwrapPasted(s); t != s {
+		return t
+	}
 	if i := strings.Index(s, "<command-name>"); i >= 0 {
 		name := between(s, "<command-name>", "</command-name>")
 		args := between(s, "<command-args>", "</command-args>")

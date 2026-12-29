@@ -137,7 +137,7 @@ func decodeQueueOp(line []byte, rec claudeRec) (claudeRec, decodeStatus) {
 		return claudeRec{}, decIgnored
 	}
 	rec.Type, rec.Sub, rec.UUID, rec.Parent = "queue", v.Operation, "", ""
-	rec.Text, _ = clipRunes(text, chatMaxText)
+	rec.Text, _ = clipRunes(unwrapPasted(text), chatMaxText)
 	return rec, decOK
 }
 
