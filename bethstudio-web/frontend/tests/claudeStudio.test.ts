@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { affectedText, defaultSide, formFromCatalog, keyStatus, paneOptions, parseTokens, type CstSide } from "../src/lib/claudeStudio.ts";
+import { affectedText, defaultSide, formFromCatalog, keyStatus, paneOptions, openText, parseTokens, providerHost, providerOrder, type CstSide } from "../src/lib/claudeStudio.ts";
 import { contextLine } from "../src/lib/chatContext.ts";
 
 const t = (ok: boolean, code: string) => ({ ok, code, msg: "", at: 1 });
@@ -51,4 +51,15 @@ test("Claude Studio: formulário e contexto do provedor no rodapé", () => {
   assert.doesNotMatch(contextLine(u, "auto"), /%/);
   assert.match(contextLine(u, "auto", 1_000_000), /\(10%\)/);
   assert.match(contextLine(u, "200k", 1_000_000), /\(50%\)/); // a escolha da pessoa vale mais
+});
+
+test("Claude Studio: cartões com o provedor em uso primeiro", () => {
+  const l = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  assert.deepEqual(providerOrder(l, "b").map((p) => p.id), ["b", "a", "c"]);
+  assert.deepEqual(providerOrder(l).map((p) => p.id), ["a", "b", "c"]);
+  assert.equal(providerHost("https://api.deepseek.com/anthropic"), "api.deepseek.com");
+  assert.equal(providerHost("sem endereço"), "sem endereço");
+  assert.equal(openText(0), "nenhum aberto");
+  assert.equal(openText(1), "1 aberto");
+  assert.equal(openText(2), "2 abertos");
 });

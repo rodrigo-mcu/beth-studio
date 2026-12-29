@@ -9,7 +9,10 @@ import {
   formFromProvider,
   keyStatus,
   MODEL_TIP,
+  openText,
   parseTokens,
+  providerHost,
+  providerOrder,
   type CstCatalogItem,
   type CstForm,
   type CstProvider,
@@ -18,12 +21,21 @@ import {
 } from "@/lib/claudeStudio";
 import { cstRefresh } from "@/lib/claudeStudioHook";
 import { formatTokens } from "@/lib/chatContext";
-import { SettingsBtn, SettingsGroup, SettingsHint, SettingsPanel, SettingsRow, SettingsSectionLabel } from "./settings/SettingsUI";
+import { ageText } from "@/lib/usageLimits";
+import { AccountIcon } from "./AiAccounts";
+import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel } from "./settings/SettingsUI";
 
-// Configurações > Claude Studio (claude_studio_api.go).
+// Configurações > Claude Studio (claude_studio_api.go): um cartão por provedor, no
+// mesmo desenho dos cartões de Provedores de IA; o que está em uso vem primeiro.
 
 const field = "h-7 w-full min-w-0 bt-field bg-bg-term px-2 text-[12px] text-text-1 outline-none";
-const TONE: Record<KeyTone, string> = { ok: "text-status-ok", bad: "text-status-err", none: "text-status-warn", idle: "text-text-3" };
+const BADGE = "rounded px-1.5 py-[1px] text-[10.5px]";
+const TONE: Record<KeyTone, string> = {
+  ok: "bg-status-ok/15 font-semibold text-status-ok",
+  bad: "bg-status-err/15 font-semibold text-status-err",
+  none: "bg-status-warn/15 font-semibold text-status-warn",
+  idle: "bg-bg-hover text-text-2",
+};
 
 type ApiError = Error & { data?: { code?: string } };
 
@@ -32,7 +44,6 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
   const [err, setErr] = useState("");
   const [picked, setPicked] = useState("");
   const [busy, setBusy] = useState("");
-  const [choosing, setChoosing] = useState(false);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [fail, setFail] = useState<{ id: string; msg: string; code?: string } | null>(null);
   const [form, setForm] = useState<CstForm | null>(null);
@@ -87,7 +98,6 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
     try {
       await call("use", { id: p.id, side: sideId, force }, "use");
       setConfirm(null);
-      setChoosing(false);
       onMessage(`Claude Studio: ${p.name} em uso`);
     } catch (e) {
       setFail({ id: p.id, msg: (e as Error).message, code: (e as ApiError).data?.code });
@@ -102,7 +112,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
     }
   };
   const confirmBox = (p: CstProvider) => (
-    <div className="mt-2 space-y-2 rounded-md border border-border bg-bg-panel p-2.5 text-[12px] text-text-2">
+    <div className="mt-2 space-y-2 border-t border-border pt-2 text-[12px] text-text-2">
       <div>
         Usar <b className="text-text-1">{p.name}</b> em <b className="text-text-1">{side?.label}</b>? {affectedText(side?.terminals.length ?? 0)}
       </div>
@@ -133,6 +143,123 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
     </div>
   );
 
+  const card = (p: CstProvider) => {
+    const k = keyStatus(p, sideId);
+    const cur = p.id === inUse?.id;
+    const editing = form?.id === p.id;
+    const model = (cur && side?.model) || p.main;
+    const context = (cur && side?.context) || p.context;
+    return (
+      <div
+        key={p.id}
+        data-testid="cst-card"
+        className={cn("rounded-md border bg-bg-panel p-2.5", cur ? "border-accent/60" : "border-border", editing && "md:col-span-2")}
+      >
+        <div className="flex items-start gap-2">
+          <ProviderIcon p={p} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-semibold text-text-1" title={p.name}>
+              {p.name}
+            </div>
+            <div className="truncate text-[11px] text-text-3" title={p.base_url}>
+              {providerHost(p.base_url)}
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            {cur && <span className={cn(BADGE, "bg-accent/15 font-semibold text-accent")}>em uso</span>}
+            <span className={cn(BADGE, TONE[k.tone])}>{k.text}</span>
+          </div>
+        </div>
+        <dl className="mt-2 grid grid-cols-[68px_1fr] gap-x-2 gap-y-1 text-[11.5px]">
+          <dt className="text-text-2">Modelo</dt>
+          <dd className="break-all text-text-1">{model}</dd>
+          {!!context && (
+            <>
+              <dt className="text-text-2">Contexto</dt>
+              <dd className="text-text-1">{formatTokens(context)}</dd>
+            </>
+          )}
+          {p.balance && (
+            <>
+              <dt className="text-text-2">Saldo</dt>
+              <dd className="text-text-1">{p.balance}</dd>
+            </>
+          )}
+          {cur && (
+            <>
+              <dt className="text-text-2">Terminais</dt>
+              <dd className="text-text-1">{openText(side?.terminals.length ?? 0)}</dd>
+            </>
+          )}
+        </dl>
+        {p.test && !p.test.ok && k.tone !== "none" && <p className="mt-2 break-words text-[11.5px] text-status-err">{p.test.msg}</p>}
+        {p.test && k.tone !== "none" && k.tone !== "idle" && <div className="mt-2 text-[10.5px] text-text-3">Testado {ageText(p.test.at, Math.floor(Date.now() / 1000))}</div>}
+        {cur && side?.stale && confirm !== p.id && (
+          <div className="mt-2 flex items-center gap-2 text-[11.5px] text-status-warn">
+            <span className="flex-1">Você editou este provedor depois da troca; o Claude ainda usa a versão anterior.</span>
+            <SettingsBtn disabled={!!busy || !ready} onClick={() => (setFail(null), setConfirm(p.id))}>
+              Aplicar
+            </SettingsBtn>
+          </div>
+        )}
+        {confirm === p.id ? (
+          confirmBox(p)
+        ) : (
+          !editing && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {!cur && (
+                <SettingsBtn
+                  tone="accent"
+                  disabled={!!busy || !ready || k.tone === "none"}
+                  title={k.tone === "none" ? "Sem chave: digite em Editar" : undefined}
+                  onClick={() => (setFail(null), setForm(null), setConfirm(p.id))}
+                >
+                  Usar
+                </SettingsBtn>
+              )}
+              <SettingsBtn disabled={!!busy || !ready || k.tone === "none"} title="Uma pergunta curta a cada modelo" onClick={() => void test(p)}>
+                {busy === `test:${p.id}` ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : "Testar"}
+              </SettingsBtn>
+              <SettingsBtn disabled={!!busy} onClick={() => (setRemoving(""), setConfirm(null), setForm(formFromProvider(p)))}>
+                Editar
+              </SettingsBtn>
+            </div>
+          )
+        )}
+        {editing && form && (
+          <div className="mt-3 border-t border-border pt-2.5">
+            <ProviderForm
+              key={p.id}
+              start={form}
+              item={view.catalog.find((c) => c.id === p.catalog)}
+              hasKey={p.has_key || p.helper_sides.length > 0}
+              busy={!!busy}
+              onCancel={() => setForm(null)}
+              onSave={async (provider, key) => {
+                await call("save", { provider, key }, "save");
+                setForm(null);
+              }}
+            />
+            {!cur && (
+              <div className="mt-2 flex gap-1.5">
+                {removing === p.id ? (
+                  <>
+                    <SettingsBtn tone="danger" disabled={!!busy} onClick={() => void call("remove", { id: p.id }, "remove").then(() => setForm(null), report)}>
+                      Remover mesmo, com a chave
+                    </SettingsBtn>
+                    <SettingsBtn onClick={() => setRemoving("")}>Não</SettingsBtn>
+                  </>
+                ) : (
+                  <SettingsBtn onClick={() => setRemoving(p.id)}>Remover provedor</SettingsBtn>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-3">
       {view.sides.length > 1 && (
@@ -155,172 +282,69 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
         </div>
       )}
 
-      <SettingsPanel>
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="text-[11.5px] text-text-3">Em uso{side ? ` · ${side.label}` : ""}</div>
-            <div className="truncate text-[16px] font-semibold text-text-1">{inUse?.name ?? "Nenhum provedor"}</div>
-            {inUse && (
-              <div className="truncate text-[12px] text-text-2">
-                {side?.model}
-                {side?.context ? `, contexto de ${formatTokens(side.context)}` : ""}
-              </div>
-            )}
-            <div className="text-[12px] text-text-3">
-              {side?.error || (side && !side.running ? "Desligado agora. Ligue para trocar." : affectedText(side?.terminals.length ?? 0).replace(/ muda.*$/, " neste perfil."))}
-            </div>
-          </div>
-          <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
-            {side?.can_undo && (
-              <SettingsBtn
-                disabled={!!busy || !ready}
-                title="Volta ao provedor de antes da última troca"
-                onClick={() => void call("undo", { side: sideId }, "undo").then(() => onMessage("Claude Studio: voltou ao provedor anterior"), report)}
-              >
-                Voltar ao anterior
-              </SettingsBtn>
-            )}
-            <SettingsBtn tone="accent" disabled={!!busy || !ready || view.providers.length === 0} onClick={() => setChoosing(!choosing)}>
-              Trocar
-            </SettingsBtn>
-          </div>
-        </div>
-        {side?.stale && inUse && (
-          <div className="mt-2 flex items-center gap-2 text-[12px] text-status-warn">
-            <span className="flex-1">Você editou este provedor depois da troca; o Claude ainda usa a versão anterior.</span>
-            <SettingsBtn disabled={!!busy || !ready} onClick={() => (setChoosing(true), setConfirm(inUse.id))}>
-              Aplicar
-            </SettingsBtn>
-          </div>
+      <div className="flex items-center justify-between gap-2">
+        <SettingsSectionLabel>Provedores</SettingsSectionLabel>
+        {side?.can_undo && (
+          <SettingsBtn
+            disabled={!!busy || !ready}
+            title="Volta ao provedor de antes da última troca"
+            onClick={() => void call("undo", { side: sideId }, "undo").then(() => onMessage("Claude Studio: voltou ao provedor anterior"), report)}
+          >
+            Voltar ao anterior
+          </SettingsBtn>
         )}
-        {choosing && !confirm && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {view.providers
-              .filter((p) => p.id !== inUse?.id)
-              .map((p) => {
-                const none = keyStatus(p, sideId).tone === "none";
-                return (
-                  <SettingsBtn key={p.id} disabled={none} title={none ? "Sem chave: digite em Editar" : p.main} onClick={() => setConfirm(p.id)}>
-                    {p.name}
-                  </SettingsBtn>
-                );
-              })}
-            {view.providers.every((p) => p.id === inUse?.id) && <SettingsHint>Adicione outro provedor abaixo.</SettingsHint>}
-          </div>
-        )}
-        {choosing && confirm && view.providers.filter((p) => p.id === confirm).map((p) => <div key={p.id}>{confirmBox(p)}</div>)}
-      </SettingsPanel>
-      <SettingsHint>O Claude de sempre (~/.claude) nunca é alterado. {MODEL_TIP}</SettingsHint>
+      </div>
+      {side && !ready && <SettingsHint className="text-status-warn">{side.error || `${side.label} está desligado agora. Ligue para trocar.`}</SettingsHint>}
+      {ready && !inUse && view.providers.length > 0 && <SettingsHint>Nenhum provedor em uso em {side?.label}. Clique em Usar num dos cartões.</SettingsHint>}
       {(err || view.error) && <SettingsHint className="text-status-err">{err || view.error}</SettingsHint>}
 
-      <SettingsSectionLabel>Provedores</SettingsSectionLabel>
-      {view.providers.length > 0 && (
-        <SettingsGroup>
-          {view.providers.map((p) => {
-            const k = keyStatus(p, sideId);
-            const cur = p.id === inUse?.id;
-            return (
-              <div key={p.id}>
-                <SettingsRow
-                  label={
-                    <span className="flex flex-wrap items-center gap-x-2">
-                      {p.name}
-                      <span className={cn("text-[11px] font-normal", TONE[k.tone])}>{k.text}</span>
-                      {cur && <span className="text-[11px] font-normal text-accent-text">em uso</span>}
-                    </span>
-                  }
-                  hint={
-                    <>
-                      <span className="break-all">{p.main}</span>
-                      {p.balance && <span> · {p.balance}</span>}
-                      {p.test && !p.test.ok && k.tone !== "none" && <span className="block text-status-err">{p.test.msg}</span>}
-                    </>
-                  }
+      <div className="grid items-start gap-2 md:grid-cols-2" data-testid="cst-cards">
+        {providerOrder(view.providers, inUse?.id).map(card)}
+        {form && !form.id ? (
+          <div className="rounded-md border border-border bg-bg-panel p-2.5 md:col-span-2">
+            <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="Provedor">
+              {[...view.catalog, undefined].map((c) => (
+                <button
+                  key={c?.id ?? "outro"}
+                  type="button"
+                  aria-pressed={form.catalog === (c?.id ?? "")}
+                  className={cn("bt-settings-btn", form.catalog === (c?.id ?? "") && "bt-settings-btn--accent")}
+                  onClick={() => setForm(formFromCatalog(c))}
                 >
-                  <span className="flex flex-wrap justify-end gap-1.5">
-                    {!cur && (
-                      <SettingsBtn disabled={!!busy || !ready || k.tone === "none"} onClick={() => (setChoosing(true), setFail(null), setConfirm(p.id))}>
-                        Usar
-                      </SettingsBtn>
-                    )}
-                    <SettingsBtn disabled={!!busy || !ready || k.tone === "none"} title="Uma pergunta curta a cada modelo" onClick={() => void test(p)}>
-                      {busy === `test:${p.id}` ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : "Testar"}
-                    </SettingsBtn>
-                    <SettingsBtn disabled={!!busy} onClick={() => (setRemoving(""), setForm(form?.id === p.id ? null : formFromProvider(p)))}>
-                      Editar
-                    </SettingsBtn>
-                  </span>
-                </SettingsRow>
-                {form?.id === p.id && (
-                  <div className="px-3.5 pb-3">
-                    <ProviderForm
-                      key={p.id}
-                      start={form}
-                      item={view.catalog.find((c) => c.id === p.catalog)}
-                      hasKey={p.has_key || p.helper_sides.length > 0}
-                      busy={!!busy}
-                      onCancel={() => setForm(null)}
-                      onSave={async (provider, key) => {
-                        await call("save", { provider, key }, "save");
-                        setForm(null);
-                      }}
-                    />
-                    {!cur && (
-                      <div className="mt-2 flex gap-1.5">
-                        {removing === p.id ? (
-                          <>
-                            <SettingsBtn tone="danger" disabled={!!busy} onClick={() => void call("remove", { id: p.id }, "remove").then(() => setForm(null), report)}>
-                              Remover mesmo, com a chave
-                            </SettingsBtn>
-                            <SettingsBtn onClick={() => setRemoving("")}>Não</SettingsBtn>
-                          </>
-                        ) : (
-                          <SettingsBtn onClick={() => setRemoving(p.id)}>Remover provedor</SettingsBtn>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </SettingsGroup>
-      )}
-      {form && !form.id ? (
-        <SettingsPanel>
-          <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="Provedor">
-            {[...view.catalog, undefined].map((c) => (
-              <button
-                key={c?.id ?? "outro"}
-                type="button"
-                aria-pressed={form.catalog === (c?.id ?? "")}
-                className={cn("bt-settings-btn", form.catalog === (c?.id ?? "") && "bt-settings-btn--accent")}
-                onClick={() => setForm(formFromCatalog(c))}
-              >
-                {c?.name ?? "Outro endereço"}
-              </button>
-            ))}
+                  {c?.name ?? "Outro endereço"}
+                </button>
+              ))}
+            </div>
+            <ProviderForm
+              key={form.catalog || "outro"}
+              start={form}
+              item={view.catalog.find((c) => c.id === form.catalog)}
+              hasKey={false}
+              busy={!!busy}
+              onCancel={() => setForm(null)}
+              onSave={async (provider, key) => {
+                const v = await call("save", { provider, key }, "save");
+                setForm(null);
+                const p = v?.providers.find((x) => x.id === v.id);
+                if (p?.has_key && ready) void test(p);
+              }}
+            />
           </div>
-          <ProviderForm
-            key={form.catalog || "outro"}
-            start={form}
-            item={view.catalog.find((c) => c.id === form.catalog)}
-            hasKey={false}
-            busy={!!busy}
-            onCancel={() => setForm(null)}
-            onSave={async (provider, key) => {
-              const v = await call("save", { provider, key }, "save");
-              setForm(null);
-              const p = v?.providers.find((x) => x.id === v.id);
-              if (p?.has_key && ready) void test(p);
-            }}
-          />
-        </SettingsPanel>
-      ) : (
-        <SettingsBtn disabled={!!busy} onClick={() => setForm(formFromCatalog(view.catalog[0]))}>
-          <Plus size={12} /> Adicionar provedor
-        </SettingsBtn>
-      )}
+        ) : (
+          <button
+            type="button"
+            disabled={!!busy}
+            className="flex min-h-[92px] flex-col items-center justify-center gap-0.5 rounded-md border border-dashed border-border-strong p-2.5 text-text-2 hover:bg-bg-hover hover:text-text-1 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent disabled:opacity-60"
+            onClick={() => (setConfirm(null), setForm(formFromCatalog(view.catalog[0])))}
+          >
+            <span className="flex items-center gap-1.5 text-[13px] font-semibold">
+              <Plus size={14} /> Adicionar provedor
+            </span>
+            <span className="text-[11px] text-text-3">Da lista pronta ou outro endereço</span>
+          </button>
+        )}
+      </div>
+      <SettingsHint>O Claude de sempre (~/.claude) nunca é alterado. {MODEL_TIP}</SettingsHint>
 
       <SettingsSectionLabel>Comando claude-studio</SettingsSectionLabel>
       <SettingsGroup>
@@ -356,6 +380,21 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
         </SettingsRow>
       </SettingsGroup>
     </div>
+  );
+}
+
+/** A marca do OpenCode, que o Studio já tem; os outros levam a inicial do nome. */
+function ProviderIcon({ p }: { p: CstProvider }) {
+  if (p.catalog?.startsWith("opencode"))
+    return (
+      <span className="mt-0.5 shrink-0">
+        <AccountIcon tool="opencode" size={16} />
+      </span>
+    );
+  return (
+    <span aria-hidden className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded bg-text-2 text-[10px] font-bold leading-none text-bg-panel">
+      {p.name.trim().charAt(0).toUpperCase() || "?"}
+    </span>
   );
 }
 

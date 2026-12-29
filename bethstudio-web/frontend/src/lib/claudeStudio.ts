@@ -108,6 +108,26 @@ export function affectedText(n: number): string {
   return n === 1 ? "1 terminal aberto muda na próxima pergunta, com a conversa mantida." : `${n} terminais abertos mudam na próxima pergunta, com a conversa mantida.`;
 }
 
+/** Os terminais abertos no perfil, no cartão do provedor em uso. */
+export function openText(n: number): string {
+  if (n === 0) return "nenhum aberto";
+  return n === 1 ? "1 aberto" : `${n} abertos`;
+}
+
+/** Os cartões: o provedor em uso primeiro, o resto na ordem do cadastro. */
+export function providerOrder<T extends { id: string }>(list: T[], inUse?: string): T[] {
+  return [...list.filter((p) => p.id === inUse), ...list.filter((p) => p.id !== inUse)];
+}
+
+/** "https://api.x.com/anthropic" -> "api.x.com"; endereço inválido volta como está. */
+export function providerHost(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
 /** O lado que a página mostra primeiro: com terminais abertos, depois com perfil, depois ligado. */
 export function defaultSide(sides: CstSide[]): string {
   const score = (s: CstSide) => (s.running && !s.error ? 4 : 0) + (s.terminals.length ? 2 : 0) + (s.exists ? 1 : 0);
