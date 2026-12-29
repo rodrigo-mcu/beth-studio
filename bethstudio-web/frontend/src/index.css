@@ -2021,6 +2021,22 @@ html .bt-settings-panel.bt-rtr-board.bt-rtr-board {
   justify-content: center;
   border: 1px dashed rgb(var(--bt-border-strong));
 }
+.bt-rtr-cell--rest,
+.bt-rtr-cell--rest:hover:not(:disabled) {
+  color: rgb(var(--bt-warn));
+  border-color: rgb(var(--bt-warn) / 0.45);
+}
+html .bt-settings-panel.bt-rtr-alert.bt-rtr-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border-color: rgb(var(--bt-warn) / 0.6);
+  font-size: 12.5px;
+  color: rgb(var(--bt-text-1));
+}
 .bt-rtr-plug {
   width: 10px;
   height: 10px;
@@ -2089,24 +2105,22 @@ html .bt-settings-panel.bt-rtr-board.bt-rtr-board {
   padding-bottom: 12px;
 }
 
-/* Configurações maximizada (settings/FloatingDialog.tsx): o Studio inteiro, menos a faixa dos
-   botões da janela. Cartões ganham colunas; linhas e textos não esticam. */
-.bt-modal.bt-modal--max {
-  padding-top: 0;
-}
-html .bt-modal.bt-modal--max > .bt-settings {
+/* Configurações em janela separada (SettingsWindowApp.tsx). Cartões ganham colunas; linhas e
+   textos não esticam. */
+html .bt-settings.bt-settings-window.bt-settings-window {
   width: 100%;
-  height: 100%;
-  border-radius: 0;
+  height: auto;
+  min-height: 0;
+  flex: 1;
 }
-.bt-modal--max .bt-settings-page__body {
+.bt-settings-window .bt-settings-page__body {
   width: 100%;
   max-width: 1500px;
 }
-.bt-modal--max :is(.bt-settings-group, .bt-settings-panel, .bt-settings-hint, .bt-settings-choice-grid) {
+.bt-settings-window :is(.bt-settings-group, .bt-settings-panel, .bt-settings-hint, .bt-settings-choice-grid) {
   max-width: 860px;
 }
-.bt-modal--max :is([data-testid="cst-cards"], .bt-cards) {
+.bt-settings-window :is([data-testid="cst-cards"], .bt-cards) {
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
 }
 

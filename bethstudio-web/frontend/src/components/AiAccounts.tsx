@@ -15,6 +15,7 @@ import {
   removeActions,
   removeStoredCall,
   splitNoLogin,
+  AI_ACCOUNTS_CHANGED,
   AI_TOOL_NAME,
   windowLevel,
   windowPct,
@@ -54,11 +55,9 @@ const RING: Record<Level, string> = {
 };
 const FOLD_KEY = "bethstudio.aiAccounts.folded";
 
-const CHANGED_EVT = "bethstudio:aiaccounts-changed";
-
 /** Uma conta entrou, saiu ou mudou: a lateral e as Configurações releem. */
 export function aiAccountsChanged() {
-  window.dispatchEvent(new Event(CHANGED_EVT));
+  window.dispatchEvent(new Event(AI_ACCOUNTS_CHANGED));
 }
 
 export type AiAccountsState = ReturnType<typeof useAiAccounts>;
@@ -104,8 +103,8 @@ export function useAiAccounts(conn: Connection) {
   }, [load]);
   useEffect(() => {
     const f = () => void load(false);
-    window.addEventListener(CHANGED_EVT, f);
-    return () => window.removeEventListener(CHANGED_EVT, f);
+    window.addEventListener(AI_ACCOUNTS_CHANGED, f);
+    return () => window.removeEventListener(AI_ACCOUNTS_CHANGED, f);
   }, [load]);
   // conta guardada no Studio sendo lida: pergunta de novo em seguida
   const pending = !!v && anyPending(v.accounts);

@@ -62,6 +62,14 @@ function start() {
         </React.StrictMode>,
       );
     });
+  } else if (mode === "settings") {
+    void import("./components/SettingsWindowApp").then(({ SettingsWindowApp }) => {
+      root.render(
+        <React.StrictMode>
+          <SettingsWindowApp />
+        </React.StrictMode>,
+      );
+    });
   } else if (mode === "tasks") {
     void import("./components/TaskWindowApp").then(({ TaskWindowApp }) => {
       root.render(

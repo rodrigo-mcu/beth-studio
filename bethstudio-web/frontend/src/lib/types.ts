@@ -176,7 +176,7 @@ export type ServerEvent =
   | { ev: "separated"; pane_id: number; tab_id: number; window_id: number }
   | { ev: "term_windows"; panes: number[] }
   | import("./hostBanner").HostEvent
-  | { ev: "ui_open"; what: "tasks" | "reload" | "cpulimit" | "pausa" | "parados" | "limite" }
+  | { ev: "ui_open"; what: "tasks" | "reload" | "cpulimit" | "pausa" | "parados" | "limite" | `config:${string}` | `config-janela${string}` }
   | StartTabsEvent
   | import("./restoreBanner").RestoreEvent
   | import("./agentResume").AgentResumeEvent

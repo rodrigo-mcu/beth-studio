@@ -67,6 +67,14 @@ var webviewDataName = "WebView2"
 // termWndHook: só definido na janela de terminal destacada (--term).
 var termWndHook func(end bool)
 
+// Só a janela de Configurações define (settings_window_windows.go): tamanho mínimo, a posição
+// salva antes de a janela aparecer e o aviso de que ela mudou de lugar ou vai fechar.
+var (
+	windowMinW, windowMinH int32
+	windowOpening          func(hwnd uintptr)
+	windowPlaced           func(hwnd uintptr)
+)
+
 // allowForeground deixa o processo filho (SFTP) trazer a janela para a frente.
 // Quem chama precisa ser o processo que está em primeiro plano (o clique do usuário).
 func allowForeground() {
@@ -237,6 +245,15 @@ func hostWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		if termWndHook != nil {
 			termWndHook(msg == wmExitSizeMove)
 		}
+		if msg == wmExitSizeMove && windowPlaced != nil {
+			windowPlaced(hwnd)
+		}
+	case wmGetMinMaxInfo:
+		if windowMinW > 0 {
+			m := (*minMaxInfo)(unsafe.Pointer(lp))
+			m.MinTrack = winPoint{windowMinW, windowMinH}
+			return 0
+		}
 	case wmNCCalcSize:
 		if r, ok := frameCalcSize(hwnd, wp, lp); ok {
 			return r
@@ -255,6 +272,9 @@ func hostWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 			return 0
 		}
 	case wmClose:
+		if windowPlaced != nil {
+			windowPlaced(hwnd)
+		}
 		// Com o ícone na bandeja, fechar a janela principal só a esconde: o Studio
 		// segue vigiando o host. "Sair da bandeja" liga quitRequested e fecha de verdade.
 		if studioMainWindow && trayActive.Load() && !quitRequested.Load() {
@@ -356,6 +376,9 @@ func openWindow(pageURL string, devtools bool, width, height int) error {
 	}
 	if iconSm != 0 {
 		_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, iconSm)
+	}
+	if windowOpening != nil {
+		windowOpening(hwnd)
 	}
 	// O primeiro ShowWindow é ignorado quando o processo nasceu com
 	// STARTF_USESHOWWINDOW (SW_HIDE). O segundo vale de verdade.

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Connection } from "@/lib/connection";
 import { isRemote } from "@/lib/remote";
+import { askTypingFlush, isSettingsWindow, settingsChannel } from "@/lib/settingsWindow";
 import { readRendererPref, writeRendererPref, type RendererPref } from "@/lib/termRenderer";
 import { applyTypingMeter, flushTypingMeter, readTypingMeterPref, writeTypingMeterPref } from "@/lib/typingMeter";
 import { SettingsBtn, SettingsChoice, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
@@ -33,12 +34,13 @@ export function PerformanceSection({ conn, onMessage }: { conn: Connection; onMe
   const toggleMeter = (on: boolean) => {
     writeTypingMeterPref(on);
     setMeterOn(on);
-    applyTypingMeter(on, (b) => conn.api("/api/typing-meter", b));
+    // na janela separada quem mede é o Studio, que vê a preferência mudar
+    if (!isSettingsWindow()) applyTypingMeter(on, (b) => conn.api("/api/typing-meter", b));
     onMessage(on ? "Medição ligada. Um resumo por minuto de digitação vai para o arquivo abaixo." : "Medição desligada.");
   };
 
   const flushNow = () => {
-    void flushTypingMeter((path, body) => conn.api(path, body))
+    void (isSettingsWindow() ? askTypingFlush(settingsChannel()) : flushTypingMeter((path, body) => conn.api(path, body)))
       .then((text) => {
         setReport((r) => ({ text: text || r?.text || "", file: r?.file ?? "" }));
         if (!text) onMessage("Nada medido ainda: digite em um terminal e tente de novo.");

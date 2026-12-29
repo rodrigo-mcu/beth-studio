@@ -126,6 +126,8 @@ func windowCommand(msg string) {
 		}
 	case "win:close":
 		_, _, _ = procPostMessageW.Call(h, wmClose, 0, 0)
+	case "win:allow-front":
+		allowForeground() // a janela de Configurações vai pedir ao Studio que apareça
 	case "win:state":
 		pushWinState()
 	}

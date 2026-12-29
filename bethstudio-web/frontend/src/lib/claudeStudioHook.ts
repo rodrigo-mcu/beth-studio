@@ -4,12 +4,14 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { Connection } from "./connection";
 import { isRemote } from "./remote";
 import type { CstPanesView } from "./claudeStudio";
+import { isSettingsWindow } from "./settingsWindow";
 
 const EVERY_MS = 20_000;
 let view: CstPanesView | null = null;
 let raw = "";
 let users = 0;
 let timer = 0;
+let reread = () => {};
 const subs = new Set<() => void>();
 
 function read(conn: Connection) {
@@ -26,7 +28,13 @@ function read(conn: Connection) {
     .catch(() => undefined); // Studio antigo ou sem conexão: o seletor só não aparece
 }
 
-export const cstRefresh = read;
+/** A janela separada de Configurações trocou o provedor: os seletores do Studio releem. */
+export const CST_CHANGED = "beth-cst-changed";
+
+export const cstRefresh = (conn: Connection) => {
+  read(conn);
+  if (isSettingsWindow()) window.dispatchEvent(new Event(CST_CHANGED));
+};
 
 const subscribe = (f: () => void) => {
   subs.add(f);
@@ -39,9 +47,13 @@ export function useCstPanes(conn: Connection): CstPanesView | null {
     if (users++ === 0) {
       read(conn);
       timer = window.setInterval(() => read(conn), EVERY_MS);
+      reread = () => read(conn);
+      window.addEventListener(CST_CHANGED, reread);
     }
     return () => {
-      if (--users === 0) window.clearInterval(timer);
+      if (--users > 0) return;
+      window.clearInterval(timer);
+      window.removeEventListener(CST_CHANGED, reread);
     };
   }, [conn]);
   return useSyncExternalStore(subscribe, () => view);

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Connection } from "@/lib/connection";
 import { isRemote } from "@/lib/remote";
+import { reloadInterface } from "@/lib/settingsWindow";
 import { safeReleaseURL, updateButtons, type UpdateCheck } from "@/lib/updateOffer";
 import {
   SettingsBtn,
@@ -127,7 +128,7 @@ export function UpdateSection({ conn, readOnly }: { conn: Connection; readOnly: 
               <p className="text-[12px] text-text-1" role="status">
                 {installed}
               </p>
-              <SettingsBtn tone="accent" onClick={() => window.location.reload()}>
+              <SettingsBtn tone="accent" onClick={reloadInterface}>
                 Recarregar interface
               </SettingsBtn>
             </div>

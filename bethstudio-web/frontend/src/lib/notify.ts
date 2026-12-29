@@ -24,15 +24,25 @@ export interface NotifyPrefs {
 
 const KEY = "bethstudio-web.notify";
 
+function readNotifyPrefs(): NotifyPrefs {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    return { os: !!v.os, sound: !!v.sound, ready: !!v.ready, limit: !!v.limit, inbox: !!v.inbox };
+  } catch {
+    return { os: false, sound: false, ready: false, limit: false, inbox: false };
+  }
+}
+
 export function useNotifyPrefs(): [NotifyPrefs, (p: NotifyPrefs) => void] {
-  const [p, setP] = useState<NotifyPrefs>(() => {
-    try {
-      const v = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-      return { os: !!v.os, sound: !!v.sound, ready: !!v.ready, limit: !!v.limit, inbox: !!v.inbox };
-    } catch {
-      return { os: false, sound: false, ready: false, limit: false, inbox: false };
-    }
-  });
+  const [p, setP] = useState<NotifyPrefs>(readNotifyPrefs);
+  // mudou na janela separada de Configurações
+  useEffect(() => {
+    const f = (e: StorageEvent) => {
+      if (e.key === KEY) setP(readNotifyPrefs());
+    };
+    window.addEventListener("storage", f);
+    return () => window.removeEventListener("storage", f);
+  }, []);
   const set = (n: NotifyPrefs) => {
     setP(n);
     try {

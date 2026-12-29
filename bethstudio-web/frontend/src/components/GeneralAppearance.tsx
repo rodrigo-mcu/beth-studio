@@ -16,6 +16,7 @@ import { setResumePrefs, useResumePrefs } from "@/lib/quotaResumeHook";
 import { loadResumePrefs } from "@/lib/quotaResume";
 import { fetchLimitAuto, saveLimitAuto } from "@/lib/limitStopped";
 import { isRemote } from "@/lib/remote";
+import { isSettingsWindow } from "@/lib/settingsWindow";
 import { FontPicker, Swatch, ThemePicker } from "./Pickers";
 import {
   SettingsBtn,
@@ -116,7 +117,9 @@ export function GeneralAppearance({
     const on = vibrancyClick(vibrancyOn).next;
     setPendingVibrancy(on);
     localStorage.setItem("bethstudio-vibrancy", on ? "1" : "0");
-    if (isWinAcrylicHost()) {
+    if (isSettingsWindow()) {
+      // só a janela do Studio tem a barra lateral: ela aplica quando a configuração chegar
+    } else if (isWinAcrylicHost()) {
       document.documentElement.classList.toggle("bt-acrylic", on);
       document.documentElement.classList.remove("bt-vibrancy");
       winCommand(on ? "acrylic:1" : "acrylic:0");

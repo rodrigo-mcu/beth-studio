@@ -234,3 +234,6 @@ export function subscriptionOrder(accounts: AiAccount[]): AiAccount[] {
     .flatMap((g) => g.accounts)
     .sort((x, y) => rank(x) - rank(y));
 }
+
+/** Evento da página: uma conta entrou, saiu ou mudou (components/AiAccounts.tsx). */
+export const AI_ACCOUNTS_CHANGED = "bethstudio:aiaccounts-changed";

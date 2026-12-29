@@ -80,9 +80,10 @@ import {
   SettingsSwitch,
 } from "./settings/SettingsUI";
 import { FloatingDialog } from "./settings/FloatingDialog";
+import { reloadInterface } from "@/lib/settingsWindow";
 import { settingsPage, type SettingsSection, type SettingsTarget } from "@/lib/settingsSection";
 
-interface SidebarPrefs {
+export interface SidebarPrefs {
   collapsed: boolean;
   width: number;
   view?: string;
@@ -112,6 +113,12 @@ interface Props {
   onIdle?: () => void;
   /** abre a janela "Reiniciar com pausa combinada" (só no PC) */
   onPausa?: () => void;
+  /** "Abrir em janela separada", na seção que está aberta (só no Studio em janela própria do Windows) */
+  onDetach?: (sec: SettingsSection) => void;
+  /** a janela separada: sem a caixa em volta (SettingsWindowApp.tsx) */
+  standalone?: boolean;
+  /** a seção aberta mudou */
+  onSection?: (sec: SettingsSection) => void;
   onClose: () => void;
 }
 
@@ -200,6 +207,7 @@ function settingsNavGroups() {
 export function SettingsDialog(p: Props) {
   const [sec, setSec] = useState<SettingsSection>(settingsPage(p.initialSection));
   useEffect(() => setSec(settingsPage(p.initialSection)), [p.initialSection, p.openedAt]);
+  useEffect(() => p.onSection?.(sec), [sec]);
   const page = PAGE_TITLE[sec];
   const common = {
     conn: p.conn,
@@ -223,8 +231,7 @@ export function SettingsDialog(p: Props) {
     </SettingsPage>
   );
 
-  return (
-    <FloatingDialog title="Configurações" icon={<Settings size={15} className="text-accent-text" />} className="bt-settings" onClose={p.onClose} maximizable>
+  const body = (
         <div className="bt-settings__body">
           <nav className="bt-settings-nav" aria-label="Seções">
             {settingsNavGroups().map((g) => (
@@ -408,6 +415,17 @@ export function SettingsDialog(p: Props) {
             {sec === "sobre" && <AboutSection conn={p.conn} onMessage={p.onMessage} title={page.title} subtitle={page.subtitle} />}
           </div>
         </div>
+  );
+  if (p.standalone) return <div className="bt-settings bt-settings-window">{body}</div>;
+  return (
+    <FloatingDialog
+      title="Configurações"
+      icon={<Settings size={15} className="text-accent-text" />}
+      className="bt-settings"
+      onClose={p.onClose}
+      onDetach={p.onDetach && (() => p.onDetach?.(sec))}
+    >
+      {body}
     </FloatingDialog>
   );
 }
@@ -628,7 +646,7 @@ function AboutSection({
               </>
             }
           >
-            <SettingsBtn title="Recarrega a interface sem reiniciar o Studio" onClick={() => window.location.reload()}>
+            <SettingsBtn title="Recarrega a interface sem reiniciar o Studio" onClick={reloadInterface}>
               Recarregar
             </SettingsBtn>
           </SettingsRow>

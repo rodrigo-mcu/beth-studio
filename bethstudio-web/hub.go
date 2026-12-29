@@ -24,6 +24,8 @@ type hub struct {
 	bridge   *bridge
 	// janelas de terminal destacadas (term_registry.go)
 	term *termRegistry
+	// janela separada de Configurações (settings_window.go)
+	settingsWin settingsWin
 	// supervisor do host (supervisor.go); nil nos modos --db, --sftp e --term
 	sup *supervisor
 	// restauracao de terminais depois de uma queda (restore*.go); nil sem supervisor

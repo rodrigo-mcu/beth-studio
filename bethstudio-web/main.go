@@ -58,6 +58,7 @@ func main() {
 		sftpHost    = flag.String("sftp", "", "abre so' a janela SFTP do host salvo (id hex de 16 digitos)")
 		dbWindow    = flag.Bool("db", false, "abre só a janela Banco de dados (barra de tarefas própria)")
 		tasksWindow = flag.Bool("tasks", false, "abre só o Gerenciador de tarefas (janela própria)")
+		settingsUI  = flag.Bool("settings", false, "abre só a janela de Configurações (aberta pelo Studio)")
 		supervise   = flag.Bool("supervise", false, "liga a supervisão do host mesmo com --no-window (testes)")
 		editorFile  = flag.String("editor", "", "abre só o editor deste arquivo numa janela própria (aberta pelo Studio)")
 		editorEdit  = flag.Bool("editor-edit", false, "com --editor: já abre editando")
@@ -88,6 +89,10 @@ func main() {
 	}
 	if *termPane >= 0 {
 		runTermMode(*termPane, *devtools, *winSize)
+		return
+	}
+	if *settingsUI {
+		runSettingsMode(*devtools)
 		return
 	}
 	if *dbWindow {
@@ -343,6 +348,7 @@ func main() {
 	}
 	closeMark()
 	stopTray()
+	hub.settingsWin.close()
 	hub.term.CloseAll() // só as janelas destacadas; os terminais seguem no host
 	cancel()
 	br.stop()

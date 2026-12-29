@@ -47,6 +47,8 @@ import { SettingsDialog } from "@/components/SettingsDialog";
 import { CHAT_STATE_EVENT } from "@/lib/chatPrefs";
 import { OPEN_CLAUDE_STUDIO } from "@/lib/claudeStudioHook";
 import type { SettingsSection } from "@/lib/settingsSection";
+import { startSettingsRelay } from "@/lib/settingsRelay";
+import { loadSettingsWindow, onSettingsMessage, parseSettingsEvent, saveSettingsWindow, settingsChannel, type SettingsMessage } from "@/lib/settingsWindow";
 import { TaskManager } from "@/components/TaskManager";
 import { IdleTerminals } from "@/components/IdleTerminals";
 import { LimitStoppedDialog } from "@/components/LimitStoppedDialog";
@@ -79,9 +81,9 @@ import { SshScreen, type ToolKind } from "@/components/SshScreen";
 import { TopResizeEdges } from "@/components/WindowControls";
 import { AppTitle } from "@/components/AppTitle";
 import { TooltipLayer } from "@/components/TooltipLayer";
-import { dragMacWindow, isMacOS, isMacTitlebar, isWinAcrylicHost, useWindowState, winCommand, zoomMacWindow } from "@/lib/windowFrame";
+import { dragMacWindow, isFrameless, isMacOS, isMacTitlebar, isWinAcrylicHost, useWindowState, winCommand, zoomMacWindow } from "@/lib/windowFrame";
 import { isRemote, openRemoteTab } from "@/lib/remote";
-import { applyTypingMeter, readTypingMeterPref } from "@/lib/typingMeter";
+import { applyTypingMeter, flushTypingMeter, readTypingMeterPref, TYPING_METER_KEY } from "@/lib/typingMeter";
 import { RemoteConnectedBadge } from "@/components/RemoteStudioSection";
 import { returnFocus, withTabFocus } from "@/lib/termFocus";
 import { sameShellId, splitAround, splitSpawn, type SplitZone } from "@/lib/splitSpawn";
@@ -114,7 +116,7 @@ import { cn } from "@/lib/utils";
 import { eventMatches, shortcutOf } from "@/lib/shortcut";
 import { useCatalog } from "@/lib/appearance";
 import { papelCommand, usePapeis } from "@/lib/usePapeis";
-import { LIGHT, NAVY_DARK, VSCODE_DARK, applyUI, deriveUI, followedTermTheme, normalizeUIMode, uiCSSPayload, type UIColors } from "@/lib/uiTheme";
+import { applyUI, savedUIColors, uiCSSPayload, type UIColors } from "@/lib/uiTheme";
 
 // Um socket por pagina (fora do React: o StrictMode monta duas vezes).
 const conn = new Connection();
@@ -460,11 +462,55 @@ export function App() {
     return info ? paneLabel(info) : `Terminal ${p}`;
   };
   const [generalAt, setGeneralAt] = useState(0);
-  const openSettings = (sec: SettingsSection) => {
+  const openSettingsBox = (sec: SettingsSection) => {
     setGeneralSection(sec);
     setGeneralAt((n) => n + 1);
     setGeneral(true);
   };
+  // Janela separada do Windows (settings_window.go): só no Studio em janela própria.
+  const canDetachSettings = isFrameless() && !isRemote();
+  const settingsWindowFailed = (sec: SettingsSection, why: string) => {
+    saveSettingsWindow(() => localStorage, false);
+    openSettingsBox(sec);
+    setNotice(why);
+  };
+  const openSettingsWindow = (sec: SettingsSection) =>
+    void conn
+      .api("/api/settings/window", { action: "open", section: sec })
+      .then(() => {
+        saveSettingsWindow(() => localStorage, true);
+        setUIPreview(null);
+        setGeneral(false);
+      })
+      .catch((e: Error) => settingsWindowFailed(sec, e.message));
+  /** A caixa dentro do Studio ou, para quem escolheu, a janela separada. */
+  const openSettings = (sec: SettingsSection) => {
+    if (canDetachSettings && loadSettingsWindow(() => localStorage)) openSettingsWindow(sec);
+    else openSettingsBox(sec);
+  };
+  useEffect(() => {
+    if (!canDetachSettings) return;
+    const offRelay = startSettingsRelay();
+    const offOpen = conn.onUiOpen((what) => {
+      const e = parseSettingsEvent(what);
+      if (e?.kind === "box") openSettingsBox(e.section);
+      else if (e?.kind === "failed") settingsWindowFailed(e.section, "A janela separada não abriu; as Configurações continuam aqui");
+      if (e?.kind === "closed" || e?.kind === "failed") setUIPreview(null);
+    });
+    const offMsg = onSettingsMessage(settingsChannel(), (m) => {
+      if (m.t === "preview") setUIPreview(m.colors);
+      else if (m.t === "reload") window.location.reload();
+      else if (m.t === "flush")
+        void flushTypingMeter((path, body) => conn.api(path, body))
+          .then((text) => settingsChannel()?.postMessage({ t: "flushed", text } satisfies SettingsMessage))
+          .catch(() => undefined);
+    });
+    return () => {
+      offRelay();
+      offOpen();
+      offMsg();
+    };
+  }, []);
   useEffect(() => {
     const open = () => openSettings("claude-studio");
     window.addEventListener(OPEN_CLAUDE_STUDIO, open);
@@ -495,17 +541,7 @@ export function App() {
   // usa effectiveFor: ele ja' cai no tema da interface, e o modo "follow"
   // da interface le' daqui.
   const defaultThemeId = snap.settings?.default?.theme ?? "";
-  const uiColors = useMemo<UIColors>(() => {
-    const m = snap.settings?.ui_theme;
-    const mode = normalizeUIMode(m?.mode);
-    if (mode === "dark") return VSCODE_DARK;
-    if (mode === "navy") return NAVY_DARK;
-    if (mode === "light") return LIGHT;
-    const followId = followedTermTheme(snap.settings);
-    if (mode === "follow" && !followId) return VSCODE_DARK;
-    const t = catalog.themeById.get(mode === "follow" ? followId : (m?.theme_id ?? ""));
-    return t ? deriveUI(t) : VSCODE_DARK;
-  }, [snap.settings, catalog]);
+  const uiColors = useMemo(() => savedUIColors(snap.settings, catalog.themeById), [snap.settings, catalog]);
   useEffect(() => applyUI(uiPreview ?? uiColors), [uiPreview, uiColors]);
   // Guarda no Go as cores aplicadas, para o proximo abrir ja' sair certo.
   const lastCSS = useRef("");
@@ -632,8 +668,15 @@ export function App() {
 
   // Medição da digitação (Configurações › Terminais › Desempenho), se ligada.
   useEffect(() => {
-    if (isRemote() || !readTypingMeterPref()) return;
-    applyTypingMeter(true, (b) => conn.api("/api/typing-meter", b));
+    if (isRemote()) return;
+    const apply = () => applyTypingMeter(readTypingMeterPref(), (b) => conn.api("/api/typing-meter", b));
+    if (readTypingMeterPref()) apply();
+    // ligada ou desligada na janela separada de Configurações
+    const f = (e: StorageEvent) => {
+      if (e.key === TYPING_METER_KEY) apply();
+    };
+    window.addEventListener("storage", f);
+    return () => window.removeEventListener("storage", f);
   }, []);
 
   // Escondido na bandeja ou minimizado por mais de 3 s: para de observar (a
@@ -2626,6 +2669,7 @@ export function App() {
           onNotify={setNotifyPrefs}
           sidebar={sidebarPrefs}
           saveSidebar={saveSidebar}
+          onDetach={canDetachSettings ? openSettingsWindow : undefined}
           initialSection={generalSection}
           openedAt={generalAt}
           onIdle={

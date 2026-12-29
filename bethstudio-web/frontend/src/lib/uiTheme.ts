@@ -315,6 +315,16 @@ export function followedTermTheme(s: ThemePrefs): string {
   return s?.default?.theme || keptTermTheme(s?.ui_theme) || "";
 }
 
+/** As cores da interface salvas: as dos modos fixos ou as derivadas do tema escolhido. */
+export function savedUIColors(s: ThemePrefs, themeById: ReadonlyMap<string, ThemeLike>): UIColors {
+  const mode = normalizeUIMode(s?.ui_theme?.mode);
+  if (mode === "dark") return VSCODE_DARK;
+  if (mode === "navy") return NAVY_DARK;
+  if (mode === "light") return LIGHT;
+  const t = themeById.get(mode === "follow" ? followedTermTheme(s) : (s?.ui_theme?.theme_id ?? ""));
+  return t ? deriveUI(t) : VSCODE_DARK;
+}
+
 /** Tema claro dos terminais quando a interface esta' em "Claro" (built-in da GUI). */
 export const STUDIO_LIGHT_TERM_THEME = "vscode_light";
 

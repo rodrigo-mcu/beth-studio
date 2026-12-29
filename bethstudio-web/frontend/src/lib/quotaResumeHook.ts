@@ -43,6 +43,13 @@ let prefs: ResumePrefs = (() => {
   }
 })();
 const prefSubs = new Set<() => void>();
+// mudou na janela separada de Configurações
+if (typeof window !== "undefined")
+  window.addEventListener("storage", (e) => {
+    if (e.key !== RESUME_KEY) return;
+    prefs = loadResumePrefs(e.newValue);
+    prefSubs.forEach((f) => f());
+  });
 
 export function setResumePrefs(n: ResumePrefs) {
   prefs = n;

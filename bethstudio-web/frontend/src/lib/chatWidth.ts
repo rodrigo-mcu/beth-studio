@@ -25,7 +25,11 @@ export function useChatWidth(): ChatWidth {
   useEffect(() => {
     const f = () => setW(readChatWidth());
     window.addEventListener(EVT, f);
-    return () => window.removeEventListener(EVT, f);
+    window.addEventListener("storage", f); // mudou na janela separada de Configurações
+    return () => {
+      window.removeEventListener(EVT, f);
+      window.removeEventListener("storage", f);
+    };
   }, []);
   return w;
 }

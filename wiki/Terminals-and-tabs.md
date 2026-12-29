@@ -61,6 +61,8 @@ The sidebar lists your terminals. It has four views: **Minha organização** (My
 
 The tool buttons sit in a row under the panel title: **SSH e Serial** (SSH and Serial), **Abrir arquivo** (Open file), **Novo arquivo** (New file), **Falar** (Speak), **Tarefas** (Tasks), **Banco de dados** (Database) and **Configurações** (Settings). **Buscar** (Search) is in the search box. With the panel collapsed, the buttons move to the tab bar; the ones that do not fit go into the **Mais ações** (More actions) menu. Use the collapse/show sidebar button to the left of the tab bar.
 
+On Windows, **Configurações** can have its own window, for example on another monitor: click **Abrir em janela separada** (Open in a separate window) next to the close button, or double click the title bar. The Studio remembers the choice. **Voltar para dentro do Studio** (Back inside the Studio) returns to the box.
+
 ### All terminals
 
 1. In the tab bar, click the grid button next to **+**.

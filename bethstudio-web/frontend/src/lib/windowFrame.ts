@@ -23,6 +23,7 @@ export type WinCommand =
   | "resize:top"
   | "resize:topleft"
   | "resize:topright"
+  | "allow-front"
   | "acrylic:1"
   | "acrylic:0";
 
