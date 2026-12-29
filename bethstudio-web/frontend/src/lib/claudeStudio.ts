@@ -1,0 +1,152 @@
+// Claude Studio (claude_studio_api.go): provedores de API do Claude Code de pasta própria.
+// Só dados e textos; testado em tests/claudeStudio.test.ts. Nenhuma chave chega aqui.
+
+export interface CstModels {
+  main: string;
+  opus?: string;
+  sonnet?: string;
+  haiku?: string;
+  fable?: string;
+  small?: string;
+  context?: number;
+  output?: number;
+}
+
+export interface CstTest {
+  ok: boolean;
+  code: string;
+  msg: string;
+  at: number;
+}
+
+export interface CstSide {
+  id: string;
+  label: string;
+  running: boolean;
+  exists: boolean;
+  profile: string;
+  error?: string;
+  provider?: string;
+  model?: string;
+  context?: number;
+  /** o cadastro mudou depois da troca */
+  stale?: boolean;
+  /** `model` do settings.json: lido só quando o Claude abre */
+  pinned?: string;
+  terminals: number[];
+  can_undo?: boolean;
+  command: "" | "ours" | "other";
+}
+
+export interface CstProvider extends CstModels {
+  id: string;
+  name: string;
+  catalog?: string;
+  base_url: string;
+  has_key: boolean;
+  helper_sides: string[];
+  test?: CstTest;
+  balance?: string;
+}
+
+export interface CstCatalogItem extends CstModels {
+  id: string;
+  name: string;
+  base_url: string;
+  suggestions?: string[];
+  key_hint?: string;
+  note?: string;
+  privacy?: string;
+}
+
+export interface CstView {
+  sides: CstSide[];
+  providers: CstProvider[];
+  catalog: CstCatalogItem[];
+  id?: string;
+  test?: CstTest;
+  error?: string;
+}
+
+export interface CstPane {
+  side: string;
+  provider: string;
+  name: string;
+  context?: number;
+}
+
+export interface CstPaneProvider {
+  id: string;
+  name: string;
+  model: string;
+  sides?: string[];
+  no_key?: boolean;
+}
+
+export interface CstPanesView {
+  panes: Record<string, CstPane>;
+  providers: CstPaneProvider[];
+}
+
+export type KeyTone = "ok" | "none" | "bad" | "idle";
+
+/** O selo da chave. "helperSides": o comando que o perfil já tinha vale só naqueles lados. */
+export function keyStatus(p: Pick<CstProvider, "has_key" | "helper_sides" | "test">, side: string): { tone: KeyTone; text: string } {
+  if (!p.has_key && !p.helper_sides.includes(side)) return { tone: "none", text: "sem chave" };
+  const t = p.test;
+  if (!t || t.code === "nao_verificado" || t.code === "sem_chave") return { tone: "idle", text: "não testada" };
+  if (t.ok) return { tone: "ok", text: "chave ok" };
+  if (t.code === "recusada") return { tone: "bad", text: "chave recusada" };
+  if (t.code === "sem_credito") return { tone: "bad", text: "sem crédito" };
+  if (t.code === "modelo") return { tone: "bad", text: "modelo não existe" };
+  return { tone: "bad", text: "teste falhou" };
+}
+
+/** Quem é afetado pela troca, antes de confirmar. */
+export function affectedText(n: number): string {
+  if (n === 0) return "Nenhum terminal aberto usa este perfil agora.";
+  return n === 1 ? "1 terminal aberto muda na próxima pergunta, com a conversa mantida." : `${n} terminais abertos mudam na próxima pergunta, com a conversa mantida.`;
+}
+
+/** O lado que a página mostra primeiro: com terminais abertos, depois com perfil, depois ligado. */
+export function defaultSide(sides: CstSide[]): string {
+  const score = (s: CstSide) => (s.running && !s.error ? 4 : 0) + (s.terminals.length ? 2 : 0) + (s.exists ? 1 : 0);
+  let best: CstSide | undefined;
+  for (const s of sides) if (!best || score(s) > score(best)) best = s;
+  return best?.id ?? "";
+}
+
+export interface CstForm extends CstModels {
+  id: string;
+  catalog: string;
+  name: string;
+  base_url: string;
+}
+
+export function formFromCatalog(c: CstCatalogItem | undefined): CstForm {
+  if (!c) return { id: "", catalog: "", name: "", base_url: "", main: "" };
+  const { main, opus, sonnet, haiku, fable, small, context, output } = c;
+  return { id: "", catalog: c.id, name: c.name, base_url: c.base_url, main, opus, sonnet, haiku, fable, small, context, output };
+}
+
+export function formFromProvider(p: CstProvider): CstForm {
+  const { id, name, base_url, main, opus, sonnet, haiku, fable, small, context, output } = p;
+  return { id, catalog: p.catalog ?? "", name, base_url, main, opus, sonnet, haiku, fable, small, context, output };
+}
+
+/** "1.000.000" ou "1000000" -> número; vazio ou inválido -> undefined. */
+export function parseTokens(v: string): number | undefined {
+  const d = v.replace(/[^\d]/g, "");
+  return d ? Number(d) : undefined;
+}
+
+/** As opções do seletor do terminal: as que têm chave naquele lado podem ser escolhidas. */
+export function paneOptions(view: CstPanesView | null, pane: number): { cur: CstPane; count: number; options: (CstPaneProvider & { usable: boolean; current: boolean })[] } | null {
+  const cur = view?.panes[String(pane)];
+  if (!view || !cur) return null;
+  const count = Object.values(view.panes).filter((p) => p.side === cur.side).length;
+  const options = view.providers.map((p) => ({ ...p, usable: !p.no_key && (!p.sides?.length || p.sides.includes(cur.side)), current: p.id === cur.provider }));
+  return { cur, count, options };
+}
+
+export const MODEL_TIP = "Se um terminal continuar pedindo o modelo antigo, ele foi fixado pelo /model: escolha de novo com /model, ou feche e use Retomar.";

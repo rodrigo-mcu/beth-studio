@@ -9,6 +9,7 @@ export type SettingsSection =
   | "ouvir"
   | "ditado"
   | "provedores"
+  | "claude-studio"
   | "ponte"
   | "ponte-rede"
   | "retomar"

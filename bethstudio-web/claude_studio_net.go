@@ -1,0 +1,328 @@
+package main
+
+// claude_studio_net.go — testar um provedor (uma chamada curta a /v1/messages, no formato que
+// o Claude Code usa) e ler o saldo. A chave só vai no cabeçalho, só ao servidor do provedor;
+// redirecionamento não é seguido.
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+var cstHTTP = &http.Client{
+	Timeout:       60 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+const cstTestTokens = 16 // alguns servidores recusam menos que isso
+
+func cstHeaders(r *http.Request, key string) {
+	// o Claude Code manda o valor do apiKeyHelper nos dois
+	r.Header.Set("Authorization", "Bearer "+key)
+	r.Header.Set("X-Api-Key", key)
+	r.Header.Set("User-Agent", "beth-studio")
+}
+
+func cstUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// cstProbeAll testa todos os modelos ao mesmo tempo; vale o primeiro erro, na ordem deles.
+func cstProbeAll(ctx context.Context, p cstProvider, key string) cstTest {
+	seen := map[string]bool{}
+	var names []string
+	for _, n := range p.names() {
+		if n = strings.TrimSuffix(n, "[1m]"); !seen[n] { // o Claude tira o [1m] antes de pedir
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
+	res := make([]cstTest, len(names))
+	var wg sync.WaitGroup
+	for i, n := range names {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res[i] = cstProbe(ctx, p.BaseURL, key, n)
+		}()
+	}
+	wg.Wait()
+	for _, r := range res {
+		if !r.OK {
+			return r
+		}
+	}
+	msg := "O modelo respondeu."
+	if len(names) > 1 {
+		msg = fmt.Sprintf("Os %d modelos responderam.", len(names))
+	}
+	return cstTest{OK: true, Code: "ok", Msg: msg, At: time.Now().Unix()}
+}
+
+func cstProbe(ctx context.Context, base, key, model string) cstTest {
+	t := cstTest{At: time.Now().Unix()}
+	fail := func(code, msg string) cstTest {
+		t.Code, t.Msg = code, msg
+		return t
+	}
+	body, _ := json.Marshal(map[string]any{"model": model, "max_tokens": cstTestTokens, "messages": []any{map[string]string{"role": "user", "content": "Oi"}}})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/messages", bytes.NewReader(body))
+	if err != nil {
+		return fail("rede", "Endereço inválido.")
+	}
+	cstHeaders(req, key)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Anthropic-Version", "2023-06-01")
+	req.Header.Set("X-Claude-Code-Session-Id", cstUUID()) // o OpenCode Go exige uma sessão
+	res, err := cstHTTP.Do(req)
+	if err != nil {
+		return fail("rede", cstNetErr(err))
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 256<<10))
+	code, msg := cstClassify(res.StatusCode, b, model)
+	if code == "ok" {
+		t.OK = true
+	} else if d := cstProviderSays(b, key); d != "" {
+		msg += " O servidor disse: " + d
+	}
+	return fail(code, msg)
+}
+
+func cstNetErr(err error) string {
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return "O servidor demorou demais para responder."
+	}
+	var de *net.DNSError
+	if errors.As(err, &de) {
+		return "Não achei esse endereço na internet. Confira se está escrito certo."
+	}
+	return "Não consegui conectar ao servidor do provedor."
+}
+
+var (
+	cstNoCreditRe = regexp.MustCompile(`(?i)insufficient|out of credit|no credit|credit balance|not enough (?:credit|balance|funds)|payment required|top.?up|exceeded your current quota|billing`)
+	cstNoModelRe  = regexp.MustCompile(`(?i)(?:model|modelo).{0,160}(?:not[ _]found|not exist|unknown|invalid|not supported|unsupported|not available|no provider|not allowed)|(?:unknown|invalid|unsupported|no such)[ _]model|not_found_error.{0,60}model|model_not_found`)
+	cstMaskedRe   = regexp.MustCompile(`\S*\*{2,}\S*`)
+)
+
+// cstClassify: o que a resposta quer dizer, em português.
+func cstClassify(status int, b []byte, model string) (code, msg string) {
+	text := string(b)
+	switch {
+	case status == 200:
+		var r struct {
+			Type    string            `json:"type"`
+			Content []json.RawMessage `json:"content"`
+		}
+		if json.Unmarshal(b, &r) == nil && (r.Type == "message" || r.Content != nil) {
+			return "ok", ""
+		}
+		return "formato", "O endereço respondeu, mas não no formato do Claude (Anthropic Messages). Confira o endereço."
+	case status >= 300 && status < 400:
+		return "formato", "O endereço manda para outro lugar. Use o endereço final da API."
+	case status == 402 || (status != 401 && status < 500 && cstNoCreditRe.MatchString(text)):
+		return "sem_credito", "A conta desse provedor está sem crédito."
+	case status == 401:
+		return "recusada", "O provedor recusou a chave. Confira se ela é desse provedor e ainda vale."
+	case (status == 400 || status == 403 || status == 404 || status == 422) && cstNoModelRe.MatchString(text):
+		return "modelo", fmt.Sprintf("O provedor não tem o modelo %q para esta chave.", model)
+	case status == 403:
+		return "recusada", "A chave foi aceita, mas não tem permissão para isto (plano, limite ou modelo)."
+	case status == 404 || status == 405:
+		return "formato", "Esse endereço não tem a API no formato do Claude. Confira o endereço."
+	case status == 429:
+		return "limite", "O provedor está no limite de uso desta chave agora. Espere um pouco e teste de novo."
+	case status >= 500:
+		return "servidor", fmt.Sprintf("O provedor está com problema agora (erro %d). Tente de novo.", status)
+	}
+	return "formato", fmt.Sprintf("O provedor não aceitou o pedido no formato do Claude (erro %d).", status)
+}
+
+// cstProviderSays: a mensagem de erro do provedor, curta e sem a chave nem pedaços dela.
+func cstProviderSays(b []byte, key string) string {
+	var r struct {
+		Error   json.RawMessage `json:"error"`
+		Message string          `json:"message"`
+		Detail  string          `json:"detail"`
+	}
+	if json.Unmarshal(b, &r) != nil {
+		return ""
+	}
+	msg := firstStr(r.Message, r.Detail)
+	var o struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(r.Error, &o) == nil && o.Message != "" {
+		msg = o.Message
+	} else {
+		var s string
+		if json.Unmarshal(r.Error, &s) == nil && s != "" {
+			msg = s
+		}
+	}
+	if key != "" {
+		msg = strings.ReplaceAll(msg, key, "(chave)")
+	}
+	return redactText(cstMaskedRe.ReplaceAllString(msg, "(chave)"))
+}
+
+// --- saldo -------------------------------------------------------------------------
+
+type cstBalance struct {
+	Text string `json:"text"`
+	At   int64  `json:"at"`
+}
+
+var cstBalances = struct {
+	sync.Mutex
+	m map[string]cstBalance
+}{m: map[string]cstBalance{}}
+
+const cstBalanceTTL = 10 * time.Minute
+
+// cstBalanceURLs: trocável nos testes.
+var cstBalanceURLs = func(p cstProvider) []string {
+	if c := cstCatalogOf(p); c != nil {
+		return c.balance
+	}
+	return nil
+}
+
+func cstBalanceKey(p cstProvider) string { return p.ID + "#" + strconv.Itoa(p.KeyRev) }
+
+// cstFetchBalance lê o saldo, quando o provedor publica um. Falha fica calada: é só um extra.
+func cstFetchBalance(ctx context.Context, p cstProvider, key string, force bool) {
+	urls := cstBalanceURLs(p)
+	if len(urls) == 0 || key == "" {
+		return
+	}
+	id := cstBalanceKey(p)
+	cstBalances.Lock()
+	old, ok := cstBalances.m[id]
+	cstBalances.Unlock()
+	if ok && !force && time.Since(time.Unix(old.At, 0)) < cstBalanceTTL {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	text := ""
+	for _, u := range urls {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			continue
+		}
+		cstHeaders(req, key)
+		res, err := cstHTTP.Do(req)
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+		_ = res.Body.Close()
+		if res.StatusCode == 200 {
+			if text = cstBalanceText(p.Catalog, b); text != "" {
+				break
+			}
+		}
+	}
+	cstBalances.Lock()
+	cstBalances.m[id] = cstBalance{Text: text, At: time.Now().Unix()}
+	cstBalances.Unlock()
+}
+
+func cstMoney(v float64, cur string) string {
+	s := strings.Replace(strconv.FormatFloat(v, 'f', 2, 64), ".", ",", 1)
+	switch cur {
+	case "", "USD":
+		return "US$ " + s
+	case "CNY":
+		return "¥ " + s
+	}
+	return s + " " + cur
+}
+
+// cstBalanceText: o saldo para mostrar; "" quando o formato não é um conhecido.
+func cstBalanceText(catalog string, b []byte) string {
+	switch catalog {
+	case "opencode-go":
+		wins, ok := parseOpencodeUsage(b, time.Now().Unix())
+		if !ok {
+			return ""
+		}
+		var parts []string
+		for _, w := range wins {
+			parts = append(parts, fmt.Sprintf("%s %.0f%%", strings.ToLower(w.Label), w.UsedPct))
+		}
+		return "usado: " + strings.Join(parts, ", ")
+	case "deepseek":
+		var r struct {
+			Infos []struct {
+				Currency string `json:"currency"`
+				Total    string `json:"total_balance"`
+			} `json:"balance_infos"`
+		}
+		_ = json.Unmarshal(b, &r)
+		var parts []string
+		for _, i := range r.Infos {
+			if v, err := strconv.ParseFloat(i.Total, 64); err == nil {
+				parts = append(parts, cstMoney(v, i.Currency))
+			}
+		}
+		if len(parts) == 0 {
+			return ""
+		}
+		return "saldo " + strings.Join(parts, " e ")
+	case "openrouter":
+		var r struct {
+			Data struct {
+				Remaining *float64 `json:"limit_remaining"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(b, &r) != nil || r.Data.Remaining == nil {
+			return "" // chave sem limite próprio: o saldo da conta não vem por aqui
+		}
+		return "limite da chave: restam " + cstMoney(*r.Data.Remaining, "USD")
+	}
+	// {balanceUsd}, {data:{available_balance}}, {balance_usd}... só campos com nome de saldo
+	var o map[string]any
+	if json.Unmarshal(b, &o) != nil {
+		return ""
+	}
+	if d, ok := o["data"].(map[string]any); ok {
+		o = d
+	}
+	cur, _ := o["currency"].(string)
+	for _, k := range []string{"balanceUsd", "balance_usd", "available_balance_usd", "available_balance", "balance"} {
+		var v float64
+		switch x := o[k].(type) {
+		case float64:
+			v = x
+		case string:
+			f, err := strconv.ParseFloat(x, 64)
+			if err != nil {
+				continue
+			}
+			v = f
+		default:
+			continue
+		}
+		return "saldo " + cstMoney(v, strings.ToUpper(cur))
+	}
+	return ""
+}

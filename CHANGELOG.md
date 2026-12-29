@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Claude Studio** (**Configurações → IA e voz → Claude Studio**): register API providers (Silk, Malibu, OpenCheap, OpenCode Go and Zen, DeepSeek, OpenRouter, Z.ai, Kimi or another address) and change the one used by a Claude Code with its own folder, with the session open. Each switch is tested first; if the test fails, nothing changes, and **Voltar ao anterior** undoes the last one. Your usual Claude (`~/.claude`) is never touched.
 - **Responder**, a button in each message of the agent chat, on the PC (three styles) and on the phone: it copies the message, or the part you selected, into a window (movable on the PC, full screen on the phone) where you answer below each item or only at the end, by typing or dictating. The agent receives only the items you answered, each with its answer; in the conversation the quote appears small above your answer. Closing keeps what you wrote.
 - **Move the Configurações window**: drag it by the title bar. The dark background goes away and the terminal and the agent chat behind it work again, so you see each change as you make it. Double-click the title bar to put it back in the center.
 - **Kokoro**, a free reading voice that runs on your computer, in **Configurações → Ouvir respostas** (Windows): three Brazilian voices (Dora, Alex and Santa), no account and no cost, and the text never leaves the PC. It is downloaded only when you click **Baixar** (358 MB). Phones use it too.

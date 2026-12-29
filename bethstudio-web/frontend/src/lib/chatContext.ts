@@ -41,10 +41,11 @@ export function modelLabel(model: string | undefined): string {
   return model;
 }
 
-/** Tamanho da janela em tokens, ou null quando não dá para saber. Automática: família conhecida = 200 mil (1 milhão se já passou disso). */
-export function windowSize(setting: ContextWindow, tokens: number, model: string | undefined): number | null {
+/** `provider`: o contexto configurado no Claude Studio, usado na automática. Tamanho da janela em tokens, ou null quando não dá para saber. Automática: família conhecida = 200 mil (1 milhão se já passou disso). */
+export function windowSize(setting: ContextWindow, tokens: number, model: string | undefined, provider = 0): number | null {
   if (setting === "200k") return tokens > 200_000 ? 1_000_000 : 200_000;
   if (setting === "1m") return 1_000_000;
+  if (provider > 0) return provider;
   if (!knownModel(model)) return null;
   return tokens > 200_000 ? 1_000_000 : 200_000;
 }
@@ -55,9 +56,9 @@ export function contextPercent(tokens: number, win: number | null): number | nul
 }
 
 /** A linha do rodapé; vazia sem dados. */
-export function contextLine(u: ChatUsage | null | undefined, setting: ContextWindow): string {
+export function contextLine(u: ChatUsage | null | undefined, setting: ContextWindow, provider = 0): string {
   if (!u || !(u.tokens > 0)) return "";
-  const pct = contextPercent(u.tokens, windowSize(setting, u.tokens, u.model));
+  const pct = contextPercent(u.tokens, windowSize(setting, u.tokens, u.model, provider));
   const base = `contexto ${formatTokens(u.tokens)} tokens${pct === null ? "" : ` (${pct}%)`}`;
   const name = modelLabel(u.model);
   return name ? `${base} · ${name}` : base;

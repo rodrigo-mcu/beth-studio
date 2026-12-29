@@ -20,6 +20,8 @@ import {
 } from "@/lib/chatCompose";
 import { takeDictated } from "@/lib/speakTarget";
 import { screenLooksLikePrompt } from "@/lib/msgQueue";
+import { isRemote } from "@/lib/remote";
+import { ClaudeStudioChip } from "./ClaudeStudioChip";
 import { contextLine, type ChatUsage, type ContextWindow } from "@/lib/chatContext";
 import { cn } from "@/lib/utils";
 
@@ -77,13 +79,15 @@ export const ChatComposer = forwardRef<
     plain?: boolean;
     usage: ChatUsage | null;
     ctxWindow: ContextWindow;
+    /** contexto do provedor em uso (Claude Studio), para o % na janela automática */
+    providerWindow?: number;
     queue?: ComposerQueue;
     /** true = quem recebe o ditado agora é a janela do Responder */
     dictationElsewhere?: { current: boolean };
     onSent: () => void;
     onViewImages?: (images: { src: string; name: string }[], start: number) => void;
   }
->(function ChatComposer({ conn, pane, session, readOnly, busy, agent, fluid = false, plain = false, usage, ctxWindow, queue, dictationElsewhere, onSent, onViewImages }, ref) {
+>(function ChatComposer({ conn, pane, session, readOnly, busy, agent, fluid = false, plain = false, usage, ctxWindow, providerWindow, queue, dictationElsewhere, onSent, onViewImages }, ref) {
   const key = draftKey(session, pane);
   const keyRef = useRef(key);
   const [draft, setDraft] = useState(() => readDraft(store, key));
@@ -298,7 +302,7 @@ export const ChatComposer = forwardRef<
     }
   };
 
-  const line = contextLine(usage, ctxWindow);
+  const line = contextLine(usage, ctxWindow, providerWindow);
   const ctx = plain ? line.replace(" · ", ", ") : line;
   const badge = queue ? queueBadge(queue.count) : "";
   // no estilo Fluido o rodapé fica fora da caixa do campo
@@ -325,6 +329,7 @@ export const ChatComposer = forwardRef<
             {ctx}
           </span>
         )}
+        {!isRemote() && <ClaudeStudioChip conn={conn} pane={pane} readOnly={readOnly} onMessage={setNote} />}
       </span>
       <span className="bc-foot-r">
         {badge && (

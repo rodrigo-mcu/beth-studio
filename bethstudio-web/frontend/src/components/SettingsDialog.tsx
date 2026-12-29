@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   Archive,
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
   Cable,
   CircleDollarSign,
@@ -59,6 +60,7 @@ import { QuestionsSection } from "./QuestionsSection";
 import { AutomationsSection } from "./AutomationsSection";
 import { DiffCommentsSection } from "./DiffCommentsSection";
 import { ChatSection } from "./ChatSection";
+import { ClaudeStudioSection } from "./ClaudeStudioSection";
 import { PausaSection } from "./PausaSection";
 import { CpuHogsSection } from "./CpuHogsSection";
 import { HibernateSection } from "./HibernateSection";
@@ -140,6 +142,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { id: "ouvir", label: "Ouvir respostas", icon: <Volume2 size={14} /> },
       { id: "ditado", label: "Ditado", icon: <Mic size={14} /> },
       { id: "provedores", label: "Provedores de IA", icon: <KeyRound size={14} /> },
+      { id: "claude-studio", label: "Claude Studio", icon: <ArrowLeftRight size={14} /> },
       { id: "chat", label: "Chat do agente", icon: <MessageSquare size={14} /> },
       { id: "ponte", label: "Ponte de agentes", icon: <Cable size={14} /> },
       { id: "ponte-rede", label: "Ponte entre PCs", icon: <Network size={14} /> },
@@ -171,6 +174,7 @@ const PAGE_TITLE: Record<SettingsSection, { title: string; subtitle?: string }> 
   ouvir: { title: "Ouvir respostas", subtitle: "O Studio lê em voz alta a resposta do agente, pelo botão do alto-falante." },
   ditado: { title: "Ditado", subtitle: "Você fala e o Studio escreve." },
   provedores: { title: "Provedores de IA", subtitle: "Suas assinaturas e o consumo de cada uma, e as chaves usadas pelo Studio." },
+  "claude-studio": { title: "Claude Studio", subtitle: "Troque o provedor de API de um Claude Code separado, com a sessão aberta." },
   chat: { title: "Chat do agente", subtitle: "A conversa do Claude Code em mensagens." },
   ponte: { title: "Ponte de agentes", subtitle: "Os agentes deste computador conversando entre si." },
   "ponte-rede": { title: "Ponte entre PCs", subtitle: "Os agentes deste PC e os de outro PC da rede local." },
@@ -302,6 +306,14 @@ export function SettingsDialog(p: Props) {
                 <VoiceSettingsDialog conn={p.conn} page="provedores" onProviders={() => undefined} />
               </SettingsPage>
             )}
+            {sec === "claude-studio" &&
+              (isRemote() ? (
+                remoteOnly("O Claude Studio se configura só no Studio do PC.")
+              ) : (
+                <SettingsPage title={page.title} subtitle={page.subtitle}>
+                  <ClaudeStudioSection conn={p.conn} onMessage={p.onMessage} />
+                </SettingsPage>
+              ))}
             {sec === "chat" &&
               (isRemote() ? (
                 remoteOnly("O chat do agente se configura só no Studio do PC.")

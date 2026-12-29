@@ -71,6 +71,7 @@ import { fixedFontFor, fontSizeLabel, nextFontSize, smallGridHint } from "@/lib/
 import { FitGovernor, effectiveSizeMode, fontForWidth, gridFor, resizeRefusedPane } from "@/lib/hostFit";
 import { KindIcon } from "./KindIcon";
 import { GlassMenu, MenuItem, MenuRule } from "./GlassMenu";
+import { ClaudeStudioChip } from "./ClaudeStudioChip";
 import { sftpApi } from "@/lib/sshApi";
 import { registerTerm } from "@/lib/termFocus";
 import { ZONE_ICON } from "./SplitShellMenu";
@@ -490,6 +491,11 @@ export function TerminalView({
   const flash = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 1400);
+  }, []);
+
+  const flashLong = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 8000);
   }, []);
 
   // CPU e memória do terminal (pane_usage.go, a cada 15 s)
@@ -1654,6 +1660,7 @@ Arraste para outra aba ou para a borda de outro terminal`
         )}
         {cq.items.length > 0 && <QuestionsChip count={cq.items.length} open={qOpen} onClick={() => setQOpen(!qOpen)} />}
         <QuotaResumeChip pane={paneId} />
+        {!REMOTE && <ClaudeStudioChip conn={conn} pane={paneId} readOnly={readOnly} onMessage={flashLong} />}
         {usage && (
           <PaneUsageBadge
             usage={usage}

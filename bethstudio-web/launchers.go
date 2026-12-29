@@ -224,7 +224,7 @@ func (h *hub) launch(ctx context.Context, l Launcher, cwd string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	lifeLog(fmt.Sprintf("atalho %q aberto pelo celular: terminal #%d (%s)", l.Name, pane, l.ShellID))
+	lifeLog(fmt.Sprintf("atalho %q aberto: terminal #%d (%s)", l.Name, pane, l.ShellID))
 	command := l.Command
 	if command != "" {
 		if c, err := papelAgentCommand(command, l.Role, cwd, l.ShellID); err != nil {
