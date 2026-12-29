@@ -10,7 +10,16 @@ export interface CstModels {
   small?: string;
   context?: number;
   output?: number;
+  /** com quantos tokens o Claude resume a conversa sozinho; vazio = o padrão dele */
+  compact?: number;
 }
+
+/** O campo "Compactar ao chegar em", igual no provedor e no modelo do Router. */
+export const COMPACT_LABEL = "Compactar ao chegar em (tokens)";
+export const COMPACT_TIP = "O Claude resume a conversa sozinho um pouco antes deste tamanho. Vazio usa o padrão dele. Mínimo de 100.000, máximo o contexto. Vale nas sessões abertas depois da mudança. O que você escolher com /autocompact no Claude vale mais.";
+
+/** O exemplo no campo vazio: o número que já vale pelos provedores, se houver. */
+export const compactHint = (auto?: number) => (auto ? `${auto.toLocaleString("pt-BR")}, pelo provedor` : "o Claude decide");
 
 export interface CstTest {
   ok: boolean;
@@ -255,13 +264,13 @@ export interface CstForm extends CstModels {
 
 export function formFromCatalog(c: CstCatalogItem | undefined): CstForm {
   if (!c) return { id: "", catalog: "", name: "", base_url: "", main: "" };
-  const { main, opus, sonnet, haiku, fable, small, context, output } = c;
-  return { id: "", catalog: c.id, name: c.name, base_url: c.base_url, main, opus, sonnet, haiku, fable, small, context, output };
+  const { main, opus, sonnet, haiku, fable, small, context, output, compact } = c;
+  return { id: "", catalog: c.id, name: c.name, base_url: c.base_url, main, opus, sonnet, haiku, fable, small, context, output, compact };
 }
 
 export function formFromProvider(p: CstProvider): CstForm {
-  const { id, name, base_url, main, opus, sonnet, haiku, fable, small, context, output } = p;
-  return { id, catalog: p.catalog ?? "", name, base_url, main, opus, sonnet, haiku, fable, small, context, output };
+  const { id, name, base_url, main, opus, sonnet, haiku, fable, small, context, output, compact } = p;
+  return { id, catalog: p.catalog ?? "", name, base_url, main, opus, sonnet, haiku, fable, small, context, output, compact };
 }
 
 /** "1.000.000" ou "1000000" -> número; vazio ou inválido -> undefined. */

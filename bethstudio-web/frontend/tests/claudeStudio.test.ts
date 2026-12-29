@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { affectedText, defaultSide, formFromCatalog, keyStatus, paneOptions, openText, paceText, parseTokens, peakText, permissionModes, providerHost, providerOrder, providerSite, PROVIDER_SITES, requestsText, shortCount, tokensText, type CstSide } from "../src/lib/claudeStudio.ts";
+import { affectedText, compactHint, defaultSide, formFromCatalog, formFromProvider, keyStatus, paneOptions, openText, paceText, parseTokens, peakText, permissionModes, providerHost, providerOrder, providerSite, PROVIDER_SITES, requestsText, shortCount, tokensText, type CstSide } from "../src/lib/claudeStudio.ts";
 import { contextLine } from "../src/lib/chatContext.ts";
 
 const t = (ok: boolean, code: string) => ({ ok, code, msg: "", at: 1 });
@@ -46,6 +46,11 @@ test("Claude Studio: seletor só nos terminais do perfil", () => {
 test("Claude Studio: formulário e contexto do provedor no rodapé", () => {
   assert.equal(formFromCatalog(undefined).base_url, "");
   assert.equal(formFromCatalog({ id: "x", name: "X", base_url: "https://x", main: "m", context: 5 }).context, 5);
+  const compact = { name: "X", base_url: "https://x", main: "m", compact: 800_000 };
+  assert.equal(formFromCatalog({ ...compact, id: "x" }).compact, 800_000);
+  assert.equal(formFromProvider({ ...compact, id: "p", has_key: true, helper_sides: [] }).compact, 800_000);
+  assert.equal(compactHint(), "o Claude decide");
+  assert.equal(compactHint(800_000), "800.000, pelo provedor");
   assert.equal(parseTokens("1.000.000"), 1_000_000);
   assert.equal(parseTokens(""), undefined);
   const u = { tokens: 100_000, model: "deepseek" };

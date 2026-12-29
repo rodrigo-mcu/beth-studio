@@ -92,6 +92,8 @@ type rtrMemData struct {
 	Told    int64               `json:"told,omitempty"`
 	// Think: provedor|conversa|subagente -> a forma do raciocínio que ele aceita (claude_router_think.go)
 	Think map[string]rtrThink `json:"think,omitempty"`
+	// Limits: provedor|modelo -> o tamanho máximo que ele informou numa recusa (claude_router_fit.go)
+	Limits map[string]rtrLimit `json:"limits,omitempty"`
 }
 
 func rtrStickKey(session, logical string) string { return session + "|" + logical }
@@ -162,6 +164,7 @@ type rtrMem struct {
 	dirty bool
 	loops map[string]rtrLooped       // o laço já avisado de cada conversa|subagente
 	signs map[string]map[string]bool // provedor -> assinaturas de raciocínio que ele mandou (rtrSignOf)
+	fits  map[string]rtrFit          // conversa|subagente -> o último tamanho medido (claude_router_fit.go)
 }
 
 func newRtrMem(dir string) *rtrMem {

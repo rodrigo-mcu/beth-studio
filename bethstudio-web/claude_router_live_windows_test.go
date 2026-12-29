@@ -166,6 +166,13 @@ func (l *rtrLive) open(env string) {
 	trust := map[string]any{"hasTrustDialogAccepted": true}
 	cj, _ := json.Marshal(map[string]any{"hasCompletedOnboarding": true, "theme": "dark", "projects": map[string]any{l.work: trust, strings.ReplaceAll(l.work, `\`, "/"): trust}})
 	cstWrite(t, filepath.Join(l.prof, ".claude.json"), string(cj))
+	l.start()
+}
+
+// start abre o Claude com o perfil como está.
+func (l *rtrLive) start() {
+	t := l.t
+	t.Helper()
 	var e []string
 	for _, kv := range os.Environ() {
 		u := strings.ToUpper(kv)
@@ -637,4 +644,120 @@ func rtrLiveWhy(t *testing.T) (out []string) {
 		}
 	}
 	return out
+}
+
+// TestClaudeRouterLiveFit: o Claude Code de verdade com uma conversa que não cabe mais no provedor. O
+// Router responde sem enviar, o Claude compacta sozinho e termina a tarefa. Depois, o número do cadastro
+// (autoCompactWindow) faz uma sessão nova compactar antes do limite, e o /autocompact continua valendo. O
+// Claude só lê a chave ao abrir: a sessão que já estava aberta não muda.
+func TestClaudeRouterLiveFit(t *testing.T) {
+	l := newRtrLive(t)
+	rtrFakeProcess(t)
+	ponteToolPath = func() string { return l.tool }
+	ctx := context.Background()
+	var mu sync.Mutex
+	tokens, tool, n := 5, false, 0
+	a := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "count_tokens") {
+			_, _ = io.WriteString(w, `{"input_tokens":10}`)
+			return
+		}
+		mu.Lock()
+		n++
+		sum := strings.Contains(string(raw), "Your task is to create a detailed summary")
+		if sum { // depois do resumo a conversa é pequena
+			tokens = 5
+		}
+		id, in, use := n, tokens, false
+		if tool && strings.Contains(string(raw), `"Read"`) {
+			tool, use = false, true
+		}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		ev := func(typ, d string) { fmt.Fprintf(w, "event: %s\ndata: {\"type\":%q%s}\n\n", typ, typ, d) }
+		ev("message_start", fmt.Sprintf(`,"message":{"id":"msg_%d","type":"message","role":"assistant","model":"m","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":1}}`, id, in))
+		stop := "end_turn"
+		if use {
+			stop = "tool_use"
+			p, _ := json.Marshal(fmt.Sprintf(`{"file_path":%q}`, filepath.Join(l.work, "grande.txt")))
+			ev("content_block_start", fmt.Sprintf(`,"index":0,"content_block":{"type":"tool_use","id":"toolu_%d","name":"Read","input":{}}`, id))
+			ev("content_block_delta", `,"index":0,"delta":{"type":"input_json_delta","partial_json":`+string(p)+`}`)
+		} else {
+			ev("content_block_start", `,"index":0,"content_block":{"type":"text","text":""}`)
+			text := fmt.Sprintf("FEITO-%d", id)
+			if sum {
+				text = "<summary>RESUMO-FALSO da conversa</summary>"
+			}
+			ev("content_block_delta", `,"index":0,"delta":{"type":"text_delta","text":"`+text+`"}`)
+		}
+		ev("content_block_stop", `,"index":0`)
+		ev("message_delta", `,"delta":{"stop_reason":"`+stop+`","stop_sequence":null},"usage":{"output_tokens":3}`)
+		ev("message_stop", "")
+	}))
+	t.Cleanup(a.Close)
+	set := func(in int, use bool) { mu.Lock(); tokens, tool = in, use; mu.Unlock() }
+	cstWrite(t, filepath.Join(l.work, "grande.txt"), strings.Repeat("uma linha de texto comum para ler aqui\n", 1200))
+	l.open(`"ANTHROPIC_BASE_URL":"` + a.URL + `","ANTHROPIC_DEFAULT_MODEL":"modelo-a","ANTHROPIC_DEFAULT_SONNET_MODEL":"modelo-a","ANTHROPIC_DEFAULT_OPUS_MODEL":"modelo-a","ANTHROPIC_DEFAULT_HAIKU_MODEL":"modelo-a"`)
+	cstMust(t, rtrTurnOn(ctx))
+	// o Claude supõe 1 milhão; o cadastro do provedor diz 120 mil
+	cstMust(t, rtrChange(func(c *rtrCfg) error { c.Models[0].Context = 1_000_000; return nil }))
+	cstMust(t, cst.change(func(d *cstStoreData) error { d.Providers[0].Context = 120_000; return nil }))
+	rtrSyncSides(ctx)
+	time.Sleep(4 * time.Second)
+	rows := func(from int) (out []string) {
+		for _, f := range rtrStatsFiles(rtrStatsDir()) {
+			b, _ := os.ReadFile(filepath.Join(rtrStatsDir(), f))
+			for _, x := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+				var r rtrRow
+				cstMust(t, json.Unmarshal([]byte(x), &r))
+				if r.Class != "auxiliary" {
+					out = append(out, strings.TrimSpace(r.Class+" "+r.Why))
+				}
+			}
+		}
+		return out[min(from, len(out)):]
+	}
+	ask := func(q string) []string {
+		t.Helper()
+		was := len(rows(0))
+		l.keys(q)
+		time.Sleep(12 * time.Second)
+		got := rows(was)
+		t.Logf("%s: %v", q, got)
+		return got
+	}
+	ask("primeira pergunta")
+	set(119_000, false)
+	ask("segunda pergunta")
+	set(119_000, true)
+	got := strings.Join(ask("leia o arquivo"), ",")
+	if strings.Count(got, rtrWhyFit) != 1 || !strings.Contains(got, "main "+rtrWhyFit+",compaction,main") {
+		t.Errorf("trava e compactação: %s", got)
+	}
+
+	cstMust(t, cst.change(func(d *cstStoreData) error { d.Providers[0].Context, d.Providers[0].Compact = 0, 150_000; return nil }))
+	rtrSyncSides(ctx)
+	l.pty.Kill()
+	l.start()
+	time.Sleep(2 * time.Second)
+	set(5, false)
+	ask("uma pergunta pequena") // com uma troca só, o Claude não tem o que resumir
+	set(200_000, false)
+	ask("terceira pergunta")
+	if got = strings.Join(ask("quarta pergunta"), ","); !strings.Contains(got, "compaction") {
+		t.Errorf("com 150 mil no cadastro e 200 mil de conversa, não compactou: %s", got)
+	}
+	l.keys("/autocompact 900k")
+	time.Sleep(4 * time.Second)
+	b, _ := os.ReadFile(filepath.Join(l.prof, "settings.json"))
+	if !strings.Contains(string(b), "900000") || !strings.Contains(string(b), `"autoCompactWindow": 150000`) {
+		t.Errorf("o /autocompact não gravou a escolha da pessoa: %s", b)
+	}
+	set(200_000, false)
+	ask("quinta pergunta")
+	if got = strings.Join(ask("sexta pergunta"), ","); strings.Contains(got, "compaction") {
+		t.Errorf("o /autocompact da pessoa não valeu: %s", got)
+	}
+	cstMust(t, rtrTurnOff(ctx))
 }

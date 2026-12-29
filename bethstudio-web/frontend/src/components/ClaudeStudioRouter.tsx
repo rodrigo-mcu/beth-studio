@@ -3,11 +3,12 @@ import { ArrowDown, ArrowUp, Loader2, Pencil, Plus } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { cn } from "@/lib/utils";
 import { formatTokens } from "@/lib/chatContext";
-import { parseTokens } from "@/lib/claudeStudio";
+import { COMPACT_LABEL, COMPACT_TIP, compactHint, parseTokens } from "@/lib/claudeStudio";
 import { cstRefresh } from "@/lib/claudeStudioHook";
 import {
   AUTO_OPTIONS,
   CST_TAB_KEY as TAB_KEY,
+  FIT_OPTIONS,
   LOOP_OPTIONS,
   askText,
   askable,
@@ -243,6 +244,23 @@ export function ClaudeStudioRouter({
                   </SettingsRow>
                 </SettingsGroup>
                 <SettingsHint>O aviso sai na 8ª vez seguida e a pausa na 15ª. Uma mensagem sua no terminal faz o agente continuar.</SettingsHint>
+              </>
+            )}
+            {view.fit && (
+              <>
+                <SettingsSectionLabel>Conversa grande demais</SettingsSectionLabel>
+                <SettingsGroup>
+                  <SettingsRow label="Quando a conversa não couber mais no provedor">
+                    <select className={cn(field, "w-auto")} aria-label="Conversa grande demais" disabled={!!busy} value={view.fit} onChange={(e) => void call("fit", { fit: e.target.value })}>
+                      {FIT_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </SettingsRow>
+                </SettingsGroup>
+                <SettingsHint>O Router avisa o Claude na hora, e ele resume a conversa e continua, sem gastar um envio que seria recusado. Na dúvida sobre o tamanho, o pedido vai ao provedor.</SettingsHint>
               </>
             )}
             <SettingsSectionLabel>Últimos avisos</SettingsSectionLabel>
@@ -720,6 +738,10 @@ function ModelForm({
         <label className="block">
           Contexto (tokens)
           <input className={cn(field, "w-full")} inputMode="numeric" value={m.context || ""} placeholder="o Claude decide" onChange={(e) => set({ context: parseTokens(e.target.value) })} />
+        </label>
+        <label className="block" title={COMPACT_TIP}>
+          {COMPACT_LABEL}
+          <input className={cn(field, "w-full")} inputMode="numeric" value={m.compact || ""} placeholder={compactHint(m.compact_auto)} onChange={(e) => set({ compact: parseTokens(e.target.value) })} />
         </label>
       </div>
       {m.routes.length > 0 && <div>Provedores, do primeiro ao último na prioridade</div>}

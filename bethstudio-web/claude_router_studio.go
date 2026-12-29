@@ -319,7 +319,7 @@ func rtrSideModels(c rtrCfg, id string) cstModels {
 			*p = ""
 		}
 	}
-	m.Context, m.Output = 0, 0
+	m.Context, m.Output, m.Compact = 0, 0, 0
 	if x := c.model(rtrBare(m.Main)); x != nil {
 		m.Context, m.Output = x.Context, x.Output
 	}
@@ -360,7 +360,9 @@ func rtrSideOn(ctx context.Context, s cstSide) error {
 			return err
 		}
 	}
-	next, err := rtrApply(old, c, d.Providers, rtrSideModels(c, s.ID), base, helper)
+	sm := rtrSideModels(c, s.ID)
+	sm.Compact = rtrCompact(c.model(rtrBare(sm.Main)), d.Providers)
+	next, err := rtrApply(old, c, d.Providers, sm, base, helper)
 	if err != nil {
 		return err
 	}

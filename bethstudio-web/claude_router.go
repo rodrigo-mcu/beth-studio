@@ -55,6 +55,7 @@ type rtrModel struct {
 	Hidden  bool       `json:"hidden,omitempty"`
 	Context int        `json:"context,omitempty"`
 	Output  int        `json:"output,omitempty"`
+	Compact int        `json:"compact,omitempty"` // com quantos tokens o Claude resume; 0 = pelos provedores (rtrCompact)
 	Routes  []rtrRoute `json:"routes"`
 	// Auto: as opções da troca automática só deste modelo; vazio = as gerais.
 	Auto *rtrAuto `json:"auto,omitempty"`
@@ -80,6 +81,8 @@ type rtrCfg struct {
 	Auto rtrAuto `json:"auto"`
 	// Loop: o agente que repete a mesma chamada (claude_router_loop.go): pausar (o padrão), avisar, desligado.
 	Loop string `json:"loop,omitempty"`
+	// Fit: a conversa que não cabe mais no provedor (claude_router_fit.go): compactar (o padrão), desligado.
+	Fit string `json:"fit,omitempty"`
 	// Seeded: "provedor|modelo" que já virou modelo lógico uma vez (apagado não volta).
 	Seeded []string `json:"seeded,omitempty"`
 	// Ignored: sugestões que a pessoa recusou.
@@ -611,7 +614,7 @@ func rtrCleanModel(m *rtrModel) error {
 	if m.Context != 0 && (m.Context < 1000 || m.Context > 20_000_000) {
 		return errors.New("contexto inválido: use o número de tokens (ex.: 200000) ou deixe em branco")
 	}
-	return nil
+	return cstCompactOK(m.Compact, m.Context)
 }
 
 // visible: os modelos do /model, na ordem da pessoa.

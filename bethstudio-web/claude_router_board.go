@@ -410,7 +410,7 @@ func (s *rtrStore) board(dir string, now time.Time, days int, model, side string
 			if c.flags&rtrIsCount != 0 || c.asked == 0 || c.asked == unknown {
 				continue
 			}
-			if s.names[c.why] == rtrWhyLoop { // o Router pausou o agente: nenhum provedor foi chamado
+			if w := s.names[c.why]; w == rtrWhyLoop || w == rtrWhyFit { // o Router não enviou: nenhum provedor foi chamado
 				continue
 			}
 			sides[c.side] = true

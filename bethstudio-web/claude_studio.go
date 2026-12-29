@@ -49,6 +49,9 @@ type cstModels struct {
 	Small   string `json:"small,omitempty"`
 	Context int    `json:"context,omitempty"` // tokens; 0 = o Claude decide
 	Output  int    `json:"output,omitempty"`
+	// Compact: com quantos tokens o Claude resume a conversa sozinho; 0 = o padrão dele
+	// (claude_studio_compact.go)
+	Compact int `json:"compact,omitempty"`
 }
 
 func (m cstModels) full() cstModels {
@@ -62,6 +65,7 @@ func (m cstModels) full() cstModels {
 	or(&m.Haiku, m.Main)
 	or(&m.Fable, m.Opus)
 	or(&m.Small, m.Haiku)
+	m.Compact = cstCompactFor(m.Compact, m.Context)
 	return m
 }
 
@@ -104,6 +108,8 @@ type cstProvider struct {
 	// KeySides: os lados que têm o arquivo da chave.
 	KeySides []string `json:"key_sides,omitempty"`
 	Test     *cstTest `json:"test,omitempty"`
+	// CompactSeen: o Compact deste cadastro já é escolha da pessoa, ou já passou por cstMigrateCompact
+	CompactSeen bool `json:"compact_seen,omitempty"`
 }
 
 type cstStoreData struct {
@@ -150,7 +156,7 @@ var cstCatalog = []cstCatalogItem{
 		Privacy:     "A política deles pede para não mandar dados pessoais ou confidenciais. Parte dos pedidos vai a vendedores independentes.",
 		balance:     []string{"https://api.opencheap.si/v1/balance", "https://app.opencheap.si/api/v1/balance"}},
 	{ID: "compute-cheap", Name: "Compute Cheap", BaseURL: "https://inference.compute.cheap/anthropic", KeyHint: "cck_…",
-		cstModels:   cstModels{Main: "deepseek-v4.1-flash-1214-uncensored", Context: 1048576},
+		cstModels:   cstModels{Main: "deepseek-v4.1-flash-1214-uncensored", Context: 1048576, Compact: cstCompactCheap},
 		Suggestions: []string{"deepseek-v4.1-flash-1214-uncensored", "kimi-k3.1-pro", "glm-5.3"},
 		Note:        "Pré-pago. As imagens da conversa são ignoradas: o modelo só lê texto. Kimi K3.1 Pro e GLM 5.3 só funcionam depois de pedir acesso no site deles.",
 		balance:     []string{"https://inference.compute.cheap/v1/me/usage?limit=1"}, noToolSearch: true, fixedThinking: true,
@@ -245,7 +251,7 @@ func cstClean(p *cstProvider) error {
 	if p.Output != 0 && (p.Output < 256 || p.Output > 2_000_000) {
 		return errors.New("limite de resposta inválido: use o número de tokens ou deixe em branco")
 	}
-	return nil
+	return cstCompactOK(p.Compact, p.Context)
 }
 
 // --- cadastro ---------------------------------------------------------------------
@@ -385,9 +391,9 @@ func cstSave(in cstProvider, key string) (string, error) {
 				return errors.New("o endereço mudou de servidor: digite a chave desse servidor")
 			}
 		}
-		if p.BaseURL != in.BaseURL || p.cstModels != in.cstModels {
+		if same := p.sameModels(in.cstModels); p.BaseURL != in.BaseURL || !same {
 			p.Test = nil
-			if p.cstModels != in.cstModels {
+			if !same {
 				p.Picker = nil
 			}
 		}
@@ -401,7 +407,7 @@ func cstSave(in cstProvider, key string) (string, error) {
 				p.Helpers = nil
 			}
 		}
-		p.Name, p.BaseURL, p.cstModels = in.Name, in.BaseURL, in.cstModels
+		p.Name, p.BaseURL, p.cstModels, p.CompactSeen = in.Name, in.BaseURL, in.cstModels, true
 		return nil
 	})
 }
@@ -430,7 +436,7 @@ func cstImport(side string, cfg cstCfg) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	same := func(p *cstProvider) bool { return p.BaseURL == base && p.full() == cfg.full() }
+	same := func(p *cstProvider) bool { return p.BaseURL == base && p.full().sameModels(cfg.full()) }
 	for i := range d.Providers {
 		p := &d.Providers[i]
 		if same(p) && (cfg.Helper != "" && p.Helpers[side] == cfg.Helper ||
@@ -452,7 +458,7 @@ func cstImport(side string, cfg cstCfg) (string, error) {
 		if len(d.Providers) >= cstMaxProv {
 			return errors.New("há provedores demais no cadastro")
 		}
-		p := cstProvider{ID: "p" + randomToken()[:12], Name: cstHost(base), BaseURL: base, cstModels: cfg.cstModels, Picker: cfg.Picker}
+		p := cstProvider{ID: "p" + randomToken()[:12], Name: cstHost(base), BaseURL: base, cstModels: cfg.cstModels, Picker: cfg.Picker, CompactSeen: true}
 		if utf8.RuneCountInString(p.Name) > 40 {
 			p.Name = string([]rune(p.Name)[:40])
 		}

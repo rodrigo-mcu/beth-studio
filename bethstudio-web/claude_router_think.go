@@ -346,8 +346,9 @@ func (b *rtrBad) text() string {
 	return rtrErrText(b.body)
 }
 
-// sendThinking: send com o ajuste do raciocínio. how vai para a medida.
-func (p *rtrProxy) sendThinking(r *http.Request, path string, t rtrTarget, body []byte, who string, peek, limited bool) (ans *rtrAns, bad *rtrBad, how string) {
+// sendThinking: send com o ajuste do raciocínio. how vai para a medida. g confere o tamanho só antes do
+// primeiro envio: depois de uma recusa, é o provedor quem decide.
+func (p *rtrProxy) sendThinking(r *http.Request, path string, t rtrTarget, body []byte, who string, peek, limited bool, g *rtrGate) (ans *rtrAns, bad *rtrBad, how string) {
 	form, off := p.mem.thinkForm(who, len(body))
 	refused := false
 	for n := 0; n < 2; n++ {
@@ -364,7 +365,11 @@ func (p *rtrProxy) sendThinking(r *http.Request, path string, t rtrTarget, body 
 		} else if form.Low {
 			how = rtrThinkLow
 		}
+		if bad = g.stop(b, "enabled|"+form.Cut, !refused); bad != nil {
+			return nil, bad, ""
+		}
 		ans, bad = p.send(r, path, t, b, true, limited)
+		g.learn(bad)
 		if !rtrRefused(bad) {
 			if refused && ans != nil {
 				p.mem.setThink(who, form)
@@ -383,7 +388,11 @@ func (p *rtrProxy) sendThinking(r *http.Request, path string, t rtrTarget, body 
 		}
 	}
 	// como o Claude mandou
+	if bad = g.stop(body, "", !refused); bad != nil {
+		return nil, bad, ""
+	}
 	ans, bad = p.send(r, path, t, body, peek, limited)
+	g.learn(bad)
 	if refused && ans != nil { // sem resposta também sem o ajuste, a culpa não era dele
 		how = rtrThinkRefused
 		p.mem.thinkOff(who, len(body))

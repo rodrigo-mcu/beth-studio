@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AUTO_OPTIONS, LOOP_OPTIONS, askText, restText, restsOf, setAuto, untilText, whyNobody, askable, choosable, failText, nobodyText, listText, move, pickRoute, sideText, statusText, type RouterModel } from "../src/lib/claudeRouter.ts";
+import { AUTO_OPTIONS, FIT_OPTIONS, LOOP_OPTIONS, askText, restText, restsOf, setAuto, untilText, whyNobody, askable, choosable, failText, nobodyText, listText, move, pickRoute, sideText, statusText, type RouterModel } from "../src/lib/claudeRouter.ts";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
@@ -72,6 +72,13 @@ test("Router: opções da troca automática iguais às do Go, com o padrão prim
   assert.deepEqual(setAuto({ nobody: "outro", other: "x", credit: "parar" }, "nobody", "parar"), { nobody: "parar", credit: "parar" });
   assert.deepEqual(setAuto({}, "other", "x"), { nobody: "outro", other: "x" });
   assert.deepEqual(setAuto({ credit: "parar" }, "credit", ""), {});
+});
+
+test("Router: conversa grande demais com as opções do Go, o padrão primeiro", () => {
+  const go = read("../../claude_router_fit.go");
+  assert.deepEqual(FIT_OPTIONS.map((o) => o.value), [...go.matchAll(/^\trtrFit(?:Compact|Off)\s*= "([a-z]+)"/gm)].map((m) => m[1]));
+  assert.equal(failText("nao_cabe"), "conversa grande demais");
+  assert.match(read("../src/components/ClaudeStudioRouter.tsx"), /call\("fit", \{ fit:/);
 });
 
 test("Router: quem está em descanso, por quê e até quando", () => {

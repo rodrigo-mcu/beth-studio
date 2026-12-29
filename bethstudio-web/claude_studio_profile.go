@@ -220,6 +220,7 @@ func cstReadCfg(b []byte) (cstCfg, error) {
 	if m := o.str("model"); m != "" && !cstAliasRe.MatchString(m) {
 		c.Pinned = m
 	}
+	c.Compact = cstCompactRead(e)
 	cstThinkRead(o, e, &c)
 	if p := o.vals["modelPicker"]; len(p) > 0 && p[0] == '{' {
 		c.Picker = append(json.RawMessage(nil), p...)
@@ -280,6 +281,7 @@ func cstApply(old []byte, p cstProvider, helper string) ([]byte, error) {
 	if w, _ := strconv.Atoi(e.str(envCompact)); w > 0 && m.Context > 0 && w > m.Context {
 		e.setStr(envCompact, num(m.Context))
 	}
+	cstCompactSet(o, e, m.Compact)
 	if v := o.str("model"); v != "" && !cstAliasRe.MatchString(v) && !containsStr(m.names(), v) {
 		o.setStr("model", m.Main)
 	}
@@ -385,7 +387,8 @@ func cstRestore(cur, prev []byte) ([]byte, error) {
 			ce.setStr(k, "")
 		}
 	}
-	if len(ce.keys) > 0 {
+	cstCompactSet(c, ce, cstCompactRead(pe))
+	if _, had := c.vals["env"]; had || len(ce.keys) > 0 {
 		c.set("env", ce.bytes())
 	}
 	return c.pretty(), nil

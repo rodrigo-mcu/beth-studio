@@ -33,6 +33,7 @@ const (
 	rtrWhyCancel = "cancelada" // o Claude desistiu; não conta como falha
 	rtrWhyNobody = "ninguem"   // nenhum provedor tem o modelo, ou o que tem está sem chave
 	rtrWhyLoop   = "laco"      // o Router pausou o agente que repetia a mesma chamada; nada foi enviado
+	rtrWhyFit    = "nao_cabe"  // a conversa não cabe mais no provedor; nada foi enviado (claude_router_fit.go)
 )
 
 // rtrRow: uma tentativa. Tempos em ms.
@@ -63,6 +64,10 @@ type rtrRow struct {
 	Other string `json:"other,omitempty"`
 	// Repeat: quantas vezes a mesma chamada se repetiu, num pedido pausado por isso
 	Repeat int `json:"repeat,omitempty"`
+	// Est e Limit: o tamanho calculado (tokens) e o limite do provedor, quando o pedido parecia não caber.
+	// Com Why = nao_cabe ele não foi enviado; com outro, passou porque a conversa voltou sem encolher
+	Est   int64 `json:"est,omitempty"`
+	Limit int64 `json:"limit,omitempty"`
 	// Thought: a resposta trouxe raciocínio (sem o campo: medida antiga, ou não houve resposta).
 	// Think: o ajuste do raciocínio para este servidor (rtrThinkOn e os outros, claude_router_think.go).
 	Thought *bool  `json:"thought,omitempty"`

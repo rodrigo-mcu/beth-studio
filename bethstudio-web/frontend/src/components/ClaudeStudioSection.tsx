@@ -4,6 +4,9 @@ import type { Connection } from "@/lib/connection";
 import { cn } from "@/lib/utils";
 import {
   affectedText,
+  COMPACT_LABEL,
+  COMPACT_TIP,
+  compactHint,
   defaultSide,
   formFromCatalog,
   formFromProvider,
@@ -662,6 +665,10 @@ function ProviderForm({
           <label className="block text-[11.5px] text-text-2">
             Contexto (tokens)
             <input className={field} inputMode="numeric" value={f.context || ""} placeholder="o Claude decide" onChange={(e) => set({ context: parseTokens(e.target.value) })} />
+          </label>
+          <label className="block text-[11.5px] text-text-2" title={COMPACT_TIP}>
+            {COMPACT_LABEL}
+            <input className={field} inputMode="numeric" value={f.compact || ""} placeholder={compactHint()} onChange={(e) => set({ compact: parseTokens(e.target.value) })} />
           </label>
           <label className="block text-[11.5px] text-text-2">
             Resposta máxima (tokens)

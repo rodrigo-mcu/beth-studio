@@ -265,6 +265,60 @@ como `noToolSearch`, liga o ajuste.
 - **Laços não eram do Router:** 2 dos 11 aconteceram com o WSL ligado direto ao Compute Cheap. Que a
   falta de raciocínio os cause é a hipótese mais provável.
 
+## Compactar ao chegar em: como ficou
+
+Código em `bethstudio-web/claude_studio_compact.go` (2026-12-29). O campo fica no cadastro do provedor, ao
+lado do contexto: vazio (o padrão do Claude Code) ou de 100 mil até o contexto do modelo. O Claude Code
+compacta um pouco antes do número.
+
+- **No perfil:** a chave `autoCompactWindow` do `settings.json`, e não `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, que
+  desligaria o `/autocompact`. O que a pessoa escolhe com ele fica em `modelSettings.<modelo>` e vence a
+  chave naquele modelo; o Studio não toca nisso. Se a pessoa tem a variável, ela também vence, e segue só
+  limitada ao contexto, como antes.
+- **Só em sessão nova:** o Claude Code 2.1.358 lê a chave ao abrir (conferido também com `modelSettings`). Uma
+  sessão já aberta fica com o número de antes; nela, `/autocompact 800k` vale na hora. A variável não foi
+  usada mesmo assim, para não desligar o comando.
+- **O valor da pessoa volta:** `BETHSTUDIO_AUTO_COMPACT`, no `env` do mesmo arquivo, guarda o número que o
+  Studio pôs e o que havia antes (`800000:500000`). O Claude Code não usa essa variável. Um número escrito à
+  mão por cima do nosso fica, até o do cadastro mudar.
+- **Com o Router:** o perfil é um só e não muda na troca de provedor. Vale o número do modelo de início ou,
+  sem ele, o **menor** entre os provedores ligados nele, em qualquer ordem, para a conversa caber em quem
+  assumir. Vale para a sessão inteira, também se ela escolher outro modelo no `/model` (como o contexto).
+- **Cadastro que já existia:** ao abrir, o Studio põe 800 mil no Compute Cheap (pelo servidor, não pelo
+  nome) se o campo está vazio e o contexto comporta. Uma vez por provedor (`compact_seen`): campo limpo
+  depois pela pessoa não volta. Com o Router ligado, chega ao arquivo dos perfis em cerca de 1 minuto; sem ele, o
+  cartão mostra que há mudança a aplicar.
+- Mudar só este campo não apaga o teste da chave nem a lista do `/model`.
+
+## Conversa que não cabe mais: como ficou
+
+Código em `bethstudio-web/claude_router_fit.go` (2026-12-29). Caso que motivou: pedidos de 5 MB recusados com
+`prompt is too long`. O Router responde o mesmo erro na hora, e o Claude Code compacta sozinho. Opção na aba
+Troca automática: `compactar` (padrão) ou `desligado`.
+
+- **Limite:** o que o provedor informou numa recusa (`memoria.json`, por provedor e modelo, 7 dias; cai se
+  mudar o endereço ou a chave, ou se ele aceitar mais). Sem isso, o contexto do cadastro. Sem nenhum, não trava.
+- **Tamanho:** a entrada que o provedor mediu na última resposta da mesma conversa, subagente, provedor e
+  modelo, mais o texto que cresceu, contado por baixo (3/4 do peso medido, no máximo 1 token a cada 3 bytes).
+  Imagem e arquivo em base64 e blocos de raciocínio não entram no crescimento. Sem medida, com outra
+  primeira mensagem ou logo depois de compactar, não trava. A medida fica só na memória do processo.
+- **Raciocínio no Compute Cheap:** a conta é do corpo já ajustado, e só antes do primeiro envio. Com
+  `enabled`, só trava se não couber nem descontando todos os blocos de raciocínio (1 token por byte), para
+  não impedir a recuperação que tira os blocos antigos. Com muitos blocos, portanto, pode deixar passar um
+  pedido que será recusado.
+- **Nunca travados:** compactação, auxiliares, contagem de tokens e pedido que não diz o tipo (Claude Code
+  antigo ou sem os cabeçalhos).
+- **Sem conversa presa:** se ela volta sem encolher ao menos 5% depois de uma trava, passa, e o provedor decide.
+- **Sem troca:** não troca de provedor, mesmo que a conversa coubesse em outro da fila. É a regra que já valia
+  para a recusa real (400 não troca): a conversa compacta e continua onde está.
+- **Registro:** não é falha, descanso nem falta de crédito, e fica fora das contas do painel. Uma linha no
+  `router.log` com os números, e na medida o motivo `nao_cabe` com `est` e `limit`.
+- **Custo:** só lê o corpo de novo perto do limite (antes de enviar) ou, depois da resposta, com pedido de até
+  1 MB ou conversa acima de metade do limite: cerca de 30 ms num pedido de 4,6 MB.
+- **Conferido** com o Claude Code 2.1.358 e servidor falso (`TestClaudeRouterLiveFit`): um pedido retido, uma
+  compactação e a tarefa seguiu, sem repetir o pedido retido. No mesmo teste, uma sessão nova compactou
+  sozinha pelos 150 mil do cadastro, e o `/autocompact 900k` da pessoa venceu. Falta ver num provedor real.
+
 ## Agente repetindo a mesma chamada: como ficou
 
 Código em `bethstudio-web/claude_router_loop.go` (2026-12-29). Caso que motivou: modelos pequenos com

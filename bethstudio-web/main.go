@@ -280,6 +280,7 @@ func main() {
 	ponteRedeSvc.paneOf = ponteRedePaneOf
 	go ponteRedeSvc.run(ctx)
 	if !*noWindow || *supervise {
+		cstMigrateCompact()         // uma vez por provedor (claude_studio_compact.go)
 		go hub.runClaudeRouter(ctx) // Beth Studio Router (claude_router_studio.go): opcional, desligado por padrão
 	}
 	go web.(*server).runPonteWSL(ctx) // ponte dos agentes do WSL pela placa do WSL

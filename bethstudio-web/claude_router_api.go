@@ -13,6 +13,7 @@ package main
 //	POST .../router/order {ids}            -> rtrView
 //	POST .../router/join | ignore {model, provider, name} -> rtrView (a sugestão "é o mesmo modelo?")
 //	POST .../router/auto {auto}            -> rtrView (as opções gerais da troca automática)
+//	POST .../router/fit {fit}              -> rtrView (conversa que não cabe mais no provedor: compactar | desligado)
 //	POST .../router/loop {loop}            -> rtrView (agente repetindo a mesma chamada: pausar | avisar | desligado)
 //	POST .../router/wake {provider, name}  -> rtrView ("Tentar agora": name = o model do descanso)
 //	POST .../router/answer {id, provider}  -> rtrView (quem continua com o modelo id)
@@ -38,6 +39,8 @@ type rtrModelView struct {
 	NowModel string `json:"now_model,omitempty"`
 	// Rule: as opções que valem para este modelo, com as gerais no lugar do que não foi escolhido
 	Rule rtrAuto `json:"rule"`
+	// CompactAuto: o que vale com o campo Compact vazio, pelos provedores do modelo
+	CompactAuto int `json:"compact_auto,omitempty"`
 }
 
 type rtrSideView struct {
@@ -77,7 +80,9 @@ type rtrView struct {
 	// Auto: as opções gerais da troca automática, já com os padrões
 	Auto rtrAuto `json:"auto"`
 	// Loop: o que fazer com o agente que repete a mesma chamada
-	Loop  string        `json:"loop"`
+	Loop string `json:"loop"`
+	// Fit: o que fazer com a conversa que não cabe mais no provedor
+	Fit   string        `json:"fit"`
 	Rests []rtrRestView `json:"rests"`
 	Asks  []rtrAskView  `json:"asks"`
 	// News: os últimos avisos dados, o mais novo primeiro
@@ -100,10 +105,13 @@ func rtrState(ctx context.Context) (rtrView, error) {
 		v.Running, v.Since, v.Active, v.Error = true, i.Since, i.Active, ""
 	}
 	mem, now := rtrMemRead(dataDir()), time.Now()
-	v.Loop = s.cfg.loop()
+	v.Loop, v.Fit = s.cfg.loop(), s.cfg.fit()
 	v.Auto, v.Rests, v.Asks, v.News = s.cfg.auto(nil), s.rests(mem, now), s.asks(mem, now), s.news(mem, now)
 	for _, m := range s.cfg.Models {
 		x := rtrModelView{rtrModel: m, Rule: s.cfg.auto(&m)}
+		auto := m
+		auto.Compact = 0
+		x.CompactAuto = rtrCompact(&auto, s.provs)
 		if k := s.pick(mem, m.ID, "", nil, now); k.T != nil && !k.Last {
 			if x.Now = k.T.P.ID; k.T.Logical != m.ID {
 				x.NowModel = k.T.Logical
@@ -366,6 +374,7 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 		Name     string          `json:"name"`
 		Auto     *rtrAuto        `json:"auto"`
 		Loop     string          `json:"loop"`
+		Fit      string          `json:"fit"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body) != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
@@ -486,6 +495,12 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 			break
 		}
 		err = rtrChange(func(c *rtrCfg) error { c.Loop = body.Loop; return nil })
+	case "/fit":
+		if !containsStr([]string{rtrFitCompact, rtrFitOff}, body.Fit) {
+			err = errors.New("opção desconhecida")
+			break
+		}
+		err = rtrChange(func(c *rtrCfg) error { c.Fit = body.Fit; return nil })
 	case "/wake":
 		err = rtrWake(ctx, body.Provider, body.Name)
 	case "/answer":

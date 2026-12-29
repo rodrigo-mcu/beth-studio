@@ -303,6 +303,7 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 	// só um modelo da lista da pessoa troca de provedor; a contagem de tokens não decide nada
 	auto := k.Logical != "" && base.Kind == "messages"
 	stream := rtrWantsStream(body)
+	gate := p.newGate(r, s, &base)
 	tried, repeated := map[string]bool{}, map[string]bool{}
 	var fails []rtrFailed // os acontecimentos novos deste pedido, para um aviso só
 	tell := func(kind string, t *rtrTarget) {
@@ -368,9 +369,10 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 		var ans *rtrAns
 		var bad *rtrBad
 		if base.Kind == "messages" && cstFixedThinking(t.P) { // cada tentativa com o ajuste do seu provedor
-			ans, bad, row.Think = p.sendThinking(r, path, t, out, t.P.ID+"|"+session+"|"+base.Agent, auto, more && stream)
-		} else {
+			ans, bad, row.Think = p.sendThinking(r, path, t, out, t.P.ID+"|"+session+"|"+base.Agent, auto, more && stream, gate.at(t, &row))
+		} else if bad = gate.at(t, &row).stop(out, "", true); bad == nil {
 			ans, bad = p.send(r, path, t, out, auto, more && stream)
+			gate.learn(bad)
 		}
 		if ans != nil {
 			row.Status = ans.res.StatusCode
@@ -379,6 +381,7 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 				tell("troca", &t)
 			}
 			broke := p.relay(w, r, ans, t, &row)
+			gate.measure()
 			if broke != nil && auto && broke.Out && !(rtrBrief(broke.Why) && k.Auto.Limit == rtrRepeat) {
 				// quebrou no meio: o erro já foi ao Claude, e o próximo pedido vai a outro
 				if f, first := p.mem.failed(s, t, *broke, chosen); first {

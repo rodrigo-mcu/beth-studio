@@ -14,6 +14,10 @@ export interface RouterModel {
   hidden?: boolean;
   context?: number;
   output?: number;
+  /** com quantos tokens o Claude resume a conversa; vazio = compact_auto */
+  compact?: number;
+  /** o que vale com o campo vazio: o menor entre os provedores dele */
+  compact_auto?: number;
   routes: RouterRoute[];
   /** quem atende a próxima conversa; "" = ninguém pode agora */
   now: string;
@@ -104,6 +108,8 @@ export interface RouterView {
   news?: { at: number; text: string; pane?: number }[];
   /** agente repetindo a mesma chamada: pausar | avisar | desligado */
   loop?: string;
+  /** conversa que não cabe mais no provedor: compactar | desligado */
+  fit?: string;
 }
 
 /** "Passando pelo Router, último pedido há 1 min": este lado está usando o Router? */
@@ -147,6 +153,7 @@ const FAILS: Record<string, string> = {
   rede: "sem conexão",
   cortada: "resposta cortada",
   laco: "agente pausado",
+  nao_cabe: "conversa grande demais",
 };
 export const failText = (why: string) => FAILS[why] ?? "erro";
 
@@ -184,6 +191,12 @@ type AutoKey = "credit" | "limit" | "nobody" | "back";
 export const LOOP_OPTIONS = [
   { value: "pausar", label: "Avisar e pausar" },
   { value: "avisar", label: "Só avisar" },
+  { value: "desligado", label: "Desligado" },
+];
+
+/** Conversa que não cabe mais no provedor: os valores de claude_router_fit.go, o padrão primeiro. */
+export const FIT_OPTIONS = [
+  { value: "compactar", label: "Compactar sem enviar" },
   { value: "desligado", label: "Desligado" },
 ];
 
