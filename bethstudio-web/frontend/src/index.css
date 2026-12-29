@@ -1923,7 +1923,7 @@ html .bt-modal.bt-modal--max > .bt-settings {
   width: 100%;
   max-width: 1500px;
 }
-.bt-modal--max :is(.bt-settings-group, .bt-settings-panel, .bt-settings-hint, .bt-settings-choice-grid) {
+.bt-modal--max :is(.bt-settings-group, .bt-settings-panel, .bt-settings-hint, .bt-settings-choice-grid, .bt-rtr-head) {
   max-width: 860px;
 }
 .bt-modal--max :is([data-testid="cst-cards"], .bt-cards) {

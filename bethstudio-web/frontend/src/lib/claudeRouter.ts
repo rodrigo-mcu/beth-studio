@@ -83,7 +83,7 @@ export function move<T>(list: T[], from: number, by: number): T[] {
 /** "3 pedidos em andamento" */
 export function statusText(v: Pick<RouterView, "running" | "port" | "active" | "error">): { tone: "ok" | "bad" | "wait"; text: string } {
   if (v.running) return { tone: "ok", text: `Funcionando${v.active ? ` · ${v.active} ${v.active === 1 ? "pedido" : "pedidos"} em andamento` : ""}` };
-  return v.error ? { tone: "bad", text: v.error } : { tone: "wait", text: "Iniciando…" };
+  return v.error ? { tone: "bad", text: v.error.charAt(0).toUpperCase() + v.error.slice(1) } : { tone: "wait", text: "Iniciando…" };
 }
 
 const FAILS: Record<string, string> = {
@@ -106,6 +106,19 @@ export function firstText(s: RouterSum): string {
 }
 export function speedText(s: RouterSum): string {
   return s.tps_n ? `${num(s.tps)} (${num(s.tps_n)})` : "–";
+}
+
+/** Perguntar "também tem?" só de quem pode atender: provedor sem chave fica para depois. */
+export const askable = (v: Pick<RouterView, "suggestions" | "lists">) => v.suggestions.filter((g) => !v.lists[g.provider]?.no_key);
+
+/** Os modelos de uma lista de escolha: os do /model, mais o que já está escolhido. */
+export const choosable = (models: RouterModel[], value: string) => models.filter((m) => !m.hidden || m.id === value);
+
+/** Por que ninguém atende este modelo. */
+export function nobodyText(m: RouterModel, lists: RouterView["lists"], nameOf: (id: string) => string): string {
+  const off = m.routes.filter((r) => !r.off);
+  if (off.length && off.every((r) => lists[r.provider]?.no_key)) return `Ninguém atende: falta a chave de ${off.map((r) => nameOf(r.provider)).join(" e ")}. Digite em Editar, no cartão do provedor.`;
+  return "Ninguém atende: falta a chave ou o provedor está desligado neste modelo.";
 }
 
 /** Os modelos que um provedor tem e que ainda não estão neste modelo do Router. */

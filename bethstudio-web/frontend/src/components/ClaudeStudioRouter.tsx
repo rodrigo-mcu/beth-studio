@@ -6,10 +6,13 @@ import { formatTokens } from "@/lib/chatContext";
 import { parseTokens } from "@/lib/claudeStudio";
 import { cstRefresh } from "@/lib/claudeStudioHook";
 import {
+  askable,
+  choosable,
   failText,
   firstText,
   listText,
   move,
+  nobodyText,
   pickRoute,
   providerModels,
   speedText,
@@ -108,7 +111,7 @@ export function ClaudeStudioRouter({
           hint={
             on
               ? "O claude-studio passa pelo Router. Trocar de provedor vale no pedido seguinte de todas as sessões."
-              : "Um programa neste PC que junta os modelos de todos os provedores no /model e troca de provedor sem mexer no Claude. Desligar volta ao que está hoje."
+              : "Um programa neste PC que junta no /model os modelos configurados em cada provedor (outros entram em Avançado) e troca de provedor sem mexer no Claude. Desligar volta ao que está hoje."
           }
         >
           {busy === "on" || busy === "off" ? (
@@ -147,9 +150,10 @@ export function ClaudeStudioRouter({
 
       {on && (
         <>
-          {view.suggestions.length > 0 && (
+          {askable(view).length > 0 && (
             <SettingsGroup>
-              {view.suggestions.slice(0, 3).map((g) => {
+              {askable(view)
+                .slice(0, 3).map((g) => {
                 const m = view.models.find((x) => x.id === g.model);
                 return (
                   <SettingsRow
@@ -188,7 +192,7 @@ export function ClaudeStudioRouter({
                         {m.context ? ` · ${formatTokens(m.context)}` : ""}
                       </span>
                     ) : (
-                      <span className="text-status-warn">Ninguém atende: falta a chave ou o provedor está desligado neste modelo.</span>
+                      <span className="text-status-warn">{nobodyText(m, view.lists, nameOf)}</span>
                     )
                   }
                 >
@@ -255,7 +259,7 @@ export function ClaudeStudioRouter({
 function ModelSelect({ label, models, value, disabled, onPick }: { label: string; models: RouterModel[]; value: string; disabled: boolean; onPick: (id: string) => void }) {
   return (
     <select className={cn(field, "w-auto")} aria-label={label} disabled={disabled} value={value} onChange={(e) => onPick(e.target.value)}>
-      {models.map((m) => (
+      {choosable(models, value).map((m) => (
         <option key={m.id} value={m.id}>
           {m.name}
         </option>
@@ -269,7 +273,7 @@ function Stats({ view, providers, week, setWeek }: { view: RouterView; providers
   const now = Math.floor(Date.now() / 1000);
   return (
     <>
-      <div className="flex items-center justify-between gap-2">
+      <div className="bt-rtr-head flex items-center justify-between gap-2">
         <SettingsSectionLabel>Como cada provedor respondeu</SettingsSectionLabel>
         <div className="flex gap-1.5" role="group" aria-label="Período">
           {[false, true].map((w) => (
@@ -290,7 +294,7 @@ function Stats({ view, providers, week, setWeek }: { view: RouterView; providers
                 <th className="pb-1 pr-3 font-normal">Requisições</th>
                 <th className="pb-1 pr-3 font-normal">Falhas</th>
                 <th className="pb-1 pr-3 font-normal">1ª resposta</th>
-                <th className="pb-1 font-normal">Tokens/s</th>
+                <th className="pb-1 font-normal">Tokens por segundo</th>
               </tr>
             </thead>
             <tbody>
@@ -313,7 +317,7 @@ function Stats({ view, providers, week, setWeek }: { view: RouterView; providers
               ))}
             </tbody>
           </table>
-          <p className="mt-1.5 text-[11px] text-text-3">Medianas, com o número de pedidos medidos entre parênteses. O texto das conversas não é guardado.</p>
+          <p className="mt-1.5 text-[11px] text-text-3">Valores típicos; entre parênteses, quantos pedidos foram medidos. O texto das conversas não é guardado.</p>
         </div>
       )}
     </>
@@ -445,7 +449,7 @@ function ModelForm({
         const list = `rtr-${start.id || "novo"}-${r.provider}`;
         return (
           <div key={r.provider} className="flex flex-wrap items-center gap-1.5">
-            <span className="w-[110px] truncate text-[12px] text-text-1" title={name}>
+            <span className="w-[160px] truncate text-[12px] text-text-1" title={name}>
               {name}
             </span>
             <input className={cn(field, "min-w-[160px] flex-1")} list={list} spellCheck={false} aria-label={`Nome do modelo em ${name}`} placeholder="nome exato nesse provedor" value={r.model} onChange={(e) => setRoute(i, { model: e.target.value.trim() })} />
