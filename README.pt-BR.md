@@ -36,8 +36,9 @@ Em muitos terminais, o terminal e a interface gráfica vivem no mesmo processo. 
 | Bandeja | Ícone próprio, menu do sistema, "Encerrar tudo" com confirmação | [Bandeja e supervisão](wiki/Tray-and-supervision.md) |
 | Conexões | SSH, portas seriais e janela SFTP | [SSH, serial e SFTP](wiki/SSH-serial-and-SFTP.md) |
 | Agentes e voz | Aviso de agente esperando, ditado por voz com correção opcional | [Agentes e voz](wiki/Agents-and-voice.md) |
-| Claude Studio | Trocar o provedor de API de um Claude Code separado com a sessão aberta, com uso e saldo por provedor | [Agentes e voz](wiki/Agents-and-voice.md#claude-studio-another-api-provider) |
-| Sessões dos agentes | Buscar um texto em todas as sessões do Claude Code, chat do agente, ponte entre agentes | [Agentes e voz](wiki/Agents-and-voice.md#searching-the-sessions) |
+| Claude Studio | Trocar o provedor de API de um Claude Code separado com a sessão aberta, com uso e saldo por provedor; Beth Studio Router opcional, com troca automática e estatísticas | [Agentes e voz](wiki/Agents-and-voice.md#claude-studio-another-api-provider) |
+| Sessões dos agentes | Buscar um texto em todas as sessões do Claude Code, chat do agente (Claude, Codex e OpenCode), ponte entre agentes | [Agentes e voz](wiki/Agents-and-voice.md#searching-the-sessions) |
+| Grupos de agentes | Reabrir juntos os agentes do Claude Code e vê-los num mapa (só no PC) | [Agentes e voz](wiki/Agents-and-voice.md#agent-groups) |
 | Banco de dados | PostgreSQL, MySQL/MariaDB, SQL Server e SQLite | [Banco de dados](wiki/Database.md) |
 | Remoto | Studio no navegador e página própria para o celular | [Celular e acesso remoto](wiki/Phone-and-remote-access.md) |
 | Sistema | Gerenciador de tarefas com CPU, memória, GPU, disco e por terminal | [Monitor do sistema](wiki/System-monitor.md) |

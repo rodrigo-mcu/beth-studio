@@ -884,3 +884,17 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
 - `TestAgentHookRecordsPaneSession` falha num PC de desenvolvimento na suíte Go
   completa em um processo só ("gravou sem WEZTERM_PANE"), também sem mudanças
   locais; passa isolado sem `WEZTERM_PANE` e no CI. Causa não investigada.
+
+## 2026-12-29 — Grupos de agentes, Beth Studio Router e versão 0.7.0
+
+- **Grupos de agentes** e **mapa do grupo** (`c5f16de` a `680a1c4`): reabrir juntos os agentes que
+  trabalham juntos; a ponte fechada no grupo separa assuntos, não é barreira de segurança.
+- **Chat do Codex e do OpenCode** (`01be5e3`): a conversa vem de prova do processo, nunca do
+  arquivo mais novo da pasta.
+- **Beth Studio Router** (`f84d5bd`, `8d7dea7`, `1d47f93`): nasceu porque cada provedor recusa uma
+  coisa diferente e a falta de crédito parava a conversa. O Claude Studio passou a ter abas.
+- **Compute Cheap sem raciocínio** (`71ac5ef`, `5e3e940`, `7b61446`): o servidor ignora a forma como
+  o Claude Code pede. Não está provado que os laços de agentes acabaram; por isso há a pausa por
+  repetição.
+- **Configurações em janela separada** (`47b8130`), só no Windows.
+- O host não mudou desde a 0.6.1.

@@ -34,8 +34,9 @@ In many terminals, the terminals and the graphical interface live in the same pr
 | Tray | Its own icon, system menu, "Encerrar tudo" (Quit everything) with confirmation | [Tray and supervision](wiki/Tray-and-supervision.md) |
 | Connections | SSH, serial ports and an SFTP window | [SSH, serial and SFTP](wiki/SSH-serial-and-SFTP.md) |
 | Agents and voice | Notice when an agent is waiting, voice dictation with optional correction | [Agents and voice](wiki/Agents-and-voice.md) |
-| Claude Studio | Change the API provider of a separate Claude Code with the session open, with usage and balance per provider | [Agents and voice](wiki/Agents-and-voice.md#claude-studio-another-api-provider) |
-| Agent sessions | Search a text in all Claude Code sessions, agent chat, bridge between agents | [Agents and voice](wiki/Agents-and-voice.md#searching-the-sessions) |
+| Claude Studio | Change the API provider of a separate Claude Code with the session open, with usage and balance per provider; optional Beth Studio Router with automatic switching and statistics | [Agents and voice](wiki/Agents-and-voice.md#claude-studio-another-api-provider) |
+| Agent sessions | Search a text in all Claude Code sessions, agent chat (Claude, Codex and OpenCode), bridge between agents | [Agents and voice](wiki/Agents-and-voice.md#searching-the-sessions) |
+| Agent groups | Reopen together the Claude Code agents that work on the same thing, and see them on a map (PC only) | [Agents and voice](wiki/Agents-and-voice.md#agent-groups) |
 | Database | PostgreSQL, MySQL/MariaDB, SQL Server and SQLite | [Database](wiki/Database.md) |
 | Remote | The Studio in a browser and a dedicated page for the phone | [Phone and remote access](wiki/Phone-and-remote-access.md) |
 | System | Task manager with CPU, memory, GPU, disk and per-terminal usage | [System monitor](wiki/System-monitor.md) |

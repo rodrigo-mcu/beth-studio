@@ -42,7 +42,7 @@ Nothing, by default. These are the exceptions, all triggered by you:
 | Reading answers aloud with a voice service (optional; the default is the device's own voice) | The text that is read | The service you chose (ElevenLabs, Fish Audio or Mistral) |
 | AI usage (the Provedores de IA page, the sidebar option) | A usage request with the account's own sign-in or key; for Claude accounts added in the Studio, a minimal call with the text "ok" | The account's provider (Claude, OpenCode Go) |
 | Claude Studio (optional) | The conversation of the Claude Code sessions opened with it, including the earlier part when you switch; a short test question; a balance request | The API provider you chose. Read its privacy policy: the Studio shows a note for the ones known to route through third parties |
-| Beth Studio Router (optional, off by default) | The same as the Claude Studio, plus a request for each registered provider's model list, with its key | The provider you chose for each model or, if it stops answering, the next one in the list you made for that model (you can turn this off). The program listens on this PC only (and on the WSL network, if you allow it), requires its own token, and stores times, token counts and whether the request came from Windows or WSL, never the conversation |
+| Beth Studio Router (optional, off by default) | The same as the Claude Studio, plus a request for each registered provider's model list, with its key | The provider you chose for each model or, if it stops answering, the next one in the list you made for that model (you can turn this off). The program listens on this PC only (and on the WSL network, if you allow it), requires its own token, and keeps local measurements without the conversation; see below |
 | Kokoro voice (optional) | Nothing of yours: a one-time download when you click **Baixar** | The text is read on the PC and does not leave it |
 | Account login (Grok Build, Codex) | OAuth device flow | The provider's authentication servers |
 | Themes | Nothing: the Studio does not download themes, it only reads the files in `%APPDATA%\bethstudio\themes` | Does not leave your computer |
@@ -51,6 +51,24 @@ Nothing, by default. These are the exceptions, all triggered by you:
 | Check for updates | Nothing of yours: an anonymous request, with no account, only when you click **Configurações → Sobre → Verificar atualização** (Settings → About → Check for updates) | The public releases API of the Beth Studio repository on GitHub. The Studio does not check on its own |
 
 The update check is not automatic and is not telemetry. In read-only mode and in the Studio opened from a browser, the screen only says that a new version exists. The phone page does not have this button.
+
+### What goes through the Router
+
+Only with **Usar o Beth Studio Router** on. Every request of the `claude-studio` sessions that use it, with the whole conversation, goes through a program on your computer (`bethstudio-tool.exe` on Windows) and from there to the provider. It listens on `127.0.0.1` and, for WSL, on the WSL network if you allow it, never on your local network, and requires its own token. It changes the address, the key and the model name, plus the adjustments a provider needs (for example, for reasoning, images or tool search).
+
+What it writes is in `claude-studio-router` inside the Beth Studio data folder (`%APPDATA%\bethstudio` on Windows), and is not sent anywhere:
+
+| File | What it holds |
+|---|---|
+| `medidas-*.jsonl` | One line per attempt: time, provider, model asked and used, Claude session and subagent identifiers, kind of request, Windows or WSL, status and failure reason, provider switches, times, token counts and whether the answer had reasoning. Kept for 31 days, at most 256 MB. **Estatísticas** is calculated from these |
+| `memoria.json` | What the Router remembers: resting providers, which provider each conversation is using, recent notices (which may name a tool and how many times it repeated), the reasoning form each provider accepts (hashes only) and the size limits they reported |
+| `router.log` | What the program did. When a provider refuses the reasoning adjustment, the reason it gave, shortened and filtered to leave out the key and the text of the conversation |
+
+No key and no conversation text is written to these files. The conversation itself is read in memory to do the routing, and to notice a call repeated in a loop or a request too large to send.
+
+### Agent groups and agent chat
+
+Both stay on the computer. A group is saved in `agent-groups.json`, with no conversation content; the group map reads the conversations Claude Code recorded on this PC, only while it is open. The chat of Codex and OpenCode only reads their files. On the phone, the chat travels like the rest of remote access. **Ponte só dentro deste grupo** separates subjects; it is not a barrier against a malicious program running as you.
 
 ### Telemetry
 

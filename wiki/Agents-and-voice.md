@@ -2,7 +2,7 @@
 
 Beth Studio notices when an AI agent (Claude Code, Codex, Cursor and others) has stopped and is waiting for you, and alerts you in several ways. It also lets you dictate text with the microphone, transcribe it and, if you want, correct it with a language model before pasting it into the terminal.
 
-This page covers the "agent waiting" alert, talking to the agent from the phone, voice dictation, AI providers, the cost log, and the optional agent features (roles, isolated tasks, the agent bridge commanding other agents, hibernation).
+This page covers the "agent waiting" alert, talking to the agent from the phone, voice dictation, AI providers, the cost log, and the optional agent features (roles, isolated tasks, the agent bridge commanding other agents, hibernation), plus the agent chat, the Claude Studio with its Router, and agent groups.
 
 ## Agent waiting
 
@@ -206,7 +206,7 @@ In the folder panel (**Mudanças**, Changes) and in a file diff, **Pedir revisã
 
 **Configurações > Chat do agente** (Agent chat). A Claude Code terminal can show the conversation as messages, over the terminal or beside it (**Ctrl+Shift+K**), in the **Balões** (Bubbles), **Fluido** (Fluid) or **Margem** (Margin) style. The chat only reads the conversation; what you send is typed into the terminal.
 
-**Codex and OpenCode** (after 0.6.1). The same chat works for Codex and OpenCode, on Windows and WSL, on the PC and on the phone. Codex is matched by the conversation file its process keeps open, and OpenCode by the title it sets on the terminal. When the match is not certain (two agents in one terminal, tmux, two OpenCode conversations with the same title in one folder, or OpenCode data outside its default folder), the chat says so and shows no conversation. Permission requests stay in the terminal.
+**Codex and OpenCode** (from 0.7.0). The same chat works for Codex and OpenCode, on Windows and WSL (not on macOS yet), on the PC and on the phone. Codex is matched by the conversation file its process keeps open, and OpenCode by the title it sets on the terminal. When the match is not certain (two agents in one terminal, tmux, two OpenCode conversations with the same title in one folder, or OpenCode data outside its default folder), the chat says so and shows no conversation. Permission requests stay in the terminal.
 
 On the same page, **Perguntas do Claude em painel** (Claude's questions in a panel) turns the questions at the end of an answer into a list. You answer the ones you want and the Studio sends one message.
 
@@ -217,7 +217,7 @@ On the same page, **Perguntas do Claude em painel** (Claude's questions in a pan
 **Configurações > IA e voz > Claude Studio** (PC only) changes the API provider of a Claude Code that has its own folder, with the session open. Your usual Claude (`~/.claude`) is never changed. The folder is `~/.claude-silk` when it already exists, otherwise `~/.claude-studio`, separately on Windows and in each WSL distro.
 
 1. Choose **Windows** or the WSL distro at the top.
-2. Click **Adicionar provedor** (Add provider), pick one from the list (Silk, Malibu, OpenCheap, Compute Cheap, OpenCode Go, OpenCode Zen, DeepSeek, OpenRouter, Z.ai, Kimi) or another address, and paste the key.
+2. Click **Adicionar provedor** (Add provider), pick one from the list (Silk, Malibu, OpenCheap, Compute Cheap, OpenCode Go, OpenCode Zen, DeepSeek, OpenRouter, Z.ai, Kimi) or another address, and paste the key. **Abrir site** (Open site) on a provider of the list opens its account page (balance, top-up and keys).
 3. Click **Usar** (Use), then **Testar e trocar** (Test and switch). Each model gets one short question first; if the test fails, nothing changes. **Voltar ao anterior** (Back to the previous one) undoes the last switch.
 4. Click **Instalar comando** (Install command) once. From then on, `claude-studio` in a terminal opens this Claude.
 
@@ -226,6 +226,8 @@ What to know:
 - The switch applies to every open session of that side on its next question, and the whole conversation goes to the new provider. A session fixed on a model with `/model` keeps asking for the old one: use `/model` again.
 - **Permissões** (Permissions: ask, accept edits, automatic or bypass) and **Claude sem mouse** (Claude without the mouse, so selecting and scrolling stay with the terminal) apply to sessions opened from then on. With bypass, Claude acts without asking; the deny rules of the profile still apply.
 - Each card shows the balance, when the provider publishes one, and the requests and tokens of the last 30 days, with the last hour, the last minute and the busiest ones. They are counted from the conversations saved on this computer; errors, tests and deleted conversations do not count.
+- **Compactar ao chegar em (tokens)** (Compact when reaching), next to **Contexto do modelo** (Model context) in each provider: Claude Code summarizes the conversation by itself a little before that size. Empty keeps Claude's default; the minimum is 100,000 and the maximum is the model context. Compute Cheap comes with 800,000. Sessions already open keep the old size until you reopen them, and what you choose with `/autocompact` in Claude Code wins. With the Router, the smallest number among the providers of the starting model applies, unless the model has its own.
+- With Compute Cheap, images in the conversation are ignored, because its model only reads text, and Claude Code's tool search is off in the direct mode.
 - Keys stay in the encrypted vault. In WSL the key is also in a file only your user can read, inside the profile, because Claude needs it there.
 
 #### Beth Studio Router (optional)
@@ -255,6 +257,8 @@ The Studio starts this program, so after turning the PC on, open the Studio befo
 - A provider without credit rests until the date it informs. With no date, it is tried again after 15 minutes, then at growing intervals up to 6 hours. It also comes back when its balance rises, when its test passes or when you click **Tentar agora** (Try now).
 - With "ask", Claude shows a message saying that a choice is needed. Choose in the Studio and send the question again.
 - An error about the request itself (a conversation that is too long, an image the model does not accept) goes to Claude as it came: another provider is not tried.
+
+**A conversation that no longer fits.** When the Router is fairly sure that a request is larger than the provider accepts, it does not send it: it answers at once, and Claude Code summarizes the conversation and goes on by itself. In doubt, the request goes to the provider. It never switches provider because of this. To turn it off, set **Troca automática > Conversa grande demais** (Conversation too large) to **Desligado**; the default is **Compactar sem enviar** (Compact without sending).
 
 **Compute Cheap and reasoning.** This server only reasons when asked in its own form. Beth Studio does that for you, with or without the Router. Without it, apply the provider again after updating; the model names in `/model` then end in `[1m]`. In a session where you had fixed the model with `/model`, choose it again from the list: the old name would have a window of 200 thousand tokens, and a longer conversation would be compacted.
 

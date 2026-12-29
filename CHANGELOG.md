@@ -6,27 +6,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
+Agents that work together get a group and a map, the chat now reads Codex and OpenCode, and the Claude Studio gains the Beth Studio Router.
+
+**Coming from 0.6.0 or 0.6.1?** The host did not change in this version, so there is no need to restart it: your terminals can keep running. Install it with `BethStudio-Setup.exe` or the zip, not with **Instalar só a interface** (interface only), because most of what is new is in the Studio program. **Coming from 0.4.1 or earlier?** The host changed in 0.5.0; see the note under 0.6.1.
+
+### New since 0.6.1
+
+- **Agent groups and group map**: name the agents that work together, reopen them with one click after a restart, and see them on one screen.
+- **Chat for Codex and OpenCode**, on the PC and on the phone.
+- **Beth Studio Router** (optional): the models of all your providers in `/model`, automatic switching and statistics.
+- **Compact at a chosen size** in the Claude Studio.
+- **Settings in a separate window** (Windows only).
+- Fixed: Claude Studio conversations refused by Compute Cheap.
+
 ### Added
 
-- Agent groups: a new Claude with the same name as an agent that left takes its place in the group. Repeated names or a pending resume change nothing. With the bridge closed to the group, a new conversation is checked before each message.
-- **Beth Studio Router** for the Claude Studio (Configurações > IA e voz > Claude Studio; off by default; Windows, Mac and Linux). `/model` lists the models of all your API providers, and choosing who serves a model applies to the next request of every open session. Shows requests, failures and speed per provider. Turning it off returns to the direct mode.
-- Beth Studio Router: automatic switching to the next provider of the model's list when one runs out of credit, hits a limit or fails, with a notice. Options to ask, stop, only retry or use another model, for all models or for one.
-- Beth Studio Router: the **Estatísticas** tab compares the providers of each model (time to first answer, tokens per second, failures) today, in 7 or 30 days, and says who did better when there is enough data. Filter by Windows or WSL, see the evolution and the automatic switches, and change the provider there. Also in **Ferramentas > Estatísticas do Router**.
-- Beth Studio Router: when an agent repeats the same call with the same result, it warns at the 8th time and pauses the agent at the 15th, before spending more credit. A message from you makes it continue. Options: warn and pause, only warn, off.
-- Claude Studio: models served by **Compute Cheap** think again. That server ignores the way Claude Code asks for reasoning, and agents answered without it. The Router and the direct profile now ask in the form it accepts. If the server refuses that form for a conversation, the Router tries once more without the old reasoning blocks (or with a smaller limit, when the reason is size), remembers what worked for that conversation, and writes the cleaned reason to `router.log`.
-- Agent bridge: the `ponte` command run by Claude Code (Windows and WSL) is recognized as that conversation, so it also works inside a group with the bridge closed. When it is not recognized, it says so instead of showing an empty inbox.
-- Agent group map: the selected agent shows "Abrir conversa" and "Terminal"; double click opens the terminal.
-- "Todos os terminais": filter by agent group, open its map and resume its closed agents.
-- Settings can open in a separate window (Windows; button or double click on the title bar). The choice is remembered; **Voltar para dentro do Studio** returns to the box.
-- Claude Studio: "Abrir site" opens the provider's account page.
 - **Agent groups** (Tools > Grupos de agentes; Claude Code only, on the PC, Windows and WSL). Give a name to the agents that work together and, after a restart, reopen the closed ones with one click on **Abrir grupo**: each in its own folder and in the same conversation, a few at a time. Agents in a group wait for that click even with **Retomar sessões** on automatic: their terminals come back in place, without the conversation, and **Abrir grupo** uses them. What you ask for yourself (**Retomar** in the band, `bethstudio-tool restaurar`, waking a hibernated agent, the coordinated pause) still works for everyone. The same conversation is never opened twice, even together with the terminal restore. If a conversation cannot be resumed, the reason is shown and no new one takes its place.
 - **Group map** (Tools > Grupos de agentes > **Abrir mapa**). A full-window picture of a group: what each agent is doing, its requests and tokens today, who coordinates whom, and how many bridge messages the agents exchanged in the last 7 days, with unanswered questions in red. Click an agent for details and to go to its terminal, or a line to read the messages. Numbers come from the conversations recorded on this PC, count each answer once and are read only while the map is open.
 - **Keep the bridge inside a group** (Tools > Grupos de agentes > Editar > **Ponte só dentro deste grupo**; off by default). Agents of that group exchange bridge messages only among themselves; you can let chosen outside agents in. Blocked senders are told at once, and messages that were already waiting are held, not lost: they are delivered if you turn the option off, or expire at the usual deadline. While a group is closed, `ponte enviar` typed by hand in a terminal cannot send; the agents can. When an agent of that group opens another Claude Code through the bridge, the new one joins the same group, coordinated by the one that opened it; until its session is registered it stays isolated from everyone on the bridge.
+- Agent groups: a new Claude with the same name as an agent that left takes its place in the group. Repeated names or a pending resume change nothing. With the bridge closed to the group, a new conversation is checked before each message.
+- Agent group map: the selected agent shows "Abrir conversa" and "Terminal"; double click opens the terminal.
+- "Todos os terminais": filter by agent group, open its map and resume its closed agents.
 - **Agent chat for Codex and OpenCode**, on the PC and on the phone, on Windows and WSL. It opens as chat for those who already use Chat as the default view. The Studio shows a conversation only when it is sure which one belongs to the terminal (for example, not inside tmux, or with two OpenCode conversations of the same title in one folder); otherwise it says so and leaves the terminal on screen. Their files are only read. Claude's questions panel stays Claude only.
+- **Beth Studio Router** for the Claude Studio (Configurações > IA e voz > Claude Studio; off by default; on Windows, with WSL; also offered on Mac and Linux, where it has not been tested yet). `/model` lists the models of all your API providers, and choosing who serves a model applies to the next request of every open session. Shows requests, failures and speed per provider. Turning it off returns to the direct mode.
+- Beth Studio Router: automatic switching to the next provider of the model's list when one runs out of credit, hits a limit or fails, with a notice. Options to ask, stop, only retry or use another model, for all models or for one.
+- Beth Studio Router: the **Estatísticas** tab compares the providers of each model (time to first answer, tokens per second, failures) today, in 7 or 30 days, and says who did better when there is enough data. Filter by Windows or WSL, see the evolution and the automatic switches, and change the provider there. Also in **Ferramentas > Estatísticas do Router**.
+- Beth Studio Router: when an agent repeats the same call with the same result, it warns at the 8th time and pauses the agent at the 15th, before spending more credit. A message from you makes it continue. Options: warn and pause, only warn, off.
+- Settings can open in a separate window (Windows; button or double click on the title bar). The choice is remembered; **Voltar para dentro do Studio** returns to the box.
+- Claude Studio: field **Compactar ao chegar em (tokens)** in each provider, next to **Contexto do modelo** (and in each Router model). Claude Code then summarizes the conversation by itself a little before that size. Empty keeps Claude's default; minimum 100,000, maximum the model context. Compute Cheap comes with 800,000, also in a registration that already existed, once: your own change stays. Claude Code reads it when it starts, so reopen the sessions that were already open. What you choose with `/autocompact` still wins.
+- Beth Studio Router: when a conversation clearly no longer fits the provider, the request is not sent; the Router answers at once and Claude Code summarizes the conversation and goes on by itself. In doubt, the request goes through. It never switches provider because of this. **Troca automática > Conversa grande demais**: **Compactar sem enviar** (default) or **Desligado**.
+- Claude Studio: "Abrir site" opens the provider's account page.
+
+### Changed
+
+- The Claude Studio page is organised in tabs: **Modelos**, **Troca automática**, **Provedores**, **Sessões** and **Estatísticas** (**Modelos** and **Troca automática** only with the Router on).
 
 ### Fixed
 
+- Claude Studio: models served by **Compute Cheap** think again. That server ignores the way Claude Code asks for reasoning, and agents answered without it. The Router and the direct profile now ask in the form it accepts. If the server refuses that form for a conversation, the Router tries once more without the old reasoning blocks (or with a smaller limit, when the reason is size), remembers what worked for that conversation, and writes the cleaned reason to `router.log`.
 - **Claude Studio with Compute Cheap**: a conversation that had used Claude Code's tool search failed after switching to this provider ("unsupported content block type tool_reference"). Switching to it now turns tool search off in that profile (`ENABLE_TOOL_SEARCH=false`), and switching away puts Claude's default back. A conversation with images was also refused; they are now ignored there, because the model only reads text. If the profile is already on Compute Cheap, click **Aplicar** on its card.
+- Agent bridge: the `ponte` command run by Claude Code (Windows and WSL) is recognized as that conversation, so it also works inside a group with the bridge closed. When it is not recognized, it says so instead of showing an empty inbox.
+- The Settings window no longer flashes when it opens: it starts with the saved theme.
 
 ## [0.6.1] - 2026-12-29
 
