@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canOpen, coordinatorChoices, fetchGroups, groupAction, groupCounts, groupSummary, groupTree, pollEvery, type AgentGroup, type AgentState, type GroupMember } from "../src/lib/agentGroups.ts";
+import { bridgeMark, canOpen, coordinatorChoices, fetchGroups, groupAction, groupCounts, groupSummary, groupTree, guestChoices, pollEvery, type AgentGroup, type AgentState, type GroupMember } from "../src/lib/agentGroups.ts";
 
 const m = (id: string, state: AgentState, coordinator?: string): GroupMember => ({ id, name: id.toUpperCase(), side: "windows", cwd: "C:\\x", state, coordinator, pane: -1 });
 const g = (...members: GroupMember[]): AgentGroup => ({ id: "g1", name: "G", members });
@@ -60,4 +60,13 @@ test("pedidos: caminho, corpo e erro do Studio", async () => {
   await groupAction(conn({ ok: true }), "abrir", { group: "g1" });
   assert.deepEqual(calls, [["/api/agent-groups", undefined], ["/api/agent-groups/abrir", { group: "g1" }]]);
   await assert.rejects(groupAction(conn({ ok: false, error: "já há um grupo com esse nome" }), "criar", { name: "x" }), /já há um grupo/);
+});
+
+test("ponte só no grupo: marca e quem dá para liberar", () => {
+  const grp = { ...g(m("a", "parado")), guests: [{ id: "l1", name: "K", side: "wsl", cwd: "/k", pane: 4 }] };
+  assert.equal(bridgeMark(grp), "");
+  assert.equal(bridgeMark({ ...grp, bridge_only: true }), "Ponte só no grupo, mais 1 de fora");
+  assert.equal(bridgeMark({ ...g(), bridge_only: true }), "Ponte só no grupo");
+  const open = [2, 4, 5].map((pane) => ({ pane, name: "x", side: "wsl", cwd: "/", group: pane === 2 ? "g1" : pane === 5 ? "g2" : undefined }));
+  assert.deepEqual(guestChoices(grp, open).map((a) => a.pane), [5]);
 });

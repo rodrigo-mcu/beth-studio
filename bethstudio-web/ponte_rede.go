@@ -1374,6 +1374,9 @@ func (r *ponteRede) redeListFor(p redePeer) []redeAgent {
 	best := map[string]redeAgent{}
 	var order []string
 	for _, a := range r.allowedAgents(p.Allow) {
+		if r.hub.barred("rd-", a.ID) {
+			continue // a ponte dele é só dentro do grupo
+		}
 		ra := redeAgent{Key: a.ID, Name: a.Name, Tool: a.Tool, Folder: ponteFolderBase(a.Cwd), Online: a.Online, Seen: a.Seen}
 		if p.Allow.State {
 			if d, ok := r.hub.redeDestOf(a.ID); ok {
@@ -1443,12 +1446,12 @@ func (r *ponteRede) serveMsg(w http.ResponseWriter, p redePeer, body []byte) {
 	if dst == nil && normKey(in.ToName) != "" {
 		for i := range allowed {
 			a := &allowed[i]
-			if normKey(a.Name) == normKey(in.ToName) && (dst == nil || (a.Online && !dst.Online) || (a.Online == dst.Online && a.Seen > dst.Seen)) {
+			if normKey(a.Name) == normKey(in.ToName) && !r.hub.barred("rd-", a.ID) && (dst == nil || (a.Online && !dst.Online) || (a.Online == dst.Online && a.Seen > dst.Seen)) {
 				dst = a
 			}
 		}
 	}
-	if dst == nil {
+	if dst == nil || r.hub.barred("rd-", dst.ID) {
 		r.log("PONTE-REDE ENTRADA-RECUSADA pc=%s motivo=destino_nao_liberado", p.Prefix)
 		redeErr(w, http.StatusNotFound, errPonteRedeTarget.Error(), "destino")
 		return

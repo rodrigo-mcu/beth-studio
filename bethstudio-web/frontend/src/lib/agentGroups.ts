@@ -26,6 +26,22 @@ export interface AgentGroup {
   id: string;
   name: string;
   members: GroupMember[];
+  /** "Ponte só dentro deste grupo" (ponte_grupos.go) */
+  bridge_only?: boolean;
+  /** quem de fora a pessoa liberou para falar com o grupo */
+  guests?: GroupGuest[];
+}
+
+export interface GroupGuest {
+  id: string;
+  name: string;
+  side: string;
+  distro?: string;
+  cwd: string;
+  /** -1 = fechado */
+  pane: number;
+  /** o grupo dele também é fechado e não liberou ninguém deste: ainda não se falam */
+  other?: string;
 }
 
 /** Um agente aberto que pode entrar num grupo. */
@@ -47,7 +63,7 @@ export const groupsError = limitError; // 404 = o Studio em execução ainda nã
 export const fetchGroups = async (conn: Api): Promise<AgentGroup[]> => (await conn.api<{ groups: AgentGroup[] }>("/api/agent-groups")).groups;
 export const fetchOpenAgents = async (conn: Api): Promise<OpenAgent[]> => (await conn.api<{ open: OpenAgent[] }>("/api/agent-groups?abertos=1")).open;
 
-export type GroupAction = "criar" | "renomear" | "apagar" | "adicionar" | "remover" | "coordenador" | "abrir";
+export type GroupAction = "criar" | "renomear" | "apagar" | "adicionar" | "remover" | "coordenador" | "abrir" | "ponte" | "liberar" | "bloquear";
 
 export interface GroupRequest {
   group?: string;
@@ -57,6 +73,7 @@ export interface GroupRequest {
   members?: string[];
   coordinator?: string;
   force?: boolean;
+  on?: boolean;
 }
 
 export async function groupAction(conn: Api, action: GroupAction, body: GroupRequest): Promise<void> {
@@ -66,6 +83,16 @@ export async function groupAction(conn: Api, action: GroupAction, body: GroupReq
 
 /** Agente que "Abrir grupo" vai abrir. */
 export const canOpen = (m: GroupMember) => m.state === "fechado" || m.state === "falhou";
+
+/** Agentes abertos que ainda dá para liberar: nem do grupo, nem já liberados. */
+export const guestChoices = (g: AgentGroup, open: OpenAgent[]) => open.filter((a) => a.group !== g.id && !g.guests?.some((x) => x.pane === a.pane));
+
+/** A marca no cartão ("" = ponte aberta, o normal). */
+export function bridgeMark(g: AgentGroup): string {
+  if (!g.bridge_only) return "";
+  const n = g.guests?.length ?? 0;
+  return n ? `Ponte só no grupo, mais ${n} de fora` : "Ponte só no grupo";
+}
 
 export const agentsText = (n: number) => (n === 1 ? "1 agente" : `${n} agentes`);
 

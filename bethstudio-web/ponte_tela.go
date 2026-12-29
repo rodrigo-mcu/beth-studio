@@ -114,7 +114,7 @@ func (h *ponteHub) studioTopLocked(id string) int64 {
 func (h *ponteHub) boxCallsLocked(id string) bool {
 	paused := h.pausedLocked(id)
 	for _, m := range h.box[id] {
-		if m.Kind == "" && !m.Got && (m.fromStudio() || (!paused && m.ID > h.pause.QuietUpto)) {
+		if m.Kind == "" && !m.Got && (m.fromStudio() || (!paused && m.ID > h.pause.QuietUpto && !h.msgBarredLocked(&m, id))) {
 			return true
 		}
 	}
@@ -125,7 +125,7 @@ func (h *ponteHub) boxCallsLocked(id string) bool {
 func (h *ponteHub) fillBoxLocked(a *ponteAgent) {
 	a.Stored, a.Oldest, a.Paused = 0, 0, h.pausedLocked(a.ID)
 	for _, m := range h.box[a.ID] {
-		if m.Kind == "" && !m.Got {
+		if m.Kind == "" && !m.Got && !h.msgBarredLocked(&m, a.ID) {
 			a.Stored++
 			if a.Oldest == 0 || m.At < a.Oldest {
 				a.Oldest = m.At
@@ -146,7 +146,7 @@ func (h *ponteHub) oldestUnread(id string) int64 {
 	paused := h.pausedLocked(a.ID)
 	var at int64
 	for _, m := range h.box[a.ID] {
-		if m.Kind == "" && (!paused || m.fromStudio()) && (at == 0 || m.At < at) {
+		if m.Kind == "" && (!paused || m.fromStudio()) && !h.msgBarredLocked(&m, a.ID) && (at == 0 || m.At < at) {
 			at = m.At
 		}
 	}
@@ -169,12 +169,12 @@ func (h *ponteHub) fixWakeLocked(a *ponteAgent, again bool) {
 	}
 	for _, m := range h.box[a.ID] {
 		inBox[m.ID] = true
-		if m.Kind == "" && !m.Resent {
+		if m.Kind == "" && !m.Resent && !h.msgBarredLocked(&m, a.ID) {
 			see(m.ID)
 		}
 	}
 	for _, t := range h.track { // entregue ao programa do agente e já fora da caixa
-		if t.ToID == a.ID && t.State == "entregue" && !inBox[t.ID] {
+		if t.ToID == a.ID && t.State == "entregue" && !inBox[t.ID] && !h.barredLocked(t.FromID, t.ToID) {
 			see(t.ID)
 		}
 	}
@@ -297,7 +297,7 @@ func (h *ponteHub) moveScreenLocked(from, to string) {
 
 // ackIDs: o programa do agente (protocolo 3) vai mostrar ao modelo as mensagens
 // `ids`. Devolve as que não deve mostrar: drop = apagadas pelo usuário; hold =
-// entrega pausada (guarda até retomar). `free` são as do próprio Studio. O
+// entrega pausada ou retida pelo grupo (guarda até retomar). `free` são as do próprio Studio. O
 // resto fica lido.
 func (h *ponteHub) ackIDs(id string, upto int64, ids, free []int64) (drop, hold []int64) {
 	h.mu.Lock()
@@ -310,12 +310,17 @@ func (h *ponteHub) ackIDs(id string, upto int64, ids, free []int64) (drop, hold 
 			drop = append(drop, m)
 		case paused && !slices.Contains(free, m):
 			hold = append(hold, m)
+		case !slices.Contains(free, m) && h.holdLocked(id, m):
+			hold = append(hold, m)
 		default:
 			read[m] = true
 		}
 	}
 	if len(hold) > 0 {
 		h.readMatchLocked(id, func(m int64) bool { return read[m] })
+		if a := h.agents[id]; a != nil && !paused {
+			h.fixWakeLocked(a, false)
+		}
 		return drop, hold
 	}
 	if a := h.agents[id]; a != nil && upto > a.lastRead {
@@ -512,6 +517,8 @@ type ponteTelaView struct {
 	History   bool             `json:"history"`
 	HistCount int              `json:"history_count"`
 	Agents    []ponteTelaAgent `json:"agents"`
+	// Held: guardadas que um grupo de ponte fechada retém (ponte_grupos.go)
+	Held int `json:"held,omitempty"`
 }
 
 func (h *ponteHub) telaAgents() ponteTelaView {
@@ -533,6 +540,7 @@ func (h *ponteHub) telaAgents() ponteTelaView {
 		add(a, true)
 	}
 	inBox := map[int64]bool{}
+	retained := 0
 	old := func(a *ponteTelaAgent, at int64) {
 		if a.Oldest == 0 || at < a.Oldest {
 			a.Oldest = at
@@ -561,6 +569,9 @@ func (h *ponteHub) telaAgents() ponteTelaView {
 				by[id].Unread++
 			} else {
 				by[id].Stored++
+				if h.msgBarredLocked(&m, id) {
+					retained++
+				}
 			}
 			old(by[id], m.At)
 		}
@@ -592,7 +603,7 @@ func (h *ponteHub) telaAgents() ponteTelaView {
 			a.TwinSame = sid != "" && sid == h.sessionOfLocked(t.ID)
 		}
 	}
-	v := ponteTelaView{PausedAll: h.pause.All, Agents: make([]ponteTelaAgent, 0, len(by))}
+	v := ponteTelaView{Held: retained, PausedAll: h.pause.All, Agents: make([]ponteTelaAgent, 0, len(by))}
 	if h.hist != nil {
 		v.HistCount = len(h.hist.m)
 	}
@@ -622,6 +633,7 @@ type ponteTelaMsg struct {
 	InBox   bool   `json:"in_box,omitempty"`
 	Offered bool   `json:"offered,omitempty"` // guardada, e já oferecida ao programa do agente
 	NoText  bool   `json:"no_text,omitempty"` // o Studio não tem mais o texto
+	Held    bool   `json:"held,omitempty"`    // retida: um grupo de ponte fechada separa os dois
 }
 
 const (
@@ -762,7 +774,7 @@ func (h *ponteHub) telaMsgs(q ponteTelaQuery) ponteTelaPage {
 			if m.Got {
 				st = "entregue"
 			}
-			by[m.ID] = ponteTelaMsg{Kind: m.Kind, InBox: true, Offered: !m.Got && m.SentAt != 0,
+			by[m.ID] = ponteTelaMsg{Kind: m.Kind, InBox: true, Offered: !m.Got && m.SentAt != 0, Held: !m.Got && h.msgBarredLocked(&m, to),
 				ponteHistMsg: ponteHistMsg{ID: m.ID, From: m.From, FromID: m.FromID, FromSide: m.FromSide, FromPC: m.FromPC,
 					To: m.To, ToID: to, At: m.At, State: st, Text: m.Text}}
 			if m.Kind != "" { // o "para" do aviso é o destino da mensagem de que ele fala

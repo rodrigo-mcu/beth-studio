@@ -102,7 +102,10 @@ type ponteCmdDeps struct {
 	// agentAt: o agente reconhecido no terminal ("" = nenhum)
 	agentAt func(pane int) string
 	kill    func(pane int) error
-	logf    func(format string, args ...any)
+	// barred: um grupo de ponte fechada separa o chamador do agente deste terminal; pane -1
+	// = de um agente novo, que ainda não é de grupo nenhum (ponte_grupos.go). nil = nunca
+	barred func(cl ponteCaller, pane int) bool
+	logf   func(format string, args ...any)
 	// async roda o resto da abertura em segundo plano (testes: síncrono)
 	async func(f func())
 	// agentPatience: quanto a abertura espera o agente antes de responder
@@ -119,6 +122,7 @@ type ponteCmdCoord struct {
 var (
 	errPonteCmdOff     = errors.New("abrir e comandar agentes está desligado (Configurações > Ponte de agentes > Abrir e comandar agentes)")
 	errPonteCmdNotMine = errors.New("este agente não foi aberto por você pela ponte; só o usuário pode liberar comandar qualquer agente (Configurações > Ponte de agentes)")
+	errPonteCmdGroup   = errors.New("o usuário deixou a ponte de alguns agentes só dentro do grupo deles, e isso separa você desse agente. Nada foi feito; avise o usuário e não tente por outro caminho")
 	errPonteCmdUnknown = errors.New("não achei esse agente: use o número do terminal que ponte_abrir_agente devolveu, ou o nome dado ao abrir")
 )
 
@@ -267,6 +271,10 @@ func (c *ponteCmdCoord) Open(ctx context.Context, cl ponteCaller, r ponteOpenReq
 	if name != "" && !ponteCmdNameRe.MatchString(name) {
 		return ponteChild{}, "", errors.New("nome: até 40 letras, números, '.', '_' ou '-' (sem espaço)")
 	}
+	if c.barred(cl, -1) {
+		c.d.logf("PONTE_CMD op=abrir dono=%s resultado=recusado motivo=grupo", cl.ID)
+		return ponteChild{}, "", errPonteCmdGroup
+	}
 	now := c.d.now()
 	c.mu.Lock()
 	c.pruneLocked(now)
@@ -360,9 +368,24 @@ func (c *ponteCmdCoord) markSent(pane int) {
 	c.mu.Unlock()
 }
 
-// target acha o agente pedido (número do terminal ou nome) e confere a permissão.
+func (c *ponteCmdCoord) barred(cl ponteCaller, pane int) bool {
+	return c.d.barred != nil && cl.ID != ponteCmdStudio && c.d.barred(cl, pane)
+}
+
+// target acha o agente pedido e confere a permissão e os grupos. Fechar o que se abriu não
+// é conversa: os grupos não impedem.
+func (c *ponteCmdCoord) target(cl ponteCaller, ref string, close bool) (int, *ponteChild, error) {
+	pane, ch, err := c.owned(cl, ref, close)
+	if err == nil && !close && c.barred(cl, pane) {
+		c.d.logf("PONTE_CMD op=comandar dono=%s terminal=%d resultado=recusado motivo=grupo", cl.ID, pane)
+		return 0, nil, errPonteCmdGroup
+	}
+	return pane, ch, err
+}
+
+// owned acha o agente pedido (número do terminal ou nome) e confere a permissão.
 // close=true: só o que o chamador abriu, sempre.
-func (c *ponteCmdCoord) target(cl ponteCaller, ref string, close bool) (pane int, ch *ponteChild, err error) {
+func (c *ponteCmdCoord) owned(cl ponteCaller, ref string, close bool) (pane int, ch *ponteChild, err error) {
 	if !c.on() {
 		return 0, nil, errPonteCmdOff
 	}

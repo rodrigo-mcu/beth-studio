@@ -318,6 +318,7 @@ export function PonteMensagens({ conn, onClose }: { conn: Connection; onClose: (
                   .join(", ")}.`}
           </div>
         )}
+        {view && pm.heldText(view.held) && <SettingsHint>{pm.heldText(view.held)}</SettingsHint>}
         {ask && (
           <div className="rounded-md border border-border-strong bg-bg-elev px-3 py-2" role="alertdialog" aria-label={ask.title}>
             <div className="font-semibold text-text-1">{ask.title}</div>

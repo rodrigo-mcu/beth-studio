@@ -240,6 +240,10 @@ What to know:
 - After a restart nothing opens by itself. **Abrir grupo** (Open group) resumes the closed agents, a few at a time, each in its own folder and in the same conversation. You can close the window meanwhile.
 - If an agent cannot be opened, the reason is next to it: the conversation no longer exists, the folder is gone, or the conversation is already open. No new conversation is started in its place. A very large conversation asks for **Abrir mesmo assim** (Open anyway).
 - **Editar** (Edit): rename, say who coordinates whom (optional), remove an agent or delete the group. Terminals and conversations stay as they are.
+- **Ponte só dentro deste grupo** (Bridge only inside this group; in **Editar**, off by default): the agents of the group exchange bridge messages only among themselves. Under **Quem de fora pode falar com este grupo** (Who from outside can talk to this group) you can let chosen agents in. If the agent you let in belongs to another closed group, let the agents of this group in over there too.
+  - An agent that is blocked is told so at once. Messages that were already waiting are held and shown in **Mensagens da ponte**; they are delivered if you turn the option off, or expire at the usual deadline.
+  - Agents of another PC, and agents that cannot be in a group (Codex, for example), always count as outside and cannot be let in.
+  - While a group is closed, the `ponte enviar` command typed in a terminal cannot send, because Beth Studio cannot tell which conversation it comes from.
 
 On Windows, an agent only shows up in the list if the hook of **Configurações > Retomar sessões** (Settings > Resume sessions) is installed.
 

@@ -31,6 +31,8 @@ export interface BridgeOverview {
   paused_all: number;
   history: boolean;
   history_count: number;
+  /** guardadas que um grupo com a ponte fechada retém */
+  held?: number;
   agents: BridgeAgent[];
 }
 
@@ -53,6 +55,8 @@ export interface BridgeMsg {
   in_box?: boolean;
   offered?: boolean;
   no_text?: boolean;
+  /** retida: um grupo com a ponte fechada separa os dois */
+  held?: boolean;
 }
 
 export interface BridgePage {
@@ -139,8 +143,9 @@ export function sideText(a: Pick<BridgeAgent, "side" | "pc">): string {
 }
 
 /** O estado como a tela mostra; "warn" = ainda não chegou ao agente. */
-export function stateText(m: Pick<BridgeMsg, "state" | "offered" | "kind">): { text: string; tone: "warn" | "info" | "off" } {
+export function stateText(m: Pick<BridgeMsg, "state" | "offered" | "kind" | "held">): { text: string; tone: "warn" | "info" | "off" } {
   if (m.kind) return { text: "aviso da ponte", tone: "off" };
+  if (m.held) return { text: "retida: a ponte de um grupo está fechada", tone: "warn" };
   switch (m.state) {
     case "guardada":
     case "enviada":
@@ -173,6 +178,12 @@ export function summaryText(agents: BridgeAgent[]): string {
   const t = totals(agents);
   const head = t.stored ? `${plural(t.stored, "não entregue", "não entregues")} em ${plural(t.storedAgents, "agente", "agentes")}` : "Nenhuma mensagem esperando entrega";
   return t.unread ? `${head} · ${plural(t.unread, "entregue", "entregues")} sem leitura confirmada` : head;
+}
+
+/** O aviso das retidas por "Ponte só dentro deste grupo" ("" = nenhuma). */
+export function heldText(n: number | undefined): string {
+  if (!n) return "";
+  return `${plural(n, "mensagem retida", "mensagens retidas")}: a ponte de um grupo está fechada para quem é de fora. Para entregar, desligue a opção ou libere o agente em Ferramentas › Grupos de agentes. O prazo de cada mensagem continua contando.`;
 }
 
 /** O sinal discreto no menu Ferramentas ("" = nada pausado). */

@@ -64,12 +64,38 @@ restauração nem registro de sessão; o teste precisa criá-lo com o PID do hos
 PATH do Windows, não o do Studio: `claude` abre o verdadeiro. Chame o falso pelo caminho
 completo e troque o comando em Retomar sessões.
 
-## Depois
+## Ponte só dentro deste grupo (2026-12-29)
 
-**A ponte só funciona dentro deste grupo** (pedido do Rodrigo em 2026-12-29): opção por grupo,
-desligada por padrão. Ainda sem bloqueio e sem tela. O arquivo já aceita `bridge_only` no grupo
-(ausente = desligado), e `groupOfSession(sessão)` responde o grupo sem ler disco nem tomar
-trava, inclusive para um id que a conversa tinha antes de um `/clear`.
+Pedido do Rodrigo: às vezes são projetos ou assuntos separados. Opção por grupo, desligada por
+padrão, com lista de exceções (decisão dele no mesmo dia). Código: `ponte_grupos.go`.
+
+- **Regra** (`ponteMayTalk`): cada um dos dois lados tem de deixar o outro passar. Quem está num
+  grupo fechado só deixa passar o mesmo grupo e os liberados nele. Vale para todos, inclusive o
+  agente chamado COORDENADOR.
+- **Liberado que é de outro grupo fechado:** só fala com quem o grupo dele também liberou. A
+  liberação é de um agente, nunca de um grupo inteiro; a tela avisa quando falta o outro lado.
+- **Quem é quem:** pela sessão do Claude, nunca pelo nome. Membros e liberados seguem a troca de
+  sessão pelo registro do gancho. Só aparece para liberar quem pode entrar num grupo (Claude
+  aberto, com registro): Codex, WSL sem registro e outro PC são sempre de fora.
+- **Sem identificação:** com algum grupo fechado, o comando `ponte` de terminal, e o servidor sem
+  sessão na pasta de um agente do grupo, não falam com ninguém. Sem isso, um agente do grupo
+  sairia dele rodando `ponte enviar`.
+- **Barrado:** erro na hora, igual para o destino que não existe, e nada na fila. Se o melhor
+  destino é barrado, não se tenta um nome parecido (iria para o agente errado); por lado
+  ("wsl"), só contam os alcançáveis.
+- **O que já estava na fila:** fica retido na caixa, com o prazo correndo, e aparece na tela de
+  mensagens. Vencer avisa quem mandou. O programa da ponte já instalado entende a retida como uma
+  pausa, e por isso pode dizer ao agente que o usuário pausou a entrega.
+- **Comandar terminais:** `tela`, `escrever` e `esperar` seguem a regra; um agente de grupo
+  fechado não abre outro, que nasceria fora do grupo. Fechar o que ele abriu continua valendo.
+- **O Studio** (avisos, a pessoa, pausa combinada, destino "studio") fala com todos.
+
+Limites: é separação de assuntos, não segurança. O token da ponte é um só, e um programa do mesmo
+usuário pode dizer que é outra sessão, usar arquivos ou o `bethstudio cli`. Clientes antigos
+(protocolo 1 e 2) mostram o que já tinham recebido. Se `agent-groups.json` não puder ser lido, a
+ponte fica aberta e o `events.log` registra.
+
+## Depois
 
 Codex e OpenCode nos grupos, quando o chat deles estiver fechado; limite por
 memória livre na hora de abrir. Tarefas agendadas dentro da sessão, comandos em

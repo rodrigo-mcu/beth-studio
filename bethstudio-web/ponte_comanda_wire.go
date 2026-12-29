@@ -62,8 +62,36 @@ func newHubPonteCmd(h *hub) *ponteCmdCoord {
 			lifeLog(fmt.Sprintf("ponte: encerrar o terminal #%d aberto pela ponte, pedido por quem o abriu", pane))
 			return h.bridge.write(map[string]any{"op": "kill", "pane_id": pane})
 		},
-		logf: func(format string, args ...any) { eventsLog.note("studio", format, args...) },
+		barred: h.ponteCmdBarred,
+		logf:   func(format string, args ...any) { eventsLog.note("studio", format, args...) },
 	})
+}
+
+// ponteCmdBarred: um grupo de ponte fechada separa quem chama do agente do terminal?
+func (h *hub) ponteCmdBarred(cl ponteCaller, pane int) bool {
+	if !ponteGroupsOn() {
+		return false
+	}
+	recs := agentRecordsFor(agentSessionsDir(), settings.hostID())
+	at := func(pane int) ponteGroupSide {
+		if r, ok := chatRecordFor(recs, pane); ok && r.isClaude() {
+			s, _ := ponteSideOfSessions(r.SessionID)
+			return s
+		}
+		m, _ := h.paneAgentsNow()
+		return ponteGroupSide{Unsure: m[pane] == "claude"} // um Claude sem registro: não se sabe
+	}
+	ponte.mu.Lock()
+	me := ponte.sideLocked(cl.ID)
+	ponte.mu.Unlock()
+	if me.Unsure && cl.Pane >= 0 {
+		me = at(cl.Pane) // o comando rodado no terminal de um agente
+	}
+	to := ponteGroupSide{}
+	if pane >= 0 {
+		to = at(pane)
+	}
+	return !ponteMayTalk(me, to)
 }
 
 // ponteCmdSpawn abre o terminal: WSL (distro pedida ou a padrão) ou o shell

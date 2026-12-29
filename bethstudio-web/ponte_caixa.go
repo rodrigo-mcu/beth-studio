@@ -20,6 +20,7 @@ import (
 	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -247,8 +248,9 @@ func (h *ponteHub) conflictIDLocked(id, cwd string, pid int, now int64) string {
 }
 
 // adoptableLocked: um ausente conhecido da mesma pasta, lado, ferramenta e
-// nome (ou apelido): uma sessão nova do mesmo agente assume a caixa dele.
-func (h *ponteHub) adoptableLocked(side, cwd, tool, name string) *ponteKnown {
+// nome (ou apelido): uma sessão nova do mesmo agente assume a caixa dele. Não quando um
+// dos dois é de um grupo de ponte fechada (ou liberado nele) e o outro não.
+func (h *ponteHub) adoptableLocked(newID, session, side, cwd, tool, name string) *ponteKnown {
 	ck, nk := ponteCwdKey(cwd), normKey(name)
 	if ck == "" || nk == "" || ponteDefaultish(name, side) {
 		return nil
@@ -261,6 +263,11 @@ func (h *ponteHub) adoptableLocked(side, cwd, tool, name string) *ponteKnown {
 		match := normKey(k.Name) == nk
 		for _, al := range k.Aliases {
 			match = match || normKey(al) == nk
+		}
+		if match && ponteGroupsOn() {
+			me, _ := ponteSideOfSessions(session, strings.TrimPrefix(newID, "cc-"))
+			old := h.sideLocked(id)
+			match = me.Only == old.Only && slices.Equal(me.Guest, old.Guest)
 		}
 		if match && (best == nil || k.Seen > best.Seen) {
 			best = k
@@ -353,7 +360,7 @@ func (h *ponteHub) boxCountLocked(id string) int {
 func (h *ponteHub) boxTopLocked(id string) int64 {
 	var top int64
 	for _, m := range h.box[id] {
-		if m.Kind == "" && !m.Got && !m.Resent && m.ID > top && m.ID > h.pause.QuietUpto {
+		if m.Kind == "" && !m.Got && !m.Resent && m.ID > top && m.ID > h.pause.QuietUpto && !h.msgBarredLocked(&m, id) {
 			top = m.ID
 		}
 	}
@@ -420,8 +427,8 @@ func (h *ponteHub) takeBoxLocked(id string) []ponteMsg {
 	out := make([]ponteMsg, 0, len(q))
 	paused, now := h.pausedLocked(id), h.now()
 	for _, m := range q {
-		if t := h.track[m.ID]; (t != nil && t.pending) || (paused && !m.fromStudio()) {
-			keep = append(keep, m) // ainda não está no disco, ou entrega pausada
+		if t := h.track[m.ID]; (t != nil && t.pending) || (paused && !m.fromStudio()) || h.msgBarredLocked(&m, id) {
+			keep = append(keep, m) // ainda não está no disco, entrega pausada ou retida pelo grupo
 			continue
 		}
 		c := m.ponteMsg
@@ -458,7 +465,7 @@ func (h *ponteHub) offerLocked(id string, pid, v int) []ponteMsg {
 	var out []ponteMsg
 	for i := range q {
 		m := &q[i]
-		if m.Got || (paused && !m.fromStudio()) {
+		if m.Got || (paused && !m.fromStudio()) || h.msgBarredLocked(m, id) {
 			continue
 		}
 		if t := h.track[m.ID]; t != nil && t.pending {
@@ -497,7 +504,7 @@ func (h *ponteHub) confirmLocked(id string, pid int, got []int64) {
 	q := h.box[id]
 	for i := range q {
 		m := &q[i]
-		if !want[m.ID] || m.Got {
+		if !want[m.ID] || m.Got || (m.SentAt == 0 && h.msgBarredLocked(m, id)) {
 			continue
 		}
 		m.Got, m.SentPID, m.GotAt, m.Resent = true, pid, h.now().UnixMilli(), false
@@ -693,14 +700,15 @@ func (h *ponteHub) estado(fromID string) []ponteTrackView {
 			if t.State == "lida" {
 				v.ReadAt = t.Done
 			}
-			if t.Done == 0 && h.pausedLocked(t.ToID) {
+			barred := h.barredLocked(fromID, t.ToID)
+			if t.Done == 0 && (h.pausedLocked(t.ToID) || (barred && t.State != "entregue")) {
 				v.Paused = true
 				if v.State == "enviada" {
 					v.State = "guardada"
 				}
 			}
 			v.ReplyAt = h.replyAtLocked(t)
-			if t.RDest != nil && v.ReplyAt == 0 && (t.State == "lida" || t.State == "entregue") {
+			if t.RDest != nil && !barred && v.ReplyAt == 0 && (t.State == "lida" || t.State == "entregue") {
 				c := *t.RDest
 				v.Dest = &c
 			}
@@ -716,7 +724,7 @@ func (h *ponteHub) estado(fromID string) []ponteTrackView {
 	sids := map[int]string{}
 	for i, v := range out {
 		if v.ReplyAt == 0 && (v.State == "lida" || v.State == "entregue") {
-			if sid := h.sessionOfLocked(toIDs[v.ID]); sid != "" {
+			if sid := h.sessionOfLocked(toIDs[v.ID]); sid != "" && !h.barredLocked(fromID, toIDs[v.ID]) {
 				sids[i] = sid
 			}
 		}
@@ -770,7 +778,7 @@ func (h *ponteHub) unanswered(after time.Duration) []ponteUnanswered {
 		if t.State != "lida" || t.Done == 0 || t.Done > cut || t.Done < old || t.FromID == "" {
 			continue
 		}
-		if h.replyAtLocked(t) != 0 {
+		if h.replyAtLocked(t) != 0 || h.barredLocked(t.FromID, t.ToID) {
 			continue
 		}
 		sid := h.sessionOfLocked(t.ToID)
@@ -847,7 +855,7 @@ func (h *ponteHub) lateLocked(now int64) {
 	}
 	cut := now - late.Milliseconds()
 	for _, t := range h.track {
-		if t.Late || (t.State != "enviada" && t.State != "guardada") || t.At > cut || h.pausedLocked(t.ToID) {
+		if t.Late || (t.State != "enviada" && t.State != "guardada") || t.At > cut || h.pausedLocked(t.ToID) || h.barredLocked(t.FromID, t.ToID) {
 			continue
 		}
 		t.Late, t.Quiet = true, false
@@ -962,6 +970,9 @@ func (h *ponteHub) purgeLocked(now int64, force bool) {
 			}
 			if t := h.track[m.ID]; t != nil && m.Tracked && !m.Got && (t.State == "guardada" || t.State == "enviada") {
 				defer h.noticeLocked(t, "venceu") // depois do laço: o aviso entra noutra caixa
+			}
+			if h.msgBarredLocked(&m, id) {
+				h.erased[m.ID] = now // retida pelo grupo: o programa do agente pode ainda a segurar
 			}
 			h.dirtyLocked()
 		}
@@ -1264,6 +1275,7 @@ func runPonteStore(ctx context.Context, h *ponteHub) {
 // tick: limpeza e aviso de atraso (no máximo a cada pontePurgeEvery).
 func (h *ponteHub) tick() {
 	h.mu.Lock()
+	h.regroupLocked()
 	h.purgeLocked(h.now().UnixMilli(), false)
 	h.mu.Unlock()
 }

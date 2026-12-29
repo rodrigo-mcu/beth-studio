@@ -11,6 +11,9 @@ package main
 //	POST /api/agent-groups/adicionar     {group, panes}
 //	POST /api/agent-groups/remover       {group, member}
 //	POST /api/agent-groups/coordenador   {group, member, coordinator}
+//	POST /api/agent-groups/ponte         {group, on}     "Ponte só dentro deste grupo"
+//	POST /api/agent-groups/liberar       {group, panes}  quem de fora pode falar com o grupo
+//	POST /api/agent-groups/bloquear      {group, member} tira um liberado
 //	POST /api/agent-groups/abrir         {group, members, force}
 
 import (
@@ -18,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 )
@@ -44,6 +48,41 @@ type groupView struct {
 	ID      string            `json:"id"`
 	Name    string            `json:"name"`
 	Members []groupMemberView `json:"members"`
+	// BridgeOnly: a ponte só funciona dentro do grupo; Guests: quem de fora foi liberado
+	BridgeOnly bool             `json:"bridge_only,omitempty"`
+	Guests     []groupGuestView `json:"guests,omitempty"`
+}
+
+type groupGuestView struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Side   string `json:"side"`
+	Distro string `json:"distro,omitempty"`
+	Cwd    string `json:"cwd"`
+	Pane   int    `json:"pane"` // -1 = fechado
+	// Other: o grupo dele, também fechado, que não deixa passar ninguém deste grupo
+	Other string `json:"other,omitempty"`
+}
+
+// guestViews: os liberados de um grupo, como a tela mostra.
+func (h *hub) guestViews(g agentGroup) []groupGuestView {
+	var out []groupGuestView
+	for _, m := range g.Guests {
+		v := groupGuestView{ID: m.ID, Name: groupLabel(m.Name, m.Cwd), Side: m.Side, Distro: m.Distro, Cwd: m.Cwd, Pane: -1}
+		if place, pane := h.groupPlace(m); place == gpOpen {
+			v.Pane = pane
+		}
+		guest, _ := ponteSideOfSessions(m.Session)
+		if guest.Only != "" && guest.Only != g.ID && !slices.ContainsFunc(g.Members, func(x groupMember) bool {
+			s, _ := ponteSideOfSessions(x.Session)
+			return ponteMayEnter(s, guest)
+		}) {
+			ref, _ := groupOfSession(m.Session)
+			v.Other = ref.GroupName
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // groupCandidate: um agente aberto que pode entrar num grupo.
@@ -167,7 +206,7 @@ func (h *hub) groupsView(now time.Time, candidates bool) map[string]any {
 	out := []groupView{}
 	data := agentGroups.Load().Snapshot()
 	for _, g := range data.Groups {
-		v := groupView{ID: g.ID, Name: g.Name, Members: []groupMemberView{}}
+		v := groupView{ID: g.ID, Name: g.Name, Members: []groupMemberView{}, BridgeOnly: g.BridgeOnly, Guests: h.guestViews(g)}
 		for _, m := range g.Members {
 			v.Members = append(v.Members, h.groupMemberView(m, now))
 		}
@@ -211,6 +250,7 @@ func (s *server) serveAgentGroups(w http.ResponseWriter, r *http.Request, remote
 		Members     []string `json:"members"`
 		Coordinator string   `json:"coordinator"`
 		Force       bool     `json:"force"`
+		On          *bool    `json:"on"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&b) != nil {
 		http.Error(w, "pedido inválido", http.StatusBadRequest)
@@ -252,6 +292,21 @@ func (s *server) serveAgentGroups(w http.ResponseWriter, r *http.Request, remote
 		err = store.Remove(b.Group, b.Member)
 	case "coordenador":
 		err = store.SetCoordinator(b.Group, b.Member, b.Coordinator)
+	case "ponte":
+		if b.On == nil {
+			http.Error(w, "pedido inválido", http.StatusBadRequest)
+			return
+		}
+		if err = store.SetBridgeOnly(b.Group, *b.On); err == nil {
+			eventsLog.note("studio", "GRUPO ponte_so_no_grupo=%v", *b.On)
+		}
+	case "liberar":
+		var ms []groupMember
+		if ms, err = pick(); err == nil {
+			err = store.Allow(b.Group, ms)
+		}
+	case "bloquear":
+		err = store.Disallow(b.Group, b.Member)
 	case "abrir":
 		h.groupFollow(store) // a conversa pode ter trocado há instantes
 		res["opening"], err = h.groups.Open(b.Group, b.Members, b.Force)

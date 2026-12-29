@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Loader2, Network, Plus, X } from "lucide-react";
+import { ChevronRight, Loader2, Lock, Network, Plus, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import {
   agentsText,
+  bridgeMark,
   canOpen,
   coordinatorChoices,
   fetchGroups,
@@ -12,6 +13,7 @@ import {
   groupsError,
   groupSummary,
   groupTree,
+  guestChoices,
   pollEvery,
   stateText,
   stateTone,
@@ -23,7 +25,7 @@ import {
   type StateTone,
 } from "@/lib/agentGroups";
 import { cn } from "@/lib/utils";
-import { AppSheet, SettingsBtn, SettingsHint } from "./settings/SettingsUI";
+import { AppSheet, SettingsBtn, SettingsHint, SettingsSwitch } from "./settings/SettingsUI";
 
 const TONE: Record<StateTone, string> = {
   ok: "text-status-ok",
@@ -68,8 +70,22 @@ function GroupShape({ group }: { group: AgentGroup }) {
   );
 }
 
-/** Escolher agentes abertos, para um grupo novo ou um que já existe. */
-function AgentPicker({ conn, groups, group, picked, onPick }: { conn: Connection; groups: AgentGroup[]; group?: string; picked: number[]; onPick: (panes: number[]) => void }) {
+/** Escolher agentes abertos, para um grupo novo, um que já existe, ou para liberar de fora (guestsOf). */
+function AgentPicker({
+  conn,
+  groups,
+  group,
+  guestsOf,
+  picked,
+  onPick,
+}: {
+  conn: Connection;
+  groups: AgentGroup[];
+  group?: string;
+  guestsOf?: AgentGroup;
+  picked: number[];
+  onPick: (panes: number[]) => void;
+}) {
   const [list, setList] = useState<OpenAgent[] | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -84,9 +100,9 @@ function AgentPicker({ conn, groups, group, picked, onPick }: { conn: Connection
         <Loader2 size={13} className="animate-spin" /> Procurando os agentes abertos…
       </div>
     );
-  const free = list.filter((a) => !group || a.group !== group);
+  const free = guestsOf ? guestChoices(guestsOf, list) : list.filter((a) => !group || a.group !== group);
   if (!free.length)
-    return <SettingsHint>{list.length ? "Todos os agentes abertos já estão neste grupo." : "Nenhum Claude aberto agora. Abra os agentes nos terminais e volte aqui."}</SettingsHint>;
+    return <SettingsHint>{list.length ? (guestsOf ? "Nenhum outro agente aberto para liberar." : "Todos os agentes abertos já estão neste grupo.") : "Nenhum Claude aberto agora. Abra os agentes nos terminais e volte aqui."}</SettingsHint>;
   return (
     <ul className="max-h-[38vh] space-y-1 overflow-y-auto">
       {free.map((a) => {
@@ -107,7 +123,8 @@ function AgentPicker({ conn, groups, group, picked, onPick }: { conn: Connection
                 <span className="block truncate text-[11px] text-text-3" title={a.cwd}>
                   {placeText(a)}
                 </span>
-                {from && <span className="block text-[11px] text-status-warn">Está em “{from}”. Se entrar aqui, sai de lá.</span>}
+                {from && !guestsOf && <span className="block text-[11px] text-status-warn">Está em “{from}”. Se entrar aqui, sai de lá.</span>}
+                {from && guestsOf && <span className="block text-[11px] text-text-3">Está em “{from}” e continua lá.</span>}
               </span>
             </label>
           </li>
@@ -144,8 +161,83 @@ function MemberRow({ group, m, act, busy, onGoToPane }: { group: AgentGroup; m: 
   );
 }
 
-/** "Editar grupo": nome, quem coordena quem, tirar agentes, apagar. */
-function GroupEditor({ group, act, busy }: { group: AgentGroup; act: Act; busy: boolean }) {
+/** "Ponte só dentro deste grupo" e, com ela ligada, quem de fora pode falar com ele. */
+function GroupBridge({ conn, group, groups, act, busy }: { conn: Connection; group: AgentGroup; groups: AgentGroup[]; act: Act; busy: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const guests = group.guests ?? [];
+  const label = "Ponte só dentro deste grupo";
+  return (
+    <div className="space-y-1.5 border-t border-border pt-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-text-1">{label}</span>
+        <SettingsSwitch on={!!group.bridge_only} label={label} disabled={busy} onChange={(on) => void act("ponte", { group: group.id, on })} />
+      </div>
+      <SettingsHint>Os agentes deste grupo só trocam mensagens entre si. Desligado, qualquer agente fala com qualquer um.</SettingsHint>
+      {group.bridge_only && (
+        <>
+          <button type="button" className="flex items-center gap-1 text-[12px] text-text-2 hover:text-text-1" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <ChevronRight size={12} className={cn("transition-transform", open && "rotate-90")} /> Quem de fora pode falar com este grupo ({guests.length || "ninguém"})
+          </button>
+          {open && (
+            <div className="space-y-2 pl-4">
+              {guests.map((x) => (
+                <div key={x.id} className="flex items-start gap-2 text-[12px]">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-text-1" title={placeText(x)}>
+                      {x.name} {x.pane >= 0 ? <span className="text-[11px] text-text-3">#{x.pane}</span> : <span className="text-[11px] text-text-3">fechado</span>}
+                    </span>
+                    {x.other && <span className="block text-[11px] text-status-warn">O grupo dele, “{x.other}”, também está fechado. Libere lá os agentes deste grupo que vão falar com ele.</span>}
+                  </span>
+                  <button
+                    type="button"
+                    className="rounded p-1 text-text-3 hover:bg-bg-hover hover:text-text-1"
+                    title="Não deixar mais falar com este grupo"
+                    aria-label={`Bloquear ${x.name}`}
+                    disabled={busy}
+                    onClick={() => void act("bloquear", { group: group.id, member: x.id })}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
+              {picking && <AgentPicker conn={conn} groups={groups} guestsOf={group} picked={picked} onPick={setPicked} />}
+              <div className="flex gap-2">
+                {picking && (
+                  <SettingsBtn
+                    tone="accent"
+                    disabled={busy || !picked.length}
+                    onClick={() =>
+                      void act("liberar", { group: group.id, panes: picked }).then((ok) => {
+                        if (!ok) return;
+                        setPicked([]);
+                        setPicking(false);
+                      })
+                    }
+                  >
+                    Liberar{picked.length ? ` (${picked.length})` : ""}
+                  </SettingsBtn>
+                )}
+                <SettingsBtn
+                  onClick={() => {
+                    setPicked([]);
+                    setPicking(!picking);
+                  }}
+                >
+                  {picking ? "Cancelar" : "Liberar um agente"}
+                </SettingsBtn>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** "Editar grupo": nome, quem coordena quem, tirar agentes, ponte só no grupo, apagar. */
+function GroupEditor({ conn, group, groups, act, busy }: { conn: Connection; group: AgentGroup; groups: AgentGroup[]; act: Act; busy: boolean }) {
   const [name, setName] = useState(group.name);
   const [sure, setSure] = useState(false);
   const rename = () => {
@@ -196,6 +288,7 @@ function GroupEditor({ group, act, busy }: { group: AgentGroup; act: Act; busy: 
           </button>
         </div>
       ))}
+      <GroupBridge conn={conn} group={group} groups={groups} act={act} busy={busy} />
       <div className="flex flex-wrap items-center gap-2">
         {sure ? (
           <>
@@ -233,6 +326,11 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
           {group.name}
         </h3>
         <div className="text-[12px] text-text-2">{group.members.length ? agentsText(group.members.length) : "Sem agentes"}</div>
+        {bridgeMark(group) && (
+          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-text-3">
+            <Lock size={11} /> {bridgeMark(group)}
+          </div>
+        )}
       </div>
       <GroupShape group={group} />
       {group.members.length > 0 && (
@@ -279,7 +377,7 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
           </SettingsBtn>
         </div>
       )}
-      {panel === "edit" && <GroupEditor key={group.name} group={group} act={act} busy={busy} />}
+      {panel === "edit" && <GroupEditor key={group.name} conn={conn} group={group} groups={groups} act={act} busy={busy} />}
       <div className="mt-auto flex flex-wrap gap-2">
         {group.members.length > 0 && (
           <SettingsBtn

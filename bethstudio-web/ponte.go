@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -231,13 +232,18 @@ type ponteHub struct {
 	pause  pontePause
 	erased map[int64]int64
 	hist   *ponteHist
+
+	// "Ponte só dentro deste grupo" (ponte_grupos.go): as mensagens retidas na última
+	// conferência, e as que o programa de cada agente segura (id -> remetente)
+	retained   map[int64]bool
+	clientHeld map[string]map[int64]string
 }
 
 func newPonteHub() *ponteHub {
 	return &ponteHub{agents: map[string]*ponteAgent{}, gone: map[string]ponteGone{}, now: time.Now,
 		known: map[string]*ponteKnown{}, box: map[string][]ponteBoxMsg{}, track: map[int64]*ponteTrack{}, ttl: ponteBoxTTL,
 		rede: map[string]*ponteAgent{}, redeKick: make(chan struct{}, 1), redeSending: map[int64]bool{},
-		pause: pontePause{Agents: map[string]int64{}}, erased: map[int64]int64{}}
+		pause: pontePause{Agents: map[string]int64{}}, erased: map[int64]int64{}, clientHeld: map[string]map[int64]string{}}
 }
 
 // ponteFixFolderName: o servidor Linux antigo montava o nome com o caminho
@@ -445,7 +451,7 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 		} else if !conflict && !strings.HasPrefix(id, "ag-") {
 			// sessão nova do mesmo agente: mesma pasta, ferramenta e nome de
 			// um ausente conhecido -> herda a caixa e os apelidos dele
-			if k := h.adoptableLocked(side, r.Cwd, tool, name); k != nil {
+			if k := h.adoptableLocked(id, session, side, r.Cwd, tool, name); k != nil {
 				name = k.Name
 				for _, al := range k.Aliases {
 					a.addAliasLocked(al)
@@ -526,6 +532,7 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 		// é entregue de novo (protocolo 2)
 		h.redeliverLocked(id, pid)
 		if prevPID != pid {
+			delete(h.clientHeld, id)
 			// processo novo: o hook só acorda pelo que ainda não foi entregue
 			// (o entregue ao processo velho volta como "(reenvio)", quieto)
 			a.lastSent = h.boxTopLocked(id)
@@ -648,7 +655,9 @@ func ponteLabel(a *ponteAgent) string {
 //  4. o nome está dentro do que foi dito, ou o contrário ("agente MOBI VMS");
 //  5. a pasta de trabalho bate ("mobi-server").
 //
-// Nunca o próprio remetente.
+// Nunca o próprio remetente. Com um grupo de ponte fechada (ponte_grupos.go), só quem o
+// remetente alcança; se o melhor grupo é todo de barrados, ninguém: cair para uma busca
+// mais solta entregaria a mensagem a outro agente.
 func (h *ponteHub) resolveLocked(target, fromID string) []*ponteAgent {
 	raw := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(target), "@"))
 	t := normKey(raw)
@@ -731,8 +740,15 @@ func (h *ponteHub) resolveLocked(target, fromID string) []*ponteAgent {
 		}
 		return out
 	}
+	sideWord := slices.Contains([]string{"wsl", "wsl2", "linux", "windows", "win", "mac", "macos"}, t)
 	for _, l := range [][]*ponteAgent{byID, exact, key, alias, side, longest(nameIn, nameInLen), nameOut, folderEq, longest(folderIn, folderInLen), folderOut} {
 		if len(l) > 0 {
+			if l = h.reachLocked(fromID, l); len(l) == 0 {
+				if sideWord {
+					continue
+				}
+				return nil
+			}
 			// no mesmo grupo, um ligado vale mais que um ausente
 			var on []*ponteAgent
 			for _, a := range l {
@@ -845,7 +861,7 @@ func (h *ponteHub) sendUIDInner(fromID string, pid int, target, text, uid string
 	if what := ponteLooksSecret(text); what != "" {
 		return ponteMsg{}, &ponteSendErr{msg: "o texto parece ter um segredo (" + what + "). A ponte não leva senhas, tokens nem chaves: nada foi enviado. Mande o caminho do arquivo ou peça ao usuário."}
 	}
-	if ponteIsStudioTarget(target) && !h.agentNamed(target) {
+	if ponteIsStudioTarget(target) && !h.agentNamed(target, fromID) {
 		return h.sendToStudio(fromID, text)
 	}
 	h.mu.Lock()
@@ -860,17 +876,19 @@ func (h *ponteHub) sendUIDInner(fromID string, pid int, target, text, uid string
 	others := func() []string {
 		var n []string
 		for _, a := range h.agents {
-			if a.ID != fromID {
+			if a.ID != fromID && !h.barredLocked(fromID, a.ID) {
 				n = append(n, ponteLabel(a))
 			}
 		}
 		for id, k := range h.known {
-			if id != fromID && h.agents[id] == nil {
+			if id != fromID && h.agents[id] == nil && !h.barredLocked(fromID, id) {
 				n = append(n, ponteLabel(k.agent())+" [fora da ponte]")
 			}
 		}
 		for _, a := range h.rede {
-			n = append(n, a.Name+" (outro PC: "+a.PC+")")
+			if !h.barredLocked(fromID, a.ID) {
+				n = append(n, a.Name+" (outro PC: "+a.PC+")")
+			}
 		}
 		sort.Strings(n)
 		return n
@@ -878,7 +896,11 @@ func (h *ponteHub) sendUIDInner(fromID string, pid int, target, text, uid string
 	switch {
 	case len(to) == 0:
 		o := others()
+		refusal := h.refusalLocked(fromID, target, o)
 		h.mu.Unlock()
+		if refusal != nil {
+			return ponteMsg{}, refusal
+		}
 		if len(o) == 0 {
 			return ponteMsg{}, &ponteSendErr{msg: "ninguém mais está na ponte nem é conhecido dela. Abra o agente do outro lado (com a ponte registrada nele) e tente de novo."}
 		}
@@ -985,21 +1007,21 @@ func ponteIsStudioTarget(target string) bool {
 
 // agentNamed: algum agente (ligado ou conhecido) tem exatamente esse nome? Um
 // agente chamado "BETH-STUDIO" não pode virar o próprio Studio pela busca
-// tolerante ("beth-studio" = "Beth Studio").
-func (h *ponteHub) agentNamed(target string) bool {
+// tolerante ("beth-studio" = "Beth Studio"). Só conta quem `from` alcança.
+func (h *ponteHub) agentNamed(target, from string) bool {
 	t := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(target), "@"))
 	if strings.EqualFold(t, ponteStudioName) {
 		return false
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, a := range h.agents {
-		if strings.EqualFold(a.Name, t) {
+	for id, a := range h.agents {
+		if strings.EqualFold(a.Name, t) && !h.barredLocked(from, id) {
 			return true
 		}
 	}
-	for _, k := range h.known {
-		if strings.EqualFold(k.Name, t) {
+	for id, k := range h.known {
+		if strings.EqualFold(k.Name, t) && !h.barredLocked(from, id) {
 			return true
 		}
 	}
@@ -1210,7 +1232,7 @@ func (h *ponteHub) waitProto(ctx context.Context, id string, pid int, timeout ti
 			return q, nil
 		}
 		wake := a.wake
-		changed := v >= 3 && h.pausedLocked(id) != paused
+		changed := v >= 3 && h.clientPausedLocked(id) != paused
 		h.mu.Unlock()
 		if changed {
 			return []ponteMsg{}, nil
@@ -1991,7 +2013,14 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		if full && s.hub != nil && s.hub.readOnly {
 			full = false
 		}
-		writeJSON(w, http.StatusOK, ponteDiagNow(r.Context(), full, !fromWSL))
+		d := ponteDiagNow(r.Context(), full, !fromWSL)
+		if fromAgent, _ := r.Context().Value(ponteFromAgentKey{}).(bool); (fromAgent || fromWSL) && ponteGroupsOn() {
+			// o pedido não diz de quem é: com um grupo fechado, nem nome nem pasta de ninguém
+			for i := range d.Items {
+				d.Items[i].Name, d.Items[i].Cwd = "", ""
+			}
+		}
+		writeJSON(w, http.StatusOK, d)
 		return
 	case "/registro":
 		// problemas achados no registro (ao abrir ou no último Verificar)
@@ -2109,6 +2138,11 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		// O nome que o usuário conhece (o atual da sessão do Claude, inclusive
 		// depois de um /rename) o Studio relê no registro do Claude, também
 		// para servidores antigos que mandam o nome velho ou o da pasta.
+		if req.Session != "" && ponteGroupsOn() && s.hub != nil && s.hub.groups != nil {
+			if _, known := groupOfSession(req.Session); !known {
+				s.hub.groupFollow(agentGroups.Load()) // um agente de grupo reaberto com outro id
+			}
+		}
 		a, err := ponte.join(ponteJoin{ID: req.ID, Name: req.Name, Side: normSide(req.Side), Cwd: req.Cwd, PID: req.PID, Session: req.Session,
 			Tool: req.Tool, Transient: req.Transient, UserName: req.UserName,
 			ClaudePID: req.ClaudePID, Ver: req.V, Bin: req.Bin, PPID: req.PPID})
@@ -2141,7 +2175,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		}
 		writeJSON(w, http.StatusOK, a)
 	case "/agents":
-		writeJSON(w, http.StatusOK, map[string]any{"agents": ponte.list()})
+		writeJSON(w, http.StatusOK, map[string]any{"agents": ponte.listFor(req.ID)})
 	case "/send":
 		// alguém pode ter sido renomeado agora (/rename): relê os nomes antes
 		// de achar o destino (no máximo a cada ponteNamesMinGap)
@@ -2183,7 +2217,7 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 			writeJSON(w, http.StatusGone, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"messages": msgs, "paused": hub.isPaused(req.ID)})
+		writeJSON(w, http.StatusOK, map[string]any{"messages": msgs, "paused": hub.clientPaused(req.ID)})
 	case "/ack":
 		if len(req.IDs) > 0 {
 			drop, hold := ponte.ackIDs(req.ID, req.Upto, req.IDs, req.Livres)

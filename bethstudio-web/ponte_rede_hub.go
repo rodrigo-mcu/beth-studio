@@ -158,7 +158,7 @@ func (h *ponteHub) redeOutbox(peer string) []redeOut {
 			if m.Kind != "" {
 				continue
 			}
-			if t := h.track[m.ID]; t != nil && t.pending {
+			if t := h.track[m.ID]; (t != nil && t.pending) || h.msgBarredLocked(&m, id) {
 				continue
 			}
 			o := redeOut{Proxy: id, RKey: a.rkey, ToName: a.Name, Msg: m.ponteMsg, FromID: m.FromID, FromName: m.From}
@@ -174,7 +174,7 @@ func (h *ponteHub) redeOutbox(peer string) []redeOut {
 }
 
 // redeBegin: a mensagem vai sair para o outro PC agora. false = não deve mais ir
-// (o usuário a apagou ou pausou a entrega depois que a lista foi montada).
+// (o usuário a apagou, pausou a entrega ou fechou o grupo depois que a lista foi montada).
 func (h *ponteHub) redeBegin(proxy string, id int64) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -182,7 +182,7 @@ func (h *ponteHub) redeBegin(proxy string, id int64) bool {
 		return false
 	}
 	for _, m := range h.box[proxy] {
-		if m.ID == id {
+		if m.ID == id && !h.msgBarredLocked(&m, proxy) {
 			h.redeSending[id] = true
 			return true
 		}
@@ -301,7 +301,7 @@ func (h *ponteHub) redeDeliver(proxy, dstID, text, uid, pc string) (ponteMsg, er
 	} else if k := h.known[dstID]; k != nil {
 		dst = k.agent()
 	}
-	if dst == nil {
+	if dst == nil || h.barredLocked(proxy, dstID) { // um grupo fechado: a mesma resposta de quem não existe
 		h.mu.Unlock()
 		return ponteMsg{}, errPonteRedeTarget
 	}
@@ -331,7 +331,7 @@ func (h *ponteHub) redeStates(peer string, uids []string, withDest bool) map[str
 		}
 		out[t.UID] = redeStateView{State: t.State}
 		if withDest && (t.State == "entregue" || t.State == "lida") {
-			if sid := h.sessionOfLocked(t.ToID); sid != "" {
+			if sid := h.sessionOfLocked(t.ToID); sid != "" && !h.barredLocked(t.FromID, t.ToID) {
 				sids[t.UID] = sid
 			}
 		}

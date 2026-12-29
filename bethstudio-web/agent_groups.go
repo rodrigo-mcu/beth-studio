@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -63,10 +64,12 @@ type agentGroup struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	CreatedAt int64  `json:"created_at"`
-	// BridgeOnly: a ponte só funciona dentro deste grupo. Ausente = desligado. Ainda sem
-	// efeito nem tela: a ponte vai consultá-lo por groupOfSession.
-	BridgeOnly bool          `json:"bridge_only,omitempty"`
-	Members    []groupMember `json:"members"`
+	// BridgeOnly: a ponte só funciona dentro deste grupo (ponte_grupos.go). Ausente = desligado.
+	BridgeOnly bool `json:"bridge_only,omitempty"`
+	// Guests: agentes de fora que a pessoa liberou para falar com o grupo quando BridgeOnly
+	// está ligado. São acompanhados pela conversa, como os membros, e podem ser de outro grupo.
+	Guests  []groupMember `json:"bridge_guests,omitempty"`
+	Members []groupMember `json:"members"`
 }
 
 type agentGroupsData struct {
@@ -78,8 +81,11 @@ func (d agentGroupsData) clone() agentGroupsData {
 	out := agentGroupsData{Version: d.Version, Groups: make([]agentGroup, len(d.Groups))}
 	for i, g := range d.Groups {
 		g.Members = append([]groupMember{}, g.Members...)
-		for j := range g.Members {
-			g.Members[j].Prev = append([]string(nil), g.Members[j].Prev...)
+		g.Guests = append([]groupMember(nil), g.Guests...)
+		for _, l := range [][]groupMember{g.Members, g.Guests} {
+			for j := range l {
+				l[j].Prev = append([]string(nil), l[j].Prev...)
+			}
 		}
 		out.Groups[i] = g
 	}
@@ -95,10 +101,12 @@ func (d *agentGroupsData) group(id string) *agentGroup {
 	return nil
 }
 
-func (g *agentGroup) member(id string) *groupMember {
-	for i := range g.Members {
-		if g.Members[i].ID == id {
-			return &g.Members[i]
+func (g *agentGroup) member(id string) *groupMember { return findMember(g.Members, id) }
+
+func findMember(l []groupMember, id string) *groupMember {
+	for i := range l {
+		if l[i].ID == id {
+			return &l[i]
 		}
 	}
 	return nil
@@ -114,13 +122,26 @@ type groupRef struct {
 	Current bool
 }
 
+// groupIndex: o que se consulta por sessão. Imutável; cada mudança publica outro.
+type groupIndex struct {
+	refs map[string]groupRef // sessão -> grupo
+	// só dos grupos com a ponte fechada: sessão -> grupos que a liberaram, e as pastas dos
+	// membros ("lado|pasta")
+	guests map[string][]string
+	dirs   map[string]bool
+	only   bool // há grupo com a ponte fechada
+}
+
+var noGroups = &groupIndex{}
+
 type groupStore struct {
 	path string
 	mu   sync.Mutex
 	d    agentGroupsData
 	bad  error // o arquivo existe e não deu para ler: nada é gravado por cima
-	// idx: sessão -> grupo. Imutável; cada mudança publica outro mapa.
-	idx atomic.Pointer[map[string]groupRef]
+	idx  atomic.Pointer[groupIndex]
+	// changed: chamado sem trava depois de uma mudança, quando há ou havia ponte fechada
+	changed func()
 	// settled: terminais de hosts antigos já conferidos neste Studio (o registro não muda mais)
 	settled map[string]bool
 	logf    func(format string, args ...any)
@@ -135,15 +156,17 @@ var agentGroups atomic.Pointer[groupStore]
 func groupOfSession(sid string) (groupRef, bool) { return agentGroups.Load().Of(sid) }
 
 func (s *groupStore) Of(sid string) (groupRef, bool) {
-	if s == nil || sid == "" {
-		return groupRef{}, false
+	r, ok := s.index().refs[sid]
+	return r, ok && sid != ""
+}
+
+func (s *groupStore) index() *groupIndex {
+	if s != nil {
+		if ix := s.idx.Load(); ix != nil {
+			return ix
+		}
 	}
-	m := s.idx.Load()
-	if m == nil {
-		return groupRef{}, false
-	}
-	r, ok := (*m)[sid]
-	return r, ok
+	return noGroups
 }
 
 // Any: há algum grupo? (sem trava)
@@ -206,7 +229,44 @@ func (s *groupStore) reindexLocked() {
 			}
 		}
 	}
-	s.idx.Store(&m)
+	ix := &groupIndex{refs: m, guests: map[string][]string{}, dirs: map[string]bool{}}
+	defer s.idx.Store(ix)
+	for _, g := range s.d.Groups {
+		if !g.BridgeOnly {
+			continue
+		}
+		ix.only = true
+		for _, x := range g.Members {
+			ix.dirs[x.Side+"|"+ponteCwdKey(x.Cwd)] = true
+		}
+		for _, x := range g.Guests {
+			for _, sid := range append([]string{x.Session}, x.Prev...) {
+				if !slices.Contains(ix.guests[sid], g.ID) {
+					ix.guests[sid] = append(ix.guests[sid], g.ID)
+				}
+			}
+		}
+	}
+	if !ix.only {
+		return
+	}
+	// uma conversa pode ser membro de um grupo e liberada em outro, e só um dos dois ter visto
+	// a troca de sessão: o id antigo vale o mesmo que o de agora nos dois
+	for _, g := range s.d.Groups {
+		for _, x := range append(slices.Clone(g.Members), g.Guests...) {
+			for _, p := range x.Prev {
+				if ref, ok := m[x.Session]; ok {
+					if _, has := m[p]; !has {
+						ref.Current = false
+						m[p] = ref
+					}
+				}
+				if l := ix.guests[x.Session]; len(ix.guests[p]) == 0 && len(l) > 0 {
+					ix.guests[p] = l
+				}
+			}
+		}
+	}
 }
 
 // Snapshot: cópia do cadastro.
@@ -231,6 +291,15 @@ func (s *groupStore) Member(group, id string) (groupMember, bool) {
 // mutate muda uma cópia, grava e só então a põe em uso: se a gravação falhar, a tela e o
 // disco continuam iguais.
 func (s *groupStore) mutate(f func(d *agentGroupsData) error) error {
+	was := s.index().only
+	err := s.mutateLocking(f)
+	if err == nil && s.changed != nil && (was || s.index().only) {
+		s.changed()
+	}
+	return err
+}
+
+func (s *groupStore) mutateLocking(f func(d *agentGroupsData) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.bad != nil {
@@ -307,6 +376,58 @@ func (s *groupStore) Create(name string, members []groupMember, now time.Time) (
 	return id, err
 }
 
+// SetBridgeOnly liga ou desliga "Ponte só dentro deste grupo". Os liberados ficam guardados.
+func (s *groupStore) SetBridgeOnly(id string, on bool) error {
+	return s.mutate(func(d *agentGroupsData) error {
+		g := d.group(id)
+		if g == nil {
+			return errGroupGone
+		}
+		g.BridgeOnly = on
+		return nil
+	})
+}
+
+// Allow libera agentes de fora para falar com o grupo.
+func (s *groupStore) Allow(id string, guests []groupMember) error {
+	return s.mutate(func(d *agentGroupsData) error {
+		g := d.group(id)
+		if g == nil {
+			return errGroupGone
+		}
+		for _, m := range guests {
+			if !agentSessionIDRe.MatchString(m.Session) {
+				return errors.New("não sei qual é a conversa deste agente")
+			}
+			same := func(x groupMember) bool { return x.Session == m.Session }
+			if slices.ContainsFunc(g.Members, same) || slices.ContainsFunc(g.Guests, same) {
+				continue
+			}
+			if len(g.Guests) >= agMaxMembers {
+				return fmt.Errorf("limite de %d agentes de fora por grupo", agMaxMembers)
+			}
+			m.ID, m.Coordinator, m.Prev = groupNewID("l"), "", nil
+			g.Guests = append(g.Guests, m)
+		}
+		return nil
+	})
+}
+
+func (s *groupStore) Disallow(id, guest string) error {
+	return s.mutate(func(d *agentGroupsData) error {
+		g := d.group(id)
+		if g == nil {
+			return errGroupGone
+		}
+		n := len(g.Guests)
+		g.Guests = slices.DeleteFunc(g.Guests, func(x groupMember) bool { return x.ID == guest })
+		if len(g.Guests) == n {
+			return errors.New("este agente não está mais entre os liberados")
+		}
+		return nil
+	})
+}
+
 func (s *groupStore) Rename(id, name string) error {
 	name, err := cleanGroupName(name)
 	if err != nil {
@@ -375,6 +496,7 @@ func (d *agentGroupsData) put(id string, members []groupMember) error {
 		}
 		m.ID, m.Coordinator, m.Prev = groupNewID("a"), "", nil
 		g.Members = append(g.Members, m)
+		g.Guests = slices.DeleteFunc(g.Guests, func(x groupMember) bool { return x.Session == m.Session })
 	}
 	return nil
 }
@@ -507,19 +629,18 @@ func (s *groupStore) Follow(in groupFollowIn) (changed bool, err error) {
 	}
 	type move struct {
 		group, member string
+		guest         bool
 		from, to      groupMember
 	}
-	current := map[string]bool{}
-	for _, g := range d.Groups {
-		for _, m := range g.Members {
-			current[m.Session] = true
-		}
-	}
 	var moves []move
-	for _, g := range d.Groups {
-		for _, m := range g.Members {
+	// follow leva os agentes de uma lista; current = as conversas que já têm dono nela
+	follow := func(g agentGroup, l []groupMember, guest bool, current map[string]bool) {
+		for _, m := range l {
 			old := m
 			key := fmt.Sprintf("%s#%d#%s", m.Host, m.Pane, m.Session)
+			if guest {
+				key = g.ID + "#" + key // o mesmo agente pode estar em mais de uma lista
+			}
 			if r, ok := openIn(in.Recs, in.Live, m.Session); ok {
 				m.Host, m.Pane = in.Host, r.Pane
 				if r.At > m.SessionAt {
@@ -558,9 +679,25 @@ func (s *groupStore) Follow(in groupFollowIn) (changed bool, err error) {
 				}
 			}
 			if !sameMember(old, m) {
-				moves = append(moves, move{g.ID, m.ID, old, m})
+				moves = append(moves, move{g.ID, m.ID, guest, old, m})
 			}
 		}
+	}
+	current := map[string]bool{}
+	for _, g := range d.Groups {
+		for _, m := range g.Members {
+			current[m.Session] = true
+		}
+	}
+	for _, g := range d.Groups {
+		follow(g, g.Members, false, current)
+	}
+	for _, g := range d.Groups {
+		mine := map[string]bool{}
+		for _, m := range g.Guests {
+			mine[m.Session] = true
+		}
+		follow(g, g.Guests, true, mine)
 	}
 	s.mu.Lock()
 	s.settled = settled
@@ -575,6 +712,9 @@ func (s *groupStore) Follow(in groupFollowIn) (changed bool, err error) {
 				continue
 			}
 			m := g.member(mv.member)
+			if mv.guest {
+				m = findMember(g.Guests, mv.member)
+			}
 			if m == nil || m.Session != mv.from.Session || m.Host != mv.from.Host || m.Pane != mv.from.Pane {
 				continue // mudou enquanto se lia
 			}

@@ -572,6 +572,10 @@ func (e *groupEnv) AskWSLDown(context.Context, string, time.Duration) (bool, err
 func newHubGroups(ctx context.Context, h *hub) *groupOpener {
 	logf := func(format string, args ...any) { eventsLog.note("studio", format, args...) }
 	store := openGroupStore(filepath.Join(dataDir(), agentGroupsFile), logf)
+	if store.bad != nil {
+		logf("GRUPO nao li os grupos gravados (%s): a ponte fica sem separacao por grupo", oneLine(store.bad.Error()))
+	}
+	store.changed = ponte.groupsChanged
 	agentGroups.Store(store)
 	d := groupOpenDeps{
 		now: time.Now,

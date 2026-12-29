@@ -11,6 +11,7 @@ import {
   eraseMessages,
   highlight,
   interruptBridge,
+  heldText,
   moveBox,
   pauseBridge,
   pauseSign,
@@ -29,6 +30,13 @@ test("resumo separa não entregue de sem leitura confirmada", () => {
   assert.equal(stateText({ state: "guardada" }).text, "não entregue");
   assert.equal(stateText({ state: "entregue" }).text, "entregue, sem leitura confirmada");
   assert.equal(stateText({ state: "entregue", kind: "aviso" }).text, "aviso da ponte");
+});
+
+test("retida por um grupo com a ponte fechada", () => {
+  assert.deepEqual(stateText({ state: "guardada", held: true }), { text: "retida: a ponte de um grupo está fechada", tone: "warn" });
+  assert.equal(heldText(undefined), "");
+  assert.match(heldText(1), /^1 mensagem retida:/);
+  assert.match(heldText(2), /^2 mensagens retidas:/);
 });
 
 test("sinal de pausa no menu", () => {
