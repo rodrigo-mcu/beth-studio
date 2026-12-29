@@ -256,6 +256,15 @@ The Studio starts this program, so after turning the PC on, open the Studio befo
 - With "ask", Claude shows a message saying that a choice is needed. Choose in the Studio and send the question again.
 - An error about the request itself (a conversation that is too long, an image the model does not accept) goes to Claude as it came: another provider is not tried.
 
+**Compute Cheap and reasoning.** This server only reasons when asked in its own form. Beth Studio does that for you, with or without the Router. Without it, apply the provider again after updating; the model names in `/model` then end in `[1m]`. In a session where you had fixed the model with `/model`, choose it again from the list: the old name would have a window of 200 thousand tokens, and a longer conversation would be compacted.
+
+**An agent repeating the same call.** Small models sometimes get stuck, repeating a tool call that gives the same result. The Router warns you at the 8th time in a row and pauses the agent at the 15th, so it does not spend credit for nothing.
+
+- Claude shows the reason. Write a message in that terminal and the agent continues; `/compact` also works.
+- Click the notice, or **Ir ao terminal** (Go to terminal) under **Últimos avisos** (Latest notices), to go there.
+- Waiting on purpose (`sleep`, waiting for a message) does not count. A subagent is counted separately.
+- In **Troca automática**, **Agente repetindo a mesma chamada** (Agent repeating the same call) can be **Avisar e pausar** (warn and pause, the default), **Só avisar** (only warn) or **Desligado** (off).
+
 **Comparing the providers.** In **Estatísticas**, choose **Hoje**, **7 dias** or **30 dias** (today, 7 or 30 days), a model and where the requests came from. Each model has one card:
 
 - The sentence at the top says who started answering first, wrote faster or failed less. **melhor** (better) appears only with enough requests and a difference that is not chance; otherwise the card says that there are few requests or no clear difference.
@@ -283,7 +292,7 @@ The Studio starts this program, so after turning the PC on, open the Studio befo
 - **Ponte só dentro deste grupo** (Bridge only inside this group; in **Editar**, off by default): the agents of the group exchange bridge messages only among themselves. Under **Quem de fora pode falar com este grupo** (Who from outside can talk to this group) you can let chosen agents in. If the agent you let in belongs to another closed group, let the agents of this group in over there too.
   - An agent that is blocked is told so at once. Messages that were already waiting are held and shown in **Mensagens da ponte**; they are delivered if you turn the option off, or expire at the usual deadline.
   - Agents of another PC, and agents that cannot be in a group (Codex, for example), always count as outside and cannot be let in.
-  - While a group is closed, the `ponte enviar` command typed in a terminal cannot send, because Beth Studio cannot tell which conversation it comes from.
+  - While a group is closed, the `ponte` command works when Claude Code runs it, with that agent's name and the same rule. Typed by hand in a terminal it cannot send or read, because Beth Studio cannot tell which conversation it comes from.
   - If an agent of the group opens another Claude Code through the bridge, the new one joins the group by itself, coordinated by the one that opened it. Other tools (Codex, for example) cannot join a group yet, so it cannot open them.
 - To let an agent come back to its group in a new conversation, give the tab a name or use `/rename`. If it leaves and you open another Claude with that name on the same side (Windows or the same distro), it takes its place again in a few seconds; the folder may be different. It does not come back by itself if two agents have the same name, if the name is generic, if the previous conversation can still be resumed, or if you removed it from the group.
 

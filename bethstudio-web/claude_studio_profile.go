@@ -149,15 +149,17 @@ const (
 	envCompact = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 	envSearch  = "ENABLE_TOOL_SEARCH"
 	envHeaders = "ANTHROPIC_CUSTOM_HEADERS"
+	envFixed   = "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING"
+	envBudget  = "MAX_THINKING_TOKENS"
 )
 
 // cstEnvKeys: as variáveis que são do provedor. O resto de env fica como está.
 var cstEnvKeys = []string{envBase, "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
 	"ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", envContext, envOutput,
-	"ANTHROPIC_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL", envCompact, envSearch, envHeaders, envHints, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+	"ANTHROPIC_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL", envCompact, envSearch, envHeaders, envHints, envFixed, envBudget, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
 
 // cstTopKeys: as chaves de fora de env que são do provedor.
-var cstTopKeys = []string{"apiKeyHelper", "model", "modelPicker"}
+var cstTopKeys = []string{"apiKeyHelper", "model", "modelPicker", "modelOverrides"}
 
 // cstCfg: o provedor que um settings.json descreve.
 type cstCfg struct {
@@ -172,6 +174,8 @@ type cstCfg struct {
 	Search string
 	// Headers: ANTHROPIC_CUSTOM_HEADERS
 	Headers string
+	// Thinking: o perfil está com o ajuste do raciocínio (cstThinkSet)
+	Thinking bool
 	cstModels
 }
 
@@ -216,6 +220,7 @@ func cstReadCfg(b []byte) (cstCfg, error) {
 	if m := o.str("model"); m != "" && !cstAliasRe.MatchString(m) {
 		c.Pinned = m
 	}
+	cstThinkRead(o, e, &c)
 	if p := o.vals["modelPicker"]; len(p) > 0 && p[0] == '{' {
 		c.Picker = append(json.RawMessage(nil), p...)
 	}
@@ -233,7 +238,8 @@ func cstApply(old []byte, p cstProvider, helper string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := p.full()
+	cstThinkClear(o, e)
+	m, think := cstThinkModels(p)
 	num := func(n int) string {
 		if n == 0 {
 			return ""
@@ -283,7 +289,11 @@ func cstApply(old []byte, p cstProvider, helper string) ([]byte, error) {
 	o.setStr("apiKeyHelper", helper)
 	o.set("env", e.bytes())
 	if len(o.vals["modelPicker"]) > 0 {
-		o.set("modelPicker", cstPicker(p))
+		o.set("modelPicker", cstThinkPicker(p, think))
+	}
+	if think {
+		cstThinkSet(o, e, p)
+		o.set("env", e.bytes())
 	}
 	return o.pretty(), nil
 }
@@ -384,7 +394,7 @@ func cstRestore(cur, prev []byte) ([]byte, error) {
 // cstStale: o perfil está neste provedor, mas o cadastro mudou depois.
 func cstStale(cfg cstCfg, p cstProvider, helper string) bool {
 	return strings.TrimRight(cfg.BaseURL, "/") != p.BaseURL || cfg.full() != p.full() || (helper != "" && cfg.Helper != helper) ||
-		(cstNoToolSearch(p) && cfg.Search != "false") || cstHeadersFor(cfg.Headers, p) != cfg.Headers
+		(cstNoToolSearch(p) && cfg.Search != "false") || cstThinkWanted(p) != cfg.Thinking || cstHeadersFor(cfg.Headers, p) != cfg.Headers
 }
 
 // --- lados ------------------------------------------------------------------------

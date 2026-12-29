@@ -306,7 +306,7 @@ func (h *ponteHub) ackIDs(id string, upto int64, ids, free []int64) (drop, hold 
 	read := map[int64]bool{}
 	for _, m := range ids {
 		switch {
-		case h.erased[m] != 0:
+		case h.erased[m] != 0 || h.cliRead[m]:
 			drop = append(drop, m)
 		case paused && !slices.Contains(free, m):
 			hold = append(hold, m)

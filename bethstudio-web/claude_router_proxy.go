@@ -261,7 +261,7 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 		refuse(rtrWhyCancel, 0, "", "")
 		return
 	}
-	asked, from, to, err := rtrScan(body)
+	asked, from, to, msgs, err := rtrScan(body)
 	if err != nil {
 		refuse("formato", http.StatusBadRequest, "invalid_request_error", err.Error()+".")
 		return
@@ -283,6 +283,20 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 			refuse(rtrWhyNobody, base.Status, "not_found_error", "nenhum provedor cadastrado tem o modelo "+base.Asked+". Escolha outro com /model.")
 		}
 		return
+	}
+	// o agente que repete a mesma chamada (claude_router_loop.go): avisa e, depois, não manda
+	if mode := s.cfg.loop(); mode != rtrLoopOff && base.Kind == "messages" && rtrLoopClass(base.Class) {
+		l := rtrLoopOf(msgs)
+		pause := mode == rtrLoopPause && l.N >= rtrLoopStop
+		sub := base.Agent != "" || base.Class == "subagent" || base.Class == "workflow"
+		if kind := p.mem.looped(session+"|"+base.Agent, l, pause); kind != "" {
+			p.mem.event(rtrEvent{Kind: kind, Logical: firstStr(k.Logical, base.Asked), Session: session, Sub: sub, Tool: l.Tool, N: l.N})
+		}
+		if pause {
+			base.Status, base.Repeat = http.StatusBadRequest, l.N // com 400 o Claude mostra o motivo e não repete
+			refuse(rtrWhyLoop, base.Status, "invalid_request_error", l.text(sub))
+			return
+		}
 	}
 	// só um modelo da lista da pessoa troca de provedor; a contagem de tokens não decide nada
 	auto := k.Logical != "" && base.Kind == "messages"
@@ -348,7 +362,23 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 			more = next.T != nil
 			delete(tried, key)
 		}
-		ans, bad := p.send(r, path, t, rtrSetModel(body, asked, from, to, t.Model), auto, more && stream)
+		out := rtrSetModel(body, asked, from, to, t.Model)
+		// cada tentativa com o ajuste do seu provedor
+		fixed, ok := out, false
+		refusal := t.P.ID + "|" + session + "|" + base.Agent
+		if base.Kind == "messages" && cstFixedThinking(t.P) && !p.mem.noThinking(refusal) {
+			if fixed, ok = rtrFixThinking(out); ok {
+				row.Think = "ligado"
+			}
+		}
+		ans, bad := p.send(r, path, t, fixed, auto, more && stream)
+		if ok && bad != nil && !bad.gone && (bad.v.Why == "formato" || bad.v.Why == "modelo") {
+			// recusou: pode ter sido o ajuste. Vai de novo como o Claude mandou, na mesma tentativa
+			if ans, bad = p.send(r, path, t, out, auto, more && stream); ans != nil {
+				row.Think = "recusado"
+				p.mem.refusedThinking(refusal)
+			}
+		}
 		if ans != nil {
 			row.Status = ans.res.StatusCode
 			if auto {
@@ -697,6 +727,9 @@ func (p *rtrProxy) relay(w http.ResponseWriter, r *http.Request, a *rtrAns, t rt
 		m.end()
 	}
 	row.In, row.Out, row.CacheR, row.CacheW = m.in, m.out, m.read, m.write
+	if a.res.StatusCode == http.StatusOK && row.Kind == "messages" {
+		row.Thought = &m.thought
+	}
 	if !m.first.IsZero() {
 		row.First = max(1, m.first.Sub(a.sent).Milliseconds())
 		row.Gen = m.last.Sub(m.first).Milliseconds()

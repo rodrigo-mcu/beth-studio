@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -139,6 +140,9 @@ func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
 	if cmd == "inicio" {
 		return ponteCLIInicio(c, formato, prog, out, soSeHouver)
 	}
+	if ferramenta == "claude" || ferramenta == "terminal" { // quem se diz de outra ferramenta não é o Claude
+		c.callerPID, c.callerProcs = ponteOrigin(ponteProcSnap(), os.Getpid(), ponteProcStartOS)
+	}
 	if cmd == "renomear" || cmd == "renomeia" {
 		if len(rest) == 0 {
 			fmt.Fprintln(errOut, "ponte renomear <nome>")
@@ -150,7 +154,8 @@ func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
 		}
 		var me ponteAgent
 		err := c.call(context.Background(), "/nome", map[string]any{
-			"name": strings.Join(rest, " "), "side": side, "cwd": cwd, "tool": ferramenta,
+			"name": strings.Join(rest, " "), "side": side, "cwd": cwd, "tool": ferramenta, "bin": runtime.GOOS,
+			"caller_pid": c.callerPID, "caller_procs": c.callerProcs,
 		}, &me)
 		if err != nil {
 			fmt.Fprintln(errOut, "ponte: "+err.Error())
@@ -173,6 +178,14 @@ func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
 		return 3
 	}
 	defer c.leave()
+	if me.Unsure && cmd != "enviar" && cmd != "mandar" {
+		tool := map[string]string{"estado": "ponte_estado", "quem": "ponte_agentes", "agentes": "ponte_agentes", "lista": "ponte_agentes"}[cmd]
+		if tool == "" {
+			tool = "ponte_aguardar"
+		}
+		fmt.Fprintln(errOut, "ponte: "+ponteUnsureText(tool)+" Isto não diz se há mensagens para você.")
+		return 1
+	}
 
 	// abrir e comandar agentes (ponte_comanda_client.go)
 	if cmd == "abrir" && prompt == "" && arquivo != "" {
@@ -317,6 +330,8 @@ func ponteCLIRead(ctx context.Context, c *ponteClient, wait time.Duration, prog 
 			Paused   bool       `json:"paused"`
 		}
 		c.mu.Lock()
+		as := c.last.As
+		body["as"] = as
 		body["paused"] = c.paused
 		c.mu.Unlock()
 		if err := c.call(ctx, "/wait", body, &r); err != nil {
@@ -341,7 +356,7 @@ func ponteCLIRead(ctx context.Context, c *ponteClient, wait time.Duration, prog 
 			}
 			fmt.Fprintln(out, strings.Join(parts, "\n\n=====\n\n"))
 			// impresso = lido pelo agente: avisa o remetente
-			_ = c.call(ctx, "/ack", map[string]any{"id": c.id, "upto": top}, nil)
+			_ = c.call(ctx, "/ack", map[string]any{"id": c.id, "upto": top, "as": as}, nil)
 			return len(r.Messages), nil
 		}
 		if time.Until(deadline) <= 0 {

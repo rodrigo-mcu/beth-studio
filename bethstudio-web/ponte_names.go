@@ -185,6 +185,35 @@ func windowsParentPID(pid int) int {
 	return 0
 }
 
+func init() {
+	ponteProcSnapOS = func() map[int]ponteProcInfo {
+		out := map[int]ponteProcInfo{}
+		snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+		if err != nil {
+			return out
+		}
+		defer windows.CloseHandle(snap)
+		var e windows.ProcessEntry32
+		e.Size = uint32(unsafe.Sizeof(e))
+		for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+			out[int(e.ProcessID)] = ponteProcInfo{int(e.ParentProcessID), windows.UTF16ToString(e.ExeFile[:])}
+		}
+		return out
+	}
+	ponteProcStartOS = func(pid int) (int64, bool) {
+		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+		if err != nil {
+			return 0, false
+		}
+		defer windows.CloseHandle(h)
+		var c, x, k, u windows.Filetime
+		if windows.GetProcessTimes(h, &c, &x, &k, &u) != nil {
+			return 0, false
+		}
+		return c.Nanoseconds(), true
+	}
+}
+
 // ponteClaudeProcAlive: o Claude (pid) ainda existe? No Windows pelo
 // processo; no WSL pelo /proc da distro (só quando a pasta diz qual é).
 // known=false quando não dá para saber.

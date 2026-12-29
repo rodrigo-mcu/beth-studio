@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AUTO_OPTIONS, askText, restText, restsOf, setAuto, untilText, whyNobody, askable, choosable, failText, nobodyText, listText, move, pickRoute, sideText, statusText, type RouterModel } from "../src/lib/claudeRouter.ts";
+import { AUTO_OPTIONS, LOOP_OPTIONS, askText, restText, restsOf, setAuto, untilText, whyNobody, askable, choosable, failText, nobodyText, listText, move, pickRoute, sideText, statusText, type RouterModel } from "../src/lib/claudeRouter.ts";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
@@ -91,4 +91,11 @@ test("Router: quem está em descanso, por quê e até quando", () => {
   const out = [...read("../../claude_router_auto.go").matchAll(/v\.Why, v\.Out(?:, v\.Account)? = "([a-z_]+)"/g)].map((x) => x[1]);
   assert.ok(out.length >= 5);
   for (const why of [...out, "rede"]) assert.doesNotMatch(restText({ ...r, why }, now), /não atendeu/, why);
+});
+
+test("Router: agente repetindo a mesma chamada, opções iguais às do Go e o padrão primeiro", () => {
+  const go = read("../../claude_router_loop.go");
+  assert.deepEqual(LOOP_OPTIONS.map((o) => o.value), [...go.matchAll(/^\trtrLoop(?:Pause|Tell|Off)\s*= "([a-z]+)"/gm)].map((m) => m[1]));
+  const ui = read("../src/components/ClaudeStudioRouter.tsx");
+  assert.ok(ui.includes(`na ${go.match(/rtrLoopWarn = (\d+)/)![1]}ª vez`) && ui.includes(`na ${go.match(/rtrLoopStop = (\d+)/)![1]}ª.`));
 });

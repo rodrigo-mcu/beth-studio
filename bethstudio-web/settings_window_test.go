@@ -105,6 +105,8 @@ func TestSettingsWindowRequests(t *testing.T) {
 		{"POST", `{"action":"studio","what":"config","section":"A b"}`, "", 400, ""},
 		{"POST", `{"action":"studio","what":"parados"}`, "", 200, `"parados"`},
 		{"POST", `{"action":"studio","what":"pausa"}`, "", 200, `"pausa"`},
+		{"POST", `{"action":"studio","what":"terminal:12"}`, "", 200, `"terminal:12"`},
+		{"POST", `{"action":"studio","what":"terminal:x"}`, "", 400, ""},
 		{"POST", `{"action":"studio","what":"config","section":"ponte-rede"}`, "", 200, `"config:ponte-rede"`},
 	} {
 		rec := settingsWinCall(s, tc.method, tc.body, tc.remote)

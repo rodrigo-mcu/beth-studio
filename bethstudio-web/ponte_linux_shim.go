@@ -7,7 +7,7 @@ package main
 // "ouvir sozinho" do Claude (ponte_hook.go). Só entra no build
 //
 //	GOOS=linux go build -tags ponteshim -o bethstudio-ponte-linux-amd64 \
-//	  ponte_mcp.go ponte_cli.go ponte_comanda_client.go ponte_hook.go ponte_v2_shared.go ponte_linux_shim.go opencode_db.go
+//	  ponte_mcp.go ponte_cli.go ponte_comanda_client.go ponte_hook.go ponte_v2_shared.go ponte_linux_shim.go ponte_origem.go opencode_db.go
 //
 // (build.ps1 faz isso). O Studio o instala em ~/.local/bin/bethstudio-ponte
 // (ponte v2: docs/superpowers/specs/2026-12-03-ponte-v2-design.md) e os
@@ -85,6 +85,8 @@ type ponteAgent struct {
 	Paused  bool     `json:"paused,omitempty"`
 	Ver     int      `json:"ver,omitempty"`
 	Bin     string   `json:"bin,omitempty"`
+	As      bool     `json:"as,omitempty"`
+	Unsure  bool     `json:"unsure,omitempty"`
 	PC      string   `json:"pc,omitempty"`
 }
 

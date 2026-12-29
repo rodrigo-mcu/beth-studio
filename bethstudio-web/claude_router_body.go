@@ -9,24 +9,28 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 )
 
 var errRtrBody = errors.New("o pedido não é um JSON com o campo model")
 
-// rtrScan acha o modelo pedido e onde ele está escrito no corpo.
-func rtrScan(b []byte) (model string, start, end int, err error) {
+// rtrScan acha o modelo pedido, onde ele está escrito no corpo e a lista de mensagens.
+func rtrScan(b []byte) (model string, start, end int, msgs []byte, err error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
-		return "", 0, 0, errRtrBody
+		return "", 0, 0, nil, errRtrBody
 	}
 	found := false
 	for dec.More() {
 		k, err := dec.Token()
 		var raw json.RawMessage
 		if err != nil || dec.Decode(&raw) != nil {
-			return "", 0, 0, errRtrBody
+			return "", 0, 0, nil, errRtrBody
+		}
+		if k == "messages" {
+			msgs = raw
 		}
 		if k != "model" {
 			continue
@@ -35,17 +39,17 @@ func rtrScan(b []byte) (model string, start, end int, err error) {
 		start = end - len(raw)
 		// "model" repetido: servidores diferentes podem ler um ou o outro
 		if found || json.Unmarshal(raw, &model) != nil || model == "" || start < 0 || !bytes.Equal(b[start:end], raw) {
-			return "", 0, 0, errRtrBody
+			return "", 0, 0, nil, errRtrBody
 		}
 		found = true
 	}
 	if _, err := dec.Token(); err != nil || !found {
-		return "", 0, 0, errRtrBody
+		return "", 0, 0, nil, errRtrBody
 	}
 	if _, err := dec.Token(); err != io.EOF { // sobra depois do objeto
-		return "", 0, 0, errRtrBody
+		return "", 0, 0, nil, errRtrBody
 	}
-	return model, start, end, nil
+	return model, start, end, msgs, nil
 }
 
 // rtrSetModel troca só o nome do modelo; o mesmo nome devolve o corpo intacto.
@@ -102,6 +106,62 @@ func rtrNoToolSearch(b []byte) []byte {
 		return b
 	}
 	return o.bytes()
+}
+
+// rtrThinkBudget: quanto raciocinar em cada esforço do Claude Code.
+var rtrThinkBudget = map[string]int{"low": 2048, "medium": 8192, "high": 16384, "xhigh": 24576, "max": 32768}
+
+// rtrFixThinking troca o raciocínio "adaptive" por um com limite fixo, para um servidor que não
+// entende o primeiro (fixedThinking). O limite sai do esforço e deixa pelo menos metade de
+// max_tokens para a resposta. O resto do corpo fica byte a byte. ok = false: nada mudou, porque o
+// pedido não é adaptive, não há espaço, ou uma ferramenta é obrigatória (não combina com "enabled").
+func rtrFixThinking(b []byte) (out []byte, ok bool) {
+	if !bytes.Contains(b, []byte(`"adaptive"`)) {
+		return b, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return b, false
+	}
+	start, end, room := 0, 0, 0
+	var kind, choice struct {
+		Type string `json:"type"`
+	}
+	var conf struct {
+		Effort string `json:"effort"`
+	}
+	for dec.More() {
+		k, err := dec.Token()
+		var raw json.RawMessage
+		if err != nil || dec.Decode(&raw) != nil {
+			return b, false
+		}
+		switch k {
+		case "thinking":
+			if end != 0 || json.Unmarshal(raw, &kind) != nil {
+				return b, false
+			}
+			end = int(dec.InputOffset())
+			start = end - len(raw)
+		case "max_tokens":
+			_ = json.Unmarshal(raw, &room)
+		case "output_config":
+			_ = json.Unmarshal(raw, &conf)
+		case "tool_choice":
+			_ = json.Unmarshal(raw, &choice)
+		}
+	}
+	n := rtrThinkBudget[conf.Effort]
+	if n == 0 {
+		n = rtrThinkBudget["medium"]
+	}
+	if n = min(n, room/2); kind.Type != "adaptive" || n < 1024 || choice.Type == "any" || choice.Type == "tool" {
+		return b, false
+	}
+	v := `{"type":"enabled","budget_tokens":` + strconv.Itoa(n) + `}`
+	out = make([]byte, 0, len(b)+len(v))
+	out = append(append(out, b[:start]...), v...)
+	return append(out, b[end:]...), true
 }
 
 func rtrInner(o *jsonObj, f func(*jsonObj) bool) bool {
@@ -175,6 +235,12 @@ type rtrUsage struct {
 	Write *int64 `json:"cache_creation_input_tokens"`
 }
 
+type rtrBlockType struct {
+	Type string `json:"type"`
+}
+
+func (b rtrBlockType) thinks() bool { return b.Type == "thinking" || b.Type == "redacted_thinking" }
+
 const rtrMaxLine = 1 << 20
 
 // rtrMeter lê a resposta enquanto ela passa; não segura nem muda nada.
@@ -186,6 +252,7 @@ type rtrMeter struct {
 	first, last          time.Time
 	in, out, read, write int64
 	done                 bool // chegou ao message_stop
+	thought              bool // veio um bloco de raciocínio
 	errBody              []byte
 }
 
@@ -232,12 +299,15 @@ func (m *rtrMeter) line(l []byte, now time.Time) {
 		Message struct {
 			Usage rtrUsage `json:"usage"`
 		} `json:"message"`
-		Usage rtrUsage `json:"usage"`
+		Usage rtrUsage     `json:"usage"`
+		Block rtrBlockType `json:"content_block"`
 	}
 	if json.Unmarshal(d, &e) != nil {
 		return
 	}
 	switch e.Type {
+	case "content_block_start":
+		m.thought = m.thought || e.Block.thinks()
 	case "content_block_delta":
 		if m.first.IsZero() {
 			m.first = now
@@ -274,10 +344,14 @@ func (m *rtrMeter) end() {
 		return
 	}
 	var r struct {
-		Usage rtrUsage `json:"usage"`
+		Usage   rtrUsage       `json:"usage"`
+		Content []rtrBlockType `json:"content"`
 	}
 	if !m.skip && json.Unmarshal(m.buf, &r) == nil {
 		m.usage(r.Usage)
+		for _, c := range r.Content {
+			m.thought = m.thought || c.thinks()
+		}
 	}
 	m.done = true
 }

@@ -8,6 +8,7 @@ import { cstRefresh } from "@/lib/claudeStudioHook";
 import {
   AUTO_OPTIONS,
   CST_TAB_KEY as TAB_KEY,
+  LOOP_OPTIONS,
   askText,
   askable,
   choosable,
@@ -26,7 +27,9 @@ import {
   type RouterSuggestion,
   type RouterView,
 } from "@/lib/claudeRouter";
+import { isSettingsWindow } from "@/lib/settingsWindow";
 import { ageText } from "@/lib/usageLimits";
+import { winCommand } from "@/lib/windowFrame";
 import { ClaudeStudioStats } from "./ClaudeStudioStats";
 import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
@@ -121,6 +124,14 @@ export function ClaudeStudioRouter({
 
   const nameOf = (id: string) => providers.find((p) => p.id === id)?.name ?? "provedor removido";
   const save = (m: RouterModel) => call("model", { model: m });
+  // o Studio vai até o terminal; na janela separada ele precisa da permissão para vir à frente
+  const goTerminal = async (pane: number) => {
+    if (isSettingsWindow()) {
+      winCommand("allow-front");
+      await new Promise((r) => window.setTimeout(r, 80));
+    }
+    await conn.api("/api/settings/window", { action: "studio", what: `terminal:${pane}` }).catch((e: Error) => setErr(e.message));
+  };
   const tabs = CST_TABS.filter((t) => on || !t.router);
   const tab = tabs.find((t) => t.id === picked)?.id ?? tabs[0].id;
   const pick = (id: string) => {
@@ -217,17 +228,39 @@ export function ClaudeStudioRouter({
               <AutoRows keys={AUTO_OPTIONS.map((o) => o.key)} auto={view.auto} view={view} disabled={!!busy} onChange={(auto) => void call("auto", { auto })} />
             </SettingsGroup>
             <SettingsHint>Vale para todos os modelos. Para um modelo ter regra própria, use o lápis dele na aba Modelos.</SettingsHint>
-            <SettingsSectionLabel>Últimas trocas</SettingsSectionLabel>
+            {view.loop && (
+              <>
+                <SettingsSectionLabel>Agente repetindo a mesma chamada</SettingsSectionLabel>
+                <SettingsGroup>
+                  <SettingsRow label="Quando um agente repetir a mesma chamada com o mesmo resultado">
+                    <select className={cn(field, "w-auto")} aria-label="Agente repetindo a mesma chamada" disabled={!!busy} value={view.loop} onChange={(e) => void call("loop", { loop: e.target.value })}>
+                      {LOOP_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </SettingsRow>
+                </SettingsGroup>
+                <SettingsHint>O aviso sai na 8ª vez seguida e a pausa na 15ª. Uma mensagem sua no terminal faz o agente continuar.</SettingsHint>
+              </>
+            )}
+            <SettingsSectionLabel>Últimos avisos</SettingsSectionLabel>
             {view.news?.length ? (
               <ul className="bt-settings-panel space-y-1.5 text-[12px] text-text-1">
                 {view.news.map((n) => (
                   <li key={`${n.at}|${n.text}`}>
                     {n.text} <span className="text-text-3">{age(n.at)}</span>
+                    {n.pane !== undefined && (
+                      <button type="button" className="ml-1.5 text-accent hover:underline" onClick={() => void goTerminal(n.pane!)}>
+                        Ir ao terminal
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
             ) : (
-              <SettingsHint>Nenhuma até agora. Quando um provedor parar de atender, a troca aparece aqui.</SettingsHint>
+              <SettingsHint>Nenhuma até agora. Quando um provedor parar de atender ou um agente ficar repetindo a mesma chamada, o aviso aparece aqui.</SettingsHint>
             )}
           </>
         )}

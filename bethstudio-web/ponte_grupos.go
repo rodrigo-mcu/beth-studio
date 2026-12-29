@@ -13,9 +13,11 @@ package main
 // usuário: o token da ponte é um só, e quem o tem diz de qual sessão é.
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // ponteGroupSide: o que a regra precisa saber de um agente.
@@ -182,7 +184,10 @@ func (h *ponteHub) refusalLocked(from, target string, reach []string) error {
 		return &ponteSendErr{msg: "esta conversa acabou de abrir e a ponte ainda não sabe em qual terminal ela está; por causa de um grupo com a ponte fechada, ela espera isso para liberar. Nada foi enviado. Tente de novo em alguns segundos; se continuar, avise o usuário."}
 	}
 	if me.Unsure {
-		return &ponteSendErr{msg: "a ponte não sabe de qual conversa vem este pedido, e o usuário deixou a ponte de um grupo só entre os agentes dele. Nada foi enviado. Use a ferramenta ponte_enviar do próprio agente, ou avise o usuário."}
+		if a := h.agents[from]; a != nil && a.transient {
+			return &ponteSendErr{msg: "nada foi enviado: " + ponteUnsureText("ponte_enviar")}
+		}
+		return &ponteSendErr{msg: "a ponte não sabe de qual conversa vem este pedido, e o usuário deixou a ponte de um grupo só entre os agentes dele. Nada foi enviado. Não repita: vai falhar de novo. Avise o usuário."}
 	}
 	msg := fmt.Sprintf("ninguém que você alcança pela ponte responde por %q. O usuário deixou a ponte de alguns agentes só dentro do grupo deles. Nada foi enviado; se era com um deles, avise o usuário e não tente por outro caminho.", target)
 	if me.Only != "" {
@@ -339,4 +344,87 @@ func (h *ponteHub) sidsLocked(id string) (sess, own string) {
 		own, _, _ = strings.Cut(s, "~") // "~": o id de um conflito de sessão
 	}
 	return h.sessionOfLocked(id), own
+}
+
+// ---------------------------------------------------------------------------
+// o comando `ponte` rodado pelo próprio agente (ponte_origem.go)
+// ---------------------------------------------------------------------------
+
+// caller: o agente que rodou um comando de terminal: o que está ligado com este Claude e cujo
+// servidor da ponte é filho dele ("" = nenhum, ou mais de um). Os dois pids têm de bater: o
+// mesmo número pode existir em outra distro.
+func (h *ponteHub) caller(pid int, procs []int, bin string) string {
+	if pid <= 0 {
+		return ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pruneLocked()
+	out := ""
+	for id, a := range h.agents {
+		if a.transient || a.claudePID != pid || a.PID <= 0 || a.Bin != bin || !slices.Contains(procs, a.PID) {
+			continue
+		}
+		if out != "" {
+			return ""
+		}
+		out = id
+	}
+	return out
+}
+
+func (h *ponteHub) unsure(id string) bool {
+	if !ponteGroupsOn() {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.sideLocked(id).Unsure
+}
+
+// waitCaller: as não lidas do agente, para o comando que ele mesmo rodou. Também as que o servidor
+// dele já recebeu e o modelo ainda não viu. Não tira o lugar do servidor nem gasta o sinal dele.
+func (h *ponteHub) waitCaller(ctx context.Context, id string, timeout time.Duration) ([]ponteMsg, error) {
+	end := time.Now().Add(timeout)
+	for {
+		h.mu.Lock()
+		if h.agents[id] == nil {
+			h.mu.Unlock()
+			return nil, errPonteUnknown
+		}
+		out, now, paused := []ponteMsg{}, h.now().UnixMilli(), h.pausedLocked(id)
+		q := h.box[id]
+		for i := range q {
+			m := &q[i]
+			if t := h.track[m.ID]; t != nil && t.pending || paused && !m.fromStudio() || h.msgBarredLocked(m, id) {
+				continue
+			}
+			if m.SentAt == 0 {
+				m.SentAt = now // devolvida: a leitura (/ack) a tira da caixa
+			}
+			out = append(out, m.ponteMsg)
+		}
+		h.mu.Unlock()
+		if len(out) > 0 || !time.Now().Before(end) {
+			return out, nil
+		}
+		select {
+		case <-ctx.Done():
+			return out, nil
+		case <-time.After(min(400*time.Millisecond, time.Until(end)+time.Millisecond)):
+		}
+	}
+}
+
+func (h *ponteHub) callerRead(id string, upto int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cliRead == nil || len(h.cliRead) > 2000 {
+		h.cliRead = map[int64]bool{}
+	}
+	for _, m := range h.box[id] {
+		if m.ID <= upto && m.SentAt != 0 {
+			h.cliRead[m.ID] = true
+		}
+	}
 }

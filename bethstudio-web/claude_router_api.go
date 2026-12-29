@@ -13,6 +13,7 @@ package main
 //	POST .../router/order {ids}            -> rtrView
 //	POST .../router/join | ignore {model, provider, name} -> rtrView (a sugestão "é o mesmo modelo?")
 //	POST .../router/auto {auto}            -> rtrView (as opções gerais da troca automática)
+//	POST .../router/loop {loop}            -> rtrView (agente repetindo a mesma chamada: pausar | avisar | desligado)
 //	POST .../router/wake {provider, name}  -> rtrView ("Tentar agora": name = o model do descanso)
 //	POST .../router/answer {id, provider}  -> rtrView (quem continua com o modelo id)
 //	POST .../router/start {side, main, fast}       -> rtrView
@@ -74,7 +75,9 @@ type rtrView struct {
 	Lists       map[string]rtrListView `json:"lists"`
 	Sides       []rtrSideView          `json:"sides"`
 	// Auto: as opções gerais da troca automática, já com os padrões
-	Auto  rtrAuto       `json:"auto"`
+	Auto rtrAuto `json:"auto"`
+	// Loop: o que fazer com o agente que repete a mesma chamada
+	Loop  string        `json:"loop"`
 	Rests []rtrRestView `json:"rests"`
 	Asks  []rtrAskView  `json:"asks"`
 	// News: os últimos avisos dados, o mais novo primeiro
@@ -97,6 +100,7 @@ func rtrState(ctx context.Context) (rtrView, error) {
 		v.Running, v.Since, v.Active, v.Error = true, i.Since, i.Active, ""
 	}
 	mem, now := rtrMemRead(dataDir()), time.Now()
+	v.Loop = s.cfg.loop()
 	v.Auto, v.Rests, v.Asks, v.News = s.cfg.auto(nil), s.rests(mem, now), s.asks(mem, now), s.news(mem, now)
 	for _, m := range s.cfg.Models {
 		x := rtrModelView{rtrModel: m, Rule: s.cfg.auto(&m)}
@@ -361,6 +365,7 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 		Provider string          `json:"provider"`
 		Name     string          `json:"name"`
 		Auto     *rtrAuto        `json:"auto"`
+		Loop     string          `json:"loop"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body) != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
@@ -475,6 +480,12 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 			c.Auto = *body.Auto
 			return nil
 		})
+	case "/loop":
+		if !containsStr([]string{rtrLoopPause, rtrLoopTell, rtrLoopOff}, body.Loop) {
+			err = errors.New("opção desconhecida")
+			break
+		}
+		err = rtrChange(func(c *rtrCfg) error { c.Loop = body.Loop; return nil })
 	case "/wake":
 		err = rtrWake(ctx, body.Provider, body.Name)
 	case "/answer":

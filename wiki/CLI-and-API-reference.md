@@ -142,6 +142,8 @@ The agent bridge lets agents on this computer (Claude Code, Codex, Cursor, Grok,
 | `ponte_estado` | `ponte estado` | Whether your last messages were delivered and read. |
 | `ponte_renomear` | `ponte renomear <name>` | Changes your name on the bridge; the old one still finds you. |
 
+When Claude Code runs the command, Beth Studio recognizes the conversation (the Claude process above the shell, with its own bridge server) and the command acts as that agent. `--nome` and environment variables do not count for that. It is not recognized when the bridge is off in that session, when another program is in between, or when WSL calls the Windows `.exe`. With a closed agent group, an unrecognized command exits with code 1 and says which tool to use.
+
 With **Abrir e comandar agentes** (Open and command agents) on, five more tools appear in `tools/list` (in sessions opened afterwards). `<agent>` is the terminal number returned by `ponte_abrir_agente` or the name given when opening it.
 
 | MCP tool | CLI | What it does |
@@ -195,7 +197,7 @@ The Studio listens only on the local (loopback) interface, on a random port. Eve
 | `/api/phone/devices/pairing` | Makes the one-time pairing link for the QR code (5 minutes). `{"app":true}` makes the `bethstudio://pair?domain=&token=` link that opens the app. |
 | `/api/ui-prefs` | Copy of the page's preferences in the data folder, so they survive a new port. |
 | `/api/claude-studio` and sub-routes (`panes`, `usage`, `save`, `remove`, `test`, `use`, `undo`, `options`, `install`, `open`, `balance`) | Claude Studio: providers, switching, usage per provider, permission mode and mouse (PC only). No answer carries a key. |
-| `/api/claude-studio/router` and sub-routes (`on`, `off`, `retry`, `firewall`, `apply`, `refresh`, `model`, `remove`, `order`, `join`, `ignore`, `start`, `auto`, `wake`, `answer`, `stats`) | Beth Studio Router: state, models, priority, automatic switching and measurements (PC only). `GET stats?dias=1\|7\|30&model=&side=` compares the providers of each model. No answer carries a key or the token. |
+| `/api/claude-studio/router` and sub-routes (`on`, `off`, `retry`, `firewall`, `apply`, `refresh`, `model`, `remove`, `order`, `join`, `ignore`, `start`, `auto`, `loop`, `wake`, `answer`, `stats`) | Beth Studio Router: state, models, priority, automatic switching, agents repeating the same call (`POST loop {"loop":"pausar"\|"avisar"\|"desligado"}`) and measurements (PC only). `GET stats?dias=1\|7\|30&model=&side=` compares the providers of each model. No answer carries a key or the token. |
 | `/api/hibernate` | Hibernation state, including why terminals did not hibernate (`blocks`, `diag`). |
 | `/api/agent-phase`, `/setup` | Agent state from the Claude/Codex hook, and registering the hook (PC only). |
 | `/api/mcp-catalog`, `/save`, `/apply` | MCP servers for all agents (PC only). |

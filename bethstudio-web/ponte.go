@@ -152,6 +152,10 @@ type ponteAgent struct {
 	// "windows" = o bethstudio-tool.exe; no lado wsl, pelo interop).
 	Ver int    `json:"ver,omitempty"`
 	Bin string `json:"bin,omitempty"`
+	// As e Unsure só existem na resposta a um comando de terminal: ele foi reconhecido como este
+	// agente (caller), ou não se sabe de quem é e há um grupo com a ponte fechada.
+	As     bool `json:"as,omitempty"`
+	Unsure bool `json:"unsure,omitempty"`
 	// PC: agente de outro PC (lado "rede", ponte_rede.go): o nome daquele PC.
 	// peer = o id do Studio de lá; rkey = o id do agente lá.
 	PC         string `json:"pc,omitempty"`
@@ -193,7 +197,9 @@ type ponteHub struct {
 	// órfão (o Claude dele morreu, o processo do Windows ficou) não entra de novo.
 	gone map[string]ponteGone
 	seq  int64
-	now  func() time.Time
+	// cliRead: lidas pelo comando `ponte`; o servidor do agente não as mostra de novo
+	cliRead map[int64]bool
+	now     func() time.Time
 	// namesAt: última releitura dos nomes das sessões (ponteRefreshNames)
 	namesMu sync.Mutex
 	namesAt time.Time
@@ -2123,6 +2129,11 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		UID  string  `json:"uid"` // /send: id do cliente para a mensagem
 		Bin  string  `json:"bin"` // /register: linux | windows
 		PPID int     `json:"ppid"`
+		// comando de terminal: quem o rodou e os filhos dele (ponte_origem.go). As: ele já foi
+		// reconhecido como o agente `id`, que continua ligado pelo servidor dele
+		CallerPID   int   `json:"caller_pid"`
+		CallerProcs []int `json:"caller_procs"`
+		As          bool  `json:"as"`
 		// protocolo 3: /wait: o que o cliente sabe da pausa; /ack: as mensagens
 		// que vai mostrar agora ao modelo (IDs) e, delas, as do Studio (Livres)
 		Paused bool    `json:"paused"`
@@ -2143,6 +2154,12 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 				s.hub.groupFollowNew(agentGroups.Load()) // um agente de grupo reaberto com outro id
 			}
 		}
+		as := ""
+		if req.Transient {
+			if as = ponte.caller(req.CallerPID, req.CallerProcs, req.Bin); as != "" {
+				req.ID = as
+			}
+		}
 		a, err := ponte.join(ponteJoin{ID: req.ID, Name: req.Name, Side: normSide(req.Side), Cwd: req.Cwd, PID: req.PID, Session: req.Session,
 			Tool: req.Tool, Transient: req.Transient, UserName: req.UserName,
 			ClaudePID: req.ClaudePID, Ver: req.V, Bin: req.Bin, PPID: req.PPID})
@@ -2156,10 +2173,16 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		if a.Paused {
 			a.Stored, a.Oldest = 0, 0 // nada para o agente ler agora
 		}
+		if req.Transient {
+			a.As, a.Unsure = as != "" && a.ID == as, ponte.unsure(a.ID)
+		}
 		writeJSON(w, http.StatusOK, a)
 	case "/nome":
 		var a *ponteAgent
 		var err error
+		if req.ID == "" {
+			req.ID = ponte.caller(req.CallerPID, req.CallerProcs, req.Bin)
+		}
 		if req.ID != "" {
 			a, err = ponte.setName(req.ID, req.Name)
 		} else {
@@ -2208,7 +2231,9 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		hub := ponte // o mesmo do começo ao fim da espera
 		var msgs []ponteMsg
 		var err error
-		if req.V >= 2 {
+		if req.As {
+			msgs, err = hub.waitCaller(r.Context(), req.ID, d)
+		} else if req.V >= 2 {
 			msgs, err = hub.waitProto(r.Context(), req.ID, req.PID, d, req.V, req.Got, req.Paused)
 		} else {
 			msgs, err = hub.waitAs(r.Context(), req.ID, req.PID, d)
@@ -2227,6 +2252,9 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 			drop, hold := ponte.ackIDs(req.ID, req.Upto, req.IDs, req.Livres)
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "drop": drop, "hold": hold})
 			return
+		}
+		if req.As {
+			ponte.callerRead(req.ID, req.Upto)
 		}
 		ponte.ack(req.ID, req.Upto)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

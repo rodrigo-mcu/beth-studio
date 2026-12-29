@@ -42,6 +42,9 @@ type settingsWin struct {
 	section string
 }
 
+// studioTerminalRe: "vá até este terminal".
+var studioTerminalRe = regexp.MustCompile(`^terminal:\d{1,9}$`)
+
 // startSettingsWindow abre o processo da janela; onExit(falhou) roda quando ele termina.
 // Trocado nos testes.
 var startSettingsWindow = launchSettingsWindow
@@ -135,7 +138,7 @@ func (s *server) serveSettingsWindow(w http.ResponseWriter, r *http.Request, rem
 				return
 			}
 			what += ":" + req.Section
-		} else if what != "parados" && what != "pausa" {
+		} else if what != "parados" && what != "pausa" && !studioTerminalRe.MatchString(what) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido desconhecido"})
 			return
 		}

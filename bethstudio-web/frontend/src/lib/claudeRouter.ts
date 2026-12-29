@@ -101,7 +101,9 @@ export interface RouterView {
   rests?: RouterRest[];
   asks?: RouterAsk[];
   /** os últimos avisos, o mais novo primeiro */
-  news?: { at: number; text: string }[];
+  news?: { at: number; text: string; pane?: number }[];
+  /** agente repetindo a mesma chamada: pausar | avisar | desligado */
+  loop?: string;
 }
 
 /** "Passando pelo Router, último pedido há 1 min": este lado está usando o Router? */
@@ -144,6 +146,7 @@ const FAILS: Record<string, string> = {
   formato: "pedido recusado",
   rede: "sem conexão",
   cortada: "resposta cortada",
+  laco: "agente pausado",
 };
 export const failText = (why: string) => FAILS[why] ?? "erro";
 
@@ -176,6 +179,13 @@ export function listText(l: RouterList | undefined, age: (at: number) => string)
 // --- troca automática ---------------------------------------------------------------------
 
 type AutoKey = "credit" | "limit" | "nobody" | "back";
+
+/** Agente repetindo a mesma chamada: os valores de claude_router_loop.go, o padrão primeiro. */
+export const LOOP_OPTIONS = [
+  { value: "pausar", label: "Avisar e pausar" },
+  { value: "avisar", label: "Só avisar" },
+  { value: "desligado", label: "Desligado" },
+];
 
 /** As perguntas da tela, na ordem, com as respostas. A primeira resposta é o padrão. */
 export const AUTO_OPTIONS: { key: AutoKey; label: string; choices: { value: string; label: string }[] }[] = [

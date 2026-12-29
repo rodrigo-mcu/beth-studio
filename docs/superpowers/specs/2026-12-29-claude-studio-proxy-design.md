@@ -210,6 +210,53 @@ Aba **Estatísticas** (2026-12-29). Código em `bethstudio-web/`: `claude_router
 - **Limite dos arquivos**: 64 MB guardavam cerca de 170 mil linhas, menos que 30 dias de uso pesado.
 - **Abrir pelo menu**: Ferramentas grava `bethstudio.cstTab` e abre Configurações na seção.
 
+## Raciocínio por servidor: como ficou
+
+O Claude Code 2.1.358 pede `thinking: {"type":"adaptive"}`. O Compute Cheap não entende e responde sem
+raciocinar: 0 de 1.801 mensagens com raciocínio e 11 laços, contra 4.476 de 5.020 e nenhum laço com o
+mesmo modelo no provedor anterior (medido em 29/12/2026). A documentação dele só mostra `enabled` com
+`budget_tokens` menor que `max_tokens`. O campo `fixedThinking` do catálogo, resolvido pelo servidor
+como `noToolSearch`, liga o ajuste.
+
+- **No Router** (`rtrFixThinking`): `adaptive` vira `{"type":"enabled","budget_tokens":N}`; o resto do
+  corpo fica byte a byte. N sai do esforço (low 2048, medium 8192, high 16384, xhigh 24576, max 32768),
+  até metade de `max_tokens`. Fica como veio com menos de 1024, sem `max_tokens`, com `tool_choice` any
+  ou tool (não combina com `enabled` na API da Anthropic), `disabled`, ausente e na contagem de tokens.
+- **Recusa:** se o servidor responde "pedido inválido", o mesmo pedido vai de novo sem o ajuste, na
+  mesma tentativa: sem aviso, sem descanso e sem troca. A conversa segue sem ele por 30 min, só na
+  memória do processo.
+- **Histórico:** turnos sem raciocínio e os assinados por outro servidor passam como estão. Se o
+  servidor os recusar com `enabled`, vale a regra da recusa.
+- **Medidas:** `thought` (a resposta trouxe raciocínio) e `think` (`ligado` ou `recusado`). Nada do texto.
+- **Sem o Router** (`claude_studio_thinking.go`): sozinhas, `MAX_THINKING_TOKENS` e
+  `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` não têm efeito com um modelo que o Claude Code não conhece.
+  Com `modelOverrides` ele o trata como Sonnet 4.6 (ou Opus 4.6), e as duas passam a valer. A janela
+  também passa a ser a deles, 200 mil; por isso os nomes no perfil levam `[1m]`, e o ajuste só é feito
+  em modelo de 1 milhão. Uma sessão com o nome puro fixado por `/model` ficaria com 200 mil: é
+  preciso escolher o modelo de novo. O cadastro guarda o nome sem `[1m]`.
+- **Custo:** ler o corpo mais uma vez, 22 ms num pedido de 4,6 MB, só neste servidor.
+
+## Agente repetindo a mesma chamada: como ficou
+
+Código em `bethstudio-web/claude_router_loop.go` (2026-12-29). Caso que motivou: modelos pequenos com
+contexto cheio repetiram o mesmo comando de 92 a 188 vezes.
+
+- **Contagem:** pelo `messages` do próprio pedido, do fim para o começo. Um turno é igual ao anterior
+  quando tem as mesmas ferramentas, a mesma entrada e o mesmo resultado; chamadas em paralelo comparam
+  o turno inteiro. O comentário (`description`) de um comando, `cache_control` e os lembretes do Claude
+  Code não contam. Aviso na 8ª, pausa na 15ª, sem campo para mudar os números.
+- **Zera:** mensagem da pessoa, também a escrita com o agente trabalhando.
+- **Não conta:** espera de propósito (`sleep`, `tail -f`, ferramentas de aguardar, `echo waiting`, que
+  agentes usam para esperar um trabalho em segundo plano), `/compact`, auxiliares e contagem de tokens.
+- **Pausa:** erro 400 com o motivo; com outro código o Claude Code insistiria. Ele ainda tenta 3
+  variações do pedido em milésimos, todas barradas aqui, e para. Nada vai ao provedor, não há troca nem
+  descanso, e a medida tem o motivo `laco`, fora das contas do painel.
+- **Aviso:** um por laço em cada fase, na memória do processo. Só ficam gravados a conversa, a
+  ferramenta e o número.
+- **Custo:** 0,2 ms sem laço e 0,8 ms num laço de 15, com pedido de 4,6 MB (ler o pedido já custava 22 ms).
+- **Limites:** resultado que muda a cada vez (hora, caminho temporário) não é visto como laço, nem um
+  provedor que mande sempre o mesmo id de mensagem, porque o Claude Code junta os turnos num só.
+
 ## Conta do ChatGPT (Codex)
 
 Decisão do Rodrigo (pergunta 22, 2026-12-29): **entra no roteador**, como mais um provedor. O uso da

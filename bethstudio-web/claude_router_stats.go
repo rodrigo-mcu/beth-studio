@@ -32,6 +32,7 @@ const (
 	rtrWhyCut    = "cortada"   // a resposta parou no meio
 	rtrWhyCancel = "cancelada" // o Claude desistiu; não conta como falha
 	rtrWhyNobody = "ninguem"   // nenhum provedor tem o modelo, ou o que tem está sem chave
+	rtrWhyLoop   = "laco"      // o Router pausou o agente que repetia a mesma chamada; nada foi enviado
 )
 
 // rtrRow: uma tentativa. Tempos em ms.
@@ -59,14 +60,20 @@ type rtrRow struct {
 	From     string `json:"from,omitempty"`
 	FromWhy  string `json:"from_why,omitempty"`
 	// Other: o modelo que respondeu no lugar do pedido, quando ninguém mais tinha o pedido
-	Other  string `json:"other,omitempty"`
-	First  int64  `json:"first_ms,omitempty"`
-	Gen    int64  `json:"gen_ms,omitempty"` // do primeiro ao último pedaço de conteúdo
-	Total  int64  `json:"total_ms"`
-	In     int64  `json:"in,omitempty"`
-	CacheR int64  `json:"cache_read,omitempty"`
-	CacheW int64  `json:"cache_write,omitempty"`
-	Out    int64  `json:"out,omitempty"`
+	Other string `json:"other,omitempty"`
+	// Repeat: quantas vezes a mesma chamada se repetiu, num pedido pausado por isso
+	Repeat int `json:"repeat,omitempty"`
+	// Thought: a resposta trouxe raciocínio (sem o campo: medida antiga, ou não houve resposta).
+	// Think: o ajuste do raciocínio para este servidor: ligado, ou recusado (respondeu sem ele).
+	Thought *bool  `json:"thought,omitempty"`
+	Think   string `json:"think,omitempty"`
+	First   int64  `json:"first_ms,omitempty"`
+	Gen     int64  `json:"gen_ms,omitempty"` // do primeiro ao último pedaço de conteúdo
+	Total   int64  `json:"total_ms"`
+	In      int64  `json:"in,omitempty"`
+	CacheR  int64  `json:"cache_read,omitempty"`
+	CacheW  int64  `json:"cache_write,omitempty"`
+	Out     int64  `json:"out,omitempty"`
 }
 
 type rtrStats struct {

@@ -9,11 +9,18 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // rtrNotice: o aviso do Studio (balão do Windows e "Avisos recentes"). Trocável nos testes.
 var rtrNotice = trayBalloon
+
+// rtrNoticeAct: o mesmo aviso, com uma ação ao clicar nele.
+var rtrNoticeAct = trayBalloonAct
+
+// rtrHub: o Studio que vigia o Router, para achar o terminal de uma conversa.
+var rtrHub atomic.Pointer[hub]
 
 var rtrTold struct {
 	sync.Mutex
@@ -44,6 +51,11 @@ func rtrTellEvents(ctx context.Context, s *rtrSnap, d *rtrMemData, now time.Time
 			why = e.Failed[0].Why
 		}
 		eventsLog.note("studio", "CLAUDE_ROUTER aviso tipo=%s motivo=%s", e.Kind, why)
+		h := rtrHub.Load()
+		if pane, _ := h.rtrTerminal(e.Session); pane >= 0 {
+			rtrNoticeAct(rtrName, s.eventText(e, now)+" Clique para ir ao terminal.", func() { h.rtrGoTerminal(pane) })
+			continue
+		}
 		rtrNotice(rtrName, s.eventText(e, now))
 	}
 	if last > 0 {
@@ -67,6 +79,10 @@ func (s *rtrSnap) modelName(id string) string {
 
 // eventText: de qual para qual provedor, e por quê.
 func (s *rtrSnap) eventText(e rtrEvent, now time.Time) string {
+	if e.Kind == rtrEventLoop || e.Kind == rtrEventPaused {
+		_, name := rtrHub.Load().rtrTerminal(e.Session)
+		return s.loopEventText(e, name)
+	}
 	var parts []string
 	for _, f := range e.Failed {
 		t := s.provName(f.Provider) + " " + firstStr(rtrWhyText[f.Why], "não atendeu")
@@ -213,6 +229,8 @@ type rtrAskView struct {
 type rtrNewsView struct {
 	At   int64  `json:"at"`
 	Text string `json:"text"`
+	// Pane: o terminal da conversa, se está aberto aqui
+	Pane *int `json:"pane,omitempty"`
 }
 
 func (s *rtrSnap) rests(d *rtrMemData, now time.Time) []rtrRestView {
@@ -261,7 +279,11 @@ func (s *rtrSnap) asks(d *rtrMemData, now time.Time) []rtrAskView {
 func (s *rtrSnap) news(d *rtrMemData, now time.Time) []rtrNewsView {
 	out := []rtrNewsView{}
 	for i := len(d.Events) - 1; i >= 0 && len(out) < 10; i-- {
-		out = append(out, rtrNewsView{d.Events[i].At / 1000, s.eventText(d.Events[i], now)})
+		n := rtrNewsView{At: d.Events[i].At / 1000, Text: s.eventText(d.Events[i], now)}
+		if pane, _ := rtrHub.Load().rtrTerminal(d.Events[i].Session); pane >= 0 {
+			n.Pane = &pane
+		}
+		out = append(out, n)
 	}
 	return out
 }

@@ -457,6 +457,10 @@ func TestPonteCLIEndToEnd(t *testing.T) {
 	ponteSetAddr(dir, "http://127.0.0.1:"+itoa(port), "tok")
 	t.Cleanup(ponteUnpublish)
 
+	// o servidor MCP e o comando são este mesmo processo: sem isto o comando seria reconhecido como o CLAUDE-T
+	snap := ponteProcSnapOS
+	ponteProcSnapOS = func() map[int]ponteProcInfo { return nil }
+	t.Cleanup(func() { ponteProcSnapOS = snap })
 	var mu sync.Mutex
 	cli := func(args ...string) (string, int) {
 		mu.Lock()

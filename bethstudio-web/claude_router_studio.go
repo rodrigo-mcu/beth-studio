@@ -159,6 +159,7 @@ func (h *hub) runClaudeRouter(ctx context.Context) {
 	if !rtrSupported {
 		return
 	}
+	rtrHub.Store(h)
 	var lastSides time.Time
 	lastIP := ""
 	keys := false

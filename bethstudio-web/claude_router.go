@@ -78,6 +78,8 @@ type rtrCfg struct {
 	Sides  map[string]*rtrSide `json:"sides,omitempty"`
 	// Auto: o que fazer quando um provedor não atende (claude_router_auto.go).
 	Auto rtrAuto `json:"auto"`
+	// Loop: o agente que repete a mesma chamada (claude_router_loop.go): pausar (o padrão), avisar, desligado.
+	Loop string `json:"loop,omitempty"`
 	// Seeded: "provedor|modelo" que já virou modelo lógico uma vez (apagado não volta).
 	Seeded []string `json:"seeded,omitempty"`
 	// Ignored: sugestões que a pessoa recusou.

@@ -127,6 +127,9 @@ type cstCatalogItem struct {
 	// noToolSearch: recusa os blocos "tool_reference" da busca de ferramentas do Claude Code
 	// (erro 400; Compute Cheap, visto em 29/12/2026)
 	noToolSearch bool
+	// fixedThinking: não entende o raciocínio "adaptive" do Claude Code e responde sem raciocinar;
+	// só liga com "enabled" e budget_tokens (Compute Cheap, 29/12/2026: docs/features)
+	fixedThinking bool
 	// header: "nome: valor" que este servidor precisa receber em todo pedido
 	header string
 }
@@ -150,7 +153,7 @@ var cstCatalog = []cstCatalogItem{
 		cstModels:   cstModels{Main: "deepseek-v4.1-flash-1214-uncensored", Context: 1048576},
 		Suggestions: []string{"deepseek-v4.1-flash-1214-uncensored", "kimi-k3.1-pro", "glm-5.3"},
 		Note:        "Pré-pago. As imagens da conversa são ignoradas: o modelo só lê texto. Kimi K3.1 Pro e GLM 5.3 só funcionam depois de pedir acesso no site deles.",
-		balance:     []string{"https://inference.compute.cheap/v1/me/usage?limit=1"}, noToolSearch: true,
+		balance:     []string{"https://inference.compute.cheap/v1/me/usage?limit=1"}, noToolSearch: true, fixedThinking: true,
 		// o modelo só lê texto: sem isto, uma imagem no histórico faz recusar a conversa toda
 		header: "x-compute-cheap-require-media: false"},
 	{ID: "opencode-go", Name: "OpenCode Go", BaseURL: "https://opencode.ai/inference/go/anthropic",

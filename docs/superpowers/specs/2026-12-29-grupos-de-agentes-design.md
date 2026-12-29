@@ -136,6 +136,13 @@ padrão, com lista de exceções (decisão dele no mesmo dia). Código: `ponte_g
 - **Sem identificação:** com algum grupo fechado, o comando `ponte` de terminal, e o servidor sem
   sessão na pasta de um agente do grupo, não falam com ninguém. Sem isso, um agente do grupo
   sairia dele rodando `ponte enviar`.
+- **O comando rodado pelo próprio Claude** (`ponte_origem.go`): sobe pelos shells até o primeiro
+  programa que não é shell e manda ao Studio o pid dele e os filhos. O Studio só o reconhece se um
+  agente ligado tem esse par (pid do Claude e, entre os filhos, o servidor da ponte dele), e então o
+  comando age com a identidade dele, com a mesma regra do grupo. Variável de ambiente, `--nome` e
+  pasta não valem. Sem o par, segue sem identificação: a recusa diz para não repetir e qual
+  ferramenta usar, e `ler`/`estado` não mostram caixa vazia. Como o resto da regra, separa assuntos:
+  não é barreira contra um programa malicioso do mesmo usuário.
 - **Barrado:** erro na hora, igual para o destino que não existe, e nada na fila. Se o melhor
   destino é barrado, não se tenta um nome parecido (iria para o agente errado); por lado
   ("wsl"), só contam os alcançáveis.

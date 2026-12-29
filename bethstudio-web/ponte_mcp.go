@@ -70,6 +70,8 @@ type ponteClient struct {
 	claudePID     int
 	transient     bool // CLI: só enquanto o comando roda
 	last          ponteAgent
+	callerPID     int   // CLI: quem rodou o comando (ponte_origem.go)
+	callerProcs   []int // e os filhos dele
 	regDone       bool
 	session       string
 	rawName       string
@@ -579,6 +581,9 @@ func (c *ponteClient) register(ctx context.Context) error {
 	body := map[string]any{"id": c.id, "name": c.name, "side": c.side, "cwd": c.cwd, "pid": os.Getpid(), "auto_name": c.autoName, "user_name": c.chosen, "session": c.session,
 		"tool": c.toolName, "claude_pid": c.claudePID, "transient": c.transient,
 		"v": ponteProtoVersion, "bin": runtime.GOOS, "ppid": os.Getppid()}
+	if c.callerPID > 0 {
+		body["caller_pid"], body["caller_procs"] = c.callerPID, c.callerProcs
+	}
 	c.mu.Unlock()
 	var a ponteAgent
 	if err := c.call(ctx, "/register", body, &a); err != nil {
@@ -1221,10 +1226,13 @@ func (c *ponteClient) sendReliable(ctx context.Context, to, text string) (ponteM
 	uid := ponteNewUID()
 	send := func() (ponteMsg, error) {
 		c.mu.Lock()
-		id := c.id
+		id, pid := c.id, os.Getpid()
+		if c.last.As {
+			pid = 0 // o processo ligado com este id é o servidor do agente
+		}
 		c.mu.Unlock()
 		var m ponteMsg
-		err := c.call(ctx, "/send", map[string]any{"id": id, "to": to, "text": text, "pid": os.Getpid(), "uid": uid}, &m)
+		err := c.call(ctx, "/send", map[string]any{"id": id, "to": to, "text": text, "pid": pid, "uid": uid}, &m)
 		return m, err
 	}
 	var m ponteMsg

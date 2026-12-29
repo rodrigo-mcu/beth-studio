@@ -999,6 +999,20 @@ export function App() {
   useEffect(() => conn.onUiOpen((what) => what === "pausa" && setPausaOpen(true)), []);
   useEffect(() => conn.onUiOpen((what) => what === "parados" && setIdleOpen(true)), []);
   useEffect(() => conn.onUiOpen((what) => what === "limite" && setLimitOpen(true)), []);
+  // "Ir ao terminal" de um aviso (Beth Studio Router)
+  const actRef = useRef(act);
+  actRef.current = act;
+  useEffect(
+    () =>
+      conn.onUiOpen((what) => {
+        const pane = what.startsWith("terminal:") ? Number(what.slice(9)) : NaN;
+        if (isRemote() || !panesRef.current?.some((p) => p.pane_id === pane)) return;
+        setUIPreview(null);
+        setGeneral(false);
+        actRef.current?.open(pane);
+      }),
+    [],
+  );
   useEffect(() => {
     if (isRemote()) return;
     conn

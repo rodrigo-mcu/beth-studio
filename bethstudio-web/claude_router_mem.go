@@ -71,11 +71,16 @@ type rtrFailed struct {
 type rtrEvent struct {
 	ID      int64       `json:"id"`
 	At      int64       `json:"at"`
-	Kind    string      `json:"kind"` // troca | pergunta | parou
+	Kind    string      `json:"kind"` // troca | pergunta | parou | laco | laco_pausa
 	Logical string      `json:"logical"`
 	Failed  []rtrFailed `json:"failed"`
 	To      string      `json:"to,omitempty"`
 	Other   string      `json:"other,omitempty"` // o outro modelo, quando a troca foi de modelo
+	// do agente que repete a mesma chamada (claude_router_loop.go)
+	Session string `json:"session,omitempty"`
+	Sub     bool   `json:"sub,omitempty"` // foi um subagente dela
+	Tool    string `json:"tool,omitempty"`
+	N       int    `json:"n,omitempty"`
 }
 
 type rtrMemData struct {
@@ -153,6 +158,8 @@ type rtrMem struct {
 	d     *rtrMemData
 	mark  rtrMark
 	dirty bool
+	loops map[string]rtrLooped // o laço já avisado de cada conversa|subagente
+	plain map[string]time.Time // provedor|conversa|subagente que recusou o ajuste do raciocínio, e quando
 }
 
 func newRtrMem(dir string) *rtrMem {
@@ -403,4 +410,24 @@ func (m *rtrMem) order(o rtrOrder) bool {
 	}
 	m.save()
 	return true
+}
+
+// rtrPlainFor: por quanto tempo uma conversa recusada segue sem o ajuste do raciocínio. Depois
+// tenta de novo: o que o servidor recusou pode ter saído do histórico.
+const rtrPlainFor = 30 * time.Minute
+
+func (m *rtrMem) noThinking(who string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	at, ok := m.plain[who]
+	return ok && m.now().Sub(at) < rtrPlainFor
+}
+
+func (m *rtrMem) refusedThinking(who string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.plain == nil || len(m.plain) > 500 {
+		m.plain = map[string]time.Time{}
+	}
+	m.plain[who] = m.now()
 }

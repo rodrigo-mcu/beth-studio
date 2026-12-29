@@ -3,10 +3,14 @@ package main
 // "Ponte só dentro deste grupo" (ponte_grupos.go): a regra e cada caminho de entrega.
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -729,5 +733,132 @@ func TestPonteGrupoRedeHub(t *testing.T) {
 	}
 	if _, err = w.h.send(w.a, "NADA", "x"); err == nil || strings.Contains(err.Error(), "outro/X") {
 		t.Fatalf("o erro oferece quem está barrado: %v", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// o comando `ponte` rodado pelo próprio agente (ponte_origem.go)
+// ---------------------------------------------------------------------------
+
+func TestPonteOrigin(t *testing.T) {
+	procs := map[int]ponteProcInfo{
+		10: {5, "claude"}, 11: {10, "bethstudio-ponte"}, 12: {10, "bash"}, 13: {12, "timeout"}, 14: {13, "bethstudio-ponte"},
+		20: {10, "codex"}, 21: {20, "bash"}, 22: {21, "bethstudio-ponte"}, 5: {1, "bash"},
+		30: {29, "bash"}, 31: {30, "x"},
+	}
+	who := func(pid int, start func(int) (int64, bool)) int { c, _ := ponteOrigin(procs, pid, start); return c }
+	c, kids := ponteOrigin(procs, 14, nil)
+	if c != 10 || !slices.Contains(kids, 11) || len(kids) != 3 {
+		t.Fatal(c, kids)
+	}
+	if who(22, nil) != 20 { // o Codex no meio é outra origem
+		t.Fatal(who(22, nil))
+	}
+	if who(31, nil) != 0 || who(999, nil) != 0 {
+		t.Fatal("cadeia quebrada")
+	}
+	// o pid do pai foi reaproveitado por um processo mais novo
+	if who(14, func(p int) (int64, bool) { return map[int]int64{12: 99}[p], true }) != 0 {
+		t.Fatal("aceitou um pai mais novo que o filho")
+	}
+	if who(14, func(int) (int64, bool) { return 0, false }) != 0 {
+		t.Fatal("aceitou sem saber a hora")
+	}
+}
+
+func TestPonteCaller(t *testing.T) {
+	h, _, _ := telaHub(t)
+	add := func(id string, pid, claude int, bin string) {
+		if _, err := h.join(ponteJoin{ID: id, Name: id, Side: "wsl", Cwd: "/x", PID: pid, ClaudePID: claude, Bin: bin, Tool: "claude"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(grpID(0), 11, 10, "linux")
+	if h.caller(10, []int{11, 12}, "linux") != grpID(0) {
+		t.Fatal("não reconheceu")
+	}
+	if h.caller(10, []int{12}, "linux") != "" || h.caller(9, []int{11}, "linux") != "" || h.caller(10, []int{11}, "windows") != "" || h.caller(0, []int{11}, "linux") != "" {
+		t.Fatal("reconheceu sem o par")
+	}
+	add(grpID(1), 11, 10, "linux") // os mesmos números em outra distro
+	if h.caller(10, []int{11}, "linux") != "" {
+		t.Fatal("escolheu entre dois")
+	}
+}
+
+// O comando por inteiro, contra o Studio: dentro do grupo passa com a identidade do agente; fora é
+// recusado; quem não é reconhecido não vê uma caixa vazia.
+func TestPonteCLIComoAgente(t *testing.T) {
+	prev, snap, start := agentGroups.Load(), ponteProcSnapOS, ponteProcStartOS
+	t.Cleanup(func() { agentGroups.Store(prev); ponteProcSnapOS, ponteProcStartOS = snap, start })
+	startPonteStudio(t)
+	s := testGroupStore(t)
+	g := mustGroup(t, s, "Segredo", gm(0), gm(1))
+	s.changed = ponte.groupsChanged
+	agentGroups.Store(s)
+	for i, n := range []string{"ALFA", "BETA", "CARLOS"} {
+		if _, err := ponte.join(ponteJoin{ID: grpID(i), Name: n, Side: "windows", Cwd: `C:\` + n, PID: 501 + i*10, ClaudePID: 500 + i*10, Bin: runtime.GOOS, Tool: "claude"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetBridgeOnly(g, true); err != nil {
+		t.Fatal(err)
+	}
+	me := os.Getpid()
+	from := func(claude, server int) { // quem roda o comando: claude > bash > este processo
+		ponteProcSnapOS = func() map[int]ponteProcInfo {
+			return map[int]ponteProcInfo{me: {70, "x"}, 70: {claude, "bash.exe"}, claude: {2, "claude.exe"}, server: {claude, "bethstudio-tool.exe"}}
+		}
+		ponteProcStartOS = nil
+	}
+	cli := func(args ...string) (int, string) {
+		var out, errb bytes.Buffer
+		code := ponteCLIMain(append(args, "--lado", "windows"), strings.NewReader(""), &out, &errb)
+		return code, out.String() + errb.String()
+	}
+	from(500, 501) // ALFA
+	if code, out := cli("enviar", "BETA", "oi do comando"); code != 0 {
+		t.Fatal(code, out)
+	}
+	if code, out := cli("enviar", "CARLOS", "x"); code == 0 || !strings.Contains(out, "só funciona dentro do grupo") {
+		t.Fatal(code, out)
+	}
+	if code, out := cli("quem"); code != 0 || strings.Contains(out, "CARLOS") || !strings.Contains(out, "BETA") {
+		t.Fatal(code, out)
+	}
+	if code, out := cli("estado"); code != 0 || !strings.Contains(out, "BETA") {
+		t.Fatal(code, out)
+	}
+	from(510, 511) // BETA lê a que o comando de ALFA mandou, uma vez, e o servidor dele não a repete
+	m, _ := ponte.waitProto(context.Background(), grpID(1), 511, 0, 3, nil, false)
+	if len(m) != 1 || m[0].From != "ALFA" {
+		t.Fatalf("%+v", m)
+	}
+	if code, out := cli("ler"); code != 0 || !strings.Contains(out, "oi do comando") {
+		t.Fatal(code, out)
+	}
+	if _, out := cli("ler"); strings.Contains(out, "oi do comando") {
+		t.Fatal("leu duas vezes", out)
+	}
+	if drop, _ := ponte.ackIDs(grpID(1), 0, []int64{m[0].ID}, nil); len(drop) != 1 {
+		t.Fatal("o servidor do agente mostraria de novo a já lida")
+	}
+	if a := ponte.agents[grpID(1)]; a == nil || a.PID != 511 || a.transient {
+		t.Fatalf("o comando mexeu na ligação do agente: %+v", a)
+	}
+	// sem o par: outro programa, ou a ponte desligada na sessão. --nome não vale
+	from(900, 901)
+	for _, args := range [][]string{{"enviar", "BETA", "x"}, {"enviar", "BETA", "x", "--nome", "ALFA"}, {"ler"}, {"estado"}, {"quem"}, {"esperar", "--segundos", "1"}} {
+		code, out := cli(args...)
+		if code == 0 || !strings.Contains(out, "Não repita este comando") || !strings.Contains(out, "mcp__beth-ponte__ponte_") || strings.Contains(out, "BETA") || strings.Contains(out, "Nenhuma mensagem") {
+			t.Fatal(args, code, out)
+		}
+	}
+	// sem grupo fechado, o terminal comum continua como sempre
+	if err := s.SetBridgeOnly(g, false); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := cli("enviar", "BETA", "x"); code != 0 {
+		t.Fatal(code, out)
 	}
 }

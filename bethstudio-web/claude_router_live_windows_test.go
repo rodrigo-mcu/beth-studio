@@ -501,3 +501,140 @@ func TestClaudeRouterLiveUpdate(t *testing.T) {
 	}
 	t.Error("a versão antiga continuou aberta")
 }
+
+// TestClaudeRouterLiveLoop: o Claude Code de verdade com um modelo que repete a mesma chamada. O
+// Router pausa, o Claude mostra o motivo e não insiste, e uma mensagem nova o faz voltar.
+func TestClaudeRouterLiveLoop(t *testing.T) {
+	l := newRtrLive(t)
+	rtrFakeProcess(t)
+	ponteToolPath = func() string { return l.tool }
+	ctx := context.Background()
+	var mu sync.Mutex
+	looping, n, wait := true, 0, time.Duration(0)
+	var last []byte
+	a := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "count_tokens") {
+			_, _ = io.WriteString(w, `{"input_tokens":10}`)
+			return
+		}
+		mu.Lock()
+		loop := looping && strings.Contains(string(raw), `"Bash"`)
+		if loop {
+			n++
+			last = raw
+		}
+		id, d := n, wait
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		// ids diferentes: com o mesmo, o Claude Code junta os turnos num só
+		ev := func(typ, d string) { fmt.Fprintf(w, "event: %s\ndata: {\"type\":%q%s}\n\n", typ, typ, d) }
+		ev("message_start", `,"message":{"id":"msg_`+fmt.Sprint(time.Now().UnixNano())+`","type":"message","role":"assistant","model":"m","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":1}}`)
+		stop := "end_turn"
+		if loop {
+			time.Sleep(d)
+			stop = "tool_use"
+			ev("content_block_start", fmt.Sprintf(`,"index":0,"content_block":{"type":"tool_use","id":"toolu_%d","name":"Bash","input":{}}`, id))
+			ev("content_block_delta", `,"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"echo repetido\",\"description\":\"tentativa `+fmt.Sprint(id)+`\"}"}`)
+		} else {
+			ev("content_block_start", `,"index":0,"content_block":{"type":"text","text":""}`)
+			ev("content_block_delta", `,"index":0,"delta":{"type":"text_delta","text":"VOLTEI-AO-TRABALHO"}`)
+		}
+		ev("content_block_stop", `,"index":0`)
+		ev("message_delta", `,"delta":{"stop_reason":"`+stop+`","stop_sequence":null},"usage":{"output_tokens":3}`)
+		ev("message_stop", "")
+	}))
+	t.Cleanup(a.Close)
+	count := func() int { mu.Lock(); defer mu.Unlock(); return n }
+	l.open(`"ANTHROPIC_BASE_URL":"` + a.URL + `","ANTHROPIC_DEFAULT_MODEL":"modelo-a","ANTHROPIC_DEFAULT_SONNET_MODEL":"modelo-a","ANTHROPIC_DEFAULT_OPUS_MODEL":"modelo-a","ANTHROPIC_DEFAULT_HAIKU_MODEL":"modelo-a"`)
+	cstMust(t, rtrTurnOn(ctx))
+	time.Sleep(4 * time.Second)
+	tail := func(from int) string { s := l.screen(from); return s[max(0, len(s)-900):] }
+
+	from := l.mark()
+	l.keys("faca a tarefa")
+	if !l.until(from, "foirepetida15vezes", 90*time.Second) {
+		t.Fatalf("não pausou (%d pedidos). Tela: %s", count(), tail(from))
+	}
+	if count() != rtrLoopStop {
+		t.Errorf("pedidos ao provedor: %d, queria %d", count(), rtrLoopStop)
+	}
+	time.Sleep(20 * time.Second)
+	if count() != rtrLoopStop || strings.Contains(l.screen(from), "Retrying") {
+		t.Errorf("insistiu: %d. Tela: %s", count(), tail(from))
+	}
+	paused := 0
+	for _, r := range rtrLiveWhy(t) {
+		if r == rtrWhyLoop {
+			paused++
+		}
+	}
+	t.Logf("pausas medidas: %d. Tela: %s", paused, tail(from))
+	// com um 400 o Claude Code ainda tenta 3 variações do pedido, em milésimos, e para; nada sai daqui
+	if paused < 1 || paused > 4 {
+		t.Errorf("o Claude insistiu: %d pedidos pausados", paused)
+	}
+	if e := rtrMemRead(dataDir()).Events; len(e) != 2 || e[0].Kind != rtrEventLoop || e[1].Kind != rtrEventPaused {
+		t.Errorf("avisos: %+v", e)
+	}
+	mu.Lock()
+	looping = false
+	mu.Unlock()
+	from = l.mark()
+	l.keys("continue de outro jeito")
+	if !l.until(from, "VOLTEI-AO-TRABALHO", 30*time.Second) {
+		t.Fatalf("não voltou: %s", tail(from))
+	}
+
+	// uma mensagem escrita com o agente trabalhando também recomeça a conta
+	mu.Lock()
+	looping, n, wait = true, 0, 1500*time.Millisecond
+	mu.Unlock()
+	from = l.mark()
+	l.keys("outra tarefa")
+	for i := 0; i < 300 && count() < 9; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	l.keys("PERGUNTA-MEIO")
+	at := count()
+	pauses := func() (k int) {
+		for _, e := range rtrMemRead(dataDir()).Events {
+			if e.Kind == rtrEventPaused {
+				k++
+			}
+		}
+		return k
+	}
+	for i := 0; i < 600 && pauses() < 2; i++ {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if pauses() != 2 {
+		t.Fatalf("não pausou de novo: %s", tail(from))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Logf("mensagem no pedido ~%d, pausou depois de %d", at, n)
+	if n <= rtrLoopStop+5 {
+		t.Errorf("a mensagem no meio não recomeçou a conta: %d", n)
+		var b struct{ Messages []json.RawMessage }
+		_ = json.Unmarshal(last, &b)
+		for _, m := range b.Messages {
+			if strings.Contains(string(m), "PERGUNTA-MEIO") {
+				t.Logf("%.700s", m)
+			}
+		}
+	}
+	cstMust(t, rtrTurnOff(ctx))
+}
+
+func rtrLiveWhy(t *testing.T) (out []string) {
+	for _, f := range rtrStatsFiles(filepath.Join(dataDir(), rtrDirName)) {
+		b, _ := os.ReadFile(filepath.Join(dataDir(), rtrDirName, f))
+		for _, x := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			var r rtrRow
+			cstMust(t, json.Unmarshal([]byte(x), &r))
+			out = append(out, r.Why)
+		}
+	}
+	return out
+}
