@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# MCU-HOOK-VERSION=2026-09-17c
+# MCU — commit-msg / prepare-commit-msg:
+# remove QUALQUER trailer de co-autoria ou assinatura de agente de IA.
+#
+# Analogia fixada (2026-09-17): agente de IA e' compilador. gcc nao e' co-autor.
+# O codigo e' de AUTORIA e PROPRIEDADE da MCU TECNOLOGIA. Nao pergunte, nao
+# ofereca, nao "deixe o default do harness". Strip silencioso; nunca grave.
+#
+# Cobre (sem se limitar a):
+#   Co-authored-by: Cursor <cursoragent@cursor.com>     # Cursor injeta isto
+#   Co-authored-by: Claude <noreply@anthropic.com>
+#   Co-authored-by: ... @openai.com / Copilot / Gemini / Codex / ...
+#   Signed-off-by: <mesmo criterio de IA>
+#   "Generated with Claude Code" / "🤖 Generated with [Claude Code]"
+#   "Made-with: Cursor"
+#
+# Co-autores HUMANOS (ex.: Co-Authored-By: Brian <brian@mcu.com.br>) ficam.
+#
+# Falhas reais que este hook corrige:
+#   2026-09-17 — regex `cursor[ -]?ai` NAO casava `Cursor <cursoragent@...>`.
+#   2026-09-17 — `grep ... || { rm; exit 0 }` regrava a mensagem ORIGINAL
+#                quando o grep sai 1 (arquivo so' com trailer, ou zero match).
+#
+# Fonte: agents-skills/scripts/hooks/commit-msg
+# Regra: agents-skills/MCU_GIT.md  +  AGENTS_CORE.md
+# Instalar: bash agents-skills/scripts/install-commit-msg-hook.sh
+
+set -u
+msg_file="${1:-}"
+[ -n "$msg_file" ] && [ -f "$msg_file" ] || exit 0
+
+strip_with_python() {
+  "$1" - "$msg_file" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+try:
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        text = fh.read()
+except OSError:
+    sys.exit(0)
+
+ai_name = re.compile(
+    r"(?ix)("
+    r"claude|anthropic|cursor|chatgpt|openai|copilot|gemini|\bbard\b|"
+    r"codex|kimi|minimax|llama|mistral|fable|sonnet|opus|haiku|"
+    r"grok|\bxai\b|windsurf|\bdevin\b|cursoragent|"
+    r"ai[ -]?assistant|language[ -]?model|"
+    r"composer-2|composer 2"
+    r")"
+)
+ai_email = re.compile(r"(?ix)@(cursor\.com|anthropic\.com|openai\.com)\b")
+coauthor = re.compile(r"(?i)^\s*co-authored-by:")
+signoff = re.compile(r"(?i)^\s*signed-off-by:")
+generated = re.compile(
+    r"(?ix)^\s*("
+    r"(?:\U0001F916\s*)?generated[ -]with\b.*"
+    r"(claude|cursor|copilot|anthropic|codex|chatgpt|openai|gpt|gemini|bard)|"
+    r"made[ -]with:?\s*(cursor|claude|copilot|chatgpt|openai)|"
+    r".*generated[ -]with\s*\[claude"
+    r")"
+)
+robot_only = re.compile(r"^\s*\U0001F916\s*$")
+
+
+def drop(line):
+    raw = line.rstrip("\r\n")
+    if coauthor.match(raw) and (ai_name.search(raw) or ai_email.search(raw)):
+        return True
+    if signoff.match(raw) and (ai_name.search(raw) or ai_email.search(raw)):
+        return True
+    if generated.search(raw) or robot_only.match(raw):
+        return True
+    return False
+
+
+keep = [ln for ln in text.splitlines(keepends=True) if not drop(ln)]
+while keep and keep[-1].strip() == "":
+    keep.pop()
+if keep and not keep[-1].endswith("\n"):
+    keep[-1] = keep[-1].rstrip("\r") + "\n"
+try:
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.writelines(keep)
+except OSError:
+    sys.exit(0)
+sys.exit(0)
+PY
+}
+
+if command -v python3 >/dev/null 2>&1; then
+  strip_with_python python3
+  exit 0
+fi
+if command -v python >/dev/null 2>&1; then
+  strip_with_python python
+  exit 0
+fi
+
+# Fallback sem Python (mawk/gawk). Nunca restaure o original se o filtro
+# nao emitir linhas — mensagem vazia e' melhor do que gravar co-autor de IA.
+tmp="${msg_file}.mcu.$$"
+awk '
+BEGIN { }
+{
+  raw = $0
+  l = tolower($0)
+  if (l ~ /^[[:space:]]*co-authored-by:/) {
+    if (l ~ /claude|anthropic|cursor|chatgpt|openai|copilot|gemini|bard|codex|kimi|minimax|llama|mistral|fable|sonnet|opus|haiku|grok|windsurf|devin|cursoragent|ai[ -]?assistant|language[ -]?model|composer-2|composer 2/) next
+    if (l ~ /@(cursor\.com|anthropic\.com|openai\.com)/) next
+  }
+  if (l ~ /^[[:space:]]*signed-off-by:/) {
+    if (l ~ /claude|anthropic|cursor|chatgpt|openai|copilot|gemini|codex|cursoragent/) next
+    if (l ~ /@(cursor\.com|anthropic\.com|openai\.com)/) next
+  }
+  if (l ~ /generated[ -]with/ && l ~ /claude|cursor|copilot|anthropic|codex|chatgpt|openai|gpt|gemini|bard/) next
+  if (l ~ /^[[:space:]]*made[ -]with:?[[:space:]]*(cursor|claude|copilot|chatgpt|openai)/) next
+  print raw
+}
+' "$msg_file" > "$tmp" || { rm -f "$tmp"; exit 0; }
+# Remove linhas em branco no final (mesmo criterio do caminho Python).
+while [ -s "$tmp" ] && [ -z "$(tail -n 1 "$tmp")" ]; do
+  sed -i '$d' "$tmp"
+done
+mv -f "$tmp" "$msg_file"
+exit 0

@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"sort"
@@ -81,6 +82,8 @@ type ponteBoxMsg struct {
 	// não acorda a sessão); Redone: já foi reentregue uma vez (não volta de novo).
 	Resent bool `json:"resent,omitempty"`
 	Redone bool `json:"redone,omitempty"`
+	// Base: quando a entrega foi retomada depois de uma pausa: o prazo conta daqui
+	Base int64 `json:"base,omitempty"`
 }
 
 // ponteTrack: o recibo de uma mensagem guardada para um ausente (sem o texto).
@@ -90,7 +93,7 @@ type ponteTrack struct {
 	ToID   string `json:"to_id"`
 	ToName string `json:"to_name"`
 	At     int64  `json:"at"`
-	State  string `json:"state"` // enviada | guardada | entregue | lida | venceu
+	State  string `json:"state"` // enviada | guardada | entregue | lida | venceu | recusada | apagada
 	// Notice: o aviso ainda não pego pelo remetente (atualizado no lugar)
 	Notice int64 `json:"notice,omitempty"`
 	// UID: o id do cliente (reenvio idempotente)
@@ -291,6 +294,7 @@ func (h *ponteHub) moveIDLocked(from, to string) {
 			}
 		}
 	}
+	h.moveScreenLocked(from, to) // pausa e histórico (ponte_tela.go)
 	delete(h.known, from)
 	h.dirtyLocked()
 }
@@ -344,11 +348,12 @@ func (h *ponteHub) boxCountLocked(id string) int {
 }
 
 // boxTopLocked: o maior id de mensagem (não aviso) ainda não entregue. As já
-// entregues (e as reentregues a um processo novo) não acordam a sessão.
+// entregues (e as reentregues a um processo novo) não acordam a sessão, nem as
+// que já estavam na ponte quando o usuário a interrompeu (pause.QuietUpto).
 func (h *ponteHub) boxTopLocked(id string) int64 {
 	var top int64
 	for _, m := range h.box[id] {
-		if m.Kind == "" && !m.Got && !m.Resent && m.ID > top {
+		if m.Kind == "" && !m.Got && !m.Resent && m.ID > top && m.ID > h.pause.QuietUpto {
 			top = m.ID
 		}
 	}
@@ -413,12 +418,18 @@ func (h *ponteHub) takeBoxLocked(id string) []ponteMsg {
 	}
 	var keep []ponteBoxMsg
 	out := make([]ponteMsg, 0, len(q))
+	paused, now := h.pausedLocked(id), h.now()
 	for _, m := range q {
-		if t := h.track[m.ID]; t != nil && t.pending {
-			keep = append(keep, m) // ainda não está no disco
+		if t := h.track[m.ID]; (t != nil && t.pending) || (paused && !m.fromStudio()) {
+			keep = append(keep, m) // ainda não está no disco, ou entrega pausada
 			continue
 		}
-		out = append(out, m.ponteMsg)
+		c := m.ponteMsg
+		c.Text = ponteOldPrefix(c, now) + c.Text
+		out = append(out, c)
+		if h.track[m.ID] == nil {
+			h.histStateLocked(m.ID, "entregue")
+		}
 		if t := h.track[m.ID]; t != nil && m.Tracked && !m.Got {
 			h.noticeLocked(t, "entregue")
 		}
@@ -437,14 +448,17 @@ func (h *ponteHub) takeBoxLocked(id string) []ponteMsg {
 
 // offerLocked: o /wait do protocolo 2. Devolve o que ainda não foi confirmado
 // (sem tirar da caixa). O que acabou de ser devolvido a este mesmo processo
-// espera ponteInFlight pela confirmação antes de ir de novo.
-func (h *ponteHub) offerLocked(id string, pid int) []ponteMsg {
+// espera ponteInFlight pela confirmação antes de ir de novo. Com a entrega
+// pausada, só o que o próprio Studio mandou. v = o protocolo do cliente: o
+// anterior ao 3 não escreve a data na moldura, então ela vai no texto.
+func (h *ponteHub) offerLocked(id string, pid, v int) []ponteMsg {
 	q := h.box[id]
 	now := h.now().UnixMilli()
+	paused := h.pausedLocked(id)
 	var out []ponteMsg
 	for i := range q {
 		m := &q[i]
-		if m.Got {
+		if m.Got || (paused && !m.fromStudio()) {
 			continue
 		}
 		if t := h.track[m.ID]; t != nil && t.pending {
@@ -461,6 +475,9 @@ func (h *ponteHub) offerLocked(id string, pid int) []ponteMsg {
 		c := m.ponteMsg
 		if m.Resent {
 			c.Text = ponteResentPrefix + c.Text
+		}
+		if v < 3 {
+			c.Text = ponteOldPrefix(c, h.now()) + c.Text
 		}
 		out = append(out, c)
 	}
@@ -556,7 +573,12 @@ func (h *ponteHub) trimGotLocked(id string) {
 // ponteRedeliverMax mais novas, marcadas "(reenvio)", sem acordar a sessão
 // (boxTopLocked); as outras confirmadas saem da caixa. Volta uma vez: uma
 // mensagem reentregue e confirmada de novo não é reentregue outra vez.
+//
+// Com a entrega pausada nada muda aqui: a retomada (resumeLocked) chama de novo.
 func (h *ponteHub) redeliverLocked(id string, pid int) {
+	if h.pausedLocked(id) {
+		return
+	}
 	q := h.box[id]
 	cut := h.now().UnixMilli() - ponteGotKeep.Milliseconds()
 	var got []int // índices das confirmadas a outro processo, mais nova primeiro
@@ -605,11 +627,19 @@ func (h *ponteHub) redeliverLocked(id string, pid int) {
 // (Got ou SentAt): a leitura pode chegar antes da confirmação do recebimento
 // (o modelo leu enquanto o laço do cliente ainda não tinha confirmado).
 func (h *ponteHub) readLocked(id string, upto int64) {
+	h.readMatchLocked(id, func(m int64) bool { return m <= upto })
+}
+
+// readMatchLocked: readLocked para as mensagens em que match(id) vale.
+func (h *ponteHub) readMatchLocked(id string, match func(int64) bool) {
 	if q := h.box[id]; len(q) > 0 {
 		out := q[:0]
 		var gone []int64
 		for _, m := range q {
-			if m.ID <= upto && (m.Got || m.SentAt != 0) {
+			if match(m.ID) && (m.Got || m.SentAt != 0) {
+				if h.track[m.ID] == nil {
+					h.histStateLocked(m.ID, "lida")
+				}
 				if t := h.track[m.ID]; t != nil && m.Tracked && !m.Got {
 					gone = append(gone, m.ID)
 				}
@@ -630,7 +660,7 @@ func (h *ponteHub) readLocked(id string, upto int64) {
 		}
 	}
 	for _, t := range h.track {
-		if t.ToID == id && t.ID <= upto && t.State == "entregue" {
+		if t.ToID == id && match(t.ID) && t.State == "entregue" {
 			h.noticeLocked(t, "lida")
 		}
 	}
@@ -662,6 +692,12 @@ func (h *ponteHub) estado(fromID string) []ponteTrackView {
 			v := ponteTrackView{ID: t.ID, To: t.ToName, At: t.At, State: t.State, Late: t.Late}
 			if t.State == "lida" {
 				v.ReadAt = t.Done
+			}
+			if t.Done == 0 && h.pausedLocked(t.ToID) {
+				v.Paused = true
+				if v.State == "enviada" {
+					v.State = "guardada"
+				}
 			}
 			v.ReplyAt = h.replyAtLocked(t)
 			if t.RDest != nil && v.ReplyAt == 0 && (t.State == "lida" || t.State == "entregue") {
@@ -811,7 +847,7 @@ func (h *ponteHub) lateLocked(now int64) {
 	}
 	cut := now - late.Milliseconds()
 	for _, t := range h.track {
-		if t.Late || (t.State != "enviada" && t.State != "guardada") || t.At > cut {
+		if t.Late || (t.State != "enviada" && t.State != "guardada") || t.At > cut || h.pausedLocked(t.ToID) {
 			continue
 		}
 		t.Late, t.Quiet = true, false
@@ -900,8 +936,19 @@ func (h *ponteHub) purgeLocked(now int64, force bool) {
 		return
 	}
 	h.purgeAt = now + pontePurgeEvery.Milliseconds()
+	h.histSyncLocked() // antes de os recibos finais saírem
+	defer h.histTrimLocked(now)
+	for id, at := range h.erased {
+		if at < now-(ponteBoxTTL+24*time.Hour).Milliseconds() {
+			delete(h.erased, id)
+			h.dirtyLocked()
+		}
+	}
 	cut := now - h.ttl.Milliseconds()
 	for id, q := range h.box {
+		if h.pausedLocked(id) {
+			continue // entrega pausada pelo usuário: nada vence
+		}
 		out := q[:0]
 		gotCut := now - ponteGotKeep.Milliseconds()
 		for _, m := range q {
@@ -909,7 +956,7 @@ func (h *ponteHub) purgeLocked(now int64, force bool) {
 				h.dirtyLocked() // entregue há mais de um dia e nunca lida: sai
 				continue
 			}
-			if m.At >= cut {
+			if max(m.At, m.Base) >= cut {
 				out = append(out, m)
 				continue
 			}
@@ -940,7 +987,7 @@ func (h *ponteHub) purgeLocked(now int64, force bool) {
 	h.lateLocked(now)
 	var absent []*ponteKnown
 	for id, k := range h.known {
-		if h.agents[id] != nil {
+		if h.agents[id] != nil || h.pause.Agents[id] != 0 {
 			continue
 		}
 		if k.Seen < cut && len(h.box[id]) == 0 {
@@ -1001,6 +1048,8 @@ type ponteStoreFile struct {
 	Known   []*ponteKnown            `json:"known"`
 	Box     map[string][]ponteBoxMsg `json:"box"`
 	Track   []*ponteTrack            `json:"track"`
+	Pause   *pontePause              `json:"pause,omitempty"`
+	Erased  map[int64]int64          `json:"erased,omitempty"`
 }
 
 type ponteStore struct {
@@ -1010,6 +1059,9 @@ type ponteStore struct {
 	written uint64     // sob mu
 	write   func(path string, b []byte) error
 	lastBak time.Time // sob mu: a .bak é regravada no máximo a cada ponteBakEvery
+	// bakGen (sob mu): o usuário apagou mensagens nesta versão: a .bak também
+	// tem de ser regravada com ela ou uma mais nova (0 = não)
+	bakGen uint64
 }
 
 // ponteBakEvery: a .bak (a versão anterior do arquivo) não é regravada a cada
@@ -1049,6 +1101,8 @@ func (h *ponteHub) snapshotLocked() *ponteSnap {
 		cp := *t
 		f.Track = append(f.Track, &cp)
 	}
+	f.Pause = h.pause.clone()
+	f.Erased = maps.Clone(h.erased)
 	return &ponteSnap{gen: h.store.dirty, f: f}
 }
 
@@ -1067,13 +1121,19 @@ func (h *ponteHub) saveSnapshot(s *ponteSnap) error {
 	st := h.store
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if s.gen < st.written {
-		return nil
+	if s.gen >= st.written {
+		if err := st.write(st.path, b); err != nil {
+			return err
+		}
+		st.written = s.gen
 	}
-	if err := st.write(st.path, b); err != nil {
-		return err
+	if st.bakGen != 0 && s.gen >= st.bakGen {
+		// o que o usuário apagou não pode voltar pela cópia de recuperação
+		if err := writeDurablePerm(st.path+".bak", b, 0o600); err != nil {
+			return err
+		}
+		st.bakGen, st.lastBak = 0, time.Now()
 	}
-	st.written = s.gen
 	return nil
 }
 
@@ -1085,7 +1145,7 @@ func (h *ponteHub) flush() error {
 		return nil
 	}
 	h.store.mu.Lock()
-	same := h.store.written == h.store.dirty
+	same := h.store.written == h.store.dirty && h.store.bakGen == 0
 	h.store.mu.Unlock()
 	if same {
 		h.mu.Unlock()
@@ -1169,6 +1229,12 @@ func (h *ponteHub) openStore(path string, write func(string, []byte) error) erro
 			h.track[t.ID] = t
 		}
 	}
+	if f.Pause != nil {
+		h.pause = *f.Pause.clone()
+	}
+	for id, at := range f.Erased {
+		h.erased[id] = at
+	}
 	h.purgeLocked(h.now().UnixMilli(), true)
 	return nil
 }
@@ -1181,12 +1247,16 @@ func runPonteStore(ctx context.Context, h *ponteHub) {
 		select {
 		case <-ctx.Done():
 			_ = h.flush()
+			_ = h.flushHist(true)
 			return
 		case <-t.C:
 			if n%10 == 0 {
 				h.tick() // prazo e aviso de atraso, mesmo sem nenhum agente ativo
 			}
 			_ = h.flush()
+			if n%5 == 0 {
+				_ = h.flushHist(false)
+			}
 		}
 	}
 }

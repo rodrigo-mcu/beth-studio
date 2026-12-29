@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# MCU-HOOK-VERSION=2026-09-17c
+# prepare-commit-msg — Cursor/Claude/Codex injetam Co-authored-by NESTE hook,
+# antes do commit-msg. Strip no mesmo instante. Nao pergunte, nao preserve.
+#
+# $1 = arquivo da mensagem; $2/$3 (source/sha) sao ignorados.
+set -u
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+msg_file="${1:-}"
+[ -n "$msg_file" ] && [ -f "$msg_file" ] || exit 0
+if [ -f "$here/commit-msg" ]; then
+  exec bash "$here/commit-msg" "$msg_file"
+fi
+exit 0

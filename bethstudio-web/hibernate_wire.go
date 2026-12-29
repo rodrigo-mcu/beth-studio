@@ -111,12 +111,12 @@ func (h *ponteHub) pendingForSession(sid string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for id, k := range h.known {
-		if k.Session == sid && h.boxStoredLocked(id) > 0 {
+		if k.Session == sid && h.boxCallsLocked(id) {
 			return true
 		}
 	}
 	for id, a := range h.agents {
-		if (a.Session == sid || id == "cc-"+sid) && h.boxStoredLocked(id) > 0 {
+		if (a.Session == sid || id == "cc-"+sid) && h.boxCallsLocked(id) {
 			return true
 		}
 	}

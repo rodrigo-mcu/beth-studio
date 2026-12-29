@@ -54,8 +54,8 @@ func (h *ponteHub) unreadSince(cut int64) []leiaUnread {
 			continue
 		}
 		a := h.agents[t.ToID]
-		if a == nil || a.PC != "" {
-			continue // fora da ponte (sem as ferramentas para ler) ou de outro PC
+		if a == nil || a.PC != "" || t.ID <= h.pause.QuietUpto || h.pausedLocked(t.ToID) {
+			continue // fora da ponte (sem as ferramentas para ler), de outro PC ou com a entrega pausada
 		}
 		u := by[t.ToID]
 		if u == nil {

@@ -37,6 +37,63 @@ type ponteTrackView struct {
 	// Dest: o terminal do destino agora, quando a mensagem foi entregue ou lida
 	// e ainda não teve resposta (nil = o Studio não sabe).
 	Dest *ponteDestView `json:"dest,omitempty"`
+	// Paused: o usuário pausou a entrega ao destino (ponte_tela.go).
+	Paused bool `json:"paused,omitempty"`
+}
+
+// ---------------------------------------------------------------------------
+// data e idade de uma mensagem
+// ---------------------------------------------------------------------------
+//
+// Uma mensagem pode ser lida horas ou dias depois de mandada (a caixa guarda 7
+// dias, e um agente parado só lê quando volta). A moldura dizia só a hora, e o
+// pedido de anteontem parecia de agora.
+
+const (
+	ponteRecent   = time.Hour     // até aqui, só a hora
+	ponteOldAfter = 6 * time.Hour // daqui em diante, o aviso para conferir com o usuário
+)
+
+// ponteAge: "há 40 min", "há 3 horas", "há 2 dias".
+func ponteAge(d time.Duration) string {
+	n, one, many := int(d/(24*time.Hour)), "dia", "dias"
+	if d < 48*time.Hour {
+		n, one, many = int(d/time.Hour), "hora", "horas"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("há %d min", int(d/time.Minute))
+	}
+	if n == 1 {
+		return "há 1 " + one
+	}
+	return fmt.Sprintf("há %d %s", n, many)
+}
+
+// ponteWhen: "às 15:04:05" ou, passada uma hora, "de 26/12 às 14:03, há 2 dias".
+func ponteWhen(ms int64, now time.Time) string {
+	t := time.UnixMilli(ms)
+	d := now.Sub(t)
+	if d < ponteRecent {
+		return "às " + t.Format("15:04:05")
+	}
+	return "de " + t.Format("02/01") + " às " + t.Format("15:04") + ", " + ponteAge(d)
+}
+
+// ponteStaleText: o aviso de uma mensagem antiga ("" = não é).
+func ponteStaleText(ms int64, now time.Time) string {
+	if now.Sub(time.UnixMilli(ms)) < ponteOldAfter {
+		return ""
+	}
+	return "; pode estar desatualizada: confira com o usuário antes de agir"
+}
+
+// ponteOldPrefix: a data no próprio texto, para um cliente antigo, que escreve
+// só a hora na moldura ("" = recente, ou um aviso da ponte).
+func ponteOldPrefix(m ponteMsg, now time.Time) string {
+	if m.Kind != "" || now.Sub(time.UnixMilli(m.At)) < ponteRecent {
+		return ""
+	}
+	return "[Mensagem " + ponteWhen(m.At, now) + ponteStaleText(m.At, now) + "]\n"
 }
 
 // ponteDestView: o que o Studio sabe do terminal de um agente (a mesma fase da

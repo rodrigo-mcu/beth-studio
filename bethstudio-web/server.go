@@ -23,7 +23,10 @@ const (
 )
 
 type server struct {
-	token      string
+	token string
+	// ponteToken: o que vai no ponte.json e no ponte-wsl.json. Só abre os
+	// caminhos de agente da ponte (ponteAgentPaths), nunca o resto da API.
+	ponteToken string
 	port       int
 	origin     string // http://127.0.0.1:<port>
 	devOrigin  string
@@ -35,6 +38,7 @@ type server struct {
 func newServer(token string, port int, devOrigin string, h *hub) http.Handler {
 	s := &server{
 		token:      token,
+		ponteToken: randomToken(),
 		port:       port,
 		origin:     fmt.Sprintf("http://127.0.0.1:%d", port),
 		devOrigin:  strings.TrimRight(strings.TrimSpace(devOrigin), "/"),
@@ -70,6 +74,10 @@ func (s *server) serveLocal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fromQuery, ok := s.tokenOK(r)
+	if !ok && s.ponteTokenOK(r) {
+		s.servePonteAgent(w, r) // ponte_tela.go
+		return
+	}
 	if !ok {
 		http.Error(w, "token ausente ou inválido", http.StatusUnauthorized)
 		return

@@ -18,7 +18,9 @@ final. Escrito em 2026-10-18.
 >
 > **Android, 2026-12-19: primeiro APK/AAB de release**, gerado no Mac da MCU
 > sem EAS por `scripts/android-release.sh` (veja [Android no Mac](#android-no-mac-mac12-2026-12-19)).
-> Ainda não foi instalado em nenhum aparelho.
+> Ainda não foi instalado em nenhum aparelho. A distribuição interna é pelo
+> Firebase App Distribution do projeto `sistema-mcu-inte` (veja
+> [Distribuir pelo Firebase App Distribution](#distribuir-pelo-firebase-app-distribution-nosso-firebase)).
 
 ## Android no Mac (mac12, 2026-12-19)
 
@@ -122,6 +124,52 @@ e o `expo-iap` no Android (Google Play Billing; o app não está no Play
 Console). Pelo `src/billing/access.ts` (`billingApplies`) a assinatura só vale
 no iOS: no Android a conexão ao PC é livre, sem tela de assinatura; conferir
 isso no aparelho.
+
+### Distribuir pelo Firebase App Distribution (nosso Firebase)
+
+O caminho interno de distribuição do Android é o **Firebase App Distribution**
+do projeto `sistema-mcu-inte` (número `475776412699`), o mesmo que o app Mobi
+usa: os testadores recebem o APK no app **App Tester** do Firebase, sem conta
+Google Play. O grupo de testadores `internos` é do projeto e serve aos dois
+apps.
+
+**O que precisa existir uma vez (fora do repositório):**
+
+1. O app Android do Beth Studio cadastrado no projeto: Firebase Console ->
+   Configurações do projeto -> Seus apps -> Adicionar app -> Android, pacote
+   `br.com.mcu.bethstudio`. Não é preciso `google-services.json` para o App
+   Distribution; anote o **App ID** (`1:475776412699:android:...`).
+2. No Mac, `~/credenciais-google/firebase-bethstudio.env` (pasta e arquivo
+   fora do git, como manda "Secrets and signing" no `AGENTS.md`):
+   `FIREBASE_APP_ID=1:475776412699:android:...` e, se quiser padrão,
+   `FIREBASE_GROUPS=internos`. O script reaproveita `FIREBASE_JSON_KEY`
+   (padrão `~/credenciais-google/play-deploy.json`) e `FIREBASE_PROJECT_NUMBER`
+   de `~/credenciais-google/firebase.env`, a mesma service account do Mobi
+   (precisa do papel "Firebase App Distribution Admin" e da API Firebase App
+   Distribution ativada). O script ignora o `FIREBASE_APP_ID` do `firebase.env`
+   (é o do Mobi) e nunca imprime chave nem token.
+
+**Enviar, no Mac (ou por ssh):**
+
+```bash
+cd bethstudio-mobile
+scripts/android-firebase.sh --releases       # diagnóstico: releases no Firebase
+scripts/android-firebase.sh --list-groups    # diagnóstico: grupos de testadores
+CONFIRMO_UPLOAD=1 scripts/android-firebase.sh \
+  --apk /usr/local/mcu/_backup/bethstudio-android/BethStudio-1.0.0-1.apk \
+  --notes "Primeira versão Android (1.0.0, versionCode 1)"
+```
+
+Por padrão o destino é o `FIREBASE_GROUPS` do `firebase-bethstudio.env`;
+`--groups internos` / `--testers a@x.com,b@y.com` escolhem outro destino, e
+sem nenhum dos dois o envio recusa (o release ficaria sem distribuição).
+Depois de distribuir, o script apaga os releases antigos e mantém só o mais
+novo (`--keep N`; `--keep 0` não apaga). Usa a API REST por
+`scripts/firebase_distribute.py` (python3 + openssl), sem Firebase CLI.
+
+**Suba o `android.versionCode` do `app.json` a cada APK distribuído**: com o
+mesmo número o App Tester mostra o release novo como "mesma versão" e o
+aparelho não oferece a atualização.
 
 ## App Store (versão 1.0.0, 2026-12-11)
 

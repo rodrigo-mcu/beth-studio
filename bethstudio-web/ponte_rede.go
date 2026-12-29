@@ -1061,6 +1061,9 @@ func (r *ponteRede) flushOut(ctx context.Context, p redePeer) {
 			r.log("PONTE-REDE SAIDA-RECUSADA msg=#%d motivo=remetente_nao_liberado", o.Msg.ID)
 			continue
 		}
+		if !r.hub.redeBegin(o.Proxy, o.Msg.ID) {
+			continue // apagada ou pausada pelo usuário
+		}
 		uid := "rd" + ponteRedeShort(me) + "-" + strconv.FormatInt(o.Msg.ID, 10)
 		toName := strings.TrimPrefix(o.ToName, p.Prefix+"/")
 		var resp struct {
@@ -1085,12 +1088,14 @@ func (r *ponteRede) flushOut(ctx context.Context, p redePeer) {
 			r.log("PONTE-REDE SAIDA pc=%s de=%s para=%s msg=#%d estado=%s", p.Prefix, ponteShortID(o.FromID), toName, o.Msg.ID, resp.State)
 			r.note("Ponte entre PCs: saiu", fmt.Sprintf("%s → %s (%s), mensagem #%d.", o.FromName, toName, p.Name, o.Msg.ID))
 		case redeIsGone(err):
+			r.hub.redeAbort(o.Msg.ID)
 			r.peerGone(p.ID)
 			return
 		case errors.As(err, &he) && he.Status >= 400 && he.Status < 500 && he.Status != http.StatusTooManyRequests:
 			r.hub.redeFail(o.Proxy, o.Msg.ID, p.Name+" recusou: "+he.Msg)
 			r.log("PONTE-REDE SAIDA-RECUSADA pc=%s msg=#%d status=%d", p.Prefix, o.Msg.ID, he.Status)
 		default:
+			r.hub.redeAbort(o.Msg.ID)
 			r.setPeerErr(p.ID, "fora do ar: "+err.Error())
 			return // tenta de novo depois (continua guardada)
 		}

@@ -8,8 +8,8 @@ package main
 //
 //   - escuta só no IP do Windows na rede do WSL (172.x, muda a cada boot: é
 //     conferido a cada 30 s e a porta é reaberta no IP novo);
-//   - só os caminhos que um agente usa (register, agents, send, wait, ack,
-//     notify, bye) e só com o token do Studio; nada de configuração;
+//   - só os caminhos que um agente usa (ponteAgentPaths) e só com o token dos
+//     agentes; nada de configuração;
 //   - grava <dados>\ponte-wsl.json com o endereço e o token (a pasta de dados
 //     só é legível pelo usuário);
 //   - o firewall do Windows precisa de uma regra de entrada para a porta na
@@ -17,7 +17,6 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,16 +36,6 @@ const (
 	ponteWSLFileName = "ponte-wsl.json"
 	ponteWSLRuleName = "Beth Studio - ponte de agentes do WSL"
 )
-
-// ponteWSLPaths: o que um agente usa; o resto da ponte (ligar, configurar) fica só no PC.
-var ponteWSLPaths = map[string]bool{
-	"/api/ponte/register": true, "/api/ponte/agents": true, "/api/ponte/send": true, "/api/ponte/wait": true,
-	"/api/ponte/ack": true, "/api/ponte/notify": true, "/api/ponte/bye": true,
-	// ponte v2: o estado das mensagens do agente e o diagnóstico (só leitura)
-	"/api/ponte/estado": true, "/api/ponte/diagnostico": true,
-	// abrir e comandar agentes (o Studio recusa com a opção desligada)
-	"/api/ponte/cmd": true,
-}
 
 type ponteWSLState struct {
 	mu   sync.Mutex
@@ -82,12 +71,11 @@ func wslHostIP() string {
 
 func (s *server) ponteWSLHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !ponteWSLPaths[r.URL.Path] || r.Method != http.MethodPost {
+		if !ponteAgentPaths[r.URL.Path] || r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return
 		}
-		tok := r.Header.Get(tokenHeader)
-		if tok == "" || subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
+		if !s.ponteTokenOK(r) {
 			http.Error(w, "token", http.StatusUnauthorized)
 			return
 		}
@@ -161,7 +149,7 @@ func (s *server) ponteWSLTick() {
 	}()
 	ponteWSL.srv, ponteWSL.err = srv, ""
 	ponteWSL.url = "http://" + addr
-	b, _ := json.Marshal(ponteDiscovery{URL: ponteWSL.url, Token: s.token, PID: os.Getpid()})
+	b, _ := json.Marshal(ponteDiscovery{URL: ponteWSL.url, Token: s.ponteToken, PID: os.Getpid()})
 	tmp := ponteWSL.file + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err == nil {
 		_ = os.Rename(tmp, ponteWSL.file)

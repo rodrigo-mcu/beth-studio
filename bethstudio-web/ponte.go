@@ -61,6 +61,8 @@ type PonteSettings struct {
 	Rede     bool   `json:"rede,omitempty"`
 	RedePort int    `json:"rede_porta,omitempty"`
 	RedeNome string `json:"rede_nome,omitempty"`
+	// SemHistorico: não guardar o histórico das mensagens (ponte_historico.go)
+	SemHistorico bool `json:"sem_historico,omitempty"`
 }
 
 func (st *settingsStore) ponte() PonteSettings {
@@ -106,6 +108,9 @@ type ponteMsg struct {
 	// FromPC: a mensagem veio de outro PC pela ponte entre PCs
 	// (ponte_rede.go): o nome daquele PC ("Brian (Mac)").
 	FromPC string `json:"from_pc,omitempty"`
+	// Paused: na resposta "guardada", a entrega ao destino está pausada pelo
+	// usuário (ponte_tela.go).
+	Paused bool `json:"paused,omitempty"`
 }
 
 type ponteAgent struct {
@@ -137,6 +142,10 @@ type ponteAgent struct {
 	Online bool `json:"online"`
 	// Stored: mensagens guardadas na caixa, ainda não entregues
 	Stored int `json:"stored,omitempty"`
+	// Oldest: quando a mais antiga delas foi mandada (unix ms). Paused: a
+	// entrega a este agente está pausada pelo usuário (ponte_tela.go).
+	Oldest int64 `json:"oldest,omitempty"`
+	Paused bool  `json:"paused,omitempty"`
 	// Ver: versão do protocolo do cliente (2 = confirma o recebimento; 0 =
 	// cliente antigo). Bin: o programa do cliente ("linux" = o nativo do WSL,
 	// "windows" = o bethstudio-tool.exe; no lado wsl, pelo interop).
@@ -213,12 +222,22 @@ type ponteHub struct {
 	rede     map[string]*ponteAgent
 	redeGate func(fromID, peer string) string
 	redeKick chan struct{}
+	// redeSending: mensagens indo para outro PC agora (não dá mais para apagar)
+	redeSending map[int64]bool
+
+	// Tela "Mensagens da ponte" (ponte_tela.go): pausa, o que o usuário apagou
+	// (id -> quando: um cliente que já recebeu não a mostra ao agente) e o
+	// histórico local (ponte_historico.go; nil = sem).
+	pause  pontePause
+	erased map[int64]int64
+	hist   *ponteHist
 }
 
 func newPonteHub() *ponteHub {
 	return &ponteHub{agents: map[string]*ponteAgent{}, gone: map[string]ponteGone{}, now: time.Now,
 		known: map[string]*ponteKnown{}, box: map[string][]ponteBoxMsg{}, track: map[int64]*ponteTrack{}, ttl: ponteBoxTTL,
-		rede: map[string]*ponteAgent{}, redeKick: make(chan struct{}, 1)}
+		rede: map[string]*ponteAgent{}, redeKick: make(chan struct{}, 1), redeSending: map[int64]bool{},
+		pause: pontePause{Agents: map[string]int64{}}, erased: map[int64]int64{}}
 }
 
 // ponteFixFolderName: o servidor Linux antigo montava o nome com o caminho
@@ -431,6 +450,9 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 				for _, al := range k.Aliases {
 					a.addAliasLocked(al)
 				}
+				if n := len(h.box[k.ID]); n > 0 {
+					h.logLocked("PONTE CAIXA-HERDADA de=%s para=%s mensagens=%d", ponteShortID(k.ID), ponteShortID(id), n)
+				}
 				h.moveIDLocked(k.ID, id)
 			}
 		}
@@ -528,7 +550,7 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 func (h *ponteHub) viewLocked(a *ponteAgent) *ponteAgent {
 	cp := *a
 	cp.wake = nil
-	cp.Stored = h.boxStoredLocked(a.ID)
+	h.fillBoxLocked(&cp)
 	return &cp
 }
 
@@ -577,7 +599,7 @@ func (h *ponteHub) list() []ponteAgent {
 	for id, k := range h.known {
 		if h.agents[id] == nil {
 			v := k.agent()
-			v.Stored = h.boxStoredLocked(id)
+			h.fillBoxLocked(v)
 			out = append(out, *v)
 		}
 	}
@@ -901,7 +923,9 @@ func (h *ponteHub) storeLocked(fromID, fromName, fromSide, fromPC string, dst *p
 	// Toda mensagem entre agentes tem recibo (estado para o remetente e aviso
 	// de atraso). A quem está ligado: "enviada", sem avisos de entregue/lida.
 	t := &ponteTrack{ID: m.ID, FromID: fromID, ToID: dst.ID, ToName: dst.Name, At: m.At, UID: uid}
-	if live != nil {
+	if h.pausedLocked(dst.ID) {
+		m.State, m.Paused, t.State = "guardada", true, "guardada"
+	} else if live != nil {
 		m.State, t.State, t.Quiet = "enviada", "enviada", true
 	} else {
 		m.State, m.ToSeen, t.State = "guardada", dst.Seen, "guardada"
@@ -913,7 +937,9 @@ func (h *ponteHub) storeLocked(fromID, fromName, fromSide, fromPC string, dst *p
 	// gravada antes de responder: o Studio pode fechar logo depois (a cópia é
 	// tirada sob a trava; o JSON e o disco ficam fora dela)
 	snap := h.snapshotLocked()
+	hasHist := h.hist != nil
 	h.mu.Unlock()
+	secret := hasHist && ponteLooksSecret(text) != ""
 	err := h.saveSnapshot(snap)
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -924,6 +950,7 @@ func (h *ponteHub) storeLocked(fromID, fromName, fromSide, fromPC string, dst *p
 		return ponteMsg{}, fmt.Errorf("não consegui guardar a mensagem no disco (%v); nada foi enviado", err)
 	}
 	t.pending = false
+	h.histAddLocked(m, t.FromID, t.ToID, t.State, secret)
 	if a := h.agents[dst.ID]; a != nil { // agora pode ser oferecida
 		select {
 		case a.wake <- struct{}{}:
@@ -1030,6 +1057,7 @@ func (h *ponteHub) sendFromStudio(agentID, text string) (ponteMsg, error) {
 	h.seq++
 	m := ponteMsg{ID: h.seq, From: ponteStudioName, FromSide: ponteStudioSide, To: dst.Name, Text: text, At: h.now().UnixMilli()}
 	h.enqueueLocked(dst.ID, m, "", false)
+	h.histAddLocked(m, "", dst.ID, "guardada", ponteLooksSecret(text) != "")
 	h.dirtyLocked()
 	return m, nil
 }
@@ -1069,6 +1097,9 @@ func (h *ponteHub) unread(id string) (registered bool, n int) {
 	if a == nil {
 		return false, 0
 	}
+	if h.pausedLocked(a.ID) {
+		return true, min(1, int(h.studioTopLocked(a.ID)))
+	}
 	if a.lastSent > a.lastRead {
 		return true, 1
 	}
@@ -1084,11 +1115,17 @@ func (h *ponteHub) wakeCheck(id string) (registered bool, n int) {
 	if a == nil {
 		return false, 0
 	}
-	if a.lastSent <= a.lastRead {
+	top := a.lastSent
+	if h.pausedLocked(a.ID) {
+		// entrega pausada: só um pedido do próprio Studio acorda
+		if top = h.studioTopLocked(a.ID); top == 0 {
+			return true, 0
+		}
+	} else if top <= a.lastRead {
 		return true, 0
 	}
-	if a.wokeFor != a.lastSent {
-		a.wokeFor, a.wakes = a.lastSent, 0
+	if a.wokeFor != top {
+		a.wokeFor, a.wakes = top, 0
 	}
 	if a.wakes >= ponteMaxWakes {
 		return true, 0
@@ -1127,17 +1164,19 @@ func (h *ponteHub) wait(ctx context.Context, id string, timeout time.Duration) (
 // waitAs: pid = o processo que pede (0 = servidor antigo, não diz). Um
 // processo substituído por outro da mesma sessão não recebe mais nada.
 func (h *ponteHub) waitAs(ctx context.Context, id string, pid int, timeout time.Duration) ([]ponteMsg, error) {
-	return h.waitProto(ctx, id, pid, timeout, false, nil)
+	return h.waitProto(ctx, id, pid, timeout, 0, nil, false)
 }
 
 // waitV2: o /wait do protocolo 2. got = os ids que o cliente recebeu desde o
 // último /wait (viram "entregue"); a caixa só esvazia na leitura (/ack), e o
 // que foi devolvido e não confirmado volta no próximo /wait.
 func (h *ponteHub) waitV2(ctx context.Context, id string, pid int, timeout time.Duration, got []int64) ([]ponteMsg, error) {
-	return h.waitProto(ctx, id, pid, timeout, true, got)
+	return h.waitProto(ctx, id, pid, timeout, 2, got, false)
 }
 
-func (h *ponteHub) waitProto(ctx context.Context, id string, pid int, timeout time.Duration, v2 bool, got []int64) ([]ponteMsg, error) {
+// waitProto: v = o protocolo do cliente. No 3, `paused` é o que o cliente sabe
+// da pausa: quando ela muda, a espera volta na hora (vazia) para ele saber.
+func (h *ponteHub) waitProto(ctx context.Context, id string, pid int, timeout time.Duration, v int, got []int64, paused bool) ([]ponteMsg, error) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	for {
@@ -1157,12 +1196,12 @@ func (h *ponteHub) waitProto(ctx context.Context, id string, pid int, timeout ti
 		}
 		a.Seen = h.now().UnixMilli()
 		var q []ponteMsg
-		if v2 {
+		if v >= 2 {
 			if len(got) > 0 {
 				h.confirmLocked(id, pid, got)
 				got = nil
 			}
-			q = h.offerLocked(id, pid)
+			q = h.offerLocked(id, pid, v)
 		} else {
 			q = h.takeBoxLocked(id)
 		}
@@ -1171,7 +1210,11 @@ func (h *ponteHub) waitProto(ctx context.Context, id string, pid int, timeout ti
 			return q, nil
 		}
 		wake := a.wake
+		changed := v >= 3 && h.pausedLocked(id) != paused
 		h.mu.Unlock()
+		if changed {
+			return []ponteMsg{}, nil
+		}
 		if timeout <= 0 {
 			return []ponteMsg{}, nil
 		}
@@ -1400,7 +1443,7 @@ func (h *ponteHub) setNameByPlace(side, cwd, tool, name string) (*ponteAgent, er
 			h.dirtyLocked()
 		}
 		v := k.agent()
-		v.Stored = h.boxStoredLocked(knownID)
+		h.fillBoxLocked(v)
 		h.mu.Unlock()
 		return v, nil
 	}
@@ -2010,6 +2053,11 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		s.servePonteRevisao(w, r)
 		return
 	}
+	// tela Ferramentas › "Mensagens da ponte" (ponte_tela.go): só a janela
+	if path == "/mensagens" || strings.HasPrefix(path, "/mensagens/") {
+		s.servePonteMensagens(w, r, strings.TrimPrefix(path, "/mensagens"))
+		return
+	}
 	// rotas dos agentes (servidor MCP)
 	if !settings.ponte().Enabled {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "A ponte de agentes está desligada (Configurações > Ponte de agentes)."})
@@ -2046,6 +2094,11 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		UID  string  `json:"uid"` // /send: id do cliente para a mensagem
 		Bin  string  `json:"bin"` // /register: linux | windows
 		PPID int     `json:"ppid"`
+		// protocolo 3: /wait: o que o cliente sabe da pausa; /ack: as mensagens
+		// que vai mostrar agora ao modelo (IDs) e, delas, as do Studio (Livres)
+		Paused bool    `json:"paused"`
+		IDs    []int64 `json:"ids"`
+		Livres []int64 `json:"livres"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, ponteMaxText*4+64<<10)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON inválido ou grande demais"})
@@ -2065,6 +2118,9 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		}
 		if cur, ok := ponte.refreshOne(a.ID); ok {
 			a = &cur
+		}
+		if a.Paused {
+			a.Stored, a.Oldest = 0, 0 // nada para o agente ler agora
 		}
 		writeJSON(w, http.StatusOK, a)
 	case "/nome":
@@ -2111,12 +2167,13 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		if len(req.Got) > 500 {
 			req.Got = req.Got[:500]
 		}
+		hub := ponte // o mesmo do começo ao fim da espera
 		var msgs []ponteMsg
 		var err error
 		if req.V >= 2 {
-			msgs, err = ponte.waitV2(r.Context(), req.ID, req.PID, d, req.Got)
+			msgs, err = hub.waitProto(r.Context(), req.ID, req.PID, d, req.V, req.Got, req.Paused)
 		} else {
-			msgs, err = ponte.waitAs(r.Context(), req.ID, req.PID, d)
+			msgs, err = hub.waitAs(r.Context(), req.ID, req.PID, d)
 		}
 		if errors.Is(err, errPonteSuperseded) {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
@@ -2126,8 +2183,13 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 			writeJSON(w, http.StatusGone, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+		writeJSON(w, http.StatusOK, map[string]any{"messages": msgs, "paused": hub.isPaused(req.ID)})
 	case "/ack":
+		if len(req.IDs) > 0 {
+			drop, hold := ponte.ackIDs(req.ID, req.Upto, req.IDs, req.Livres)
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "drop": drop, "hold": hold})
+			return
+		}
 		ponte.ack(req.ID, req.Upto)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	case "/estado":
@@ -2141,8 +2203,9 @@ func (s *server) servePonte(w http.ResponseWriter, r *http.Request, remoteKey st
 		if d > ponteMaxWait {
 			d = ponteMaxWait
 		}
-		reg, n := ponte.notifyWait(r.Context(), req.ID, d)
-		writeJSON(w, http.StatusOK, map[string]any{"registered": reg, "unread": n})
+		hub := ponte
+		reg, n := hub.notifyWait(r.Context(), req.ID, d)
+		writeJSON(w, http.StatusOK, map[string]any{"registered": reg, "unread": n, "oldest": hub.oldestUnread(req.ID)})
 	case "/bye":
 		ponte.byeAs(req.ID, req.PID)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
