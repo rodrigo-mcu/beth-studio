@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bridgeMark, canOpen, coordinatorChoices, fetchGroups, escStack, groupAction, groupCounts, groupDrawing, groupSummary, groupTree, guestChoices, pollEvery, shortPath, stateHelp, stateTone, trapTab, type AgentGroup, type AgentState, type GroupMember } from "../src/lib/agentGroups.ts";
+import { bridgeMark, canOpen, coordinatorChoices, fetchGroups, escStack, findAgents, groupAction, groupCounts, groupDrawing, groupSummary, groupTree, guestChoices, pollEvery, shortPath, stateHelp, stateTone, trapTab, type AgentGroup, type AgentState, type GroupMember } from "../src/lib/agentGroups.ts";
 
 const m = (id: string, state: AgentState, coordinator?: string): GroupMember => ({ id, name: id.toUpperCase(), side: "windows", cwd: "C:\\x", state, coordinator, pane: -1 });
 const g = (...members: GroupMember[]): AgentGroup => ({ id: "g1", name: "G", members });
@@ -129,4 +129,14 @@ test("ponte só no grupo: marca e quem dá para liberar", () => {
   assert.equal(bridgeMark({ ...g(), bridge_only: true }), "Ponte só no grupo");
   const open = [2, 4, 5].map((pane) => ({ pane, name: "x", side: "wsl", cwd: "/", group: pane === 2 ? "g1" : pane === 5 ? "g2" : undefined }));
   assert.deepEqual(guestChoices(grp, open).map((a) => a.pane), [5]);
+});
+
+test("busca de agentes: nome ou pasta, sem acento, todas as palavras", () => {
+  const list = ["ADM-FISCAL|/repo/empresa", "ERP|/front/react", "Revisão|C:\\lab\\adm"].map((x) => ({ name: x.split("|")[0], cwd: x.split("|")[1], side: "wsl", distro: "Debian" }));
+  const names = (q: string) => findAgents(list, q).map((a) => a.name);
+  assert.deepEqual(names("adm"), ["ADM-FISCAL", "Revisão"]);
+  assert.deepEqual(names("adm empresa"), ["ADM-FISCAL"]);
+  assert.deepEqual(names("REVISAO"), ["Revisão"]);
+  assert.equal(names("  ").length, 3);
+  assert.deepEqual(names("nada"), []);
 });

@@ -7,6 +7,7 @@ import {
   canOpen,
   coordinatorChoices,
   escStack,
+  findAgents,
   fetchGroups,
   fetchOpenAgents,
   groupAction,
@@ -138,6 +139,8 @@ function AgentPicker({
 }) {
   const [list, setList] = useState<OpenAgent[] | null>(null);
   const [err, setErr] = useState("");
+  const [q, setQ] = useState("");
+  useEscLayer(q !== "", () => setQ(""));
   useEffect(() => {
     fetchOpenAgents(conn)
       .then(setList)
@@ -158,11 +161,29 @@ function AgentPicker({
   const free = guestsOf ? guestChoices(guestsOf, list) : list.filter((a) => !group || a.group !== group);
   if (!free.length)
     return <SettingsHint className="!text-text-2">{list.length ? (guestsOf ? "Nenhum outro agente aberto para liberar." : "Todos os agentes abertos já estão neste grupo.") : "Nenhum Claude aberto agora. Abra os agentes nos terminais e volte aqui."}</SettingsHint>;
+  const shown = findAgents(free, q);
+  const chosen = free.filter((a) => picked.includes(a.pane)).length;
   return (
     <div>
-      <div className="mb-1 font-semibold text-text-1">Escolha os agentes</div>
+      <div className="mb-1 flex items-baseline justify-between gap-2">
+        <span className="font-semibold text-text-1">Escolha os agentes</span>
+        {chosen > 0 && <span className="text-[12px] text-text-2">{chosen === 1 ? "1 escolhido" : `${chosen} escolhidos`}</span>}
+      </div>
+      {free.length > 5 && (
+        <input
+          className={cn(FIELD, "mb-1.5")}
+          value={q}
+          placeholder="Buscar agente por nome ou pasta"
+          aria-label="Buscar agente por nome ou pasta"
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.preventDefault(); // não cria o grupo no meio da busca
+          }}
+        />
+      )}
+      {!shown.length && <p className="px-2 py-1 text-text-2">Nenhum agente com “{q.trim()}”.</p>}
     <ul className="max-h-[38vh] space-y-1 overflow-y-auto">
-      {free.map((a) => {
+      {shown.map((a) => {
         const from = a.group ? groups.find((g) => g.id === a.group)?.name : "";
         return (
           <li key={a.pane}>
@@ -661,7 +682,10 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
             <SettingsHint className="!text-text-2">
               Um grupo reúne os agentes que trabalham juntos. Depois de reiniciar o PC, um clique em “Abrir grupo” reabre cada um na pasta dele e na mesma conversa. Por enquanto, só o Claude Code.
             </SettingsHint>
-            <input autoFocus className={FIELD} value={name} maxLength={60} placeholder="Nome do grupo" aria-label="Nome do grupo" onChange={(e) => setName(e.target.value)} />
+            <label className="block space-y-1">
+              <span className="block font-semibold text-text-1">Nome do grupo</span>
+              <input autoFocus className={FIELD} value={name} maxLength={60} placeholder="Ex.: Administrativo" onChange={(e) => setName(e.target.value)} />
+            </label>
             <ActionError where="novo" />
             <AgentPicker conn={conn} groups={list} picked={picked} onPick={setPicked} />
           </form>

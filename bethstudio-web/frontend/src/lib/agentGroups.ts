@@ -264,3 +264,13 @@ export function trapTab(count: number, index: number, back: boolean): number | n
 
 /** De quanto em quanto tempo a tela se atualiza (só enquanto está aberta). */
 export const pollEvery = (groups: AgentGroup[] | null) => (groups?.some((g) => g.members.some((m) => m.state === "abrindo")) ? 1500 : 5000);
+
+/** A busca da escolha de agentes: todas as palavras, no nome, na pasta ou no lado; sem acento. */
+export function findAgents<T extends { name: string; cwd: string; side: string; distro?: string }>(list: T[], q: string): T[] {
+  const plain = (s: string) => s.normalize("NFD").replace(/\p{Mn}+/gu, "").toLowerCase();
+  const words = plain(q).split(/\s+/).filter(Boolean);
+  return list.filter((a) => {
+    const text = plain([a.name, a.cwd, a.side, a.distro ?? ""].join(" "));
+    return words.every((w) => text.includes(w));
+  });
+}
