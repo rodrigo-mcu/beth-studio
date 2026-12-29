@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Loader2, Lock, Network, Plus, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import {
@@ -6,17 +6,21 @@ import {
   bridgeMark,
   canOpen,
   coordinatorChoices,
+  escStack,
   fetchGroups,
   fetchOpenAgents,
   groupAction,
   groupCounts,
+  groupDrawing,
   groupsError,
   groupSummary,
-  groupTree,
   guestChoices,
   pollEvery,
+  shortPath,
+  stateHelp,
   stateText,
   stateTone,
+  trapTab,
   type AgentGroup,
   type GroupAction,
   type GroupMember,
@@ -33,18 +37,48 @@ const TONE: Record<StateTone, string> = {
   err: "text-status-err",
   busy: "text-status-busy",
   quiet: "text-text-2",
-  off: "text-text-3",
+  open: "text-accent-text",
+  off: "text-text-2", // text-3 não chega a 4,5:1; "fechado" se distingue pela marca tracejada
 };
 
 const FIELD = "w-full rounded-lg border border-border bg-bg-term px-2.5 py-1.5 text-[13px] text-text-1 outline-none focus:border-accent";
 
+type Failure = { where: string; text: string } | null;
+
+/** O erro aparece junto de onde a ação aconteceu; e o Esc fecha de dentro para fora. */
+const Screen = createContext<{ fail: Failure; clearFail: () => void; esc: ReturnType<typeof escStack> }>({ fail: null, clearFail: () => {}, esc: escStack() });
+
+function ActionError({ where }: { where: string }) {
+  const { fail } = useContext(Screen);
+  const ref = useRef<HTMLDivElement>(null);
+  const text = fail?.where === where ? fail.text : "";
+  // com chaves: no Chromium novo scrollIntoView devolve uma Promise, que o React chamaria como limpeza
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: "nearest" });
+  }, [text]);
+  if (!text) return null;
+  return (
+    <div ref={ref} role="alert" className="rounded-lg bg-status-err/15 px-2.5 py-2 text-[12px] text-text-1">
+      {text}
+    </div>
+  );
+}
+
+/** Enquanto `open`, o Esc chama `close` em vez de fechar a janela. */
+function useEscLayer(open: boolean, close: () => void) {
+  const { esc } = useContext(Screen);
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => (open ? esc.push(() => latest.current()) : undefined), [open, esc]);
+}
+
 function StateMark({ state, text }: { state: GroupMember["state"]; text: string }) {
   return (
-    <span className={cn("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-semibold", TONE[stateTone(state)])}>
+    <span title={stateHelp(state)} className={cn("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-semibold", TONE[stateTone(state)])}>
       {state === "abrindo" ? (
         <Loader2 size={10} className="animate-spin" />
       ) : (
-        <i className={cn("h-2 w-2 rounded-full", state === "fechado" ? "border-[1.5px] border-current" : "bg-current")} />
+        <i className={cn("h-2 w-2", state === "fechado" ? "rounded-[2px] border border-dashed border-current" : "rounded-full bg-current")} />
       )}
       {text}
     </span>
@@ -55,17 +89,33 @@ const placeText = (m: { cwd: string; side: string; distro?: string }) => (m.side
 
 /** Desenho pequeno de quem coordena quem. */
 function GroupShape({ group }: { group: AgentGroup }) {
-  const nodes = groupTree(group);
-  if (!nodes.length) return null;
-  const X = (v: number) => v * 280;
-  const Y = (v: number) => 10 + v * 52;
-  const tone = (id: string) => TONE[stateTone(group.members.find((m) => m.id === id)!.state)];
+  const draw = groupDrawing(group);
+  if (!draw) return null;
+  const byId = new Map(group.members.map((m) => [m.id, m]));
   return (
-    <svg viewBox="0 0 280 72" className="block h-[72px] w-full" role="img" aria-label="Quem coordena quem">
-      {nodes.map((n) => n.parent && <line key={n.id} x1={X(n.parent.x)} y1={Y(n.parent.y)} x2={X(n.x)} y2={Y(n.y)} className="text-text-3" stroke="currentColor" strokeOpacity={0.5} />)}
-      {nodes.map((n) => (
-        <circle key={n.id} cx={X(n.x)} cy={Y(n.y)} r={6} className={tone(n.id)} fill="currentColor" />
+    <svg viewBox={`0 0 ${draw.width} ${draw.height}`} className="block w-full shrink-0" style={{ height: draw.height }} role="img" aria-label="Quem coordena quem">
+      {draw.lines.map((l) => (
+        <path key={l.id} d={l.d} fill="none" className="text-text-3" stroke="currentColor" strokeOpacity={0.7} />
       ))}
+      {draw.boxes.map((n) => {
+        const m = byId.get(n.id)!;
+        const closed = m.state === "fechado";
+        return (
+          <g key={n.id} className={TONE[stateTone(m.state)]}>
+            <title>{`${m.name}: ${stateText(m.state)}`}</title>
+            <rect
+              x={n.x - draw.boxW / 2}
+              y={n.y - draw.boxH / 2}
+              width={draw.boxW}
+              height={draw.boxH}
+              rx={Math.min(4, draw.boxH / 3)}
+              fill={closed ? "transparent" : "currentColor"}
+              stroke={closed ? "currentColor" : "none"}
+              strokeDasharray={closed ? "3 2" : undefined}
+            />
+          </g>
+        );
+      })}
     </svg>
   );
 }
@@ -93,7 +143,12 @@ function AgentPicker({
       .then(setList)
       .catch((e: unknown) => setErr(groupsError(e)));
   }, [conn]);
-  if (err) return <div className="text-status-err">{err}</div>;
+  if (err)
+    return (
+      <div role="alert" className="text-status-err">
+        {err}
+      </div>
+    );
   if (!list)
     return (
       <div className="flex items-center gap-2 text-text-2">
@@ -102,8 +157,10 @@ function AgentPicker({
     );
   const free = guestsOf ? guestChoices(guestsOf, list) : list.filter((a) => !group || a.group !== group);
   if (!free.length)
-    return <SettingsHint>{list.length ? (guestsOf ? "Nenhum outro agente aberto para liberar." : "Todos os agentes abertos já estão neste grupo.") : "Nenhum Claude aberto agora. Abra os agentes nos terminais e volte aqui."}</SettingsHint>;
+    return <SettingsHint className="!text-text-2">{list.length ? (guestsOf ? "Nenhum outro agente aberto para liberar." : "Todos os agentes abertos já estão neste grupo.") : "Nenhum Claude aberto agora. Abra os agentes nos terminais e volte aqui."}</SettingsHint>;
   return (
+    <div>
+      <div className="mb-1 font-semibold text-text-1">Escolha os agentes</div>
     <ul className="max-h-[38vh] space-y-1 overflow-y-auto">
       {free.map((a) => {
         const from = a.group ? groups.find((g) => g.id === a.group)?.name : "";
@@ -117,24 +174,25 @@ function AgentPicker({
                 onChange={(e) => onPick(e.target.checked ? [...picked, a.pane] : picked.filter((p) => p !== a.pane))}
               />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-text-1">
-                  {a.name} <span className="text-[11px] text-text-3">#{a.pane}</span>
+                <span className="block truncate text-text-1" title={a.name}>
+                  {a.name}
                 </span>
-                <span className="block truncate text-[11px] text-text-3" title={a.cwd}>
-                  {placeText(a)}
+                <span className="block truncate text-[11px] text-text-2" title={placeText(a)}>
+                  {placeText({ ...a, cwd: shortPath(a.cwd) })}
                 </span>
                 {from && !guestsOf && <span className="block text-[11px] text-status-warn">Está em “{from}”. Se entrar aqui, sai de lá.</span>}
-                {from && guestsOf && <span className="block text-[11px] text-text-3">Está em “{from}” e continua lá.</span>}
+                {from && guestsOf && <span className="block text-[11px] text-text-2">Está em “{from}” e continua lá.</span>}
               </span>
             </label>
           </li>
         );
       })}
     </ul>
+    </div>
   );
 }
 
-type Act = (action: GroupAction, body: GroupRequest) => Promise<boolean>;
+type Act = (where: string, action: GroupAction, body: GroupRequest) => Promise<boolean>;
 
 function MemberRow({ group, m, act, busy, onGoToPane }: { group: AgentGroup; m: GroupMember; act: Act; busy: boolean; onGoToPane: (pane: number) => void }) {
   return (
@@ -150,13 +208,14 @@ function MemberRow({ group, m, act, busy, onGoToPane }: { group: AgentGroup; m: 
           </SettingsBtn>
         ) : (
           canOpen(m) && (
-            <SettingsBtn disabled={busy} onClick={() => void act("abrir", { group: group.id, members: [m.id], force: !!m.can_force })}>
+            <SettingsBtn disabled={busy} onClick={() => void act(m.id, "abrir", { group: group.id, members: [m.id], force: !!m.can_force })}>
               {m.can_force ? "Abrir mesmo assim" : m.state === "falhou" ? "Tentar de novo" : "Abrir"}
             </SettingsBtn>
           )
         )}
       </div>
       {m.note && <div className={cn("text-[12px]", m.state === "falhou" ? "text-status-err" : "text-text-2")}>{m.note}</div>}
+      <ActionError where={m.id} />
     </li>
   );
 }
@@ -167,14 +226,17 @@ function GroupBridge({ conn, group, groups, act, busy }: { conn: Connection; gro
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<number[]>([]);
   const guests = group.guests ?? [];
+  const where = `${group.id}:ponte`;
+  useEscLayer(picking, () => setPicking(false));
   const label = "Ponte só dentro deste grupo";
   return (
     <div className="space-y-1.5 border-t border-border pt-2.5">
       <div className="flex items-center justify-between gap-3">
         <span className="text-text-1">{label}</span>
-        <SettingsSwitch on={!!group.bridge_only} label={label} disabled={busy} onChange={(on) => void act("ponte", { group: group.id, on })} />
+        <SettingsSwitch on={!!group.bridge_only} label={label} disabled={busy} onChange={(on) => void act(where, "ponte", { group: group.id, on })} />
       </div>
-      <SettingsHint>Os agentes deste grupo só trocam mensagens entre si. Desligado, qualquer agente fala com qualquer um.</SettingsHint>
+      <SettingsHint className="!text-text-2">Os agentes deste grupo só trocam mensagens entre si. Desligado, qualquer agente fala com qualquer um.</SettingsHint>
+      <ActionError where={where} />
       {group.bridge_only && (
         <>
           <button type="button" className="flex items-center gap-1 text-[12px] text-text-2 hover:text-text-1" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -186,17 +248,17 @@ function GroupBridge({ conn, group, groups, act, busy }: { conn: Connection; gro
                 <div key={x.id} className="flex items-start gap-2 text-[12px]">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-text-1" title={placeText(x)}>
-                      {x.name} {x.pane >= 0 ? <span className="text-[11px] text-text-3">#{x.pane}</span> : <span className="text-[11px] text-text-3">fechado</span>}
+                      {x.name} {x.pane < 0 && <span className="text-[11px] text-text-2">(fechado)</span>}
                     </span>
                     {x.other && <span className="block text-[11px] text-status-warn">O grupo dele, “{x.other}”, também está fechado. Libere lá os agentes deste grupo que vão falar com ele.</span>}
                   </span>
                   <button
                     type="button"
-                    className="rounded p-1 text-text-3 hover:bg-bg-hover hover:text-text-1"
+                    className="rounded p-1 text-text-2 hover:bg-bg-hover hover:text-text-1"
                     title="Não deixar mais falar com este grupo"
                     aria-label={`Bloquear ${x.name}`}
                     disabled={busy}
-                    onClick={() => void act("bloquear", { group: group.id, member: x.id })}
+                    onClick={() => void act(where, "bloquear", { group: group.id, member: x.id })}
                   >
                     <X size={13} />
                   </button>
@@ -209,7 +271,7 @@ function GroupBridge({ conn, group, groups, act, busy }: { conn: Connection; gro
                     tone="accent"
                     disabled={busy || !picked.length}
                     onClick={() =>
-                      void act("liberar", { group: group.id, panes: picked }).then((ok) => {
+                      void act(where, "liberar", { group: group.id, panes: picked }).then((ok) => {
                         if (!ok) return;
                         setPicked([]);
                         setPicking(false);
@@ -236,12 +298,68 @@ function GroupBridge({ conn, group, groups, act, busy }: { conn: Connection; gro
   );
 }
 
+/** Uma linha de "Editar": nome, quem coordena e "tirar do grupo", com confirmação ali mesmo. */
+function EditRow({ group, m, act, busy }: { group: AgentGroup; m: GroupMember; act: Act; busy: boolean }) {
+  const [sure, setSure] = useState(false);
+  useEscLayer(sure, () => setSure(false));
+  const where = `${group.id}:${m.id}`;
+  const boss = group.members.find((c) => c.id === m.coordinator);
+  return (
+    <div className="space-y-1 text-[12px]">
+      <div className="flex items-start gap-2">
+        <span className="min-w-0 flex-1 break-words text-text-1" title={m.name}>
+          {m.name}
+        </span>
+        <button
+          type="button"
+          className="shrink-0 rounded p-1 text-text-2 hover:bg-bg-hover hover:text-text-1"
+          title="Tirar do grupo (o terminal continua aberto)"
+          aria-label={`Tirar ${m.name} do grupo`}
+          disabled={busy}
+          onClick={() => setSure(true)}
+        >
+          <X size={13} />
+        </button>
+      </div>
+      {group.members.length > 1 && (
+        <select
+          className="w-full min-w-0 rounded-lg border border-border bg-bg-term px-1.5 py-1 text-[12px] text-text-1"
+          aria-label={`Quem coordena ${m.name}`}
+          title={boss ? `Coordenado por ${boss.name}` : "Sem coordenador"}
+          disabled={busy}
+          value={m.coordinator ?? ""}
+          onChange={(e) => void act(where, "coordenador", { group: group.id, member: m.id, coordinator: e.target.value })}
+        >
+          <option value="">sem coordenador</option>
+          {coordinatorChoices(group, m.id).map((c) => (
+            <option key={c.id} value={c.id}>
+              coordenado por {c.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {sure && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-bg-hover px-2.5 py-2">
+          <span className="min-w-0 flex-1 basis-40 text-text-1">Tirar do grupo? O terminal e a conversa continuam.</span>
+          <SettingsBtn tone="danger" disabled={busy} onClick={() => void act(where, "remover", { group: group.id, member: m.id })}>
+            Tirar
+          </SettingsBtn>
+          <SettingsBtn onClick={() => setSure(false)}>Cancelar</SettingsBtn>
+        </div>
+      )}
+      <ActionError where={where} />
+    </div>
+  );
+}
+
 /** "Editar grupo": nome, quem coordena quem, tirar agentes, ponte só no grupo, apagar. */
 function GroupEditor({ conn, group, groups, act, busy }: { conn: Connection; group: AgentGroup; groups: AgentGroup[]; act: Act; busy: boolean }) {
   const [name, setName] = useState(group.name);
   const [sure, setSure] = useState(false);
+  useEffect(() => setName(group.name), [group.name]);
+  useEscLayer(sure, () => setSure(false));
   const rename = () => {
-    if (name.trim() && name.trim() !== group.name) void act("renomear", { group: group.id, name });
+    if (name.trim() && name.trim() !== group.name) void act(`${group.id}:nome`, "renomear", { group: group.id, name });
   };
   return (
     <div className="space-y-2.5">
@@ -252,48 +370,21 @@ function GroupEditor({ conn, group, groups, act, busy }: { conn: Connection; gro
           rename();
         }}
       >
-        <input className={FIELD} value={name} maxLength={60} aria-label="Nome do grupo" onChange={(e) => setName(e.target.value)} />
+        <input className={FIELD} value={name} maxLength={60} aria-label="Nome do grupo" title={name} onChange={(e) => setName(e.target.value)} />
         <SettingsBtn disabled={busy || !name.trim() || name.trim() === group.name} onClick={rename}>
           Renomear
         </SettingsBtn>
       </form>
+      <ActionError where={`${group.id}:nome`} />
       {group.members.map((m) => (
-        <div key={m.id} className="flex items-center gap-2 text-[12px]">
-          <span className="min-w-0 flex-1 truncate text-text-1">{m.name}</span>
-          {group.members.length > 1 && (
-            <select
-              className="max-w-[45%] rounded-lg border border-border bg-bg-term px-1.5 py-1 text-[12px] text-text-1"
-              aria-label={`Quem coordena ${m.name}`}
-              disabled={busy}
-              value={m.coordinator ?? ""}
-              onChange={(e) => void act("coordenador", { group: group.id, member: m.id, coordinator: e.target.value })}
-            >
-              <option value="">sem coordenador</option>
-              {coordinatorChoices(group, m.id).map((c) => (
-                <option key={c.id} value={c.id}>
-                  coordenado por {c.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            type="button"
-            className="rounded p-1 text-text-3 hover:bg-bg-hover hover:text-text-1"
-            title="Tirar do grupo (o terminal continua aberto)"
-            aria-label={`Tirar ${m.name} do grupo`}
-            disabled={busy}
-            onClick={() => void act("remover", { group: group.id, member: m.id })}
-          >
-            <X size={13} />
-          </button>
-        </div>
+        <EditRow key={m.id} group={group} m={m} act={act} busy={busy} />
       ))}
       <GroupBridge conn={conn} group={group} groups={groups} act={act} busy={busy} />
       <div className="flex flex-wrap items-center gap-2">
         {sure ? (
           <>
             <span className="text-[12px] text-text-2">Apagar “{group.name}”? Os terminais e as conversas ficam.</span>
-            <SettingsBtn tone="danger" disabled={busy} onClick={() => void act("apagar", { group: group.id })}>
+            <SettingsBtn tone="danger" disabled={busy} onClick={() => void act(`${group.id}:apagar`, "apagar", { group: group.id })}>
               Apagar
             </SettingsBtn>
             <SettingsBtn onClick={() => setSure(false)}>Cancelar</SettingsBtn>
@@ -302,6 +393,7 @@ function GroupEditor({ conn, group, groups, act, busy }: { conn: Connection; gro
           <SettingsBtn onClick={() => setSure(true)}>Apagar grupo</SettingsBtn>
         )}
       </div>
+      <ActionError where={`${group.id}:apagar`} />
     </div>
   );
 }
@@ -313,11 +405,23 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
   const [panel, setPanel] = useState<"" | "add" | "edit">("");
   const [picked, setPicked] = useState<number[]>([]);
   const shown = open ?? attention;
+  const { clearFail } = useContext(Screen);
+  const toggle = (p: "add" | "edit") => {
+    clearFail();
+    setPanel(panel === p ? "" : p);
+  };
+  useEscLayer(panel !== "", () => setPanel(""));
   return (
     <article
       className={cn(
         "flex flex-col gap-3 rounded-xl border p-4",
-        s.waiting ? "border-status-warn bg-bg-card" : s.allClosed ? "border-dashed border-border-strong" : "border-border bg-bg-card",
+        s.failed
+          ? "border-status-err bg-bg-card ring-1 ring-status-err"
+          : s.waiting
+            ? "border-status-warn bg-bg-card ring-1 ring-status-warn"
+            : s.allClosed
+              ? "border-dashed border-border-strong"
+              : "border-border bg-bg-card",
       )}
       aria-label={`Grupo ${group.name}`}
     >
@@ -327,7 +431,7 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
         </h3>
         <div className="text-[12px] text-text-2">{group.members.length ? agentsText(group.members.length) : "Sem agentes"}</div>
         {bridgeMark(group) && (
-          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-text-3">
+          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-text-2">
             <Lock size={11} /> {bridgeMark(group)}
           </div>
         )}
@@ -341,7 +445,10 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
         </div>
       )}
       {s.callout && (
-        <div role="status" className={cn("rounded-lg px-2.5 py-2 text-[12px]", s.waiting && !s.opening ? "bg-status-warn/15 text-text-1" : "bg-bg-hover text-text-2")}>
+        <div
+          role="status"
+          className={cn("rounded-lg px-2.5 py-2 text-[12px]", s.opening ? "bg-bg-hover text-text-2" : s.failed ? "bg-status-err/15 text-text-1" : s.waiting ? "bg-status-warn/15 text-text-1" : "bg-bg-hover text-text-2")}
+        >
           {s.callout}
         </div>
       )}
@@ -366,7 +473,7 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
             tone="accent"
             disabled={busy || !picked.length}
             onClick={() =>
-              void act("adicionar", { group: group.id, panes: picked }).then((ok) => {
+              void act(`${group.id}:add`, "adicionar", { group: group.id, panes: picked }).then((ok) => {
                 if (!ok) return;
                 setPicked([]);
                 setPanel("");
@@ -375,22 +482,26 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
           >
             Adicionar{picked.length ? ` (${picked.length})` : ""}
           </SettingsBtn>
+          <ActionError where={`${group.id}:add`} />
         </div>
       )}
-      {panel === "edit" && <GroupEditor key={group.name} conn={conn} group={group} groups={groups} act={act} busy={busy} />}
-      <div className="mt-auto flex flex-wrap gap-2">
+      {panel === "edit" && <GroupEditor conn={conn} group={group} groups={groups} act={act} busy={busy} />}
+      <div className="mt-auto space-y-2">
+        <ActionError where={group.id} />
+        <div className="flex flex-wrap gap-2">
         {group.members.length > 0 && (
           <SettingsBtn
             tone={s.closed ? "accent" : "neutral"}
             disabled={busy || !s.closed}
             title={s.closed ? undefined : s.opening ? "Abrindo…" : "Os agentes já estão abertos"}
-            onClick={() => void act("abrir", { group: group.id })}
+            onClick={() => void act(group.id, "abrir", { group: group.id })}
           >
             Abrir grupo
           </SettingsBtn>
         )}
-        <SettingsBtn onClick={() => setPanel(panel === "add" ? "" : "add")}>{panel === "add" ? "Cancelar" : "Adicionar agentes"}</SettingsBtn>
-        <SettingsBtn onClick={() => setPanel(panel === "edit" ? "" : "edit")}>{panel === "edit" ? "Pronto" : "Editar"}</SettingsBtn>
+          <SettingsBtn onClick={() => toggle("add")}>{panel === "add" ? "Cancelar" : "Adicionar agentes"}</SettingsBtn>
+          <SettingsBtn onClick={() => toggle("edit")}>{panel === "edit" ? "Pronto" : "Editar"}</SettingsBtn>
+        </div>
       </div>
     </article>
   );
@@ -402,7 +513,12 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
  */
 export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; onGoToPane: (pane: number) => void; onClose: () => void }) {
   const [groups, setGroups] = useState<AgentGroup[] | null>(null);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(""); // falha ao ler os grupos
+  const [fail, setFail] = useState<Failure>(null); // falha de uma ação
+  const [esc] = useState(escStack);
+  const root = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -413,7 +529,9 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
     const n = ++seq.current;
     try {
       const g = await fetchGroups(conn);
-      if (n === seq.current) setGroups(g);
+      if (n !== seq.current) return;
+      setGroups(g);
+      setErr("");
     } catch (e) {
       if (n === seq.current) setErr(groupsError(e));
     }
@@ -426,15 +544,15 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
   }, [load, every]);
 
   const act: Act = useCallback(
-    async (action, body) => {
+    async (where, action, body) => {
       setBusy(true);
-      setErr("");
+      setFail(null);
       try {
         await groupAction(conn, action, body);
         await load();
         return true;
       } catch (e) {
-        setErr(groupsError(e));
+        setFail({ where, text: groupsError(e) });
         return false;
       } finally {
         setBusy(false);
@@ -446,15 +564,59 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
   const empty = groups !== null && groups.length === 0;
   const form = creating || empty;
   const create = () =>
-    void act("criar", { name, panes: picked }).then((ok) => {
+    void act("novo", "criar", { name, panes: picked }).then((ok) => {
       if (!ok) return;
       setCreating(false);
       setName("");
       setPicked([]);
     });
   const list = useMemo(() => groups ?? [], [groups]);
+  const clearFail = useCallback(() => setFail(null), []);
+  const screen = useMemo(() => ({ fail, clearFail, esc }), [fail, clearFail, esc]);
+  const cancelNew = () => {
+    setFail(null);
+    setCreating(false);
+  };
+  useEffect(() => (creating && !empty ? esc.push(() => setCreating(false)) : undefined), [creating, empty, esc]);
+
+  // Foco, Esc e Tab só desta janela. No documento, porque o foco cai no <body> quando o
+  // botão em que ele estava some da tela.
+  useEffect(() => {
+    const dialog = root.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!dialog) return;
+    const before = document.activeElement as HTMLElement | null;
+    dialog.tabIndex = -1;
+    if (!dialog.contains(document.activeElement)) dialog.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" && e.key !== "Tab") return;
+      const target = e.target as HTMLElement;
+      const other = target.closest?.('[role="dialog"], [role="alertdialog"]');
+      if (other && other !== dialog) return; // outra janela por cima cuida das próprias teclas
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!esc.pop()) close.current();
+        else dialog.focus();
+        return;
+      }
+      const items = [...dialog.querySelectorAll<HTMLElement>("button, input, select, textarea, [tabindex]")].filter(
+        (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0,
+      );
+      const to = trapTab(items.length, items.indexOf(document.activeElement as HTMLElement), e.shiftKey);
+      e.stopPropagation();
+      if (to === null) return;
+      e.preventDefault();
+      items[to].focus();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      if (before?.isConnected) before.focus();
+    };
+  }, [esc]);
 
   return (
+    <Screen.Provider value={screen}>
     <AppSheet
       title="Grupos de agentes"
       icon={<Network size={15} className="text-accent-text" />}
@@ -462,7 +624,7 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
       onClose={onClose}
       footer={
         <div className="flex items-center justify-end gap-2">
-          {creating && !empty && <SettingsBtn onClick={() => setCreating(false)}>Cancelar</SettingsBtn>}
+          {creating && !empty && <SettingsBtn onClick={cancelNew}>Cancelar</SettingsBtn>}
           {form ? (
             <SettingsBtn tone="accent" disabled={busy || !name.trim()} onClick={create}>
               Criar grupo
@@ -477,7 +639,7 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
         </div>
       }
     >
-      <div className="space-y-3 text-[13px]">
+      <div ref={root} className="space-y-3 text-[13px]">
         {err && (
           <div role="alert" className="text-status-err">
             {err}
@@ -496,12 +658,19 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
               if (name.trim() && !busy) create();
             }}
           >
-            <SettingsHint>
+            <SettingsHint className="!text-text-2">
               Um grupo reúne os agentes que trabalham juntos. Depois de reiniciar o PC, um clique em “Abrir grupo” reabre cada um na pasta dele e na mesma conversa. Por enquanto, só o Claude Code.
             </SettingsHint>
             <input autoFocus className={FIELD} value={name} maxLength={60} placeholder="Nome do grupo" aria-label="Nome do grupo" onChange={(e) => setName(e.target.value)} />
+            <ActionError where="novo" />
             <AgentPicker conn={conn} groups={list} picked={picked} onPick={setPicked} />
           </form>
+        )}
+        {!form && !empty && groups !== null && (
+          <header>
+            <h2 className="text-[20px] font-bold tracking-tight text-text-1">Seus grupos</h2>
+            <p className="text-text-2">Cada grupo reúne os terminais de agentes que trabalham juntos.</p>
+          </header>
         )}
         {!form && (
           <div className="grid items-start gap-3.5 [grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr))]">
@@ -512,5 +681,6 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
         )}
       </div>
     </AppSheet>
+    </Screen.Provider>
   );
 }

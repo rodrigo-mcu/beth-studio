@@ -96,19 +96,21 @@ export function bridgeMark(g: AgentGroup): string {
 
 export const agentsText = (n: number) => (n === 1 ? "1 agente" : `${n} agentes`);
 
-export type StateTone = "ok" | "warn" | "err" | "busy" | "quiet" | "off";
+export type StateTone = "ok" | "warn" | "err" | "busy" | "quiet" | "open" | "off";
 
-const STATES: Record<AgentState, { one: string; many: string; tone: StateTone }> = {
-  trabalhando: { one: "trabalhando", many: "trabalhando", tone: "ok" },
-  esperando: { one: "esperando você", many: "esperando você", tone: "warn" },
-  abrindo: { one: "abrindo", many: "abrindo", tone: "busy" },
-  parado: { one: "parado", many: "parados", tone: "quiet" },
-  aberto: { one: "aberto", many: "abertos", tone: "quiet" },
-  hibernado: { one: "hibernado", many: "hibernados", tone: "quiet" },
-  falhou: { one: "não abriu", many: "não abriram", tone: "err" },
-  fechado: { one: "fechado", many: "fechados", tone: "off" },
+const STATES: Record<AgentState, { one: string; many: string; tone: StateTone; help: string }> = {
+  trabalhando: { one: "trabalhando", many: "trabalhando", tone: "ok", help: "O agente está respondendo ou usando ferramentas." },
+  esperando: { one: "esperando você", many: "esperando você", tone: "warn", help: "O agente fez uma pergunta ou pediu permissão e espera sua resposta." },
+  abrindo: { one: "abrindo", many: "abrindo", tone: "busy", help: "O Studio está reabrindo o agente." },
+  parado: { one: "parado", many: "parados", tone: "quiet", help: "Terminou o que fazia e está pronto para um pedido novo." },
+  aberto: { one: "aberto", many: "abertos", tone: "open", help: "O terminal está aberto, mas ainda não dá para saber o que o agente está fazendo." },
+  hibernado: { one: "hibernado", many: "hibernados", tone: "quiet", help: "O agente está dormindo para poupar memória. A conversa está guardada." },
+  falhou: { one: "não abriu", many: "não abriram", tone: "err", help: "Não abriu. O motivo aparece em “Agentes”." },
+  fechado: { one: "fechado", many: "fechados", tone: "off", help: "Não há terminal aberto. “Abrir” retoma a conversa de onde parou." },
 };
 
+/** A explicação da situação, para a dica do mouse. */
+export const stateHelp = (s: AgentState) => STATES[s]?.help ?? "";
 export const stateText = (s: AgentState) => STATES[s]?.one ?? s;
 export const stateTone = (s: AgentState): StateTone => STATES[s]?.tone ?? "quiet";
 
@@ -126,6 +128,7 @@ export interface GroupSummary {
   allClosed: boolean;
   opening: boolean;
   waiting: boolean;
+  failed: boolean;
   callout: string;
 }
 
@@ -138,10 +141,10 @@ export function groupSummary(g: AgentGroup): GroupSummary {
   const allClosed = n > 0 && closed === n;
   let callout = "";
   if (opening) callout = `Abrindo ${agentsText(opening)}, alguns por vez.`;
-  else if (failed) callout = failed === 1 ? "1 agente não abriu. O motivo está ao lado dele." : `${failed} agentes não abriram. O motivo está ao lado de cada um.`;
+  else if (failed) callout = failed === 1 ? "1 agente não abriu. O motivo aparece abaixo, em “Agentes”." : `${failed} agentes não abriram. Os motivos aparecem abaixo, em “Agentes”.`;
   else if (waiting.length) callout = waiting.length === 1 ? `${waiting[0].name} espera sua resposta.` : `${waiting.length} agentes esperam sua resposta.`;
   else if (allClosed) callout = n === 1 ? "“Abrir grupo” retoma a conversa de onde parou." : `“Abrir grupo” retoma as ${n} conversas de onde pararam.`;
-  return { closed, allClosed, opening: opening > 0, waiting: waiting.length > 0, callout };
+  return { closed, allClosed, opening: opening > 0, waiting: waiting.length > 0, failed: failed > 0, callout };
 }
 
 /** Quem pode coordenar este agente: todos, menos ele e quem está abaixo dele. */
@@ -160,26 +163,103 @@ export function coordinatorChoices(g: AgentGroup, member: string): GroupMember[]
 
 export interface TreeNode {
   id: string;
+  /** em colunas: cada agente sem subordinado ocupa uma, e quem coordena fica no meio dos seus */
   x: number;
+  /** nível: 0 = sem coordenador */
   y: number;
-  parent?: { x: number; y: number };
+  parent?: string;
 }
 
-/** O desenho pequeno de quem coordena quem (posições de 0 a 1); vazio se ninguém coordena. */
-export function groupTree(g: AgentGroup): TreeNode[] {
+/** A árvore de quem coordena quem; vazia se ninguém coordena. Sem linhas cruzadas. */
+export function groupTree(g: AgentGroup): { nodes: TreeNode[]; columns: number; levels: number } {
   const byId = new Map(g.members.map((m) => [m.id, m]));
-  if (!g.members.some((m) => m.coordinator && byId.has(m.coordinator))) return [];
-  const depth = (m: GroupMember) => {
-    let d = 0;
-    for (let at = m.coordinator; at && byId.has(at) && d < g.members.length; at = byId.get(at)?.coordinator) d++;
-    return d;
+  const nodes: TreeNode[] = [];
+  let columns = 0;
+  let levels = 0;
+  if (!g.members.some((m) => m.coordinator && byId.has(m.coordinator))) return { nodes, columns, levels };
+  const seen = new Set<string>();
+  const place = (m: GroupMember, y: number, parent?: string): number => {
+    seen.add(m.id);
+    levels = Math.max(levels, y + 1);
+    const xs: number[] = [];
+    for (const k of g.members) if (k.coordinator === m.id && !seen.has(k.id)) xs.push(place(k, y + 1, m.id));
+    const x = xs.length ? (xs[0] + xs[xs.length - 1]) / 2 : columns++ + 0.5;
+    nodes.push({ id: m.id, x, y, parent });
+    return x;
   };
-  const rows: GroupMember[][] = [];
-  for (const m of g.members) (rows[depth(m)] ??= []).push(m);
-  const pos = new Map<string, { x: number; y: number }>();
-  const levels = Array.from(rows, (r) => r ?? []);
-  levels.forEach((row, d) => row.forEach((m, i) => pos.set(m.id, { x: (i + 1) / (row.length + 1), y: levels.length === 1 ? 0.5 : d / (levels.length - 1) })));
-  return g.members.map((m) => ({ id: m.id, ...pos.get(m.id)!, parent: m.coordinator ? pos.get(m.coordinator) : undefined }));
+  for (const m of g.members) if (!m.coordinator || !byId.has(m.coordinator)) place(m, 0);
+  for (const m of g.members) if (!seen.has(m.id)) place(m, 0); // cadastro em círculo: não some
+  return { nodes, columns, levels };
+}
+
+export interface Drawing {
+  width: number;
+  height: number;
+  boxW: number;
+  boxH: number;
+  /** x e y são o centro do retângulo */
+  boxes: { id: string; x: number; y: number }[];
+  /** caminhos em ângulo reto, de quem coordena até o coordenado */
+  lines: { id: string; d: string }[];
+}
+
+/** O desenho do cartão: retângulos e linhas que cabem em qualquer tamanho de grupo. */
+export function groupDrawing(g: AgentGroup): Drawing | null {
+  const { nodes, columns, levels } = groupTree(g);
+  if (!nodes.length) return null;
+  const width = 280;
+  const height = Math.min(220, Math.max(72, levels * 28));
+  const colW = width / columns;
+  const rowH = height / levels;
+  const boxW = Math.min(36, colW * 0.75);
+  const boxH = Math.min(14, rowH * 0.6);
+  const at = new Map(nodes.map((n) => [n.id, { x: n.x * colW, y: (n.y + 0.5) * rowH }]));
+  const r = (v: number) => Math.round(v * 10) / 10;
+  const boxes = g.members.map((m) => ({ id: m.id, x: r(at.get(m.id)!.x), y: r(at.get(m.id)!.y) }));
+  const lines = nodes.flatMap((n) => {
+    if (!n.parent) return [];
+    const p = at.get(n.parent)!;
+    const c = at.get(n.id)!;
+    return [{ id: n.id, d: `M${r(p.x)} ${r(p.y + boxH / 2)}V${r((p.y + c.y) / 2)}H${r(c.x)}V${r(c.y - boxH / 2)}` }];
+  });
+  return { width, height, boxW: r(boxW), boxH: r(boxH), boxes, lines };
+}
+
+/** As duas últimas pastas; o caminho inteiro vai na dica do mouse. */
+export function shortPath(path: string): string {
+  const sep = path.includes("\\") ? "\\" : "/";
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  return parts.length > 3 ? ["…", ...parts.slice(-2)].join(sep) : path;
+}
+
+/** Esc fecha primeiro o que foi aberto por último (confirmação, escolha, edição). */
+export function escStack() {
+  const layers: { close: () => void }[] = [];
+  return {
+    push(close: () => void) {
+      const layer = { close };
+      layers.push(layer);
+      return () => {
+        const i = layers.indexOf(layer);
+        if (i >= 0) layers.splice(i, 1);
+      };
+    },
+    /** false = nada aberto por dentro: quem chamou fecha a janela */
+    pop() {
+      const top = layers.pop();
+      top?.close();
+      return !!top;
+    },
+  };
+}
+
+/** Tab preso na janela: o índice para onde pular, ou null para o navegador seguir sozinho. */
+export function trapTab(count: number, index: number, back: boolean): number | null {
+  if (!count) return null;
+  if (index < 0) return back ? count - 1 : 0;
+  if (back && index === 0) return count - 1;
+  if (!back && index === count - 1) return 0;
+  return null;
 }
 
 /** De quanto em quanto tempo a tela se atualiza (só enquanto está aberta). */
