@@ -171,3 +171,14 @@ própria conta é responsabilidade do cliente.
 Referência de ideias (catálogo de modelos, repetição, registro de pedidos). Não será embutido: são
 28 mil linhas com banco e painel próprios, e não encontramos nele a troca por falta de crédito. A
 conversão para o formato da OpenAI pode ser aproveitada na etapa 4.
+
+## Decisões de 2026-12-29 (perguntas 23 a 25)
+
+- **23:** a conta do ChatGPT/Codex fica por último.
+- **24:** o Router só funciona com o Beth Studio aberto, e é o Studio que o inicia, sozinho. O
+  `claude-studio` não o inicia por conta própria. Vale para Windows, **Linux e Mac**: a etapa 1 só o
+  oferece no Windows (com os terminais do WSL), e o suporte aos outros dois entra na etapa 2.
+- **25:** conferido com os provedores reais (Compute Cheap e OpenCheap, 6 pedidos mínimos). Uma conversa
+  com uso de ferramenta começada em um continuou no outro, nos dois sentidos, com status 200, inclusive
+  levando o bloco `thinking` assinado pelo Compute Cheap ao OpenCheap. Silk não foi testado (sem
+  crédito). Os pedidos foram diretos aos provedores, sem passar pelo Router.
