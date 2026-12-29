@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Beth Studio Router** for the Claude Studio (Configurações > IA e voz > Claude Studio; off by default, Windows PC only). `/model` lists the models of all your API providers, and choosing who serves a model applies to the next request of every open session. Shows requests, failures and speed per provider. Turning it off returns to the direct mode.
 - Agent group map: the selected agent shows "Abrir conversa" and "Terminal"; double click opens the terminal.
 - "Todos os terminais": filter by agent group, open its map and resume its closed agents.
 - Settings window can be maximized (button or double click on the title bar).

@@ -154,7 +154,7 @@ const (
 // cstEnvKeys: as variáveis que são do provedor. O resto de env fica como está.
 var cstEnvKeys = []string{envBase, "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
 	"ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", envContext, envOutput,
-	"ANTHROPIC_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL", envCompact, envSearch, envHeaders, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+	"ANTHROPIC_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL", envCompact, envSearch, envHeaders, envHints, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
 
 // cstTopKeys: as chaves de fora de env que são do provedor.
 var cstTopKeys = []string{"apiKeyHelper", "model", "modelPicker"}
@@ -249,6 +249,9 @@ func cstApply(old []byte, p cstProvider, helper string) ([]byte, error) {
 	}
 	if was := e.str(envHeaders); cstHeadersFor(was, p) != was {
 		e.setStr(envHeaders, cstHeadersFor(was, p))
+	}
+	if e.str(envHints) != "" && rtrHelperRe.MatchString(o.str("apiKeyHelper")) { // só o Router as pede
+		e.setStr(envHints, "")
 	}
 	e.setStr(envBase, p.BaseURL)
 	e.setStr("ANTHROPIC_DEFAULT_MODEL", m.Main)
@@ -446,7 +449,8 @@ var cstSides = func(ctx context.Context) []cstSide {
 	}
 	out := []cstSide{cstFill(cstSide{ID: "windows", Kind: "windows", Label: "Windows", Running: true, Home: home, fs: cstLocalFS{home}})}
 	distros := listWSLDistros()
-	if len(distros) == 0 {
+	// BETHSTUDIO_CST_NO_WSL=1: um Studio de teste não lê nem importa o perfil real do WSL
+	if len(distros) == 0 || os.Getenv("BETHSTUDIO_CST_NO_WSL") == "1" {
 		return out
 	}
 	running := chatRunningDistros()
@@ -514,10 +518,10 @@ var (
 )
 
 func cstRelOK(rel string) bool {
-	return rel == "settings.json" || rel == cstPrevFile || cstKeyFileRe.MatchString(rel)
+	return rel == "settings.json" || rel == cstPrevFile || rel == rtrDirectFile || cstKeyFileRe.MatchString(rel)
 }
 
-var cstKeyFileRe = regexp.MustCompile(`^beth-studio/p[0-9a-f]{12}\.key$`)
+var cstKeyFileRe = regexp.MustCompile(`^beth-studio/(?:p[0-9a-f]{12}|` + rtrID + `)\.key$`)
 
 // --- este computador (Windows, Mac, Linux) -------------------------------------------
 

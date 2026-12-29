@@ -1,7 +1,7 @@
 # Claude Studio: proxy local que escolhe o provedor
 
-Pedido do Rodrigo em 2026-12-29. Estado: aprovado para a etapa 1, que começa depois do mapa dos
-grupos de agentes. Nada programado ainda.
+Pedido do Rodrigo em 2026-12-29. Estado: **etapa 1 programada** em 2026-12-29 (só Windows, desligada
+por padrão); veja "Etapa 1: como ficou". Etapas 2 a 4 não começaram.
 
 ## Problema
 
@@ -114,6 +114,42 @@ e dizer por quê; quem aplica é a pessoa.
 
 4. OpenAI por chave de API e pela conta do ChatGPT/Codex: converter o pedido e a resposta (texto, ferramentas, imagens, raciocínio e
    streaming). O `claude-router-go` já tem essa conversão, e ela é o ponto de partida.
+
+## Etapa 1: como ficou
+
+Código: `bethstudio-web/claude_router*.go`, `frontend/src/components/ClaudeStudioRouter.tsx`.
+
+- **Programa**: `bethstudio-tool.exe claude-studio-router`. Já é instalado, não abre janela, o
+  instalador já o renomeia quando está em uso e ele não se confunde com o Studio único.
+- **Vida**: o Studio confere a cada 5 s e reabre, no máximo 3 vezes em 10 minutos; depois avisa uma
+  vez e espera "Tentar de novo". O proxy sai sozinho quando a opção é desligada.
+- **Porta**: 47941, ou a próxima livre na primeira vez; depois fica fixa. A porta é a trava de uma
+  instância só. Na atualização, a versão nova pede a porta, e a antiga termina o que está em
+  andamento (até 30 min) antes de sair.
+- **Arquivos** (o proxy só lê): `claude-studio-router.json`, `claude-studio-modelos.json` e as medidas
+  em `claude-studio-router/medidas-*.jsonl` (31 dias, 64 MB no total). Token e chaves no cofre.
+- **Escolha**: só em `rtrSnap.candidates` (`claude_router.go`). A etapa 2 entra ali. O motivo de cada
+  falha já é classificado e gravado.
+- **`/model`**: `modelPicker` no perfil. A descoberta só aceita ids com "claude" ou "anthropic" e só é
+  lida ao abrir. Conferido no Claude Code 2.1.358: a lista **muda numa sessão aberta**. A descrição
+  traz os provedores em ordem alfabética, para a prioridade não mexer no perfil.
+- **Tool search**: o proxy converte `tool_reference` em texto e tira `defer_loading` só para o servidor
+  que não aceita, por pedido. O perfil não desliga mais a função, e a conversa passa de um servidor
+  a outro nos dois sentidos.
+- **Assinatura de raciocínio**: o proxy não mexe. Com servidor falso que recusa a assinatura alheia
+  (400), o Claude Code 2.1.358 tirou os blocos e repetiu sozinho, com o histórico inteiro. Os
+  provedores reais ainda não foram conferidos.
+- **Nosso erro "ninguém atende" é 400**: com 401 ou 403 o Claude relê a chave e repete 10 vezes.
+- **Ligar** guarda o `settings.json` em `settings.json.beth-direto`; desligar devolve as chaves do
+  provedor de lá, com ou sem o proxy de pé. Não liga se não conseguir ler a chave do provedor em uso.
+- **WSL**: só entra depois da regra do firewall (um clique, com permissão de administrador) e de a
+  distro alcançar o proxy. Até lá, fica no modo direto.
+- **Diferente do desenho**: "modelo não existe" ainda não tira o par da escolha (seria troca
+  automática, etapa 2).
+
+Limites conhecidos: depois de ligar o PC, o `claude-studio` só funciona com o Router quando o Studio
+abrir; o contexto máximo é um só por perfil (o do modelo de início); os cartões contam as requisições
+do Router como "sem provedor identificado" (o número por provedor fica na tabela do Router).
 
 ## Conta do ChatGPT (Codex)
 

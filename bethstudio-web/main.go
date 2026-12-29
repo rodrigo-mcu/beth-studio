@@ -274,6 +274,9 @@ func main() {
 	ponteRedeSvc.terms = ponteRedeTerms
 	ponteRedeSvc.paneOf = ponteRedePaneOf
 	go ponteRedeSvc.run(ctx)
+	if !*noWindow || *supervise {
+		go hub.runClaudeRouter(ctx) // Beth Studio Router (claude_router_studio.go): opcional, desligado por padrão
+	}
 	go web.(*server).runPonteWSL(ctx) // ponte dos agentes do WSL pela placa do WSL
 	go runPonteNames(ctx)             // nome atual das sessões (/rename) na ponte
 	go func() {

@@ -14,6 +14,7 @@ package main
 //	POST /api/claude-studio/open {side}             -> {pane_id}
 //	POST /api/claude-studio/balance {}              -> cstView
 //	GET  /api/claude-studio/usage                   -> cstUsageView
+//	     /api/claude-studio/router...               -> claude_router_api.go
 //
 // Nenhuma resposta leva chave, nem o apiKeyHelper do perfil (que pode ter uma dentro).
 
@@ -44,6 +45,8 @@ type cstSideView struct {
 	Terminals []int  `json:"terminals"`
 	CanUndo   bool   `json:"can_undo,omitempty"`
 	Command   string `json:"command"` // "" | ours | other
+	// Router: o perfil usa o Beth Studio Router (claude_router_studio.go)
+	Router bool `json:"router,omitempty"`
 	// Options: o mouse e o modo de permissão do perfil; nil = não deu para ler
 	Options *cstOptions `json:"options,omitempty"`
 }
@@ -158,6 +161,7 @@ func (h *hub) cstState(ctx context.Context) cstView {
 				helper, _ := cstHelperFor(p, s)
 				sv.Stale = cstStale(cfg, p, helper)
 			}
+			sv.Router = cfg.router()
 			if s.Exists {
 				if b, err := s.fs.read(s.Profile + "/settings.json"); err == nil {
 					if o, err := cstReadOptions(b); err == nil {
@@ -189,6 +193,7 @@ type cstPane struct {
 	Provider string `json:"provider"`
 	Name     string `json:"name"`
 	Context  int    `json:"context,omitempty"`
+	Router   bool   `json:"router,omitempty"`
 }
 
 type cstPanesView struct {
@@ -243,8 +248,12 @@ func (h *hub) cstPanes(ctx context.Context) cstPanesView {
 				continue
 			}
 			p, _ := cst.provider(id)
+			name := p.Name
+			if cfg.router() {
+				name = rtrName
+			}
 			for _, n := range panes {
-				v.Panes[n] = cstPane{Side: s.ID, Provider: id, Name: p.Name, Context: cfg.Context}
+				v.Panes[n] = cstPane{Side: s.ID, Provider: id, Name: name, Context: cfg.Context, Router: cfg.router()}
 			}
 		}
 		if d, err := cst.load(); err == nil {
@@ -295,6 +304,10 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/claude-studio")
+	if path == "/router" || strings.HasPrefix(path, "/router/") {
+		s.serveClaudeRouter(w, r, strings.TrimPrefix(path, "/router"))
+		return
+	}
 	if path == "" || path == "/" || path == "/panes" || path == "/usage" {
 		if r.Method != http.MethodGet {
 			http.Error(w, "use GET", http.StatusMethodNotAllowed)
@@ -375,6 +388,7 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 			return
 		}
 		newID = id
+		rtrProviderSaved(id)
 	case "/remove":
 		if err := cstRemove(ctx, body.ID, cstSides(ctx)); err != nil {
 			fail(err)

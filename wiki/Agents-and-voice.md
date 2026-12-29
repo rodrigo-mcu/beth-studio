@@ -228,6 +228,18 @@ What to know:
 - Each card shows the balance, when the provider publishes one, and the requests and tokens of the last 30 days, with the last hour, the last minute and the busiest ones. They are counted from the conversations saved on this computer; errors, tests and deleted conversations do not count.
 - Keys stay in the encrypted vault. In WSL the key is also in a file only your user can read, inside the profile, because Claude needs it there.
 
+#### Beth Studio Router (optional, Windows)
+
+**Usar o Beth Studio Router**, off by default, puts a small program on this PC between `claude-studio` and your providers:
+
+- `/model` lists the models of all your providers. A session that is already open shows a changed list the next time you open `/model`.
+- **Quem atende cada modelo**: choose the provider of a model. It applies to the next request of every open session, with the conversation kept.
+- When another provider seems to have the same model, the Studio asks. **É o mesmo** makes them one line in `/model`.
+- **Como cada provedor respondeu**: requests, failures, first answer and tokens per second, with the number of samples.
+- WSL needs one click on **Permitir no firewall** (administrator permission). Until then, WSL stays in the direct mode.
+
+The Studio starts this program, so after turning the PC on, open the Studio before using `claude-studio`. If a provider fails, nothing is switched by itself: choose another one. Turning the option off gives the profile back as it was.
+
 ### Searching the sessions
 
 **Ferramentas > Buscar nas sessões** (Tools > Search the sessions; Claude Code only, PC only) finds a text in the Claude Code sessions of your terminals, on Windows and in WSL, and takes you to the terminal. You choose where to look (conversation, memory, instructions, saved state) and whether to include ended sessions. Each result says if the session is active, hibernated, stopped or ended. On Windows, a stopped or ended session can be erased: it goes to a trash folder first, and **Desfazer** (Undo) brings it back.

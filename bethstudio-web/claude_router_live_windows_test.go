@@ -1,0 +1,404 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// Os testes com o Claude Code de verdade e o Router, sem janela (ConPTY), com servidores falsos,
+// chaves falsas e pastas temporárias.
+//
+//	BETHSTUDIO_TEST_CLAUDE=C:\caminho\claude.exe go test -run TestClaudeRouterLive -v .
+
+type rtrLiveCall struct {
+	srv, model, key, q  string // q: a última pergunta que está no pedido
+	hist                int
+	defer_, ref, thinks bool
+	status              int
+}
+
+type rtrLive struct {
+	t     *testing.T
+	mu    sync.Mutex
+	calls []rtrLiveCall
+	out   strings.Builder
+	pty   caProc
+	slow  chan bool // segura a resposta de PERGUNTA-LENTA
+	busy  chan bool
+	home  string
+	prof  string
+	work  string
+	tool  string
+}
+
+var rtrQRe = regexp.MustCompile(`PERGUNTA-[A-Z0-9]+`)
+
+func newRtrLive(t *testing.T) *rtrLive {
+	if os.Getenv("BETHSTUDIO_TEST_CLAUDE") == "" {
+		t.Skip("defina BETHSTUDIO_TEST_CLAUDE")
+	}
+	home, _ := cstLab(t)
+	t.Setenv("SILK_FALSA", cstFakeA)
+	l := &rtrLive{t: t, home: home, prof: filepath.Join(home, ".claude-silk"), work: filepath.Join(home, "proj"), slow: make(chan bool), busy: make(chan bool, 1)}
+	l.tool = filepath.Join(t.TempDir(), "com espaço", "bethstudio-tool.exe")
+	l.build("v1")
+	return l
+}
+
+func (l *rtrLive) build(v string) {
+	l.t.Helper()
+	_ = os.Rename(l.tool, l.tool+".running")
+	if out, err := exec.Command("go", "build", "-ldflags", "-X main.buildTime="+v, "-o", l.tool, ".").CombinedOutput(); err != nil {
+		l.t.Fatalf("%v %s", err, out)
+	}
+}
+
+// server: um provedor falso. Assina o raciocínio com o próprio nome e recusa o de outro, como os
+// servidores que conferem a assinatura.
+func (l *rtrLive) server(name, key string) *httptest.Server {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if r.Method != http.MethodPost || !strings.HasPrefix(r.URL.Path, "/v1/messages") {
+			w.WriteHeader(404)
+			return
+		}
+		var b struct {
+			Model    string            `json:"model"`
+			Messages []json.RawMessage `json:"messages"`
+			Stream   bool              `json:"stream"`
+		}
+		_ = json.Unmarshal(raw, &b)
+		c := rtrLiveCall{srv: name, model: b.Model, key: "errada", status: 200}
+		if r.Header.Get("X-Api-Key") == key || r.Header.Get("Authorization") == "Bearer "+key {
+			c.key = "certa"
+		}
+		seen, all := map[string]bool{}, ""
+		for _, m := range b.Messages {
+			all += string(m)
+			for _, q := range rtrQRe.FindAllString(string(m), -1) {
+				if !seen[q] {
+					seen[q], c.q = true, q
+				}
+			}
+		}
+		c.hist = len(seen)
+		c.defer_, c.ref = strings.Contains(string(raw), `"defer_loading"`), strings.Contains(all, `"type":"tool_reference"`)
+		c.thinks = strings.Contains(all, `"signature"`)
+		if m := regexp.MustCompile(`"signature":\s*"assinado-([^"]*)"`).FindStringSubmatch(all); m != nil && m[1] != name {
+			c.status = 400
+		}
+		l.mu.Lock()
+		l.calls = append(l.calls, c)
+		l.mu.Unlock()
+		if strings.Contains(r.URL.Path, "count_tokens") {
+			_, _ = io.WriteString(w, `{"input_tokens":10}`)
+			return
+		}
+		if c.status == 400 {
+			w.WriteHeader(400)
+			_, _ = io.WriteString(w, "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"messages.1.content.0: Invalid `signature` in `thinking` block\"}}")
+			return
+		}
+		if !b.Stream {
+			_, _ = io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		ev := func(typ, d string) {
+			fmt.Fprintf(w, "event: %s\ndata: {\"type\":%q%s}\n\n", typ, typ, d)
+			w.(http.Flusher).Flush()
+		}
+		ev("message_start", `,"message":{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":1}}`)
+		if c.q == "PERGUNTA-BUSCA" && !strings.Contains(all, "toolu_busca") && strings.Contains(string(raw), `"ToolSearch"`) {
+			ev("content_block_start", `,"index":0,"content_block":{"type":"tool_use","id":"toolu_busca","name":"ToolSearch","input":{}}`)
+			ev("content_block_delta", `,"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"select:WebFetch\",\"max_results\":1}"}`)
+			ev("content_block_stop", `,"index":0`)
+			ev("message_delta", `,"delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":3}`)
+			ev("message_stop", "")
+			return
+		}
+		ev("content_block_start", `,"index":0,"content_block":{"type":"thinking","thinking":"","signature":""}`)
+		ev("content_block_delta", `,"index":0,"delta":{"type":"thinking_delta","thinking":"hum"}`)
+		ev("content_block_delta", `,"index":0,"delta":{"type":"signature_delta","signature":"assinado-`+name+`"}`)
+		ev("content_block_stop", `,"index":0`)
+		ev("content_block_start", `,"index":1,"content_block":{"type":"text","text":""}`)
+		if c.q == "PERGUNTA-LENTA" {
+			ev("content_block_delta", `,"index":1,"delta":{"type":"text_delta","text":"comecei "}`)
+			select {
+			case l.busy <- true:
+			default:
+			}
+			<-l.slow
+		}
+		ev("content_block_delta", `,"index":1,"delta":{"type":"text_delta","text":"RESPOSTA-`+strings.TrimPrefix(c.q, "PERGUNTA-")+`-DE-`+name+`"}`)
+		ev("content_block_stop", `,"index":1`)
+		ev("message_delta", `,"delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":3}`)
+		ev("message_stop", "")
+	}))
+	l.t.Cleanup(s.Close)
+	return s
+}
+
+func (l *rtrLive) open(env string) {
+	t := l.t
+	cstWrite(t, filepath.Join(l.work, "x.txt"), "x")
+	cstWrite(t, filepath.Join(l.prof, "settings.json"), `{"apiKeyHelper":"echo %SILK_FALSA%","env":{`+env+`,"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1"},"model":"sonnet"}`)
+	trust := map[string]any{"hasTrustDialogAccepted": true}
+	cj, _ := json.Marshal(map[string]any{"hasCompletedOnboarding": true, "theme": "dark", "projects": map[string]any{l.work: trust, strings.ReplaceAll(l.work, `\`, "/"): trust}})
+	cstWrite(t, filepath.Join(l.prof, ".claude.json"), string(cj))
+	var e []string
+	for _, kv := range os.Environ() {
+		u := strings.ToUpper(kv)
+		if strings.HasPrefix(u, "ANTHROPIC") || strings.HasPrefix(u, "CLAUDE") || strings.HasPrefix(u, "WEZTERM") || strings.HasPrefix(u, "USERPROFILE=") || strings.HasPrefix(u, "HOME=") {
+			continue
+		}
+		e = append(e, kv)
+	}
+	pty, err := startCAPTY(os.Getenv("BETHSTUDIO_TEST_CLAUDE"), nil, append(e, "CLAUDE_CONFIG_DIR="+l.prof, "SILK_FALSA="+cstFakeA, "USERPROFILE="+l.home, "HOME="+l.home), l.work)
+	cstMust(t, err)
+	l.pty = pty
+	t.Cleanup(func() { pty.Kill(); _, _ = pty.Wait() })
+	go func() {
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := pty.Read(buf)
+			l.mu.Lock()
+			l.out.Write(buf[:n])
+			l.mu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	time.Sleep(8 * time.Second)
+}
+
+func (l *rtrLive) mark() int { l.mu.Lock(); defer l.mu.Unlock(); return l.out.Len() }
+
+// screen: o que a tela escreveu depois de from, sem os códigos e os espaços.
+func (l *rtrLive) screen(from int) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s := regexp.MustCompile(`\x1b\[[0-9;?<>=]*[a-zA-Z]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)`).ReplaceAllString(l.out.String()[from:], "")
+	return strings.Join(strings.Fields(s), "")
+}
+
+func (l *rtrLive) keys(s string) {
+	_, _ = l.pty.Write([]byte(s))
+	time.Sleep(900 * time.Millisecond)
+	_, _ = l.pty.Write([]byte("\r"))
+}
+
+func (l *rtrLive) until(from int, want string, d time.Duration) bool {
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if strings.Contains(l.screen(from), want) {
+			return true
+		}
+	}
+	return false
+}
+
+// ask pergunta e confere quem respondeu na tela; devolve os pedidos dessa pergunta.
+func (l *rtrLive) ask(q, srv string) []rtrLiveCall {
+	l.t.Helper()
+	from := l.mark()
+	l.keys("PERGUNTA-" + q)
+	if !l.until(from, "RESPOSTA-"+q+"-DE-"+srv, 25*time.Second) {
+		s := l.screen(from)
+		l.dump()
+		l.t.Fatalf("%s não foi respondida por %s. Tela: %s", q, srv, s[max(0, len(s)-1500):])
+	}
+	time.Sleep(1500 * time.Millisecond)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []rtrLiveCall
+	for _, c := range l.calls {
+		if c.key != "certa" {
+			l.t.Errorf("chave errada: %+v", c)
+		}
+		if c.q == "PERGUNTA-"+q {
+			out = append(out, c)
+		}
+	}
+	l.t.Logf("%s: %+v", q, out)
+	return out
+}
+
+func (l *rtrLive) dump() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, c := range l.calls {
+		l.t.Logf("%+v", c)
+	}
+}
+
+func (l *rtrLive) picker() string {
+	s := ""
+	for i := 0; i < 3 && !strings.Contains(s, "Selectmodel"); i++ {
+		_, _ = l.pty.Write([]byte("\x15")) // limpa a linha
+		time.Sleep(time.Second)
+		from := l.mark()
+		_, _ = l.pty.Write([]byte("/model"))
+		time.Sleep(2 * time.Second)
+		_, _ = l.pty.Write([]byte("\r"))
+		l.until(from, "esctocancel", 6*time.Second)
+		s = l.screen(from)
+		_, _ = l.pty.Write([]byte("\x1b"))
+		time.Sleep(3 * time.Second)
+	}
+	return s
+}
+
+func rtrSwap(t *testing.T) {
+	cstMust(t, rtrChange(func(c *rtrCfg) error { r := c.Models[0].Routes; r[0], r[1] = r[1], r[0]; return nil }))
+}
+
+func TestClaudeRouterLive(t *testing.T) {
+	l := newRtrLive(t)
+	rtrFakeProcess(t)
+	ponteToolPath = func() string { return l.tool }
+	ctx := context.Background()
+	a, b := l.server("A", cstFakeA), l.server("B", cstFakeB)
+	cstCatalog = append(cstCatalog, cstCatalogItem{ID: "falso", BaseURL: b.URL, noToolSearch: true})
+	defer func() { cstCatalog = cstCatalog[:len(cstCatalog)-1] }()
+	l.open(`"ANTHROPIC_BASE_URL":"` + a.URL + `","ANTHROPIC_DEFAULT_MODEL":"modelo-a","ANTHROPIC_DEFAULT_SONNET_MODEL":"modelo-a","ANTHROPIC_DEFAULT_OPUS_MODEL":"modelo-a","ANTHROPIC_DEFAULT_HAIKU_MODEL":"modelo-a"`)
+	l.ask("UM", "A")
+
+	// liga com a sessão aberta
+	idb, err := cstSave(cstProvider{Name: "Beta", BaseURL: b.URL, cstModels: cstModels{Main: "modelo-b"}}, cstFakeB)
+	cstMust(t, err)
+	cstMust(t, rtrTurnOn(ctx))
+	time.Sleep(4 * time.Second)
+	l.ask("DOIS", "A")
+	if rows := rtrSummary(filepath.Join(dataDir(), rtrDirName), time.Now()); len(rows) == 0 {
+		t.Error("a sessão aberta não passou pelo Router")
+	}
+	busca := l.ask("BUSCA", "A")
+	last := busca[len(busca)-1]
+	t.Logf("tool search atrás do Router: defer_loading=%v tool_reference=%v", last.defer_, last.ref)
+
+	// a lista do /model, e a mudança dela com a sessão aberta
+	s := l.picker()
+	t.Logf("/model: %s", s[max(0, len(s)-900):])
+	if !strings.Contains(s, "ModeloA") || !strings.Contains(s, "Atendidopor") {
+		t.Error("o /model não mostra os modelos do Router")
+	}
+	if strings.Contains(s, "Sonnet") || strings.Contains(s, "Opus") {
+		t.Log("AVISO: os modelos de fábrica aparecem no /model")
+	}
+	cstMust(t, rtrChange(func(c *rtrCfg) error {
+		c.Models[0].Routes = append(c.Models[0].Routes, rtrRoute{Provider: idb, Model: "modelo-b"})
+		c.Models = append(c.Models, rtrModel{ID: "novo-x", Name: "Novissimo", Routes: []rtrRoute{{Provider: idb, Model: "novo-x"}}})
+		return nil
+	}))
+	rtrSyncSides(ctx)
+	time.Sleep(4 * time.Second)
+	s = l.picker()
+	t.Logf("a lista muda com a sessão aberta: %v", strings.Contains(s, "Novissimo"))
+	t.Logf("/model: %s", s[max(0, len(s)-900):])
+
+	// troca manual, com o raciocínio assinado pelo outro servidor
+	rtrSwap(t)
+	for _, c := range l.ask("TRES", "B") {
+		if c.model != "modelo-b" || c.defer_ || c.ref {
+			t.Errorf("%+v", c)
+		}
+		if c.status == 200 && c.hist < 4 {
+			t.Errorf("perdeu o histórico: %+v", c)
+		}
+	}
+	rtrSwap(t)
+	l.ask("QUATRO", "A")
+
+	// desliga com a sessão aberta
+	cstMust(t, rtrTurnOff(ctx))
+	time.Sleep(4 * time.Second)
+	before := rtrLiveRows(t)
+	l.ask("CINCO", "A")
+	if rtrLiveRows(t) != before {
+		t.Error("ainda passa pelo Router depois de desligar")
+	}
+	l.dump()
+}
+
+func rtrLiveRows(t *testing.T) int {
+	n := 0
+	for _, f := range rtrStatsFiles(filepath.Join(dataDir(), rtrDirName)) {
+		b, _ := os.ReadFile(filepath.Join(dataDir(), rtrDirName, f))
+		n += strings.Count(string(b), "\n")
+	}
+	return n
+}
+
+// TestClaudeRouterLiveUpdate: o programa de verdade, em outro processo, trocado no meio de uma resposta.
+func TestClaudeRouterLiveUpdate(t *testing.T) {
+	l := newRtrLive(t)
+	oldTool, oldKeep, oldFW := ponteToolPath, rtrKeep, rtrFirewallOK
+	ponteToolPath = func() string { return l.tool }
+	rtrKeep = &rtrKeeper{lim: newRestartLimiter(5, 10*time.Minute)}
+	rtrFirewallOK = func(int) bool { return false }
+	ctx := context.Background()
+	a := l.server("A", cstFakeA)
+	defer func() { ponteToolPath, rtrKeep, rtrFirewallOK = oldTool, oldKeep, oldFW }()
+	l.open(`"ANTHROPIC_BASE_URL":"` + a.URL + `","ANTHROPIC_DEFAULT_MODEL":"modelo-a","ANTHROPIC_DEFAULT_SONNET_MODEL":"modelo-a","ANTHROPIC_DEFAULT_OPUS_MODEL":"modelo-a","ANTHROPIC_DEFAULT_HAIKU_MODEL":"modelo-a"`)
+	cstMust(t, rtrTurnOn(ctx))
+	c, _ := rtrLoad()
+	token, _ := secrets.get(rtrTokenKey, nil)
+	quit := func() {
+		_ = rtrChange(func(c *rtrCfg) error { c.On = false; return nil })
+		for i := 0; i < 100; i++ {
+			if _, err := rtrStatus(ctx, c.Port, token); err != nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Error("o proxy não saiu")
+	}
+	defer quit()
+	one, err := rtrStatus(ctx, c.Port, token)
+	cstMust(t, err)
+	time.Sleep(4 * time.Second)
+	l.ask("UM", "A")
+	from := l.mark()
+	l.keys("PERGUNTA-LENTA")
+	<-l.busy
+	l.build("v2")
+	cstMust(t, rtrKeep.ensure(ctx))
+	two, err := rtrStatus(ctx, c.Port, token)
+	cstMust(t, err)
+	if one.PID == two.PID || two.PID == 0 {
+		t.Fatalf("não trocou: %+v %+v", one, two)
+	}
+	time.Sleep(3 * time.Second)
+	close(l.slow)
+	if !l.until(from, "RESPOSTA-LENTA-DE-A", 15*time.Second) {
+		t.Error("a resposta em andamento foi cortada")
+	}
+	time.Sleep(2 * time.Second)
+	l.ask("DEPOIS", "A")
+	for _, c := range l.calls {
+		if c.q == "PERGUNTA-LENTA" && c.hist == 2 && c.status != 200 {
+			t.Errorf("%+v", c)
+		}
+	}
+	t.Logf("pid %d -> %d", one.PID, two.PID)
+	for i := 0; i < 50; i++ { // a versão antiga terminou
+		if err := os.Remove(l.tool + ".running"); err == nil {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Error("a versão antiga continuou aberta")
+}

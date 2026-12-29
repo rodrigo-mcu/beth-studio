@@ -1,0 +1,495 @@
+package main
+
+// claude_router_api.go — /api/claude-studio/router. Só no PC, como o resto do Claude Studio.
+//
+//	GET  .../router                        -> rtrView
+//	POST .../router/on | off | retry       -> rtrView
+//	POST .../router/firewall               -> rtrView (pede a permissão de administrador)
+//	POST .../router/apply {side}           -> rtrView (volta a usar o Router num perfil mudado à mão)
+//	POST .../router/refresh                -> rtrView (lê de novo os modelos dos provedores)
+//	POST .../router/model {model, new}     -> rtrView
+//	POST .../router/remove {id}            -> rtrView
+//	POST .../router/order {ids}            -> rtrView
+//	POST .../router/join | ignore {model, provider, name} -> rtrView (a sugestão "é o mesmo modelo?")
+//	POST .../router/start {side, main, fast}       -> rtrView
+//
+// Nenhuma resposta leva chave nem o token do Router.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+type rtrModelView struct {
+	rtrModel
+	// Now: quem atende o próximo pedido; "" = ninguém pode
+	Now string `json:"now"`
+}
+
+type rtrSideView struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	On    bool   `json:"on"`
+	Main  string `json:"main"`
+	Fast  string `json:"fast"`
+	Error string `json:"error,omitempty"`
+	Code  string `json:"code,omitempty"` // firewall | fora
+}
+
+type rtrListView struct {
+	At     int64       `json:"at,omitempty"`
+	Error  string      `json:"error,omitempty"`
+	NoKey  bool        `json:"no_key,omitempty"`
+	Models []rtrListed `json:"models"`
+}
+
+type rtrView struct {
+	Supported   bool                   `json:"supported"`
+	On          bool                   `json:"on"`
+	Running     bool                   `json:"running"`
+	Error       string                 `json:"error,omitempty"`
+	Port        int                    `json:"port,omitempty"`
+	Since       int64                  `json:"since,omitempty"`
+	Active      int64                  `json:"active"`
+	Models      []rtrModelView         `json:"models"`
+	Suggestions []rtrSuggestion        `json:"suggestions"`
+	Lists       map[string]rtrListView `json:"lists"`
+	Sides       []rtrSideView          `json:"sides"`
+	Stats       map[string]*rtrPeriods `json:"stats"`
+}
+
+func rtrState(ctx context.Context) (rtrView, error) {
+	v := rtrView{Supported: rtrSupported, Models: []rtrModelView{}, Suggestions: []rtrSuggestion{}, Lists: map[string]rtrListView{}, Sides: []rtrSideView{}, Stats: map[string]*rtrPeriods{}}
+	s, err := rtrSnapNow()
+	if err != nil {
+		return v, err
+	}
+	if v.On = s.cfg.On; !v.On {
+		return v, nil
+	}
+	v.Port = s.cfg.Port
+	_, v.Error = rtrKeep.now()
+	if i, err := rtrStatus(ctx, s.cfg.Port, s.token); err == nil {
+		v.Running, v.Since, v.Active, v.Error = true, i.Since, i.Active, ""
+	}
+	for _, m := range s.cfg.Models {
+		x := rtrModelView{rtrModel: m}
+		if t, _, _ := s.candidates(m.ID); len(t) > 0 {
+			x.Now = t[0].P.ID
+		}
+		v.Models = append(v.Models, x)
+	}
+	v.Suggestions = s.suggestions()
+	for _, p := range s.provs {
+		l := s.lists[p.ID]
+		x := rtrListView{At: l.At, Error: l.Err, NoKey: s.keys[p.ID] == "", Models: l.Models}
+		for _, n := range p.names() { // o digitado também vale
+			if _, ok := rtrHas(cstProvider{}, l, n); !ok {
+				x.Models = append([]rtrListed{{ID: rtrBare(n), Context: p.Context}}, x.Models...)
+			}
+		}
+		v.Lists[p.ID] = x
+	}
+	for _, sd := range cstSides(ctx) {
+		x := s.cfg.Sides[sd.ID]
+		if !sd.Exists && x == nil {
+			continue
+		}
+		m := rtrSideModels(s.cfg, sd.ID)
+		w := rtrSideView{ID: sd.ID, Label: sd.Label, On: x != nil && x.Applied, Main: rtrBare(m.Main), Fast: rtrBare(m.full().Haiku)}
+		rtrSideErrs.Lock()
+		if e := rtrSideErrs.m[sd.ID]; e != nil {
+			w.Error = e.Error()
+			var ce *cstError
+			if errors.As(e, &ce) {
+				w.Code = ce.Code
+			}
+		}
+		rtrSideErrs.Unlock()
+		if w.Error == "" && !w.On && !sd.Running {
+			w.Error = sd.Label + " está desligado: passa a usar o Router quando for ligado."
+		}
+		v.Sides = append(v.Sides, w)
+	}
+	v.Stats = rtrSummaryCached()
+	return v, nil
+}
+
+// rtrDirectOnly: com o Router ligado, quem escolhe o provedor é ele.
+func rtrDirectOnly() error {
+	if c, err := rtrLoad(); err == nil && c.On {
+		return errors.New("o Beth Studio Router está ligado: escolha o provedor em Modelos, ou desligue o Router")
+	}
+	return nil
+}
+
+// rtrProviderSaved: com o Router ligado, um provedor novo já mostra os modelos dele.
+func rtrProviderSaved(id string) {
+	c, err := rtrLoad()
+	if err != nil || !c.On {
+		return
+	}
+	d, err := cst.load()
+	if err != nil {
+		return
+	}
+	p := d.find(id)
+	if p == nil {
+		return
+	}
+	_ = rtrChange(func(c *rtrCfg) error { rtrSeed(c, d.Providers, nil); return nil })
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		key := firstStr(cstKey(id), rtrCopiedKey(id))
+		if key != "" {
+			ms, err := rtrFetchModels(ctx, p.BaseURL, key)
+			rtrNoteList(id, ms, err, time.Now())
+		}
+		rtrSyncSides(ctx)
+	}()
+}
+
+func rtrCopiedKey(id string) string {
+	k, _ := secrets.get(rtrKeyCopy(id), nil)
+	return k
+}
+
+// rtrCanDrop: um provedor de que o Router ou o modo direto ainda precisam não é apagado.
+func rtrCanDrop(id string, sides []cstSide) error {
+	c, err := rtrLoad()
+	if err != nil {
+		return err
+	}
+	for _, s := range sides {
+		x := c.Sides[s.ID]
+		if x == nil || !x.Applied {
+			continue
+		}
+		if !s.Running {
+			return fmt.Errorf("%s está desligado e pode voltar a este provedor: ligue-o e tente de novo", s.Label)
+		}
+		b, err := s.fs.read(s.Profile + "/" + rtrDirectFile)
+		if err != nil {
+			return err
+		}
+		if cfg, err := cstReadCfg(b); err == nil {
+			if used, _ := cstImport(s.ID, cfg); used == id {
+				return fmt.Errorf("%s volta para este provedor quando o Router for desligado. Desligue o Router e troque de provedor antes de apagar", s.Label)
+			}
+		}
+		main := c.model(rtrBare(rtrSideModels(c, s.ID).Main))
+		if main != nil && len(main.Routes) == 1 && main.Routes[0].Provider == id {
+			return fmt.Errorf("este é o único provedor de %s, o modelo de início em %s. Escolha outro antes de apagar", main.Name, s.Label)
+		}
+	}
+	return nil
+}
+
+// rtrDrop tira um provedor apagado dos modelos do Router.
+func rtrDrop(id string) error {
+	c, err := rtrLoad()
+	if err != nil || len(c.Models) == 0 {
+		return err
+	}
+	_ = secrets.set(rtrKeyCopy(id), "")
+	return rtrChange(func(c *rtrCfg) error {
+		var ms []rtrModel
+		for _, m := range c.Models {
+			var rs []rtrRoute
+			for _, r := range m.Routes {
+				if r.Provider != id {
+					rs = append(rs, r)
+				}
+			}
+			if m.Routes = rs; len(rs) > 0 {
+				ms = append(ms, m)
+			}
+		}
+		c.Models = ms
+		return nil
+	})
+}
+
+// rtrSaveModel cria ou altera um modelo lógico. O id de um novo é o nome dele no primeiro
+// provedor: é o que o Claude manda e o que fica no histórico do /model.
+func rtrSaveModel(in rtrModel, isNew bool) error {
+	if err := rtrCleanModel(&in); err != nil {
+		return err
+	}
+	d, err := cst.load()
+	if err != nil {
+		return err
+	}
+	for _, r := range in.Routes {
+		if d.find(r.Provider) == nil {
+			return errors.New("esse provedor não existe mais")
+		}
+	}
+	return rtrChange(func(c *rtrCfg) error {
+		if isNew {
+			in.ID = in.Routes[0].Model
+			if c.model(in.ID) != nil {
+				in.ID += "@" + in.Routes[0].Provider
+			}
+			if c.model(in.ID) != nil {
+				return errors.New("esse modelo já está na lista")
+			}
+			if len(c.Models) >= rtrMaxModels {
+				return fmt.Errorf("no máximo %d modelos", rtrMaxModels)
+			}
+			in.Name = rtrFreeName(c, in.Name)
+			c.Models = append(c.Models, in)
+			return nil
+		}
+		m := c.model(in.ID)
+		if m == nil {
+			return errors.New("esse modelo não existe mais")
+		}
+		for _, o := range c.Models {
+			if o.ID != m.ID && strings.EqualFold(o.Name, in.Name) {
+				return errors.New("já existe um modelo com esse nome")
+			}
+		}
+		in.ID = m.ID
+		*m = in
+		if in.Hidden && len(c.visible()) == 0 {
+			return errors.New("deixe pelo menos um modelo no /model")
+		}
+		return nil
+	})
+}
+
+func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path string) {
+	// fechar a janela no meio não interrompe uma gravação
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
+	defer cancel()
+	fail := func(err error) {
+		out := map[string]string{"error": err.Error()}
+		var ce *cstError
+		if errors.As(err, &ce) {
+			out["code"] = ce.Code
+		}
+		writeJSON(w, http.StatusBadRequest, out)
+	}
+	reply := func() {
+		v, err := rtrState(ctx)
+		if err != nil {
+			fail(err)
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	}
+	if path == "" || path == "/" {
+		if r.Method != http.MethodGet {
+			http.Error(w, "use GET", http.StatusMethodNotAllowed)
+			return
+		}
+		reply()
+		return
+	}
+	if r.Method != http.MethodPost || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use POST application/json"})
+		return
+	}
+	if s.hub.readOnly {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "modo somente leitura"})
+		return
+	}
+	var body struct {
+		ID       string          `json:"id"`
+		IDs      []string        `json:"ids"`
+		Side     string          `json:"side"`
+		Main     string          `json:"main"`
+		Fast     string          `json:"fast"`
+		New      bool            `json:"new"`
+		Model    json.RawMessage `json:"model"`
+		Provider string          `json:"provider"`
+		Name     string          `json:"name"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body) != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
+		return
+	}
+	if c, err := rtrLoad(); err != nil {
+		fail(err)
+		return
+	} else if !c.On && path != "/on" && path != "/off" {
+		fail(errors.New("ligue o Beth Studio Router antes"))
+		return
+	}
+	var err error
+	sync := false // a lista do /model ou o modelo de início mudou: o perfil também
+	switch path {
+	case "/on":
+		if err = rtrTurnOn(ctx); err == nil {
+			go rtrCollect(context.WithoutCancel(ctx), true)
+		}
+		cstPanesReset()
+	case "/off":
+		err = rtrTurnOff(ctx)
+	case "/retry":
+		rtrKeep.lim.Reset()
+		err = rtrKeep.ensure(ctx)
+	case "/refresh":
+		rtrRefreshKeys(ctx)
+		rtrCollect(ctx, true)
+	case "/firewall":
+		err = rtrOpenFirewall(ctx)
+		sync = err == nil
+	case "/apply":
+		var sd cstSide
+		if sd, err = cstSideByID(ctx, body.Side); err == nil {
+			err = rtrReapply(ctx, sd)
+		}
+	case "/model":
+		var m rtrModel
+		if json.Unmarshal(body.Model, &m) != nil {
+			err = errors.New("pedido inválido")
+			break
+		}
+		err, sync = rtrSaveModel(m, body.New), true
+	case "/remove":
+		sync = true
+		err = rtrChange(func(c *rtrCfg) error {
+			if len(c.Models) < 2 {
+				return errors.New("deixe pelo menos um modelo")
+			}
+			for i := range c.Models {
+				if c.Models[i].ID == body.ID {
+					c.Models = append(c.Models[:i], c.Models[i+1:]...)
+					if len(c.visible()) == 0 {
+						return errors.New("deixe pelo menos um modelo no /model")
+					}
+					return nil
+				}
+			}
+			return errors.New("esse modelo não existe mais")
+		})
+	case "/order":
+		sync = true
+		err = rtrChange(func(c *rtrCfg) error {
+			var out []rtrModel
+			seen := map[string]bool{}
+			for _, id := range body.IDs {
+				if m := c.model(id); m != nil && !seen[m.ID] {
+					seen[m.ID] = true
+					out = append(out, *m)
+				}
+			}
+			if len(out) != len(c.Models) || len(out) != len(body.IDs) {
+				return errors.New("a lista mudou. Tente de novo")
+			}
+			c.Models = out
+			return nil
+		})
+	case "/join", "/ignore":
+		g := rtrSuggestion{Provider: body.Provider, Name: body.Name}
+		_ = json.Unmarshal(body.Model, &g.Model)
+		var snap *rtrSnap
+		if snap, err = rtrSnapNow(); err != nil {
+			break
+		}
+		found := false
+		for _, x := range snap.suggestions() {
+			found = found || x == g
+		}
+		if !found {
+			err = errors.New("a lista mudou. Tente de novo")
+			break
+		}
+		sync = path == "/join"
+		err = rtrChange(func(c *rtrCfg) error {
+			if path == "/join" {
+				return rtrJoin(c, g)
+			}
+			if len(c.Ignored) < 1000 {
+				c.Ignored = append(c.Ignored, g.key())
+			}
+			return nil
+		})
+	case "/start":
+		sync = true
+		err = rtrSetStart(body.Side, body.Main, body.Fast)
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		fail(err)
+		return
+	}
+	if sync {
+		rtrSyncSides(ctx)
+	}
+	reply()
+}
+
+// rtrSetStart: com que modelo o Claude abre num lado, e qual usa nas tarefas rápidas. O que
+// seguia o principal continua seguindo.
+func rtrSetStart(side, main, fast string) error {
+	return rtrChange(func(c *rtrCfg) error {
+		s := c.Sides[side]
+		if s == nil || c.model(main) == nil || c.model(fast) == nil {
+			return errors.New("esse modelo não existe mais")
+		}
+		was := rtrSideModels(*c, side)
+		m := was.full()
+		keep := func(v string) string {
+			if v == was.Main {
+				return ""
+			}
+			return v
+		}
+		s.cstModels = cstModels{Main: main, Opus: keep(m.Opus), Sonnet: keep(m.Sonnet), Fable: keep(m.Fable), Haiku: fast, Small: fast}
+		return nil
+	})
+}
+
+func rtrReapply(ctx context.Context, s cstSide) error {
+	if !cst.op.TryLock() {
+		return errors.New("já há uma troca em andamento")
+	}
+	defer cst.op.Unlock()
+	c, err := rtrLoad()
+	if err == nil {
+		err = rtrSideReach(ctx, c, s, false)
+	}
+	rtrNoteSide(s.ID, err)
+	return err
+}
+
+// rtrOpenFirewall: a regra que deixa só a rede do WSL chegar à porta do Router.
+func rtrOpenFirewall(ctx context.Context) error {
+	c, err := rtrLoad()
+	if err != nil {
+		return err
+	}
+	if !rtrFirewallOK(c.Port) {
+		code, err := perfElevate(ctx, rtrFirewallScript(c.Port))
+		switch {
+		case err != nil:
+			return errors.New("não consegui pedir a permissão de administrador")
+		case code == defenderCancelled:
+			return errors.New("você recusou a permissão de administrador. Nada foi alterado")
+		case code != 0:
+			return errors.New("o Windows não aceitou a regra do firewall")
+		}
+		lifeLog(fmt.Sprintf("claude router: regra do firewall criada (porta %d, só a rede do WSL)", c.Port))
+	}
+	if err := rtrChange(func(c *rtrCfg) error { c.WSL = true; return nil }); err != nil {
+		return err
+	}
+	token, _ := secrets.get(rtrTokenKey, nil)
+	for end := time.Now().Add(8 * time.Second); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(200 * time.Millisecond) {
+		if i, err := rtrStatus(ctx, c.Port, token); err == nil && (i.WSL != "" || i.WSLErr != "") {
+			break
+		}
+	}
+	return nil
+}

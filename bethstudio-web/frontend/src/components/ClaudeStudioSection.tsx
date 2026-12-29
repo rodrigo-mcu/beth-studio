@@ -31,6 +31,7 @@ import { formatTokens } from "@/lib/chatContext";
 import { openExternal } from "@/lib/links";
 import { ageText } from "@/lib/usageLimits";
 import { AccountIcon } from "./AiAccounts";
+import { ClaudeStudioRouter } from "./ClaudeStudioRouter";
 import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
 // Configurações > Claude Studio (claude_studio_api.go): um cartão por provedor, no
@@ -62,6 +63,8 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
   const [form, setForm] = useState<CstForm | null>(null);
   const [removing, setRemoving] = useState("");
   const [usage, setUsage] = useState<CstUsageView | "lendo" | "erro">("lendo");
+  // com o Beth Studio Router ligado, quem escolhe o provedor é ele
+  const [routed, setRouted] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -276,7 +279,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
         ) : (
           !editing && (
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {!cur && (
+              {!cur && !routed && (
                 <SettingsBtn
                   tone="accent"
                   disabled={!!busy || !ready || k.tone === "none"}
@@ -332,6 +335,15 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
 
   return (
     <div className="space-y-3">
+      <ClaudeStudioRouter
+        conn={conn}
+        providers={view.providers}
+        onMessage={onMessage}
+        onChange={(on, reload) => {
+          setRouted(on);
+          if (reload) conn.api<CstView>("/api/claude-studio").then(setView, report);
+        }}
+      />
       {view.sides.length > 1 && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Onde o Claude roda">
           {view.sides.map((s) => (
@@ -354,7 +366,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
 
       <div className="flex items-center justify-between gap-2">
         <SettingsSectionLabel>Provedores</SettingsSectionLabel>
-        {side?.can_undo && (
+        {side?.can_undo && !routed && (
           <SettingsBtn
             disabled={!!busy || !ready}
             title="Volta ao provedor de antes da última troca"
@@ -365,7 +377,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
         )}
       </div>
       {side && !ready && <SettingsHint className="text-status-warn">{side.error || `${side.label} está desligado agora. Ligue para trocar.`}</SettingsHint>}
-      {ready && !inUse && view.providers.length > 0 && <SettingsHint>Nenhum provedor em uso em {side?.label}. Clique em Usar num dos cartões.</SettingsHint>}
+      {ready && !inUse && !routed && view.providers.length > 0 && <SettingsHint>Nenhum provedor em uso em {side?.label}. Clique em Usar num dos cartões.</SettingsHint>}
       {(err || view.error) && <SettingsHint className="text-status-err">{err || view.error}</SettingsHint>}
 
       {view.providers.length > 0 && (

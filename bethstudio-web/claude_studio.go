@@ -406,6 +406,9 @@ func cstSave(in cstProvider, key string) (string, error) {
 // cstImport: o que o perfil usa hoje vira um provedor cadastrado, com o apiKeyHelper dele.
 // Devolve o id do provedor em uso ("" = o perfil não aponta para nenhum endereço).
 func cstImport(side string, cfg cstCfg) (string, error) {
+	if cfg.router() { // o Beth Studio Router não é um provedor
+		return "", nil
+	}
 	if m := cstOurHelperRe.FindStringSubmatch(cfg.Helper); m != nil {
 		d, err := cst.load()
 		if err != nil {
@@ -488,7 +491,7 @@ func cstNoteTest(id string, t cstTest) {
 // cstKeyMain: `bethstudio-tool.exe claude-studio-key <id> [revisão]`, o apiKeyHelper no
 // Windows. Só lê o cofre (nada de recuperar ou gravar) e só escreve a chave na saída.
 func cstKeyMain(args []string, out, errOut io.Writer) int {
-	if len(args) < 1 || !cstIDRe.MatchString(args[0]) {
+	if len(args) < 1 || !cstIDRe.MatchString(args[0]) && args[0] != rtrID {
 		fmt.Fprintln(errOut, "Beth Studio: provedor inválido")
 		return 2
 	}
@@ -581,6 +584,9 @@ func cstUse(ctx context.Context, id string, s cstSide, force bool) error {
 		return errors.New("já há uma troca em andamento")
 	}
 	defer cst.op.Unlock()
+	if err := rtrDirectOnly(); err != nil {
+		return err
+	}
 	p, err := cst.provider(id)
 	if err != nil {
 		return err
@@ -646,7 +652,8 @@ func cstCommit(ctx context.Context, s cstSide, old, next []byte) error {
 	if string(old) == string(next) {
 		return nil
 	}
-	if len(old) > 0 {
+	// um perfil que ficou no Router não é um "anterior" para onde voltar
+	if c, _ := cstReadCfg(old); len(old) > 0 && !c.router() {
 		if err := s.fs.write(ctx, s.Profile, cstPrevFile, old, nil, true); err != nil {
 			return err
 		}
@@ -660,6 +667,9 @@ func cstUndo(ctx context.Context, s cstSide) error {
 		return errors.New("já há uma troca em andamento")
 	}
 	defer cst.op.Unlock()
+	if err := rtrDirectOnly(); err != nil {
+		return err
+	}
 	if err := s.usable(); err != nil {
 		return err
 	}
@@ -726,6 +736,9 @@ func cstRemove(ctx context.Context, id string, sides []cstSide) error {
 			return fmt.Errorf("este provedor está em uso (%s). Troque para outro antes de apagar", s.Label)
 		}
 	}
+	if err := rtrCanDrop(id, sides); err != nil {
+		return err
+	}
 	for _, s := range sides {
 		if containsStr(p.KeySides, s.ID) {
 			// o arquivo da chave fica vazio
@@ -735,6 +748,9 @@ func cstRemove(ctx context.Context, id string, sides []cstSide) error {
 		}
 	}
 	if err := secrets.set(cstVaultKey(id), ""); err != nil {
+		return err
+	}
+	if err := rtrDrop(id); err != nil {
 		return err
 	}
 	return cst.change(func(d *cstStoreData) error {

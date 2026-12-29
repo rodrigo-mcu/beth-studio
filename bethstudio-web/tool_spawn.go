@@ -14,6 +14,7 @@ package main
 // de um kind fixo e de um id validado — nunca um comando vindo do navegador.
 
 import (
+	"context"
 	"errors"
 	"os"
 	"regexp"
@@ -65,6 +66,10 @@ func toolHelperMain(args []string) (code int, handled bool) {
 	// apiKeyHelper do Claude Studio no Windows (claude_studio.go).
 	if len(args) >= 1 && args[0] == cstKeyFlag {
 		return cstKeyMain(args[1:], os.Stdout, os.Stderr), true
+	}
+	// Beth Studio Router: o proxy do Claude Studio (claude_router_run.go).
+	if len(args) >= 1 && args[0] == rtrFlag {
+		return rtrMain(context.Background()), true
 	}
 	// Claude com uma conta guardada no Studio (claude_accounts.go).
 	if len(args) >= 1 && args[0] == claudeAccountFlag {

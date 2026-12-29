@@ -125,6 +125,8 @@ export interface CstPane {
   provider: string;
   name: string;
   context?: number;
+  /** o perfil usa o Beth Studio Router: o provedor se escolhe lá */
+  router?: boolean;
 }
 
 export interface CstPaneProvider {
