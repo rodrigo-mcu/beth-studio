@@ -258,6 +258,10 @@ como `noToolSearch`, liga o ajuste.
   provedor), 25 de 31 respostas com raciocínio e nenhuma recusa; antes, 0 de 1.801. No Windows, 0 de 12:
   recusado na primeira tentativa (item acima). **Ainda não está provado que os laços acabaram.** O
   ajuste sem o Router só foi provado com servidor falso.
+- **Conferido em 29/12, das 17:09 às 17:21, com o `7b61446` instalado:** no WSL, 58 de 59 respostas com
+  raciocínio. No Windows, a mesma conversa dos 711 blocos foi recusada uma vez, aceita sem os blocos
+  antigos (`sem_antigos`) e seguiu assim nas 18 respostas; 8 trouxeram raciocínio, e as outras são curtas
+  (até 785 tokens). Amostra pequena: continua sem prova de que os laços acabaram.
 - **Laços não eram do Router:** 2 dos 11 aconteceram com o WSL ligado direto ao Compute Cheap. Que a
   falta de raciocínio os cause é a hipótese mais provável.
 
