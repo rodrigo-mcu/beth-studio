@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -269,5 +271,65 @@ func TestSearchNotFound(t *testing.T) {
 	}
 	if res.Panes != 1 {
 		t.Fatalf("devia ter considerado 1 terminal, veio %d", res.Panes)
+	}
+}
+
+// 2026-12-28: sem resultado, "groups" (e "hits" de um terminal só com aviso) saíam null no
+// JSON e derrubavam a tela inteira do Studio. Lista vazia tem de sair [].
+func TestSearchJSONNuncaTemListaNula(t *testing.T) {
+	f := &fixture{dir: t.TempDir()}
+	req := sessSearchReq{Term: "nada_disto", Fold: true, Scopes: sessScopes{Conversa: true}}
+	for _, recs := range [][]agentRecord{nil, {{SessionID: "88888888-aaaa-bbbb-cccc-000000000008", Pane: 1, Side: "windows", At: 1}}} {
+		f.records = recs
+		res, err := searchSessions(f.deps(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(res)
+		if strings.Contains(string(b), "null") {
+			t.Fatalf("lista nula na resposta: %s", b)
+		}
+	}
+}
+
+// O filtro sobre a linha crua (antes de decodificar o JSON) nunca pode esconder o que a busca acharia.
+func TestSearchFiltroDaLinhaCrua(t *testing.T) {
+	line := func(text string) string {
+		return `{"type":"user","uuid":"u1","timestamp":"2026-12-20T10:00:00Z","message":{"role":"user","content":"` + text + `"}}` + "\n"
+	}
+	for _, c := range []struct {
+		term, raw string
+		fold      bool
+	}{
+		{"acao", `uma A\u00e7\u00c3o aqui`, true},
+		{"ação", `uma AÇÃO aqui`, true},
+		{"acao", "uma ac\u0327a\u0303o aqui", true},
+		{"foo", `antes\nfoo\tdepois`, true},
+		{`c:\temp`, `em C:\\Temp\\x`, true},
+		{"diz \"oi\"", `ele diz \"Oi\" e sai`, true},
+		{"ação", `uma A\u00c7\u00c3O aqui`, false},
+		{"😀", `um \ud83d\ude00 aqui`, true},
+		{"...", `fim...`, true},
+	} {
+		f := &fixture{dir: t.TempDir()}
+		sid := "99999999-aaaa-bbbb-cccc-000000000009"
+		f.writeSession(t, ".claude", "proj-a", sid, line("nada")+line(c.raw))
+		f.records = []agentRecord{{SessionID: sid, Pane: 1, Side: "windows", At: 1}}
+		res, _ := searchSessions(f.deps(), sessSearchReq{Term: c.term, Fold: c.fold, Scopes: sessScopes{Conversa: true}})
+		if len(res.Groups) != 1 || res.Groups[0].Count != 1 || res.Scanned != 1 {
+			t.Errorf("%q em %q: %+v", c.term, c.raw, res)
+		}
+	}
+}
+
+// "arquivos" conta os lidos, e não só os que tinham o termo.
+func TestSearchContaArquivosLidos(t *testing.T) {
+	f := &fixture{dir: t.TempDir()}
+	sid := "aaaaaaaa-aaaa-bbbb-cccc-00000000000a"
+	f.writeSession(t, ".claude", "proj-a", sid, convUser+"\n")
+	f.records = []agentRecord{{SessionID: sid, Pane: 1, Side: "windows", At: 1}}
+	res, _ := searchSessions(f.deps(), sessSearchReq{Term: "nada_disto", Fold: true, Scopes: sessScopes{Conversa: true, Memoria: true}})
+	if res.Scanned != 2 {
+		t.Fatalf("lidos = %d, esperava 2 (conversa e memória)", res.Scanned)
 	}
 }

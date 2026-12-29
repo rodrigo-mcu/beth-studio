@@ -40,11 +40,12 @@ func searchSessions(d sessSearchDeps, req sessSearchReq) (sessSearchResult, erro
 
 	var (
 		mu      sync.Mutex
-		groups  []sessGroup
+		groups  = []sessGroup{} // nunca nil: a tela espera uma lista no JSON
 		scanned int
 		partial bool
 		total   int // trechos já coletados (teto geral)
 	)
+	states := &sessStateIndex{}
 	sem := make(chan struct{}, sessWorkers)
 	var wg sync.WaitGroup
 	for _, rec := range sessions {
@@ -60,7 +61,7 @@ func searchSessions(d sessSearchDeps, req sessSearchReq) (sessSearchResult, erro
 				mu.Unlock()
 				return
 			}
-			g, filesRead, cut := searchOneSession(d, m, req, rec, deadline, func() bool {
+			g, filesRead, cut := searchOneSession(d, m, req, rec, states, deadline, func() bool {
 				mu.Lock()
 				defer mu.Unlock()
 				return total >= sessMaxTotalSnippets
@@ -124,8 +125,8 @@ func openSessions(recs []agentRecord, live map[int]bool) []agentRecord {
 }
 
 // searchOneSession resolve os arquivos da sessão e busca em cada um.
-func searchOneSession(d sessSearchDeps, m *matcher, req sessSearchReq, rec agentRecord, deadline time.Time, atCap func() bool, addN func(int)) (sessGroup, int, bool) {
-	g := sessGroup{Pane: rec.Pane, Side: rec.Side, Profile: profileShort(rec.Profile), Cwd: cwdPath(rec.Cwd), Session: rec.SessionID}
+func searchOneSession(d sessSearchDeps, m *matcher, req sessSearchReq, rec agentRecord, states *sessStateIndex, deadline time.Time, atCap func() bool, addN func(int)) (sessGroup, int, bool) {
+	g := sessGroup{Pane: rec.Pane, Side: rec.Side, Profile: profileShort(rec.Profile), Cwd: cwdPath(rec.Cwd), Session: rec.SessionID, Hits: []sessHit{}}
 	if len(rec.SessionID) >= 8 {
 		g.SessShort = rec.SessionID[:8]
 	}
@@ -138,7 +139,7 @@ func searchOneSession(d sessSearchDeps, m *matcher, req sessSearchReq, rec agent
 		g.Note = sessStateText(state)
 	}
 
-	targets := sessTargetsFor(req.Scopes, rec, jsonl, d.stateDirs)
+	targets := sessTargetsFor(req.Scopes, rec, jsonl, d.stateDirs, states)
 	filesRead := 0
 	cut := false
 	for _, t := range targets {
@@ -158,8 +159,8 @@ func searchOneSession(d sessSearchDeps, m *matcher, req sessSearchReq, rec agent
 			room = 1 // ainda conta ocorrências, só não guarda mais trechos
 		}
 		count, hits, fcut := searchFile(m, t, room, deadline, d.now)
-		if count == 0 && !fcut {
-			continue
+		if count < 0 {
+			continue // não existe ou não abriu
 		}
 		filesRead++
 		g.Count += count
@@ -203,14 +204,14 @@ func sessStateText(state string) string {
 }
 
 // sessTargetsFor monta a lista de arquivos a buscar para a sessão, por escopo.
-func sessTargetsFor(sc sessScopes, rec agentRecord, jsonl string, stateDirs func(agentRecord, string) []string) []sessTarget {
+func sessTargetsFor(sc sessScopes, rec agentRecord, jsonl string, stateDirs func(agentRecord, string) []string, states *sessStateIndex) []sessTarget {
 	var out []sessTarget
 	if sc.Conversa && jsonl != "" {
 		out = append(out, sessTarget{scope: "conversa", path: jsonl, jsonl: true})
 	}
 	// memória e instruções do perfil dependem da pasta projects/<pasta> do .jsonl
 	if jsonl != "" {
-		projDir := filepath.Dir(jsonl)              // projects/<pasta>
+		projDir := filepath.Dir(jsonl)                   // projects/<pasta>
 		configDir := filepath.Dir(filepath.Dir(projDir)) // raiz do perfil
 		if sc.Memoria {
 			for _, p := range globFiles(filepath.Join(projDir, "memory", "*.md")) {
@@ -229,7 +230,7 @@ func sessTargetsFor(sc sessScopes, rec agentRecord, jsonl string, stateDirs func
 	}
 	if sc.Estado && stateDirs != nil {
 		for _, dir := range stateDirs(rec, jsonl) {
-			for _, p := range sessStateFiles(dir, rec) {
+			for _, p := range states.files(dir, rec) {
 				out = append(out, sessTarget{scope: "estado", role: sessRoleEstado, path: p})
 			}
 		}
@@ -255,54 +256,84 @@ func sessCwdFsPath(rec agentRecord, jsonl string) string {
 	return cwd
 }
 
-// sessStateFiles: os arquivos de estado salvo (texto) que dá para ligar a esta sessão.
+// sessStateIndex guarda, durante uma busca, os arquivos de estado de cada pasta e o começo
+// deles: sem isto cada sessão relia todos os arquivos da pasta.
+type sessStateIndex struct {
+	mu   sync.Mutex
+	dirs map[string]*sessStateDir
+}
+
+type sessStateDir struct {
+	once  sync.Once
+	files []sessStateFile
+}
+
+type sessStateFile struct{ path, head string }
+
+func (x *sessStateIndex) list(dir string) []sessStateFile {
+	x.mu.Lock()
+	if x.dirs == nil {
+		x.dirs = map[string]*sessStateDir{}
+	}
+	d := x.dirs[dir]
+	if d == nil {
+		d = &sessStateDir{}
+		x.dirs[dir] = d
+	}
+	x.mu.Unlock()
+	d.once.Do(func() {
+		for _, pat := range []string{"estado--*.md", "resumo--*.md", "compactar--*.md", "conversa--*.md"} {
+			for _, p := range globFiles(filepath.Join(dir, pat)) {
+				d.files = append(d.files, sessStateFile{p, fileHead(p)})
+			}
+		}
+	})
+	return d.files
+}
+
+// files: os arquivos de estado salvo (texto) que dá para ligar a esta sessão.
 // Liga pelo id da sessão (completo ou os 8 primeiros) no nome do arquivo ou no começo dele.
 // Pula os .zst (conversa-- compactada). Limita o nº de arquivos lidos por pasta.
-func sessStateFiles(dir string, rec agentRecord) []string {
+func (x *sessStateIndex) files(dir string, rec agentRecord) []string {
 	sid := rec.SessionID
 	short := ""
 	if len(sid) >= 8 {
 		short = sid[:8]
 	}
 	var out []string
-	for _, pat := range []string{"estado--*.md", "resumo--*.md", "compactar--*.md", "conversa--*.md"} {
-		for _, p := range globFiles(filepath.Join(dir, pat)) {
-			base := filepath.Base(p)
-			if (short != "" && strings.Contains(base, short)) || strings.Contains(base, sid) || stateFileMentions(p, sid) {
-				out = append(out, p)
-			}
-			if len(out) >= 24 {
-				return out
-			}
+	for _, f := range x.list(dir) {
+		base := filepath.Base(f.path)
+		// o começo do arquivo cita o id da sessão (ex. resumo-- traz "sessao: <id>")
+		if (short != "" && (strings.Contains(base, short) || strings.Contains(f.head, sid))) || strings.Contains(base, sid) {
+			out = append(out, f.path)
+		}
+		if len(out) >= 24 {
+			return out
 		}
 	}
 	return out
 }
 
-// stateFileMentions: o começo do arquivo (até 8 KiB) cita o id da sessão (ex. resumo-- traz
-// "sessao: <id>"). Leitura curta e só leitura.
-func stateFileMentions(path, sid string) bool {
-	if len(sid) < 8 {
-		return false
-	}
+// fileHead: o começo do arquivo (até 8 KiB); "" se não abriu.
+func fileHead(path string) string {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return ""
 	}
 	defer f.Close()
 	buf := make([]byte, 8<<10)
 	n, _ := f.Read(buf)
-	return strings.Contains(string(buf[:n]), sid)
+	return string(buf[:n])
 }
 
 // ---- leitura dos arquivos ----------------------------------------------------------
 
 // searchFile busca em um arquivo. room: quantos trechos no máximo guardar. Devolve o total de
-// ocorrências (mesmo além de room), os trechos e se cortou por tempo/tamanho.
+// ocorrências (mesmo além de room; -1 = não abriu), os trechos e se cortou por tempo/tamanho.
 func searchFile(m *matcher, t sessTarget, room int, deadline time.Time, now func() time.Time) (int, []sessHit, bool) {
 	f, err := os.Open(t.path)
 	if err != nil {
-		return 0, nil, false
+		return -1, nil, false
 	}
 	defer f.Close()
 	if t.jsonl {
@@ -345,13 +376,14 @@ func searchMarkdown(m *matcher, t sessTarget, f *os.File, room int, deadline tim
 // searchJSONL: transcrito do Claude (uma linha JSON por registro). Decodifica como o chat e
 // busca nos trechos de texto (papel por segmento). "linha" = ordinal do registro.
 func searchJSONL(m *matcher, t sessTarget, f *os.File, room int, deadline time.Time, now func() time.Time) (int, []sessHit, bool) {
-	r := bufio.NewReaderSize(f, 128<<10)
+	r := bufio.NewReaderSize(f, 1<<20)
+	var lineBuf, foldBuf []byte
 	count, ordinal := 0, 0
 	var hits []sessHit
 	var read int64
 	cut := false
 	for {
-		lineBytes, err := readJSONLLine(r)
+		lineBytes, err := readJSONLLine(r, &lineBuf)
 		if len(lineBytes) > 0 {
 			read += int64(len(lineBytes))
 			ordinal++
@@ -363,7 +395,11 @@ func searchJSONL(m *matcher, t sessTarget, f *os.File, room int, deadline time.T
 				cut = true
 				break
 			}
-			rec, status := decodeClaudeLine(lineBytes, 0)
+			var rec claudeRec
+			status := decIgnored
+			if m.mayMatch(lineBytes, &foldBuf) {
+				rec, status = decodeClaudeLine(lineBytes, 0)
+			}
 			if status == decOK {
 				for _, seg := range sessSegments(rec) {
 					ft := foldText(seg.text, m.fold)
@@ -389,9 +425,11 @@ func searchJSONL(m *matcher, t sessTarget, f *os.File, room int, deadline time.T
 }
 
 // readJSONLLine lê uma linha (até '\n'), com teto de tamanho. Linha maior que chatMaxLine é
-// descartada (devolve vazio) para não estourar memória.
-func readJSONLLine(r *bufio.Reader) ([]byte, error) {
-	var buf []byte
+// descartada (devolve vazio) para não estourar memória. A linha vale até a próxima leitura
+// (usa a memória de keep).
+func readJSONLLine(r *bufio.Reader, keep *[]byte) ([]byte, error) {
+	buf := (*keep)[:0]
+	defer func() { *keep = buf }()
 	over := false
 	for {
 		chunk, err := r.ReadSlice('\n')

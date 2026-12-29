@@ -3,21 +3,25 @@ import { FileText, Loader2, Search } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import {
   defaultScopes,
+  foundText,
   highlightParts,
   scopeLabel,
   searchSessions,
   type SessGroup,
   type SessHit,
   type SessScopes,
+  type SessSearchReq,
   type SessSearchResult,
 } from "@/lib/sessionSearch";
-import { AppSheet, SettingsBtn, SettingsHint } from "./settings/SettingsUI";
+import { FloatingDialog } from "./settings/FloatingDialog";
+import { SettingsBtn, SettingsHint } from "./settings/SettingsUI";
 
 /**
  * "Buscar nas sessões" (session_search.go): procura um texto em todas as sessões de Claude
  * Code abertas agora (WSL e Windows) e mostra em qual terminal ele aparece, com os trechos.
  * Só leitura. Os trechos são mostrados exatamente como estão (o dono quer ver o conteúdo);
- * nada vai para log em disco.
+ * nada vai para log em disco. É uma janela solta: arrasta, muda de tamanho e deixa o Studio
+ * respondendo atrás dela, inclusive durante a busca.
  */
 export function SessionSearch({
   conn,
@@ -36,7 +40,7 @@ export function SessionSearch({
   const [word, setWord] = useState(false);
   const [regex, setRegex] = useState(false);
   const [scopes, setScopes] = useState<SessScopes>(defaultScopes);
-  const [res, setRes] = useState<SessSearchResult | null>(null);
+  const [res, setRes] = useState<{ r: SessSearchResult; req: SessSearchReq } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -46,24 +50,24 @@ export function SessionSearch({
   const noScope = !scopes.conversa && !scopes.memoria && !scopes.instrucoes && !scopes.estado;
 
   const run = useCallback(() => {
-    if (!term.trim() || noScope) return;
+    if (busy || !term.trim() || noScope) return;
+    const req = { term, fold, word, regex, scopes };
     setBusy(true);
     setErr(null);
-    searchSessions(conn, { term, fold, word, regex, scopes })
-      .then((r) => setRes(r))
+    searchSessions(conn, req)
+      .then((r) => setRes({ r, req }))
       .catch((e: unknown) => {
         setErr(e instanceof Error ? e.message : String(e));
         setRes(null);
       })
       .finally(() => setBusy(false));
-  }, [conn, term, fold, word, regex, scopes, noScope]);
+  }, [conn, busy, term, fold, word, regex, scopes, noScope]);
 
   const toggleScope = (k: keyof SessScopes) => setScopes((s) => ({ ...s, [k]: !s[k] }));
-  const req = { term, fold, word, regex };
 
   const paneName = (g: SessGroup) => labelOf?.(g.pane) || (g.cwd ? g.cwd.split(/[\\/]/).filter(Boolean).pop() : "") || `Terminal ${g.pane}`;
 
-  const hitLine = (h: SessHit, i: number) => (
+  const hitLine = (h: SessHit, i: number, req: SessSearchReq) => (
     <li key={i} className="rounded border border-border bg-bg-panel px-2 py-1">
       <div className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-text-3">
         <span className="font-medium text-text-2">{scopeLabel(h.scope)}</span>
@@ -86,7 +90,7 @@ export function SessionSearch({
     </li>
   );
 
-  const group = (g: SessGroup) => (
+  const group = (g: SessGroup, req: SessSearchReq) => (
     <li key={`${g.pane}-${g.session ?? ""}`} className="space-y-1.5 rounded border border-border bg-bg-2 p-2">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <button
@@ -110,7 +114,7 @@ export function SessionSearch({
         )}
       </div>
       {g.note && <div className="text-[11px] text-status-warn">{g.note}</div>}
-      {g.hits.length > 0 && <ul className="space-y-1">{g.hits.map(hitLine)}</ul>}
+      {g.hits.length > 0 && <ul className="space-y-1">{g.hits.map((h, i) => hitLine(h, i, req))}</ul>}
       {g.count > g.hits.length && (
         <div className="text-[11px] text-text-3">… e mais {g.count - g.hits.length} (mostrando os primeiros trechos).</div>
       )}
@@ -118,8 +122,14 @@ export function SessionSearch({
   );
 
   return (
-    <AppSheet title="Buscar nas sessões" icon={<Search size={15} className="text-text-2" />} onClose={onClose} width="lg">
-      <div className="space-y-3 text-[13px]">
+    <FloatingDialog
+      title="Buscar nas sessões"
+      icon={<Search size={15} className="text-text-2" />}
+      className="flex max-h-[96vh] min-h-[240px] w-[min(620px,94vw)] min-w-[340px] max-w-[98vw] resize flex-col overflow-hidden"
+      onClose={onClose}
+      place={(w) => ({ x: window.innerWidth - w - 24, y: 64 })}
+    >
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-[13px]">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -162,28 +172,27 @@ export function SessionSearch({
         </form>
 
         {err && <div className="text-status-err">{err}</div>}
-        {res && (
+        {busy && <SettingsHint>Buscando… Pode continuar usando os terminais.</SettingsHint>}
+        {res && !busy && (
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-[12px] text-text-2">
               <FileText size={13} className="text-text-3" />
-              {res.groups.length > 0
-                ? `${res.groups.length} ${res.groups.length === 1 ? "terminal" : "terminais"} com o termo`
-                : "Nenhum terminal aberto tem esse termo"}
+              {foundText(res.r)}
               <span className="text-text-3">
-                ({res.panes} {res.panes === 1 ? "terminal aberto" : "terminais abertos"}, {res.scanned} arquivos, {res.elapsed_ms} ms)
+                ({res.r.panes} {res.r.panes === 1 ? "terminal aberto" : "terminais abertos"}, {res.r.scanned} arquivos, {(res.r.elapsed_ms / 1000).toFixed(1).replace(".", ",")} s)
               </span>
             </div>
-            {res.partial && <div className="text-[12px] text-status-warn">{res.note || "Resultado parcial."}</div>}
-            {res.groups.length > 0 && <ul className="max-h-[56vh] space-y-2 overflow-y-auto pr-1">{res.groups.map(group)}</ul>}
+            {res.r.partial && <div className="text-[12px] text-status-warn">{res.r.note || "Resultado parcial."}</div>}
+            {res.r.groups.length > 0 && <ul className="space-y-2">{res.r.groups.map((g) => group(g, res.req))}</ul>}
           </div>
         )}
-        {!res && !err && (
+        {!res && !err && !busy && (
           <SettingsHint>
             Procura o texto em todas as sessões de Claude Code abertas agora (WSL e Windows): na conversa, na memória, nas instruções (CLAUDE.md,
             AGENTS.md) e no estado salvo. Lê só os arquivos das sessões abertas — o termo e os trechos não vão para log.
           </SettingsHint>
         )}
       </div>
-    </AppSheet>
+    </FloatingDialog>
   );
 }

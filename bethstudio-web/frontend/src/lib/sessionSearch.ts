@@ -53,8 +53,18 @@ type Api = Pick<Connection, "api">;
 
 export const defaultScopes: SessScopes = { conversa: true, memoria: true, instrucoes: true, estado: true };
 
-export const searchSessions = (conn: Api, req: SessSearchReq): Promise<SessSearchResult> =>
-  conn.api<SessSearchResult>("/api/busca-sessoes", req);
+/** O Go manda lista vazia como null nos Studios até 2026-12-28; aqui ela é sempre uma lista. */
+export async function searchSessions(conn: Api, req: SessSearchReq): Promise<SessSearchResult> {
+  const r = await conn.api<SessSearchResult>("/api/busca-sessoes", req);
+  return { ...r, groups: (r.groups ?? []).map((g) => ({ ...g, hits: g.hits ?? [] })) };
+}
+
+/** A linha de resumo. Busca cortada no limite não afirma que o termo não existe. */
+export function foundText(r: Pick<SessSearchResult, "groups" | "partial">): string {
+  const n = r.groups.filter((g) => g.count > 0).length;
+  if (n > 0) return `${n} ${n === 1 ? "terminal" : "terminais"} com o termo`;
+  return r.partial ? "Nada encontrado no que deu tempo de ler" : "Nenhum terminal aberto tem esse termo";
+}
 
 /** dobra para busca sem acento/maiúscula, igual ao backend (foldRune). */
 export function foldText(s: string): string {

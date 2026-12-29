@@ -53,6 +53,7 @@ import { LimitStoppedDialog } from "@/components/LimitStoppedDialog";
 import { PonteMensagens } from "@/components/PonteMensagens";
 import { ToolsMenu } from "@/components/ToolsMenu";
 import { SessionSearch } from "@/components/SessionSearch";
+import { ToolBoundary } from "@/components/ToolBoundary";
 import { ProcsAlertBell } from "@/components/ProcsAlertBell";
 import { NewTerminalDialog } from "@/components/NewTerminalDialog";
 import { GitTasksDialog } from "@/components/GitTasksDialog";
@@ -2561,18 +2562,17 @@ export function App() {
         />
       )}
       {sessSearchOpen && !isRemote() && (
-        <SessionSearch
-          conn={conn}
-          labelOf={(pane) => {
-            const info = paneById.get(pane);
-            return storedName(pane) || (info ? paneLabel(info) : "");
-          }}
-          onGoToPane={(id) => {
-            setSessSearchOpen(false);
-            goPane(id);
-          }}
-          onClose={() => setSessSearchOpen(false)}
-        />
+        <ToolBoundary name="Buscar nas sessões" onClose={() => setSessSearchOpen(false)}>
+          <SessionSearch
+            conn={conn}
+            labelOf={(pane) => {
+              const info = paneById.get(pane);
+              return storedName(pane) || (info ? paneLabel(info) : "");
+            }}
+            onGoToPane={goPane}
+            onClose={() => setSessSearchOpen(false)}
+          />
+        </ToolBoundary>
       )}
       {idleOpen && (
         <IdleTerminals

@@ -16,25 +16,28 @@ package main
 // das sessões e quer ver o conteúdo exato: a interface local mostra os trechos sem máscara.
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
 
 const (
-	sessSearchDeadline    = 8 * time.Second
-	sessMaxSnippetsPerSes = 12       // trechos devolvidos por terminal
-	sessMaxSnippetPerFile = 6        // trechos por arquivo
-	sessMaxTotalSnippets  = 300      // teto geral (evita resposta gigante)
-	sessMaxMemFileBytes   = 8 << 20  // arquivo de memória/instrução/estado maior que isto: pulado
-	sessMaxJSONLBytes     = 256 << 20 // transcrito maior que isto: corta e marca parcial
+	sessSearchDeadline    = 40 * time.Second // a janela não bloqueia o Studio; a busca comum leva poucos segundos
+	sessMaxSnippetsPerSes = 12               // trechos devolvidos por terminal
+	sessMaxSnippetPerFile = 6                // trechos por arquivo
+	sessMaxTotalSnippets  = 300              // teto geral (evita resposta gigante)
+	sessMaxMemFileBytes   = 8 << 20          // arquivo de memória/instrução/estado maior que isto: pulado
+	sessMaxJSONLBytes     = 2 << 30          // transcrito maior que isto: corta e marca parcial
 	sessMaxTermLen        = 512
 	sessSnippetCtx        = 48 // runas de contexto de cada lado do trecho
 	sessWorkers           = 4  // sessões buscadas em paralelo
@@ -93,12 +96,12 @@ type sessGroup struct {
 }
 
 type sessSearchResult struct {
-	Groups   []sessGroup `json:"groups"`
-	Scanned  int         `json:"scanned"` // nº de arquivos lidos
-	Panes    int         `json:"panes"`   // terminais abertos considerados
-	Elapsed  int64       `json:"elapsed_ms"`
-	Partial  bool        `json:"partial"` // cortado por tempo/tamanho
-	Note     string      `json:"note,omitempty"`
+	Groups  []sessGroup `json:"groups"`
+	Scanned int         `json:"scanned"` // nº de arquivos lidos
+	Panes   int         `json:"panes"`   // terminais abertos considerados
+	Elapsed int64       `json:"elapsed_ms"`
+	Partial bool        `json:"partial"` // cortado por tempo/tamanho
+	Note    string      `json:"note,omitempty"`
 }
 
 // sessTarget: um arquivo a buscar para uma sessão.
@@ -189,7 +192,16 @@ type foldedText struct {
 func foldText(s string, fold bool) foldedText {
 	ft := foldedText{orig: s}
 	for i, r := range s {
-		end := i + len(string(r))
+		end := i + utf8.RuneLen(r)
+		if r < utf8.RuneSelf {
+			if r >= 'A' && r <= 'Z' {
+				r += 'a' - 'A'
+			}
+			ft.runes = append(ft.runes, r)
+			ft.origStart = append(ft.origStart, i)
+			ft.origEnd = append(ft.origEnd, end)
+			continue
+		}
 		if !fold {
 			ft.runes = append(ft.runes, unicode.ToLower(r))
 			ft.origStart = append(ft.origStart, i)
@@ -211,6 +223,9 @@ type matcher struct {
 	word bool
 	// literal
 	pat []rune
+	// needle: o maior pedaço só de letras, dígitos e _ do termo dobrado. Todo texto que casa o
+	// termo tem este pedaço inteiro; serve para descartar a linha crua antes de decodificar.
+	needle []byte
 	// regex (sobre a string dobrada)
 	re *regexp.Regexp
 }
@@ -242,7 +257,90 @@ func newMatcher(req sessSearchReq) (*matcher, error) {
 		return nil, &sessErr{"digite um texto para buscar"}
 	}
 	m.pat = pt.runes
+	m.needle = longestWordRun(pt.runes)
 	return m, nil
+}
+
+func longestWordRun(rs []rune) []byte {
+	best, start := []rune(nil), 0
+	for i := 0; i <= len(rs); i++ {
+		if i < len(rs) && sessWordRune(rs[i]) {
+			continue
+		}
+		if i-start > len(best) {
+			best = rs[start:i]
+		}
+		start = i + 1
+	}
+	return []byte(string(best))
+}
+
+// mayMatch: a linha crua do .jsonl pode conter o termo? Desfaz os escapes do JSON e dobra o
+// texto em buf (reaproveitado entre linhas). Falso = com certeza não tem; verdadeiro = decodifique.
+func (m *matcher) mayMatch(line []byte, buf *[]byte) bool {
+	if m.re != nil || len(m.needle) == 0 {
+		return true
+	}
+	*buf = foldJSONLine((*buf)[:0], line, m.fold)
+	return bytes.Contains(*buf, m.needle)
+}
+
+func foldJSONLine(dst, line []byte, fold bool) []byte {
+	put := func(r rune) {
+		if !fold {
+			dst = utf8.AppendRune(dst, unicode.ToLower(r))
+			return
+		}
+		for _, f := range foldRune(r) {
+			dst = utf8.AppendRune(dst, f)
+		}
+	}
+	for i := 0; i < len(line); {
+		c := line[i]
+		switch {
+		case c == '\\' && i+1 < len(line):
+			e := line[i+1]
+			i += 2
+			switch e {
+			case 'n', 'r', 't', 'b', 'f':
+				dst = append(dst, ' ')
+			case 'u':
+				r, ok := hex4(line, i)
+				if !ok {
+					continue
+				}
+				i += 4
+				if utf16.IsSurrogate(r) && i+1 < len(line) && line[i] == '\\' && line[i+1] == 'u' {
+					if lo, ok := hex4(line, i+2); ok {
+						r = utf16.DecodeRune(r, lo)
+						i += 6
+					}
+				}
+				put(r)
+			default:
+				dst = append(dst, e)
+			}
+		case c < utf8.RuneSelf:
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			dst = append(dst, c)
+			i++
+		default:
+			r, n := utf8.DecodeRune(line[i:])
+			put(r)
+			i += n
+		}
+	}
+	return dst
+}
+
+func hex4(b []byte, i int) (rune, bool) {
+	if i+4 > len(b) {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(string(b[i:i+4]), 16, 16)
+	return rune(v), err == nil
 }
 
 // foldPattern: dobra cada rune do padrão de regex, preservando os metacaracteres ASCII.
