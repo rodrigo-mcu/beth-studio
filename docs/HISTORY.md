@@ -872,3 +872,15 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
 - A 0.5.0 ficou como rascunho no GitHub (o commit da tag não tinha
   `[publicar]`), enquanto o site já a anunciava. A 0.6.0 é a primeira pública
   desde a 0.4.1 e leva junto o host da 0.5.0.
+
+## 2026-12-29 — 0.6.0 sem o `.dmg` e sem notas; 0.6.1
+
+- **Sem o `.dmg`:** o Studio não compilava no macOS e o erro só apareceria no
+  release, que publica mesmo com o job do Mac falho. O CI ganhou o job
+  "Studio no macOS (compila)" (`go build` e `go vet`).
+- **Notas vazias (0.4.0 a 0.6.0):** defeito do `release.ps1`. Agora ele lê
+  primeiro o bloco da versão no `CHANGELOG.md` (o `[Unreleased]`, que vem antes,
+  costuma estar vazio) e para se não houver notas.
+- `TestAgentHookRecordsPaneSession` falha num PC de desenvolvimento na suíte Go
+  completa em um processo só ("gravou sem WEZTERM_PANE"), também sem mudanças
+  locais; passa isolado sem `WEZTERM_PANE` e no CI. Causa não investigada.

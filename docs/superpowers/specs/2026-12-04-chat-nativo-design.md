@@ -447,6 +447,16 @@ mais amostras antes), índice `session_index.jsonl` atrasado.
 - Outros agentes: só se aparecer transcrito documentado (Cursor `meta.json` não
   basta, sem corpo conferido).
 
+### Decisões de 2026-12-29: chat do Codex e do OpenCode
+
+O Rodrigo pediu o chat gráfico também para o Codex e o OpenCode e aceitou as
+sugestões ("sim pra todas"). Em 2026-12-29 o trabalho ainda não estava no `main`.
+
+- Quem usa o Chat como visão padrão vê o Codex e o OpenCode abrirem em chat.
+- O programa da ponte no WSL pode passar a ter cerca de 10 MB (tamanho não
+  conferido), para ler o banco do OpenCode, em vez de virar dois programas.
+- Na dúvida sobre qual conversa é de qual terminal, o chat não aparece.
+
 ## 8. Perguntas para o Rodrigo
 
 1. **Padrão do celular:** quando o terminal estiver em "Só terminal", o celular
