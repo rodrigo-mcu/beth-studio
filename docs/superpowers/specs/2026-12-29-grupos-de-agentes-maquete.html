@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa de agentes</title>
+<meta name="claude:search" content="Maquete interativa, com dados inventados, da tela Grupos de agentes do Beth Studio. Mostra os grupos, um mapa em tela cheia com cartões de agentes que podem ser arrastados, linhas com a quantidade de mensagens trocadas, requisições e tokens, e um painel de detalhes. Organograma de agentes, tema escuro e claro.">
+<style>
+/* Tokens do tema Escuro e Claro do Beth Studio (index.css e lib/uiTheme.ts) */
+:root{--body:247 247 244;--panel:255 255 255;--card:255 255 255;--hover:226 229 222;--top:236 236 236;
+--t1:15 23 41;--t2:91 100 120;--t3:104 112 130;--border:229 231 235;--strong:203 208 216;
+--accent:43 108 176;--accent-h:30 90 153;--atext:30 90 153;--ok:4 120 87;--err:200 30 30;--warn:217 119 6;--wtext:146 76 4;color-scheme:light}
+html.dark{--body:24 24 24;--panel:24 24 24;--card:31 31 31;--hover:42 45 46;--top:19 19 19;
+--t1:204 204 204;--t2:157 157 157;--t3:136 136 136;--border:43 43 43;--strong:60 60 60;
+--accent:0 120 212;--accent-h:2 110 193;--atext:122 184 240;--ok:110 231 183;--err:252 165 165;--warn:232 145 28;--wtext:251 191 90;color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:rgb(var(--body));color:rgb(var(--t1));font:13px/1.4 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid rgb(var(--atext));outline-offset:2px}
+[hidden]{display:none!important}
+#app{display:flex;flex-direction:column;height:100vh;height:100dvh}
+.top{display:flex;align-items:center;gap:12px;padding:10px 16px;background:rgb(var(--top));border-bottom:1px solid rgb(var(--border));min-height:54px;flex-wrap:wrap}
+.top h1{font-size:15px;font-weight:600;line-height:1.2}
+.top small{display:block;font-size:11.5px;color:rgb(var(--t2))}
+.sp{margin-left:auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:8px;corner-shape:superellipse(1.6);padding:6px 12px;font-size:12px;background:rgb(var(--hover));white-space:nowrap}
+.btn:hover:not(:disabled){background:rgb(var(--strong))}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.acc{background:rgb(var(--accent));color:#fff}
+.btn.acc:hover:not(:disabled){background:rgb(var(--accent-h))}
+.btn.danger{color:rgb(var(--err));background:rgb(var(--err)/.12)}
+main{flex:1;min-height:0;display:flex;position:relative}
+
+/* grupos */
+#groups{flex:1;overflow:auto;padding:28px 24px}
+.gwrap{max-width:1100px;margin:0 auto}
+.gwrap h2{font-size:22px;font-weight:700;letter-spacing:-.02em}
+.gwrap>p{color:rgb(var(--t2));margin:4px 0 20px;max-width:62ch}
+.glist{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(310px,1fr))}
+.group{display:flex;flex-direction:column;gap:12px;background:rgb(var(--card));border:1px solid rgb(var(--border));border-radius:12px;corner-shape:superellipse(1.6);padding:16px}
+.group.wait{border-color:rgb(var(--warn));box-shadow:0 0 0 1px rgb(var(--warn))}
+.group.closed{border-style:dashed;border-color:rgb(var(--strong));background:transparent}
+.group h3{font-size:16px;font-weight:600}
+.group .sub{color:rgb(var(--t2));font-size:12px}
+.shape{height:92px;width:100%;display:block}
+.counts{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px}
+.callout{font-size:12px;border-radius:8px;padding:8px 10px;background:rgb(var(--warn)/.14);color:rgb(var(--wtext))}
+.callout.q{background:rgb(var(--hover)/.6);color:rgb(var(--t2))}
+.nums{display:flex;gap:28px;border-top:1px solid rgb(var(--border));padding-top:10px}
+.nums b{display:block;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.nums span{font-size:11.5px;color:rgb(var(--t2))}
+.acts{display:flex;gap:8px;margin-top:auto;flex-wrap:wrap}
+
+/* estado: cor e texto */
+.st{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:12px;white-space:nowrap}
+.st i{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.st.working{color:rgb(var(--ok))}
+.st.working i{animation:pulse 1.4s ease-in-out infinite}
+.st.idle{color:rgb(var(--t2))}
+.st.waiting{color:rgb(var(--wtext))}
+.st.closed{color:rgb(var(--t3))}
+.st.closed i{background:transparent;border:1.5px solid currentColor}
+@keyframes pulse{50%{opacity:.3}}
+
+/* mapa */
+#map{flex:1;min-width:0;display:flex;flex-direction:column}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;padding:8px 16px;border-bottom:1px solid rgb(var(--border));font-size:12px;background:rgb(var(--card))}
+.bar .tot{color:rgb(var(--t2))}
+.bar .tot b{color:rgb(var(--t1));font-variant-numeric:tabular-nums}
+.alert{display:inline-flex;align-items:center;gap:8px;background:rgb(var(--warn));color:#1c1200;font-weight:600;border-radius:8px;padding:5px 12px;font-size:12px}
+.note{margin-left:auto;color:rgb(var(--t3));font-size:11.5px}
+#view{flex:1;min-height:0;position:relative;overflow:hidden;cursor:grab;touch-action:none}
+#view.pan{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#wires{position:absolute;left:0;top:0;overflow:visible;width:1px;height:1px}
+.tree{fill:none;stroke:rgb(var(--strong));stroke-width:1.5}
+.wire{fill:none;stroke:rgb(var(--atext));stroke-opacity:.62;stroke-linejoin:round;stroke-linecap:round}
+.wire.un{stroke:rgb(var(--err));stroke-opacity:.9;stroke-dasharray:9 7;stroke-linecap:butt}
+.wire.on{stroke-opacity:1;filter:drop-shadow(0 0 4px rgb(var(--atext)))}
+.hit{fill:none;stroke:transparent;stroke-width:16;cursor:pointer}
+.dim{opacity:.22}
+.coord{position:absolute;font-size:11px;color:rgb(var(--t3));line-height:14px;width:56px;text-align:right;pointer-events:none}
+.lbl{position:absolute;height:22px;border-radius:11px;background:rgb(var(--card));border:1px solid rgb(var(--atext)/.6);font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:5px}
+.lbl span{font-weight:400;color:rgb(var(--err))}
+.lbl.un{border-color:rgb(var(--err))}
+.lbl:hover,.lbl.on{background:rgb(var(--hover))}
+.node{position:absolute;width:248px;height:132px;background:rgb(var(--card));border:1px solid rgb(var(--strong));border-radius:12px;corner-shape:superellipse(1.6);padding:10px 12px;text-align:left;display:flex;flex-direction:column;cursor:grab;user-select:none;touch-action:none}
+.node:hover{border-color:rgb(var(--atext)/.7)}
+.node.on{border-color:rgb(var(--atext));box-shadow:0 0 0 2px rgb(var(--atext))}
+.node.closed{border-style:dashed;background:rgb(var(--body))}
+.node.closed .nm{color:rgb(var(--t2))}
+.node.waiting{border:2px solid rgb(var(--warn));background:linear-gradient(rgb(var(--warn)/.2),rgb(var(--warn)/.2)),rgb(var(--card));box-shadow:0 0 0 5px rgb(var(--warn)/.28),0 0 34px rgb(var(--warn)/.45);animation:halo 2s ease-in-out infinite;padding:9px 11px}
+.node.waiting.on{outline:2px solid rgb(var(--atext));outline-offset:7px}
+@keyframes halo{50%{box-shadow:0 0 0 8px rgb(var(--warn)/.1),0 0 20px rgb(var(--warn)/.25)}}
+.hd{display:flex;gap:8px;align-items:center}
+.tool{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;flex:none;font-size:10px;font-weight:700;background:rgb(var(--hover));color:rgb(var(--t1))}
+.tool.cc{background:rgb(196 106 72/.25)}.tool.cx{background:rgb(var(--accent)/.25)}.tool.oc{background:rgb(120 110 200/.3)}
+.nm{font-weight:600;font-size:14px;line-height:17px;white-space:nowrap}
+.env{font-size:11px;color:rgb(var(--t2));line-height:14px;white-space:nowrap}
+.node .st{margin-top:9px;line-height:16px}
+.doing{font-size:12.5px;line-height:18px;white-space:nowrap}
+.use{margin-top:auto;font-size:11px;color:rgb(var(--t2));font-variant-numeric:tabular-nums;white-space:nowrap}
+.ctrl{position:absolute;left:12px;bottom:12px;display:flex;gap:6px;flex-wrap:wrap;background:rgb(var(--card));border:1px solid rgb(var(--border));border-radius:10px;padding:6px;cursor:default}
+.legend{position:absolute;right:12px;bottom:12px;background:rgb(var(--card));border:1px solid rgb(var(--border));border-radius:10px;font-size:12px;cursor:default;max-width:260px}
+.legend summary{cursor:pointer;padding:9px 14px;border-radius:10px}
+.legend div{padding:0 14px 10px;display:grid;gap:7px;color:rgb(var(--t2))}
+.legend svg{vertical-align:middle;margin-right:8px}
+
+/* painel */
+#side{width:380px;flex:none;border-left:1px solid rgb(var(--border));background:rgb(var(--panel));display:flex;flex-direction:column;min-height:0}
+.shd{display:flex;gap:10px;align-items:flex-start;padding:14px 16px 10px;border-bottom:1px solid rgb(var(--border))}
+.shd h2{font-size:16px;font-weight:600;line-height:1.3}
+.shd p{font-size:12px;color:rgb(var(--t2))}
+.x{margin-left:auto;width:28px;height:28px;border-radius:999px;flex:none;font-size:18px;line-height:1}
+.x:hover{background:rgb(var(--hover))}
+.sbody{overflow:auto;padding:14px 16px;flex:1;display:flex;flex-direction:column;gap:14px}
+.sfoot{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid rgb(var(--border))}
+.sbody h3{font-size:12px;font-weight:600;color:rgb(var(--t2));margin-bottom:6px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:5px 0;text-align:right;font-weight:400;border-bottom:1px solid rgb(var(--border))}
+th{color:rgb(var(--t2));font-size:12px}
+tr>:first-child{text-align:left}
+ul{list-style:none}
+.log li{display:flex;gap:10px;padding:4px 0}
+.log time{color:rgb(var(--t3));flex:none;width:40px;font-variant-numeric:tabular-nums}
+details.more summary{cursor:pointer;color:rgb(var(--atext));font-size:12px}
+details.more p{margin-top:6px;color:rgb(var(--t2));font-size:12px}
+.msg{background:rgb(var(--card));border:1px solid rgb(var(--border));border-radius:10px;padding:10px 12px}
+.msg.un{border-style:dashed;border-color:rgb(var(--err))}
+.msg header{display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;flex-wrap:wrap}
+.msg header time{font-weight:400;color:rgb(var(--t3))}
+.msg p{margin:4px 0 6px;overflow-wrap:anywhere}
+.msg em{font-style:normal;font-size:11.5px;color:rgb(var(--t2))}
+.msg.un em{color:rgb(var(--err));font-weight:600}
+.linkrow{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:8px 10px;border-radius:8px;background:rgb(var(--card));border:1px solid rgb(var(--border));margin-bottom:6px}
+.linkrow span:last-child{color:rgb(var(--t2));white-space:nowrap}
+#toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:rgb(var(--t1));color:rgb(var(--body));padding:9px 16px;border-radius:8px;font-size:12.5px;max-width:92vw;z-index:30}
+#list{display:none;flex:1;overflow:auto;padding:12px}
+#list h3{font-size:13px;margin:16px 0 8px;color:rgb(var(--t2))}
+.row{display:block;width:100%;text-align:left;background:rgb(var(--card));border:1px solid rgb(var(--border));border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.row .hd{margin-bottom:6px}
+.row .st{margin-right:10px}
+.row .env{white-space:normal}
+.row.closed{border-style:dashed}
+.row.waiting{border:2px solid rgb(var(--warn));background:rgb(var(--warn)/.16)}
+.row .use{margin-top:6px;white-space:normal}
+
+@media (max-width:1199px){
+  #side{position:absolute;right:0;top:0;bottom:0;width:min(380px,100%);box-shadow:-12px 0 32px rgb(0 0 0/.35);z-index:10}
+}
+@media (max-width:699px){
+  #view{display:none}
+  #list{display:block}
+  #side{width:100%;border:0}
+  #groups{padding:18px 12px}
+  .glist{grid-template-columns:1fr}
+  .note{margin-left:0}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <button class="btn" id="back" hidden>‹ Grupos</button>
+    <div><h1 id="title">Grupos de agentes</h1><small id="subtitle">Beth Studio. Maquete com dados inventados</small></div>
+    <button class="btn sp" id="theme">Tema claro</button>
+  </header>
+  <main>
+    <section id="groups"></section>
+    <section id="map" hidden aria-label="Mapa do grupo">
+      <div class="bar" id="bar"></div>
+      <div id="view" tabindex="0" aria-label="Mapa. Setas movem a vista, mais e menos dão zoom, zero ajusta à tela.">
+        <div id="world"><svg id="wires"></svg><div id="layer"></div></div>
+        <div class="ctrl">
+          <button class="btn" id="zout" aria-label="Diminuir zoom">−</button>
+          <button class="btn" id="zin" aria-label="Aumentar zoom">+</button>
+          <button class="btn" id="fit">Ajustar à tela</button>
+          <button class="btn" id="arrange">Organizar</button>
+        </div>
+        <details class="legend">
+          <summary>Legenda</summary>
+          <div>
+            <span><svg width="34" height="8"><path class="tree" d="M0 4H34"/></svg>Coordena</span>
+            <span><svg width="34" height="10"><path class="wire" stroke-width="2" d="M0 5H34"/></svg>Poucas mensagens</span>
+            <span><svg width="34" height="10"><path class="wire" stroke-width="7" d="M0 5H34"/></svg>Muitas mensagens</span>
+            <span><svg width="34" height="10"><path class="wire un" stroke-width="3" d="M0 5H34"/></svg>Há mensagem sem resposta</span>
+            <span>Arraste um agente, ou selecione e use as setas.</span>
+          </div>
+        </details>
+      </div>
+      <div id="list"></div>
+    </section>
+    <aside id="side" hidden aria-label="Detalhes"></aside>
+  </main>
+</div>
+<div id="toast" role="status" hidden></div>
+
+<script>
+/*PURE*/
+const NW=248, NH=132, CELL=10;
+const nodeRect=(p,pad=0)=>({x:p.x-pad,y:p.y-pad,w:NW+2*pad,h:NH+2*pad});
+const hit=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
+
+/* árvore de cima para baixo: folhas em colunas, quem coordena fica centralizado */
+function autoLayout(agents){
+  const pos={}; let col=0;
+  const place=(a,d)=>{
+    const kids=agents.filter(k=>k.parent===a.id);
+    const xs=kids.map(k=>place(k,d+1));
+    const x=xs.length?(xs[0]+xs[xs.length-1])/2:(col++)*390;
+    pos[a.id]={x,y:d*260};
+    return x;
+  };
+  agents.filter(a=>!a.parent).forEach(a=>place(a,0));
+  return pos;
+}
+
+/* roteador ortogonal (A*) que desvia dos cartões e separa linhas paralelas */
+function route(agents,pos,links){
+  const rs=agents.map(a=>pos[a.id]);
+  const x0=Math.floor((Math.min(...rs.map(p=>p.x))-130)/CELL)*CELL, y0=Math.floor((Math.min(...rs.map(p=>p.y))-90)/CELL)*CELL;
+  const x1=Math.max(...rs.map(p=>p.x))+NW+130, y1=Math.max(...rs.map(p=>p.y))+NH+90;
+  const W=Math.ceil((x1-x0)/CELL)+1, H=Math.ceil((y1-y0)/CELL)+1;
+  const block=new Int16Array(W*H), occH=new Uint8Array(W*H), occV=new Uint8Array(W*H);
+  const gx=x=>Math.max(0,Math.min(W-1,Math.round((x-x0)/CELL))), gy=y=>Math.max(0,Math.min(H-1,Math.round((y-y0)/CELL)));
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+    const x=x0+i*CELL,y=y0+j*CELL; let c=0;
+    for(const p of rs){
+      if(x>p.x-6&&x<p.x+NW+6&&y>p.y-6&&y<p.y+NH+6){c=2000;break}
+      if(x>p.x-18&&x<p.x+NW+18&&y>p.y-18&&y<p.y+NH+18)c=Math.max(c,25);
+    }
+    block[j*W+i]=c;
+  }
+  const mark=(pts)=>{
+    for(let k=1;k<pts.length;k++){
+      const [ax,ay]=pts[k-1],[bx,by]=pts[k], horiz=Math.abs(ay-by)<1;
+      const n=Math.ceil(Math.hypot(bx-ax,by-ay)/CELL);
+      for(let s=0;s<=n;s++){
+        const i=gx(ax+(bx-ax)*s/(n||1)), j=gy(ay+(by-ay)*s/(n||1));
+        for(let o=-1;o<=1;o++){
+          if(horiz){const jj=j+o;if(jj>=0&&jj<H)occH[jj*W+i]=1}
+          else{const ii=i+o;if(ii>=0&&ii<W)occV[j*W+ii]=1}
+        }
+      }
+    }
+  };
+  /* linhas de quem coordena */
+  const tree=[];
+  for(const a of agents){
+    if(!a.parent)continue;
+    const p=pos[a.parent],c=pos[a.id], px=p.x+NW/2, cx=c.x+NW/2;
+    let pts=null;
+    if(c.y-(p.y+NH)>=50){
+      const m=Math.min(p.y+NH+54,c.y-24);
+      const t=[[px,p.y+NH],[px,m],[cx,m],[cx,c.y]];
+      const bad=agents.some(o=>o.id!==a.id&&o.id!==a.parent&&[0,1,2].some(k=>{
+        const [ax,ay]=t[k],[bx,by]=t[k+1];
+        return hit({x:Math.min(ax,bx)-1,y:Math.min(ay,by)-1,w:Math.abs(bx-ax)+2,h:Math.abs(by-ay)+2},nodeRect(pos[o.id],4));
+      }));
+      if(!bad)pts=t;
+    }
+    if(!pts)pts=search([{x:px,y:p.y+NH,d:1}],[{x:cx,y:c.y,d:3}]).pts;
+    tree.push({a:a.parent,b:a.id,pts}); mark(pts);
+  }
+  /* direções: 0 direita, 1 baixo, 2 esquerda, 3 cima */
+  function ports(id){
+    const p=pos[id],out=[];
+    for(const dx of [-90,-60,-30,30,60,90]){
+      out.push({x:p.x+NW/2+dx,y:p.y,d:3,k:id+'t'+dx},{x:p.x+NW/2+dx,y:p.y+NH,d:1,k:id+'b'+dx});
+    }
+    for(const dy of [-36,0,36]){
+      out.push({x:p.x,y:p.y+NH/2+dy,d:2,k:id+'l'+dy},{x:p.x+NW,y:p.y+NH/2+dy,d:0,k:id+'r'+dy});
+    }
+    return out;
+  }
+  function search(from,to){
+    const DX=[1,0,-1,0],DY=[0,1,0,-1];
+    const stub=q=>({i:gx(q.x+DX[q.d]*20),j:gy(q.y+DY[q.d]*20)});
+    const N=W*H*4, cost=new Float64Array(N).fill(1e12), prev=new Int32Array(N).fill(-1), src=new Int16Array(N);
+    const goal=new Map();
+    to.forEach(q=>{const s=stub(q);goal.set(s.j*W+s.i,q)});
+    const tx=to.reduce((s,q)=>s+stub(q).i,0)/to.length, ty=to.reduce((s,q)=>s+stub(q).j,0)/to.length;
+    const heap=[];
+    const push=(f,s,g)=>{heap.push([f,s,g]);let i=heap.length-1;while(i){const u=(i-1)>>1;if(heap[u][0]<=heap[i][0])break;[heap[u],heap[i]]=[heap[i],heap[u]];i=u}};
+    const pop=()=>{const t=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){let m=i*2+1;if(m>=heap.length)break;if(m+1<heap.length&&heap[m+1][0]<heap[m][0])m++;if(heap[i][0]<=heap[m][0])break;[heap[i],heap[m]]=[heap[m],heap[i]];i=m}}return t};
+    const h=(i,j)=>Math.max(0,Math.abs(i-tx)+Math.abs(j-ty)-12);
+    from.forEach((q,n)=>{const s=stub(q),st=(s.j*W+s.i)*4+q.d;cost[st]=block[s.j*W+s.i];src[st]=n;push(cost[st]+h(s.i,s.j),st,cost[st])});
+    let best=null,bestC=1e12;
+    while(heap.length){
+      const [f,s,g]=pop();
+      if(f>=bestC)break;
+      if(g>cost[s])continue;
+      const c=s>>2,d=s&3,i=c%W,j=(c/W)|0;
+      const q=goal.get(c);
+      if(q){const inward=(q.d+2)%4, total=g+(d===inward?0:d===q.d?60:6); if(total<bestC){bestC=total;best={s,q}}}
+      for(let nd=0;nd<4;nd++){
+        if(nd===(d+2)%4)continue;
+        const ni=i+DX[nd],nj=j+DY[nd];
+        if(ni<0||nj<0||ni>=W||nj>=H)continue;
+        const nc=nj*W+ni, horiz=nd%2===0;
+        const ng=g+1+(nd!==d?7:0)+block[nc]+((horiz?occH:occV)[nc]?14:0)+((horiz?occV:occH)[nc]?3:0);
+        const ns=nc*4+nd;
+        if(ng<cost[ns]){cost[ns]=ng;prev[ns]=s;push(ng+h(ni,nj),ns,ng)}
+      }
+    }
+    const cells=[];let s=best.s,first=s;
+    while(s>=0){const c=s>>2;cells.push([x0+(c%W)*CELL,y0+((c/W)|0)*CELL]);first=s;s=prev[s]}
+    cells.reverse();
+    const a=from[src[first]], b=best.q;
+    /* encaixa as pontas nas portas sem criar diagonais */
+    const snap=(arr,q)=>{const horiz=q.d%2===0,k=horiz?1:0,old=arr[0][k],val=horiz?q.y:q.x;for(const p of arr){if(p[k]!==old)break;p[k]=val}};
+    snap(cells,a); cells.reverse(); snap(cells,b); cells.reverse();
+    const pts=[[a.x,a.y],...cells,[b.x,b.y]];
+    const out=[pts[0]];
+    for(let k=1;k<pts.length-1;k++){
+      const p=out[out.length-1],c=pts[k],n=pts[k+1];
+      if((Math.abs(p[0]-c[0])<.5&&Math.abs(c[0]-n[0])<.5)||(Math.abs(p[1]-c[1])<.5&&Math.abs(c[1]-n[1])<.5))continue;
+      if(Math.abs(p[0]-c[0])<.5&&Math.abs(p[1]-c[1])<.5)continue;
+      out.push(c);
+    }
+    out.push(pts[pts.length-1]);
+    /* portas quase alinhadas: troca a diagonal por um pequeno degrau */
+    for(let k=1;k<out.length;k++){
+      const p=out[k-1],c=out[k];
+      if(Math.abs(p[0]-c[0])<.6||Math.abs(p[1]-c[1])<.6)continue;
+      if(a.d%2===1){const m=(p[1]+c[1])/2;out.splice(k,0,[p[0],m],[c[0],m])}
+      else{const m=(p[0]+c[0])/2;out.splice(k,0,[m,p[1]],[m,c[1]])}
+      k+=2;
+    }
+    return {pts:out,a,b};
+  }
+  const used=new Set(), paths=[];
+  const dist=l=>Math.hypot(pos[l.a].x-pos[l.b].x,pos[l.a].y-pos[l.b].y);
+  for(const l of [...links].sort((p,q)=>dist(p)-dist(q))){
+    const r=search(ports(l.a).filter(q=>!used.has(q.k)),ports(l.b).filter(q=>!used.has(q.k)));
+    used.add(r.a.k);used.add(r.b.k);mark(r.pts);
+    paths.push({link:l,pts:r.pts});
+  }
+  return {tree,paths};
+}
+
+/* rótulo de contagem: sobre a própria linha, sem tocar cartão, rótulo ou "coordena" */
+function placeLabels(agents,pos,paths,extra){
+  const taken=[...extra], nodes=agents.map(a=>nodeRect(pos[a.id],4));
+  const segs=paths.flatMap((p,n)=>p.pts.slice(1).map((b,k)=>{const a=p.pts[k];return{n,r:{x:Math.min(a[0],b[0])-4,y:Math.min(a[1],b[1])-4,w:Math.abs(b[0]-a[0])+8,h:Math.abs(b[1]-a[1])+8}}}));
+  return paths.map((p,n)=>{
+    const w=p.link.open?124:36,h=22;
+    const samples=[];let len=0;
+    for(let k=1;k<p.pts.length;k++){
+      const a=p.pts[k-1],b=p.pts[k],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      for(let s=0;s<l;s+=6)samples.push({x:a[0]+(b[0]-a[0])*s/l,y:a[1]+(b[1]-a[1])*s/l,at:len+s});
+      len+=l;
+    }
+    let best=null,bs=1e18;
+    for(const off of [0,-16,16,-32,32,-64,64]){
+      for(const s of samples){
+        for(const vert of [false,true]){
+          const r={x:s.x-w/2+(vert?0:off),y:s.y-h/2+(vert?off:0),w,h};
+          let score=Math.abs(s.at-len/2)*.05+Math.abs(off)*3;
+          for(const o of nodes)if(hit(r,o))score+=1e6;
+          for(const o of taken)if(hit(r,o))score+=1e5;
+          for(const g of segs)if(g.n!==n&&hit(r,g.r))score+=40;
+          if(score<bs){bs=score;best=r}
+        }
+      }
+    }
+    taken.push(best);
+    return best;
+  });
+}
+/*END*/
+
+/* ---------- dados inventados ---------- */
+const STATE={working:'Trabalhando',idle:'Parado',waiting:'Esperando você',closed:'Fechado'};
+const TOOL={cc:['Claude Code','CC'],cx:['Codex','Cx'],oc:['OpenCode','OC']};
+function ag(id,parent,name,tool,env,state,doing,req,tok,treq,ttok,log){
+  return {id,parent,name,tool,env,state,doing,req,tok,treq,ttok,log};
+}
+function ln(a,b,n,msgs){return {a,b,n,msgs,open:msgs.filter(m=>m[3]).length}}
+/* mensagem: [de, quando, texto, sem resposta] */
+const G=[
+{id:'adm',name:'Administrativo',about:'Contas, agenda e documentos',
+ note:'Fechado desde que o computador reiniciou.',
+ agents:[
+  ag('a1',null,'Coordenação','cc','Windows','closed','Última: lendo mensagens',0,0,212,3400000,[['18:40','Lendo mensagens'],['18:31','Resumo do dia enviado']]),
+  ag('a2','a1','Financeiro','cc','Windows','closed','Última: editando planilha',0,0,148,2100000,[['18:22','Editando arquivo']]),
+  ag('a3','a1','Agenda','oc','Windows','closed','Última: lendo arquivo',0,0,61,640000,[['17:05','Lendo arquivo']]),
+  ag('a4','a1','Documentos','cx','WSL','closed','Última: gerando PDF',0,0,93,1200000,[['16:48','Rodando comando']])],
+ links:[
+  ln('a1','a2',8,[['a2','ontem 18:22','Planilha do mês fechada. Falta conferir duas linhas.',false],['a1','ontem 17:50','Feche a planilha do mês antes das 18:00.',false]]),
+  ln('a1','a3',3,[['a1','ontem 17:00','Há reunião marcada para sexta?',false]]),
+  ln('a1','a4',5,[['a4','ontem 16:50','PDF do relatório pronto na pasta de saída.',false]])]},
+{id:'dev',name:'Desenvolvimento',about:'Aplicativo de exemplo',
+ agents:[
+  ag('c','' ,'Coordenação','cc','Windows','working','Lendo mensagens',84,1900000,512,11800000,[['10:42','Lendo mensagens'],['10:36','Mensagem enviada a Servidor'],['10:20','Plano do dia atualizado']]),
+  ag('s','c','Servidor','cc','WSL','working','Rodando testes',132,3400000,903,24600000,[['10:41','Rodando testes'],['10:33','Editando arquivo'],['10:12','Lendo arquivo']]),
+  ag('i','c','Interface','cc','Windows','working','Editando arquivo',97,2200000,388,8100000,[['10:42','Editando arquivo'],['10:30','Lendo arquivo']]),
+  ag('r','c','Revisão','cx','Windows','waiting','Pede para rodar comando',41,780000,156,2900000,[['10:28','Pediu permissão para rodar um comando'],['10:19','Lendo alterações']]),
+  ag('t','s','Testes','oc','WSL','idle','Terminou os testes',58,610000,240,2700000,[['10:15','35 testes passaram'],['10:02','Rodando testes']]),
+  ag('d','i','Documentação','cx','Windows','idle','Aguardando tarefa',12,140000,77,900000,[['09:40','Editando arquivo']]),
+  ag('p','r','Publicação','cc','WSL','closed','Última: gerando pacote',9,95000,64,720000,[['09:05','Rodando comando'],['09:12','Terminal fechado']])],
+ links:[
+  ln('c','s',23,[['s','10:36','O endereço de cadastro está pronto. Rodo os testes agora.',false],['c','10:21','Priorize o cadastro. A tela depende dele.',false],['s','09:58','Ajustei o formato de data na resposta.',false]]),
+  ln('c','i',14,[['c','10:38','Consegue mostrar a tela de cadastro ainda hoje?',true],['i','10:05','Formulário montado. Falta a validação.',false],['c','09:30','Use os textos do documento de exemplo.',false]]),
+  ln('c','r',9,[['r','10:28','Preciso de permissão para rodar o verificador. Pedi no meu terminal.',false],['c','10:10','Revise o cadastro quando o Servidor avisar.',false]]),
+  ln('s','i',6,[['i','10:02','Qual o nome do campo de telefone?',false],['s','10:04','É "telefone", só números.',false]]),
+  ln('s','t',17,[['t','10:15','35 testes passaram, nenhum falhou.',false],['s','10:01','Rode os testes do cadastro, por favor.',false]]),
+  ln('s','r',5,[['s','10:37','Cadastro pronto para revisão.',true],['s','10:14','Posso juntar as duas funções repetidas?',true],['r','09:50','Há um erro sem tratamento na linha 40.',false]]),
+  ln('i','d',3,[['i','09:41','Anote a nova tela no guia.',false],['d','09:44','Anotado no guia de uso.',false]]),
+  ln('r','p',4,[['p','09:10','O pacote de teste foi gerado. Posso enviar para conferência?',true],['r','08:55','Gere um pacote de teste.',false]])]},
+{id:'att',name:'Atendimento',about:'Dúvidas e respostas',
+ agents:[
+  ag('o','' ,'Coordenação','cc','Windows','idle','Aguardando tarefa',21,300000,190,2600000,[['10:05','Lendo mensagens']]),
+  ag('g','o','Triagem','oc','Windows','working','Lendo mensagens',47,420000,301,3100000,[['10:41','Lendo mensagens']]),
+  ag('h','o','Respostas','cc','Windows','working','Escrevendo rascunho',36,690000,275,5200000,[['10:40','Editando arquivo']])],
+ links:[
+  ln('o','g',7,[['g','10:05','Três perguntas novas sobre instalação.',false]]),
+  ln('o','h',4,[['o','09:55','Responda primeiro as de instalação.',false]]),
+  ln('g','h',11,[['g','10:39','Mais uma dúvida parecida. Use a mesma resposta.',false]])]}
+];
+
+/* ---------- interface ---------- */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=n=>n>=1e6?(n/1e6).toLocaleString('pt-BR',{maximumFractionDigits:1})+' mi':n>=1000?Math.round(n/1000)+' mil':String(n);
+const sum=(g,k)=>g.agents.reduce((s,a)=>s+a[k],0);
+const count=(g,st)=>g.agents.filter(a=>a.state===st).length;
+const saved={};
+let cur=null, sel=null, view={x:0,y:0,k:1}, userMoved=false, geo=null, toastT, trigger=null;
+const narrow=()=>innerWidth<700;
+const agent=id=>cur.agents.find(a=>a.id===id);
+const stHtml=s=>`<span class="st ${s}"><i></i>${STATE[s]}</span>`;
+const toolHtml=a=>`<span class="tool ${a.tool}" aria-hidden="true">${TOOL[a.tool][1]}</span>`;
+const plural=(n,a,b)=>n+' '+(n===1?a:b);
+const closedDoing=a=>a.state==='closed';
+
+function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,3200)}
+
+function shapeSvg(g){
+  const p=autoLayout(g.agents), xs=Object.values(p).map(q=>q.x), ys=Object.values(p).map(q=>q.y);
+  const mx=Math.min(...xs), w=Math.max(...xs)-mx||1, h=Math.max(...ys)||1;
+  const X=q=>30+(q.x-mx)/w*240, Y=q=>10+q.y/h*72;
+  const col={working:'rgb(var(--ok))',idle:'rgb(var(--t2))',waiting:'rgb(var(--warn))',closed:'none'};
+  return `<svg class="shape" viewBox="0 0 300 92" aria-hidden="true">`+
+    g.agents.filter(a=>a.parent).map(a=>{const c=p[a.id],o=p[a.parent];return `<path class="tree" d="M${X(o)} ${Y(o)}V${(Y(o)+Y(c))/2}H${X(c)}V${Y(c)}"/>`}).join('')+
+    g.agents.map(a=>`<rect x="${X(p[a.id])-18}" y="${Y(p[a.id])-7}" width="36" height="14" rx="4" style="fill:rgb(var(--card))"/><rect x="${X(p[a.id])-18}" y="${Y(p[a.id])-7}" width="36" height="14" rx="4" style="fill:${col[a.state]};stroke:${a.state==='closed'?'rgb(var(--t3))':'none'};stroke-dasharray:3 2"/>`).join('')+`</svg>`;
+}
+
+function renderGroups(){
+  $('#groups').innerHTML=`<div class="gwrap"><h2>Seus grupos</h2><p>Cada grupo reúne os terminais de agentes que trabalham juntos. Números de hoje.</p><div class="glist">${
+  G.map(g=>{
+    const w=count(g,'waiting'), c=count(g,'closed'), all=c===g.agents.length;
+    const who=g.agents.find(a=>a.state==='waiting');
+    return `<article class="group ${w?'wait':''} ${all?'closed':''}">
+      <div><h3>${g.name}</h3><div class="sub">${g.about}. ${plural(g.agents.length,'agente','agentes')}</div></div>
+      ${shapeSvg(g)}
+      <div class="counts">${[['working',count(g,'working')],['waiting',w],['idle',count(g,'idle')],['closed',c]].filter(x=>x[1]).map(([s,n])=>`<span class="st ${s}"><i></i>${n} ${s==='working'?'trabalhando':s==='waiting'?'esperando você':s==='idle'?(n>1?'parados':'parado'):(n>1?'fechados':'fechado')}</span>`).join('')}</div>
+      ${w?`<div class="callout">${who.name}: ${who.doing.toLowerCase()}.</div>`:all?`<div class="callout q">${g.note||'Todos os terminais estão fechados.'} “Abrir grupo” retoma as ${g.agents.length} conversas de onde pararam.</div>`:''}
+      <div class="nums"><div><b>${sum(g,'req')}</b><span>requisições hoje</span></div><div><b>${fmt(sum(g,'tok'))}</b><span>tokens hoje</span></div></div>
+      <div class="acts">
+        <button class="btn ${all?'':'acc'}" data-map="${g.id}">Abrir mapa</button>
+        <button class="btn ${all?'acc':''}" data-open="${g.id}" ${c?'':'disabled title="Os terminais já estão abertos"'}>Abrir grupo</button>
+      </div></article>`}).join('')}</div></div>`;
+}
+
+function openGroup(g){
+  const closed=g.agents.filter(a=>a.state==='closed');
+  closed.forEach((a,i)=>setTimeout(()=>{
+    resume(a); toast(`Retomando a conversa de ${a.name} (${i+1} de ${closed.length})`);
+    cur?renderMap():renderGroups();
+  },matchMedia('(prefers-reduced-motion: reduce)').matches?0:i*600));
+}
+function resume(a){a.state='idle';a.doing='Conversa retomada';a.log=[['agora','Conversa retomada'],...a.log]}
+
+function show(g){
+  cur=g; sel=null; userMoved=false; $('#side').hidden=true;
+  $('#groups').hidden=!!g; $('#map').hidden=!g; $('#back').hidden=!g;
+  $('#title').textContent=g?g.name:'Grupos de agentes';
+  $('#subtitle').textContent=g?'Mapa do grupo. Maquete com dados inventados':'Beth Studio. Maquete com dados inventados';
+  if(g){saved[g.id]=saved[g.id]||autoLayout(g.agents); renderMap(); fit()} else renderGroups();
+}
+
+function renderMap(){
+  const g=cur, w=g.agents.filter(a=>a.state==='waiting'), c=count(g,'closed');
+  $('#bar').innerHTML=(w.length?`<button class="alert" data-node="${w[0].id}">${w[0].name} está esperando você</button>`:'')+
+    `<span class="tot"><b>${g.agents.length}</b> agentes, <b>${count(g,'working')}</b> trabalhando, <b>${count(g,'idle')}</b> ${count(g,'idle')===1?'parado':'parados'}, <b>${c}</b> ${c===1?'fechado':'fechados'}</span>
+     <span class="tot">Hoje: <b>${sum(g,'req')}</b> requisições, <b>${fmt(sum(g,'tok'))}</b> tokens</span>`+
+    (c?`<button class="btn ${c===g.agents.length?'acc':''}" data-open="${g.id}">Abrir grupo</button>`:'')+
+    `<span class="note">Mensagens da ponte: últimos 7 dias</span>`;
+  draw(); renderList(); if(sel)renderSide();
+}
+
+const usage=a=>closedDoing(a)&&!a.req?'Sem uso hoje':`${a.req} requisições, ${fmt(a.tok)} tokens hoje`;
+
+function draw(){
+  const g=cur,pos=saved[g.id];
+  geo=route(g.agents,pos,g.links);
+  const coords=g.agents.filter(a=>!a.parent&&g.agents.some(k=>k.parent===a.id)).map(a=>({x:pos[a.id].x+NW/2-62,y:pos[a.id].y+NH+32,w:56,h:16}));
+  const labels=placeLabels(g.agents,pos,geo.paths,coords);
+  const d=pts=>{
+    let s=`M${pts[0]}`;
+    for(let k=1;k<pts.length-1;k++){
+      const p=pts[k-1],c=pts[k],n=pts[k+1];
+      const l1=Math.hypot(c[0]-p[0],c[1]-p[1]),l2=Math.hypot(n[0]-c[0],n[1]-c[1]),r=Math.min(9,l1/2,l2/2);
+      s+=`L${c[0]+(p[0]-c[0])/l1*r},${c[1]+(p[1]-c[1])/l1*r}Q${c} ${c[0]+(n[0]-c[0])/l2*r},${c[1]+(n[1]-c[1])/l2*r}`;
+    }
+    return s+`L${pts[pts.length-1]}`;
+  };
+  const key=l=>l.a+'-'+l.b;
+  const dim=l=>sel&&!(sel.type==='link'?sel.id===key(l):(l.a===sel.id||l.b===sel.id));
+  const on=l=>sel&&sel.type==='link'&&sel.id===key(l);
+  $('#wires').innerHTML=geo.tree.map(t=>`<path class="tree" d="${d(t.pts)}"/>`).join('')+
+    geo.paths.map(p=>`<g class="${dim(p.link)?'dim':''}"><path class="wire ${p.link.open?'un':''} ${on(p.link)?'on':''}" stroke-width="${1.5+p.link.n*.26}" d="${d(p.pts)}"/><path class="hit" data-link="${key(p.link)}" d="${d(p.pts)}"/></g>`).join('');
+  const f=document.activeElement, fk=f&&f.closest('#layer')?(f.dataset.node?`[data-node="${f.dataset.node}"]`:`[data-link="${f.dataset.link}"]`):null;
+  $('#layer').innerHTML=
+    coords.map(r=>`<span class="coord" style="left:${r.x}px;top:${r.y}px">coordena</span>`).join('')+
+    g.agents.map(a=>`<button class="node ${a.state} ${sel&&sel.id===a.id?'on':''}" data-node="${a.id}" style="left:${pos[a.id].x}px;top:${pos[a.id].y}px">
+      <span class="hd">${toolHtml(a)}<span><span class="nm">${a.name}</span><br><span class="env">${TOOL[a.tool][0]} no ${a.env}</span></span></span>
+      ${stHtml(a.state)}<span class="doing">${a.doing}</span><span class="use">${usage(a)}</span></button>`).join('')+
+    geo.paths.map((p,i)=>{const l=p.link,r=labels[i];return `<button class="lbl ${l.open?'un':''} ${on(l)?'on':''} ${dim(l)?'dim':''}" data-link="${key(l)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px" aria-label="${agent(l.a).name} e ${agent(l.b).name}: ${l.n} mensagens${l.open?', '+l.open+' sem resposta':''}">${l.n}${l.open?`<span>${l.open} sem resposta</span>`:''}</button>`}).join('');
+  if(fk){const e=$('#layer '+fk); if(e)e.focus({preventScroll:true})}
+}
+
+function renderList(){
+  const order={waiting:0,working:1,idle:2,closed:3};
+  $('#list').innerHTML='<h3>Agentes</h3>'+[...cur.agents].sort((a,b)=>order[a.state]-order[b.state]).map(a=>`<button class="row ${a.state}" data-node="${a.id}">
+    <span class="hd">${toolHtml(a)}<span><span class="nm">${a.name}</span><br><span class="env">${TOOL[a.tool][0]} no ${a.env}${a.parent?', coordenado por '+agent(a.parent).name:', coordena o grupo'}</span></span></span>
+    ${stHtml(a.state)}<span>${a.doing}</span><div class="use">${usage(a)}</div></button>`).join('')+
+    '<h3>Mensagens entre agentes</h3>'+linkRows(cur.links);
+}
+const linkRows=ls=>ls.map(l=>`<button class="linkrow" data-link="${l.a}-${l.b}"><span>${agent(l.a).name} e ${agent(l.b).name}</span><span>${l.n}${l.open?`, <b style="color:rgb(var(--err))">${l.open} sem resposta</b>`:''}</span></button>`).join('');
+
+function renderSide(){
+  const s=$('#side'); s.hidden=false;
+  if(sel.type==='node'){
+    const a=agent(sel.id), ls=cur.links.filter(l=>l.a===a.id||l.b===a.id);
+    const row=(n,h,t)=>`<tr><td>${n}</td><td>${h}</td><td>${t}</td></tr>`;
+    s.innerHTML=`<div class="shd">${toolHtml(a)}<div><h2>${a.name}</h2><p>${TOOL[a.tool][0]} no ${a.env}${a.parent?'. Coordenado por '+agent(a.parent).name:'. Coordena o grupo'}</p></div><button class="x" data-close aria-label="Fechar painel">×</button></div>
+    <div class="sbody">
+      <div>${stHtml(a.state)}<div>${a.doing}</div></div>
+      ${a.state==='waiting'?'<div class="callout">Quer rodar o verificador de código. Responda no terminal.</div>':''}
+      <table><tr><th></th><th>Hoje</th><th>Conversa inteira</th></tr>
+        ${row('Requisições',a.req,a.treq)}${row('Tokens',fmt(a.tok),fmt(a.ttok))}</table>
+      <div><h3>Últimas ações</h3><ul class="log">${a.log.map(l=>`<li><time>${l[0]}</time><span>${l[1]}</span></li>`).join('')}</ul></div>
+      <div><h3>Conversas com outros agentes</h3>${linkRows(ls)||'<p>Nenhuma mensagem nos últimos 7 dias.</p>'}</div>
+      <details class="more"><summary>Mais informações</summary><p>Pasta: projeto-exemplo<br>Conversa retomável: sim</p></details>
+    </div>
+    <div class="sfoot">${a.state==='closed'
+      ?'<button class="btn acc" data-act="resume">Retomar conversa</button>'
+      :'<button class="btn acc" data-act="term">Ir para o terminal</button><button class="btn danger sp" data-act="close">Fechar</button>'}</div>`;
+  }else{
+    const l=cur.links.find(l=>l.a+'-'+l.b===sel.id);
+    s.innerHTML=`<div class="shd"><div><h2>${agent(l.a).name} e ${agent(l.b).name}</h2><p>${l.n} mensagens em 7 dias${l.open?', '+l.open+' sem resposta':''}</p></div><button class="x" data-close aria-label="Fechar painel">×</button></div>
+    <div class="sbody">${l.msgs.map(m=>`<article class="msg ${m[3]?'un':''}"><header><span>${agent(m[0]).name} para ${agent(m[0]===l.a?l.b:l.a).name}</span><time>${m[1]}</time></header><p>${esc(m[2])}</p><em>${m[3]?'sem resposta':'lida'}</em></article>`).join('')}
+      <p style="color:rgb(var(--t3));font-size:12px">Mostrando ${l.msgs.length} de ${l.n}, das mais novas para as mais antigas.</p></div>`;
+  }
+}
+
+function select(type,id){
+  sel={type,id}; draw(); renderSide();
+  if(!userMoved)fit();
+}
+function closeSide(){
+  const was=sel; sel=null; $('#side').hidden=true; draw(); if(!userMoved)fit();
+  if(was){const e=$(`#${narrow()?'list':'layer'} [data-${was.type}="${was.id}"]`); if(e)e.focus({preventScroll:true})}
+}
+
+/* ---------- vista ---------- */
+function apply(){$('#world').style.transform=`translate(${view.x}px,${view.y}px) scale(${view.k})`}
+function fit(){
+  if(!cur||narrow())return;
+  const v=$('#view').getBoundingClientRect();
+  const pts=[...geo.paths.flatMap(p=>p.pts),...Object.values(saved[cur.id]).flatMap(p=>[[p.x-10,p.y-10],[p.x+NW+10,p.y+NH+10]])];
+  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+  const x0=Math.min(...xs)-24,x1=Math.max(...xs)+24,y0=Math.min(...ys)-16,y1=Math.max(...ys)+16;
+  const overlay=sel&&innerWidth<1200?380:0;
+  const W=v.width-overlay,H=v.height-60;
+  const k=Math.min(1.15,W/(x1-x0),H/(y1-y0));
+  view={k,x:(W-(x1-x0)*k)/2-x0*k,y:(H-(y1-y0)*k)/2-y0*k};
+  /* painel por cima em tela estreita: não encolher o texto, centralizar o que foi escolhido */
+  if(overlay&&k<.75){
+    const ids=sel.type==='node'?[sel.id]:sel.id.split('-'), pos=saved[cur.id];
+    const cx=ids.reduce((t,i)=>t+pos[i].x+NW/2,0)/ids.length, cy=ids.reduce((t,i)=>t+pos[i].y+NH/2,0)/ids.length;
+    view={k:.75,x:W/2-cx*.75,y:H/2-cy*.75};
+  }
+  apply();
+}
+function zoom(f,cx,cy){
+  const v=$('#view').getBoundingClientRect(); cx=cx??v.width/2; cy=cy??v.height/2;
+  const k=Math.max(.35,Math.min(2,view.k*f));
+  view.x=cx-(cx-view.x)*k/view.k; view.y=cy-(cy-view.y)*k/view.k; view.k=k; userMoved=true; apply();
+}
+/* depois de soltar, empurra o cartão para não encostar em outro */
+function settle(id){
+  const pos=saved[cur.id],p=pos[id],start={...p};
+  const free=q=>Object.entries(pos).every(([k,o])=>k===id||!hit(nodeRect(q,24),nodeRect(o,24)));
+  for(let r=0;r<900;r+=10)for(let a=0;a<16;a++){
+    const q={x:Math.round((start.x+Math.cos(a*Math.PI/8)*r)/10)*10,y:Math.round((start.y+Math.sin(a*Math.PI/8)*r)/10)*10};
+    if(free(q)){pos[id]=q;return}
+  }
+}
+
+let drag=null, moved=false, frame=0;
+const vp=$('#view');
+vp.addEventListener('pointerdown',e=>{
+  if(e.button||e.target.closest('.ctrl,.legend,.lbl,.hit'))return;
+  const n=e.target.closest('.node');
+  moved=false;
+  drag=n?{id:n.dataset.node,sx:e.clientX,sy:e.clientY,...saved[cur.id][n.dataset.node],ox:saved[cur.id][n.dataset.node].x,oy:saved[cur.id][n.dataset.node].y}
+        :{sx:e.clientX,sy:e.clientY,ox:view.x,oy:view.y};
+});
+addEventListener('pointermove',e=>{
+  if(!drag)return;
+  const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;
+  if(!moved&&Math.hypot(dx,dy)<5)return;
+  moved=true;
+  if(drag.id){
+    saved[cur.id][drag.id]={x:drag.ox+dx/view.k,y:drag.oy+dy/view.k};
+    if(!frame)frame=requestAnimationFrame(()=>{frame=0;draw()});
+  }else{vp.classList.add('pan');view.x=drag.ox+dx;view.y=drag.oy+dy;userMoved=true;apply()}
+});
+addEventListener('pointerup',()=>{
+  if(drag&&drag.id&&moved){settle(drag.id);userMoved=true;draw()}
+  drag=null;vp.classList.remove('pan');
+  setTimeout(()=>moved=false);
+});
+addEventListener('pointercancel',()=>{drag=null;vp.classList.remove('pan')});
+vp.addEventListener('wheel',e=>{e.preventDefault();const v=vp.getBoundingClientRect();zoom(e.deltaY<0?1.1:1/1.1,e.clientX-v.left,e.clientY-v.top)},{passive:false});
+vp.addEventListener('keydown',e=>{
+  const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  const n=e.target.closest('.node');
+  if(step){
+    e.preventDefault(); userMoved=true;
+    if(n){const id=n.dataset.node,p=saved[cur.id][id];saved[cur.id][id]={x:p.x+step[0]*20,y:p.y+step[1]*20};
+      if(Object.entries(saved[cur.id]).some(([k,o])=>k!==id&&hit(nodeRect(saved[cur.id][id],24),nodeRect(o,24))))saved[cur.id][id]=p;
+      draw()}
+    else{view.x-=step[0]*60;view.y-=step[1]*60;apply()}
+  }else if(e.key==='+'||e.key==='=')zoom(1.15);
+  else if(e.key==='-')zoom(1/1.15);
+  else if(e.key==='0'){userMoved=false;fit()}
+});
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-map],[data-open],[data-node],[data-link],[data-close],[data-act]');
+  if(!t)return;
+  const d=t.dataset;
+  if(d.map)show(G.find(g=>g.id===d.map));
+  else if(d.open)openGroup(G.find(g=>g.id===d.open));
+  else if(d.node){if(!moved)select('node',d.node)}
+  else if(d.link)select('link',d.link);
+  else if('close' in d)closeSide();
+  else if(d.act){
+    const a=agent(sel.id);
+    if(d.act==='term')toast(`Aqui o Beth Studio abriria o terminal de ${a.name}.`);
+    else if(d.act==='resume'){resume(a);toast(`Conversa de ${a.name} retomada.`);renderMap()}
+    else if(t.dataset.sure){a.state='closed';a.doing='Última: '+a.doing.toLowerCase();toast(`Terminal de ${a.name} fechado.`);renderMap()}
+    else{t.dataset.sure=1;t.textContent='Confirmar: fechar'}
+  }
+});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&cur){sel?closeSide():show(null)}});
+$('#back').onclick=()=>show(null);
+$('#zin').onclick=()=>zoom(1.15);
+$('#zout').onclick=()=>zoom(1/1.15);
+$('#fit').onclick=()=>{userMoved=false;fit()};
+$('#arrange').onclick=()=>{saved[cur.id]=autoLayout(cur.agents);userMoved=false;draw();fit()};
+$('#theme').onclick=()=>{const d=document.documentElement.classList.toggle('dark');$('#theme').textContent=d?'Tema claro':'Tema escuro'};
+new ResizeObserver(()=>{if(cur&&!userMoved)fit()}).observe($('#view'));
+renderGroups();
+</script>
+</body>
+</html>

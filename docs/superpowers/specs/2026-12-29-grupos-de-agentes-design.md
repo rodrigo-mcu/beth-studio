@@ -12,14 +12,19 @@ o PC, reabrir cada grupo sem perder as sessões. Nada implementado em 2026-12-29
   (há dezenas de agentes e o PC já fica perto do limite de processos).
 - Cada agente fica em **um grupo só** (evita abrir a mesma conversa duas vezes).
 
-## Mapa (pedido em 2026-12-29; desenho ainda não aprovado)
+## Mapa (pedido em 2026-12-29; desenho aprovado no mesmo dia)
+
+O Rodrigo aprovou a maquete `2026-12-29-grupos-de-agentes-maquete.html` (dados
+inventados; abre direto no navegador). Ela vale como referência da tela. As linhas de
+"quem coordena quem" sempre visíveis, com um botão para esconder, são sugestão ainda
+sem resposta dele (pergunta 10).
 
 O Rodrigo pediu uma página em Ferramentas, em tela cheia, com os grupos, cada
 agente com nome e o que está fazendo, requisições e tokens, e as informações
 trocadas pela ponte: "Uma representação gráfica [...] Da organização." Pediu para
 ver o desenho antes.
 
-Proposta apresentada a ele, a confirmar no desenho:
+Como fica:
 
 - A tela do grupo e o mapa viram uma só (Ferramentas > Grupos de agentes).
 - Estado por cor; linhas entre agentes pelas mensagens da ponte, com o texto ao
