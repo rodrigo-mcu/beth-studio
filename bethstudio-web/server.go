@@ -146,7 +146,7 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveChat(w, r, remoteKey)
 		return
 	}
-	if r.URL.Path == "/api/busca-sessoes" {
+	if r.URL.Path == "/api/busca-sessoes" || strings.HasPrefix(r.URL.Path, "/api/busca-sessoes/") {
 		s.serveSessionSearch(w, r, remoteKey)
 		return
 	}

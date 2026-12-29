@@ -70,6 +70,7 @@ type sessSearchReq struct {
 	Word   bool       `json:"word"`  // palavra inteira
 	Regex  bool       `json:"regex"` // expressão regular
 	Scopes sessScopes `json:"scopes"`
+	Closed bool       `json:"closed"` // também as sessões encerradas dos terminais deste host
 }
 
 // um trecho encontrado.
@@ -93,12 +94,16 @@ type sessGroup struct {
 	Count     int       `json:"count"` // ocorrências (todas), mesmo além dos trechos mostrados
 	Note      string    `json:"note,omitempty"`
 	Hits      []sessHit `json:"hits"`
+	State     string    `json:"state,omitempty"` // ativa | hibernada | parada | encerrada; vazio = não deu para saber
+	Open      bool      `json:"open"`            // o terminal está aberto
+	CanDelete bool      `json:"can_delete,omitempty"`
 }
 
 type sessSearchResult struct {
 	Groups  []sessGroup `json:"groups"`
 	Scanned int         `json:"scanned"` // nº de arquivos lidos
 	Panes   int         `json:"panes"`   // terminais abertos considerados
+	Closed  int         `json:"closed"`  // sessões encerradas consideradas
 	Elapsed int64       `json:"elapsed_ms"`
 	Partial bool        `json:"partial"` // cortado por tempo/tamanho
 	Note    string      `json:"note,omitempty"`
@@ -116,6 +121,10 @@ type sessSearchDeps struct {
 	records   func() []agentRecord
 	livePanes func() map[int]bool // panes vivos do host; nil = aceitar todos (testes)
 	paths     chatPathDeps
+	// claudes: os Claudes vivos agora; nil = esta plataforma não sabe dizer
+	claudes    func() ([]sessClaude, error)
+	hibernated func(pane int, sid string) bool
+	recordsDir string // agent-sessions; vazio = não mexe nos registros (testes)
 	// stateDirs: pastas de estado salvo a varrer para esta sessão (Windows %TEMP%\claude-compactar
 	// e, no WSL, /mnt/kingston/claude-conversas pelo caminho de rede). Em teste é injetado.
 	stateDirs func(rec agentRecord, jsonl string) []string
@@ -149,11 +158,20 @@ func defaultSessSearchDeps(h *hub) sessSearchDeps {
 			}
 			return live
 		},
-		paths:     defaultChatPathDeps(),
-		stateDirs: defaultSessStateDirs,
-		now:       time.Now,
-		logf:      func(format string, args ...any) { eventsLog.note("studio", format, args...) },
-		deadline:  sessSearchDeadline,
+		paths:   defaultChatPathDeps(),
+		claudes: sessLiveClaudes,
+		hibernated: func(pane int, sid string) bool {
+			if h == nil || h.hib == nil {
+				return false
+			}
+			st, _, ok := h.hib.EntryOf(pane, sid)
+			return ok && (st == hibStExiting || st == hibStHibernated || st == hibStWaking)
+		},
+		recordsDir: agentSessionsDir(),
+		stateDirs:  defaultSessStateDirs,
+		now:        time.Now,
+		logf:       func(format string, args ...any) { eventsLog.note("studio", format, args...) },
+		deadline:   sessSearchDeadline,
 	}
 }
 

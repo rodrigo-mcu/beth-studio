@@ -37,6 +37,20 @@ func searchSessions(d sessSearchDeps, req sessSearchReq) (sessSearchResult, erro
 		live = d.livePanes()
 	}
 	sessions := openSessions(recs, live)
+	open := len(sessions)
+	if req.Closed {
+		sessions = append(sessions, closedSessions(recs, sessions)...)
+	}
+	// os processos são lidos junto com a busca (no WSL leva um ou dois segundos)
+	var claudes []sessClaude
+	claudesErr := error(&sessErr{"sem leitura"})
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		if d.claudes != nil {
+			claudes, claudesErr = d.claudes()
+		}
+	}()
 
 	var (
 		mu      sync.Mutex
@@ -48,8 +62,8 @@ func searchSessions(d sessSearchDeps, req sessSearchReq) (sessSearchResult, erro
 	states := &sessStateIndex{}
 	sem := make(chan struct{}, sessWorkers)
 	var wg sync.WaitGroup
-	for _, rec := range sessions {
-		rec := rec
+	for i, rec := range sessions {
+		rec, isOpen := rec, i < open
 		wg.Add(1)
 		sem <- struct{}{}
 		go func() {
@@ -70,6 +84,17 @@ func searchSessions(d sessSearchDeps, req sessSearchReq) (sessSearchResult, erro
 				total += n
 				mu.Unlock()
 			})
+			g.Open = isOpen
+			if !isOpen && g.Count == 0 {
+				g.Note = "" // encerrada e sem o termo: nada a dizer
+			}
+			<-read
+			if claudesErr == nil {
+				g.State = sessState(d, claudes, rec, isOpen)
+				g.CanDelete = g.CanDelete && (g.State == sessStIdle || g.State == sessStClosed)
+			} else {
+				g.CanDelete = false
+			}
 			mu.Lock()
 			scanned += filesRead
 			if cut {
@@ -90,7 +115,7 @@ func searchSessions(d sessSearchDeps, req sessSearchReq) (sessSearchResult, erro
 		}
 		return groups[i].Pane < groups[j].Pane
 	})
-	res := sessSearchResult{Groups: groups, Scanned: scanned, Panes: len(sessions), Elapsed: d.now().Sub(start).Milliseconds(), Partial: partial}
+	res := sessSearchResult{Groups: groups, Scanned: scanned, Panes: open, Closed: len(sessions) - open, Elapsed: d.now().Sub(start).Milliseconds(), Partial: partial}
 	if partial {
 		res.Note = "Resultado parcial: a busca parou no limite de tempo ou de tamanho."
 	}
@@ -124,6 +149,26 @@ func openSessions(recs []agentRecord, live map[int]bool) []agentRecord {
 	return out
 }
 
+// closedSessions: as sessões gravadas que não estão entre as abertas (o Claude saiu, ou o
+// terminal fechou). A mesma sessão no mesmo perfil entra uma vez só.
+func closedSessions(recs, open []agentRecord) []agentRecord {
+	key := func(r agentRecord) string { return r.SessionID + "|" + r.Side + "|" + r.Profile }
+	seen := map[string]bool{}
+	for _, r := range open {
+		seen[key(r)] = true
+	}
+	var out []agentRecord
+	for _, r := range recs {
+		if r.Pane < 0 || seen[key(r)] || !agentSessionIDRe.MatchString(r.SessionID) {
+			continue
+		}
+		seen[key(r)] = true
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At > out[j].At })
+	return out
+}
+
 // searchOneSession resolve os arquivos da sessão e busca em cada um.
 func searchOneSession(d sessSearchDeps, m *matcher, req sessSearchReq, rec agentRecord, states *sessStateIndex, deadline time.Time, atCap func() bool, addN func(int)) (sessGroup, int, bool) {
 	g := sessGroup{Pane: rec.Pane, Side: rec.Side, Profile: profileShort(rec.Profile), Cwd: cwdPath(rec.Cwd), Session: rec.SessionID, Hits: []sessHit{}}
@@ -138,6 +183,8 @@ func searchOneSession(d sessSearchDeps, m *matcher, req sessSearchReq, rec agent
 	if req.Scopes.Conversa && state != chatStOK {
 		g.Note = sessStateText(state)
 	}
+
+	g.CanDelete = state == chatStOK && sessDeletable(jsonl, rec.SessionID)
 
 	targets := sessTargetsFor(req.Scopes, rec, jsonl, d.stateDirs, states)
 	filesRead := 0

@@ -17,6 +17,8 @@ export interface SessSearchReq {
   word: boolean;
   regex: boolean;
   scopes: SessScopes;
+  /** também as sessões encerradas dos terminais */
+  closed?: boolean;
 }
 
 export interface SessHit {
@@ -28,6 +30,8 @@ export interface SessHit {
   snippet: string;
 }
 
+export type SessState = "ativa" | "hibernada" | "parada" | "encerrada";
+
 export interface SessGroup {
   pane: number;
   side?: string;
@@ -38,12 +42,17 @@ export interface SessGroup {
   count: number;
   note?: string;
   hits: SessHit[];
+  /** ausente: Studio antigo, ou não deu para ler os processos */
+  state?: SessState;
+  open?: boolean;
+  can_delete?: boolean;
 }
 
 export interface SessSearchResult {
   groups: SessGroup[];
   scanned: number;
   panes: number;
+  closed?: number;
   elapsed_ms: number;
   partial: boolean;
   note?: string;
@@ -59,11 +68,31 @@ export async function searchSessions(conn: Api, req: SessSearchReq): Promise<Ses
   return { ...r, groups: (r.groups ?? []).map((g) => ({ ...g, hits: g.hits ?? [] })) };
 }
 
+export const deleteSession = (conn: Api, g: Pick<SessGroup, "session" | "pane">) =>
+  conn.api<{ undo: string }>("/api/busca-sessoes/apagar", { session: g.session, pane: g.pane });
+
+export const undoDelete = (conn: Api, undo: string) => conn.api<unknown>("/api/busca-sessoes/desfazer", { undo });
+
+const STATE_HELP: Record<SessState, string> = {
+  ativa: "O Claude está aberto nesta sessão. Para apagar, saia dele antes.",
+  hibernada: "O Studio fechou o Claude para poupar memória; ele volta ao abrir o terminal.",
+  parada: "O terminal está aberto, mas sem o Claude desta sessão.",
+  encerrada: "O Claude desta sessão já saiu.",
+};
+
+export const stateHelp = (s: SessState): string => STATE_HELP[s] ?? "";
+
+/** "43 terminais abertos, 11 sessões encerradas" */
+export function coverText(r: Pick<SessSearchResult, "panes" | "closed">): string {
+  const open = `${r.panes} ${r.panes === 1 ? "terminal aberto" : "terminais abertos"}`;
+  return r.closed ? `${open}, ${r.closed} ${r.closed === 1 ? "sessão encerrada" : "sessões encerradas"}` : open;
+}
+
 /** A linha de resumo. Busca cortada no limite não afirma que o termo não existe. */
 export function foundText(r: Pick<SessSearchResult, "groups" | "partial">): string {
   const n = r.groups.filter((g) => g.count > 0).length;
-  if (n > 0) return `${n} ${n === 1 ? "terminal" : "terminais"} com o termo`;
-  return r.partial ? "Nada encontrado no que deu tempo de ler" : "Nenhum terminal aberto tem esse termo";
+  if (n > 0) return `${n} ${n === 1 ? "sessão" : "sessões"} com o termo`;
+  return r.partial ? "Nada encontrado no que deu tempo de ler" : "Nenhuma sessão tem esse termo";
 }
 
 /** dobra para busca sem acento/maiúscula, igual ao backend (foldRune). */
