@@ -467,6 +467,13 @@ func TestPonteRedeDesfeitoComOutroFora(t *testing.T) {
 	a, b, _, _, _ := redeCenario(t)
 	// o Brian desfaz com o Rodrigo desligado: o bye não chega
 	a.r.stop()
+	// o bye sai numa goroutine, que pode discar só depois de o Rodrigo voltar (e
+	// aí ele chega, como deve): para não chegar nunca, o Brian o manda para uma
+	// porta onde ninguém escuta
+	nowhere := "127.0.0.1:" + strconv.Itoa(redeFreePort(t))
+	b.r.mu.Lock()
+	b.r.f.Peers[0].Addr = nowhere
+	b.r.mu.Unlock()
 	if err := b.r.unpair(b.peer(t).ID); err != nil {
 		t.Fatal(err)
 	}
