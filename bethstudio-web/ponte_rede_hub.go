@@ -151,7 +151,7 @@ func (h *ponteHub) redeOutbox(peer string) []redeOut {
 	defer h.mu.Unlock()
 	var out []redeOut
 	for id, a := range h.rede {
-		if a.peer != peer {
+		if a.peer != peer || h.pausedLocked(id) {
 			continue
 		}
 		for _, m := range h.box[id] {
@@ -173,11 +173,36 @@ func (h *ponteHub) redeOutbox(peer string) []redeOut {
 	return out
 }
 
+// redeBegin: a mensagem vai sair para o outro PC agora. false = não deve mais ir
+// (o usuário a apagou ou pausou a entrega depois que a lista foi montada).
+func (h *ponteHub) redeBegin(proxy string, id int64) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.pausedLocked(proxy) {
+		return false
+	}
+	for _, m := range h.box[proxy] {
+		if m.ID == id {
+			h.redeSending[id] = true
+			return true
+		}
+	}
+	return false
+}
+
+// redeAbort: não saiu (o outro PC está fora do ar): continua guardada.
+func (h *ponteHub) redeAbort(id int64) {
+	h.mu.Lock()
+	delete(h.redeSending, id)
+	h.mu.Unlock()
+}
+
 // redeForwarded: o outro PC aceitou e gravou a mensagem `id`: o texto sai
 // daqui; fica o recibo, com o estado de lá (enviada ou guardada).
 func (h *ponteHub) redeForwarded(proxy string, id int64, state string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	delete(h.redeSending, id)
 	h.dropMsgLocked(proxy, id)
 	if t := h.track[id]; t != nil && (state == "enviada" || state == "guardada") && t.State != state {
 		t.State = state
@@ -190,6 +215,7 @@ func (h *ponteHub) redeForwarded(proxy string, id int64, state string) {
 func (h *ponteHub) redeFail(proxy string, id int64, why string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	delete(h.redeSending, id)
 	h.dropMsgLocked(proxy, id)
 	if t := h.track[id]; t != nil && t.Done == 0 {
 		t.Why = why
@@ -204,7 +230,7 @@ func (h *ponteHub) redeApply(id int64, state string, dest *ponteDestView) (final
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	t := h.track[id]
-	if t == nil {
+	if t == nil || t.State == "apagada" {
 		return true
 	}
 	if dest != nil {
@@ -222,6 +248,9 @@ func (h *ponteHub) redeApply(id int64, state string, dest *ponteDestView) (final
 		if t.State != state {
 			h.noticeLocked(t, state)
 		}
+	case "apagada": // o dono de lá apagou antes de ser lida: só o estado, sem aviso
+		t.State, t.Done = state, h.now().UnixMilli()
+		h.dirtyLocked()
 	case "enviada", "guardada":
 		if t.State != state && (t.State == "enviada" || t.State == "guardada") {
 			t.State = state

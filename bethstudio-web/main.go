@@ -253,6 +253,9 @@ func main() {
 	if err := ponte.openStore(filepath.Join(dataDir(), ponteStoreName), nil); err != nil {
 		eventsLog.note("studio", "PONTE caixa: %v", err)
 	}
+	if err := ponte.openHist(filepath.Join(dataDir(), ponteHistName), func() bool { return !settings.ponte().SemHistorico }); err != nil {
+		eventsLog.note("studio", "PONTE historico: %v", err)
+	}
 	go runPonteStore(ctx, ponte)
 	// Ponte entre PCs na rede local (ponte_rede.go): opcional, desligada por
 	// padrão; a porta só escuta com a opção ligada.
@@ -285,14 +288,14 @@ func main() {
 	}
 	log.Printf("bethstudio-web: servindo em %s", base)
 	// Ponte de agentes (ponte.go): publica <dados>\ponte.json se estiver ligada.
-	ponteSetAddr(dataDir(), base, token)
+	ponteSetAddr(dataDir(), base, web.(*server).ponteToken) // o token dos agentes, não o da janela
 	// confere o registro da ponte no Claude (só lê; reparo por clique): ponte_registro.go
 	go ponteRegStartupCheck(ctx)
 	startTempClean()
 	go kokoro.sweep() // download da voz interrompido
 	startStaleCopiesClean() // stale_copies.go: *.running / *.exe.old da instalação
 	defer ponteUnpublish()
-	defer func() { _ = ponte.flush() }()
+	defer func() { _ = ponte.flush(); _ = ponte.flushHist(true) }()
 	if serverMode {
 		// O token não vai para o journal: o endereço completo fica num arquivo só do usuário.
 		if p, err := writeServerURL(dataDir(), url); err != nil {

@@ -61,7 +61,7 @@ func TestPonteCaixaGuardaParaAusenteEAvisaEntregueELida(t *testing.T) {
 		t.Fatalf("voltou: %+v %v", g2, err)
 	}
 	q, _ := h.waitAs(context.Background(), g2.ID, 11, 0)
-	if len(q) != 1 || q[0].Text != "pode revisar o patch?" {
+	if len(q) != 1 || !strings.HasSuffix(q[0].Text, "pode revisar o patch?") || !strings.HasPrefix(q[0].Text, "[Mensagem de ") { // cliente antigo, 1 h depois: a data vai no texto
 		t.Fatalf("entrega: %+v", q)
 	}
 	h.ack(g2.ID, q[0].ID)

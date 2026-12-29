@@ -384,11 +384,11 @@ func ponteDiagnose(in ponteDiagInput) ponteDiagView {
 			a := in.Agents[j]
 			it.Name, it.OK, it.Code, it.Reason = a.Name, true, "ok", "conectado"
 			switch {
-			case a.Ver < ponteProtoVersion && t.Side == "windows":
+			case a.Ver < ponteProtoMin && t.Side == "windows":
 				// o registro do Windows já aponta para o bethstudio-tool.exe
 				// novo: basta a sessão abrir o servidor de novo
 				it.Code, it.Reason = "old_version", "conectado com um cliente antigo da ponte (sem confirmação de recebimento): feche e abra a sessão (no Claude: /mcp e reconectar beth-ponte)"
-			case a.Ver < ponteProtoVersion:
+			case a.Ver < ponteProtoMin:
 				it.Code, it.Reason = "old_version", "conectado com um cliente antigo da ponte (sem confirmação de recebimento): use Registrar de novo e depois feche e abra a sessão"
 				it.Fix = "setup"
 			case t.Side == "wsl" && in.Native && a.Bin == "windows":

@@ -199,7 +199,7 @@ func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
 			return 1
 		}
 		if n == 0 {
-			fmt.Fprintln(out, "Nenhuma mensagem guardada para você.")
+			fmt.Fprintln(out, "Nenhuma mensagem guardada para você."+c.pausedNote())
 		}
 		fmt.Fprintf(out, "\nPróximas vezes: %s ler | quem | enviar <para> \"<texto>\" | esperar [segundos]\n", prog)
 		return 0
@@ -262,7 +262,7 @@ func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
 			return 1
 		}
 		if n == 0 {
-			fmt.Fprintln(out, "Nenhuma mensagem nova.")
+			fmt.Fprintln(out, "Nenhuma mensagem nova."+c.pausedNote())
 		}
 		return 0
 	case "esperar", "aguardar":
@@ -284,7 +284,7 @@ func ponteCLIMain(args []string, stdin io.Reader, out, errOut io.Writer) int {
 			return 1
 		}
 		if n == 0 {
-			fmt.Fprintf(out, "Nenhuma mensagem em %d s.\n", secs)
+			fmt.Fprintf(out, "Nenhuma mensagem em %d s.%s\n", secs, c.pausedNote())
 		}
 		return 0
 	}
@@ -314,7 +314,11 @@ func ponteCLIRead(ctx context.Context, c *ponteClient, wait time.Duration, prog 
 		}
 		var r struct {
 			Messages []ponteMsg `json:"messages"`
+			Paused   bool       `json:"paused"`
 		}
+		c.mu.Lock()
+		body["paused"] = c.paused
+		c.mu.Unlock()
 		if err := c.call(ctx, "/wait", body, &r); err != nil {
 			if errors.Is(err, errPonteUnknown) {
 				if rerr := c.register(ctx); rerr == nil {
@@ -323,6 +327,9 @@ func ponteCLIRead(ctx context.Context, c *ponteClient, wait time.Duration, prog 
 			}
 			return 0, err
 		}
+		c.mu.Lock()
+		c.paused = r.Paused
+		c.mu.Unlock()
 		if len(r.Messages) > 0 {
 			var top int64
 			parts := make([]string, 0, len(r.Messages))
@@ -363,8 +370,13 @@ func ponteCLIInicio(c *ponteClient, formato, prog string, out io.Writer, onlySto
 		return 0
 	}
 	text := fmt.Sprintf("Ponte de agentes do Beth Studio: você é %q.", me.Name)
-	if me.Stored > 0 {
+	if me.Paused {
+		text += pontePausedNote
+	} else if me.Stored > 0 {
 		text += fmt.Sprintf(" Há %d mensagem(ns) guardada(s) para você, de outros agentes (não do usuário). Leia com a ferramenta ponte_aguardar (segundos=1) ou no terminal: %s ler", me.Stored, prog)
+		if now := time.Now(); me.Oldest > 0 && now.Sub(time.UnixMilli(me.Oldest)) >= ponteRecent {
+			text += ". A mais antiga é " + ponteWhen(me.Oldest, now) + ponteStaleText(me.Oldest, now) + "."
+		}
 	} else {
 		text += " Nenhuma mensagem guardada."
 	}

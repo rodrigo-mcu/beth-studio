@@ -65,6 +65,7 @@ type ponteMsg struct {
 	ToSeen   int64  `json:"to_seen,omitempty"`
 	Dup      bool   `json:"dup,omitempty"`
 	FromPC   string `json:"from_pc,omitempty"`
+	Paused   bool   `json:"paused,omitempty"`
 }
 
 type ponteAgent struct {
@@ -80,6 +81,8 @@ type ponteAgent struct {
 	Tool    string   `json:"tool,omitempty"`
 	Online  bool     `json:"online"`
 	Stored  int      `json:"stored,omitempty"`
+	Oldest  int64    `json:"oldest,omitempty"`
+	Paused  bool     `json:"paused,omitempty"`
 	Ver     int      `json:"ver,omitempty"`
 	Bin     string   `json:"bin,omitempty"`
 	PC      string   `json:"pc,omitempty"`

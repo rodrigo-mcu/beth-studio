@@ -49,6 +49,7 @@ import type { SettingsSection } from "@/lib/settingsSection";
 import { TaskManager } from "@/components/TaskManager";
 import { IdleTerminals } from "@/components/IdleTerminals";
 import { LimitStoppedDialog } from "@/components/LimitStoppedDialog";
+import { PonteMensagens } from "@/components/PonteMensagens";
 import { ToolsMenu } from "@/components/ToolsMenu";
 import { ProcsAlertBell } from "@/components/ProcsAlertBell";
 import { NewTerminalDialog } from "@/components/NewTerminalDialog";
@@ -383,6 +384,7 @@ export function App() {
   const [idleOpen, setIdleOpen] = useState(false);
   // "Continuar agentes parados pelo limite" (limit_continue.go) e o menu Ferramentas da lateral
   const [limitOpen, setLimitOpen] = useState(false);
+  const [bridgeMsgs, setBridgeMsgs] = useState(false);
   const [toolsMenu, setToolsMenu] = useState<{ x: number; y: number } | null>(null);
   const toolsClosedAt = useRef(0);
   const toolsButton = useRef<HTMLElement | null>(null);
@@ -2527,7 +2529,9 @@ export function App() {
         <ToolsMenu
           x={toolsMenu.x}
           y={toolsMenu.y}
+          conn={conn}
           onLimit={() => setLimitOpen(true)}
+          onBridge={() => setBridgeMsgs(true)}
           onClose={(byKey) => {
             toolsClosedAt.current = byKey ? 0 : Date.now();
             setToolsMenu(null);
@@ -2535,6 +2539,7 @@ export function App() {
           }}
         />
       )}
+      {bridgeMsgs && !readOnly && !isRemote() && <PonteMensagens conn={conn} onClose={() => setBridgeMsgs(false)} />}
       {limitOpen && !readOnly && !isRemote() && (
         <LimitStoppedDialog
           conn={conn}

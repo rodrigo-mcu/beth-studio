@@ -75,12 +75,23 @@ func ponteHookMain(args []string, in io.Reader, errOut io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), ponteHookMaxAge)
 	defer cancel()
 
+	oldest := int64(0) // a mensagem não lida mais antiga (0 = o Studio não disse)
+	wake := func() int {
+		text := ponteWakeText
+		if now := time.Now(); oldest > 0 && now.Sub(time.UnixMilli(oldest)) >= ponteRecent {
+			text += " A mais antiga é " + ponteWhen(oldest, now) + ponteStaleText(oldest, now) + "."
+		}
+		fmt.Fprintln(errOut, text)
+		return 2
+	}
 	notify := func(ms int) (registered bool, unread int, err error) {
 		var r struct {
-			Registered bool `json:"registered"`
-			Unread     int  `json:"unread"`
+			Registered bool  `json:"registered"`
+			Unread     int   `json:"unread"`
+			Oldest     int64 `json:"oldest"`
 		}
 		err = c.call(ctx, "/notify", map[string]any{"id": id, "timeout_ms": ms}, &r)
+		oldest = r.Oldest
 		return r.Registered, r.Unread, err
 	}
 	sleep := func(d time.Duration) bool {
@@ -101,8 +112,7 @@ func ponteHookMain(args []string, in io.Reader, errOut io.Writer) int {
 		reg, unread, err := notify(0)
 		if err == nil && reg {
 			if unread > 0 {
-				fmt.Fprintln(errOut, ponteWakeText)
-				return 2
+				return wake()
 			}
 			break
 		}
@@ -142,12 +152,10 @@ func ponteHookMain(args []string, in io.Reader, errOut io.Writer) int {
 			if superseded() {
 				return 0
 			}
-			fmt.Fprintln(errOut, ponteWakeText)
-			return 2
+			return wake()
 		default:
 			downSince = time.Time{}
 		}
 	}
 	return 0
 }
-

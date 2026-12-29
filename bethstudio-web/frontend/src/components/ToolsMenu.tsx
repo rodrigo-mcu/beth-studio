@@ -1,14 +1,22 @@
-import { useEffect, useRef } from "react";
-import { FastForward } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { FastForward, MessagesSquare } from "lucide-react";
+import type { Connection } from "@/lib/connection";
 import { menuFocusStep } from "@/lib/limitStopped";
+import { fetchOverview, pauseSign } from "@/lib/ponteMensagens";
 import { GlassMenu, MenuItem } from "./GlassMenu";
 
 /** Menu "Ferramentas" da lateral (ao lado de Configurações). Setas, Enter e Esc funcionam. */
-export function ToolsMenu({ x, y, onLimit, onClose }: { x: number; y: number; onLimit: () => void; onClose: (byKey: boolean) => void }) {
+export function ToolsMenu({ x, y, conn, onLimit, onBridge, onClose }: { x: number; y: number; conn: Connection; onLimit: () => void; onBridge: () => void; onClose: (byKey: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const esc = useRef(false);
   const items = () => Array.from(box.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
   useEffect(() => items()[0]?.focus(), []);
+  const [paused, setPaused] = useState(""); // a ponte (ou um agente dela) está pausada
+  useEffect(() => {
+    fetchOverview(conn)
+      .then((v) => setPaused(pauseSign(v)))
+      .catch(() => undefined);
+  }, [conn]);
   return (
     <GlassMenu x={x} y={y} onClose={() => onClose(esc.current)}>
       <div
@@ -31,6 +39,15 @@ export function ToolsMenu({ x, y, onLimit, onClose }: { x: number; y: number; on
           onClick={() => {
             onClose(false);
             onLimit();
+          }}
+        />
+        <MenuItem
+          icon={<MessagesSquare size={14} />}
+          symbol="bubble.left.and.bubble.right"
+          label={paused ? `Mensagens da ponte (${paused})` : "Mensagens da ponte"}
+          onClick={() => {
+            onClose(false);
+            onBridge();
           }}
         />
       </div>
