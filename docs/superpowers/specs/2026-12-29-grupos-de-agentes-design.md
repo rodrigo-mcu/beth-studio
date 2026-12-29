@@ -3,7 +3,7 @@
 Pedido do Rodrigo: recurso genérico, para qualquer usuário. Criar grupos de
 agentes, ver um mapa de cada um com a troca de informações e, depois de reiniciar
 o PC, reabrir cada grupo sem perder as sessões. A etapa 1 foi implementada em
-2026-12-29 (seção "Etapa 1"); o mapa ainda não.
+2026-12-29 (seção "Etapa 1"), e o mapa também (seção "Mapa: o que foi feito").
 
 ## Decidido ("sim pra todas", 2026-12-29)
 
@@ -17,8 +17,7 @@ o PC, reabrir cada grupo sem perder as sessões. A etapa 1 foi implementada em
 
 O Rodrigo aprovou a maquete `2026-12-29-grupos-de-agentes-maquete.html` (dados
 inventados; abre direto no navegador). Ela vale como referência da tela. As linhas de
-"quem coordena quem" sempre visíveis, com um botão para esconder, são sugestão ainda
-sem resposta dele (pergunta 10).
+"quem coordena quem" ficam sempre visíveis, com um botão para esconder.
 
 O Rodrigo pediu uma página em Ferramentas, em tela cheia, com os grupos, cada
 agente com nome e o que está fazendo, requisições e tokens, e as informações
@@ -32,8 +31,8 @@ Como fica:
   clicar; agentes arrastáveis, com a posição guardada.
 - Requisições e tokens saem da conversa gravada no PC; "o que está fazendo" é a
   última ação registrada, sem pedir resumo a nenhuma IA.
-- O histórico de mensagens da ponte limita o mapa a cerca de 7 dias (não
-  conferido).
+- O histórico de mensagens da ponte guarda 7 dias, ou menos se passar de 3.000 mensagens
+  ou 2 MB; a tela avisa quando está perto disso.
 
 ## Etapa 1: o que foi feito (2026-12-29)
 
@@ -64,6 +63,33 @@ sessão. Crie-o com o PID do host só se ele não existir: regravá-lo muda a id
 hora do arquivo) e descarta a fila. O terminal usa o
 PATH do Windows, não o do Studio: `claude` abre o verdadeiro. Chame o falso pelo caminho
 completo e troque o comando em Retomar sessões.
+
+## Mapa: o que foi feito (2026-12-29)
+
+Código: `agent_map.go` (conta), `agent_map_api.go` (rotas, só no PC), `AgentMap.tsx`,
+`lib/agentMap.ts` (disposição e linhas) e `agentMap.css`.
+
+- **Requisição** é uma resposta do modelo (`message.id` + `requestId`), contada uma vez mesmo
+  repetida em várias linhas do `.jsonl`. **Tokens** = entrada + escrita de cache + saída; o
+  relido do cache aparece em linha própria. "Hoje" é desde a meia-noite. Entram as conversas
+  anteriores do membro (até 8) e os subagentes (até 2.000 arquivos); respostas com erro
+  (`<synthetic>`), não. O total do grupo não soma duas vezes a resposta que está em dois membros.
+- **Sem dados** nunca vira zero: conversa não achada, erro de leitura ou WSL desligado. O mapa
+  não liga distro nem abre processo; vê se ela está ligada pela varredura que o Studio já faz
+  (até 40 s de atraso).
+- **Custo:** lê do fim para o começo, em blocos de 1 MB, até o dia anterior; depois só o que
+  cresceu; no máximo 1,2 s de leitura por pedido. A conversa inteira só é contada para o agente
+  selecionado. Arquivo de 1,2 GB: 0,13 a 0,18 s na primeira vez (106 MB de "hoje"), 1 a 5 ms sem
+  mudança, 1,3 s a conversa inteira. Com o mapa fechado, nada é lido.
+- **O que está fazendo:** a última ação, em palavras simples. Mostra só o nome do arquivo,
+  nunca o comando (pode ter senha).
+- **Sem resposta:** mensagem com frase terminada em "?" depois da qual o outro não mandou nada.
+  A ponte não registra a que mensagem uma resposta se refere.
+- **Entrando:** o agente em `bridge_pending` aparece sob quem o abriu, no mapa e no cartão, sem
+  números; só dá para ir ao terminal dele.
+- **Diferenças da maquete:** cartões da lista sem requisições nem tokens (nada é lido com o mapa
+  fechado); sem botão de tema (o Studio já tem); lista no lugar do mapa abaixo de 760 px, porque
+  em 700 px os nomes de 12 agentes não se liam.
 
 ## Retomada automática espera o grupo (2026-12-29)
 

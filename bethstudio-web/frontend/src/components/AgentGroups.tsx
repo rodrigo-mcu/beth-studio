@@ -30,6 +30,7 @@ import {
   type StateTone,
 } from "@/lib/agentGroups";
 import { cn } from "@/lib/utils";
+import { AgentMap } from "./AgentMap";
 import { AppSheet, SettingsBtn, SettingsHint, SettingsSwitch } from "./settings/SettingsUI";
 
 const TONE: Record<StateTone, string> = {
@@ -419,7 +420,7 @@ function GroupEditor({ conn, group, groups, act, busy }: { conn: Connection; gro
   );
 }
 
-function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Connection; group: AgentGroup; groups: AgentGroup[]; act: Act; busy: boolean; onGoToPane: (pane: number) => void }) {
+function GroupCard({ conn, group, groups, act, busy, onGoToPane, onMap }: { conn: Connection; group: AgentGroup; groups: AgentGroup[]; act: Act; busy: boolean; onGoToPane: (pane: number) => void; onMap: () => void }) {
   const s = groupSummary(group);
   const attention = s.opening || group.members.some((m) => m.state === "falhou");
   const [open, setOpen] = useState<boolean | null>(null); // null = decide sozinho
@@ -460,7 +461,7 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
       <GroupShape group={group} />
       {group.members.length > 0 && (
         <div className="flex flex-wrap gap-x-3.5 gap-y-1.5">
-          {groupCounts(group).map((c) => (
+          {groupCounts({ ...group, members: [...group.members, ...(group.pending ?? [])] }).map((c) => (
             <StateMark key={c.state} state={c.state} text={c.text} />
           ))}
         </div>
@@ -482,6 +483,13 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
             <ul className="mt-1">
               {group.members.map((m) => (
                 <MemberRow key={m.id} group={group} m={m} act={act} busy={busy} onGoToPane={onGoToPane} />
+              ))}
+              {group.pending?.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center gap-x-2 py-1.5 text-[12px]" title={stateHelp(m.state)}>
+                  <StateMark state={m.state} text={stateText(m.state)} />
+                  <span className="min-w-0 truncate text-text-1">{m.name}</span>
+                  {group.members.some((x) => x.id === m.coordinator) && <span className="text-text-2">aberto por {group.members.find((x) => x.id === m.coordinator)!.name}</span>}
+                </li>
               ))}
             </ul>
           )}
@@ -511,6 +519,13 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
         <ActionError where={group.id} />
         <div className="flex flex-wrap gap-2">
         {group.members.length > 0 && (
+          <span className="contents" data-map={group.id}>
+            <SettingsBtn tone={s.closed ? "neutral" : "accent"} title="Os agentes em tela cheia: o que cada um está fazendo, o uso de hoje e as mensagens entre eles" onClick={onMap}>
+              Abrir mapa
+            </SettingsBtn>
+          </span>
+        )}
+        {group.members.length > 0 && (
           <SettingsBtn
             tone={s.closed ? "accent" : "neutral"}
             disabled={busy || !s.closed}
@@ -532,7 +547,7 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane }: { conn: Conne
  * "Grupos de agentes" (agent_groups.go). O Studio faz tudo no Go: fechar esta janela não
  * interrompe "Abrir grupo", e abrir de novo mostra o andamento.
  */
-export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; onGoToPane: (pane: number) => void; onClose: () => void }) {
+export function AgentGroups({ conn, onGoToPane, onKill, onClose }: { conn: Connection; onGoToPane: (pane: number) => void; onKill: (pane: number) => void; onClose: () => void }) {
   const [groups, setGroups] = useState<AgentGroup[] | null>(null);
   const [err, setErr] = useState(""); // falha ao ler os grupos
   const [fail, setFail] = useState<Failure>(null); // falha de uma ação
@@ -544,6 +559,7 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<number[]>([]);
+  const [mapOf, setMapOf] = useState(""); // o grupo com o mapa aberto
   const seq = useRef(0); // a resposta atrasada de uma leitura não cobre a mais nova
 
   const load = useCallback(async () => {
@@ -557,12 +573,13 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
       if (n === seq.current) setErr(groupsError(e));
     }
   }, [conn]);
-  useEffect(() => void load(), [load]);
+  useEffect(() => void (mapOf || load()), [load, mapOf]); // com o mapa aberto, quem pergunta é ele
   const every = pollEvery(groups);
   useEffect(() => {
+    if (mapOf) return;
     const t = window.setInterval(() => void load(), every);
     return () => window.clearInterval(t);
-  }, [load, every]);
+  }, [load, every, mapOf]);
 
   const act: Act = useCallback(
     async (where, action, body) => {
@@ -600,12 +617,25 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
   };
   useEffect(() => (creating && !empty ? esc.push(() => setCreating(false)) : undefined), [creating, empty, esc]);
 
+  const shownMap = mapOf ? groups?.find((g) => g.id === mapOf) : undefined;
+  useEffect(() => (mapOf ? esc.push(() => setMapOf("")) : undefined), [mapOf, esc]);
+  const wasMap = useRef("");
+  const opener = useRef<HTMLElement | null>(null); // o foco de antes de esta tela abrir
+  useEffect(() => {
+    if (mapOf) wasMap.current = mapOf;
+    else if (wasMap.current) {
+      root.current?.querySelector<HTMLElement>(`[data-map="${CSS.escape(wasMap.current)}"] button`)?.focus();
+      wasMap.current = "";
+    }
+  }, [mapOf]);
+
   // Foco, Esc e Tab só desta janela. No documento, porque o foco cai no <body> quando o
   // botão em que ele estava some da tela.
   useEffect(() => {
-    const dialog = root.current?.closest<HTMLElement>('[role="dialog"]');
+    const dialog = root.current?.closest<HTMLElement>('[role="dialog"]') ?? root.current?.querySelector<HTMLElement>('[role="dialog"]');
     if (!dialog) return;
-    const before = document.activeElement as HTMLElement | null;
+    opener.current ??= document.activeElement as HTMLElement | null;
+    const before = opener.current;
     dialog.tabIndex = -1;
     if (!dialog.contains(document.activeElement)) dialog.focus();
     const onKey = (e: KeyboardEvent) => {
@@ -620,7 +650,7 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
         else dialog.focus();
         return;
       }
-      const items = [...dialog.querySelectorAll<HTMLElement>("button, input, select, textarea, [tabindex]")].filter(
+      const items = [...dialog.querySelectorAll<HTMLElement>("button, input, select, textarea, summary, [tabindex]")].filter(
         (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0,
       );
       const to = trapTab(items.length, items.indexOf(document.activeElement as HTMLElement), e.shiftKey);
@@ -634,8 +664,26 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
       document.removeEventListener("keydown", onKey, true);
       if (before?.isConnected) before.focus();
     };
-  }, [esc]);
+  }, [esc, mapOf]); // o mapa é outra janela, no lugar desta
 
+  if (shownMap)
+    return (
+      <div ref={root} className="contents">
+        <AgentMap
+          key={shownMap.id}
+          conn={conn}
+          group={shownMap}
+          busy={busy}
+          error={fail}
+          act={act}
+          esc={esc}
+          onBack={() => setMapOf("")}
+          onClose={onClose}
+          onGoToPane={onGoToPane}
+          onKill={onKill}
+        />
+      </div>
+    );
   return (
     <Screen.Provider value={screen}>
     <AppSheet
@@ -699,7 +747,7 @@ export function AgentGroups({ conn, onGoToPane, onClose }: { conn: Connection; o
         {!form && (
           <div className="grid items-start gap-3.5 [grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr))]">
             {list.map((g) => (
-              <GroupCard key={g.id} conn={conn} group={g} groups={list} act={act} busy={busy} onGoToPane={onGoToPane} />
+              <GroupCard key={g.id} conn={conn} group={g} groups={list} act={act} busy={busy} onGoToPane={onGoToPane} onMap={() => { setFail(null); setMapOf(g.id); }} />
             ))}
           </div>
         )}

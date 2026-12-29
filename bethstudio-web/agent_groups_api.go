@@ -5,6 +5,7 @@ package main
 //
 //	GET  /api/agent-groups[?abertos=1]   grupos com a situação de cada agente; abertos=1
 //	                                     traz também os agentes abertos, para escolher
+//	GET  /api/agent-groups/mapa...       o mapa em tela cheia (agent_map_api.go)
 //	POST /api/agent-groups/criar         {name, panes}
 //	POST /api/agent-groups/renomear      {group, name}
 //	POST /api/agent-groups/apagar        {group}
@@ -36,7 +37,8 @@ type groupMemberView struct {
 	Cwd         string `json:"cwd"`
 	Coordinator string `json:"coordinator,omitempty"`
 	// State: fechado | abrindo | falhou | hibernado | trabalhando | esperando | parado |
-	// aberto (não se sabe o que está fazendo)
+	// aberto (não se sabe o que está fazendo) | entrando (aberto pela ponte, ainda sem
+	// conversa registrada: só em Pending e no mapa)
 	State string `json:"state"`
 	// Note: o que está sendo feito, ou por que não abriu
 	Note     string `json:"note,omitempty"`
@@ -48,6 +50,8 @@ type groupView struct {
 	ID      string            `json:"id"`
 	Name    string            `json:"name"`
 	Members []groupMemberView `json:"members"`
+	// Pending: abertos pela ponte por um membro (o coordenador), ainda entrando no grupo
+	Pending []groupMemberView `json:"pending,omitempty"`
 	// BridgeOnly: a ponte só funciona dentro do grupo; Guests: quem de fora foi liberado
 	BridgeOnly bool             `json:"bridge_only,omitempty"`
 	Guests     []groupGuestView `json:"guests,omitempty"`
@@ -62,6 +66,24 @@ type groupGuestView struct {
 	Pane   int    `json:"pane"` // -1 = fechado
 	// Other: o grupo dele, também fechado, que não deixa passar ninguém deste grupo
 	Other string `json:"other,omitempty"`
+}
+
+// pendingViews: os agentes abertos pela ponte que ainda não têm conversa registrada
+// (agent_groups_pending.go), sob quem os abriu.
+func pendingViews(g agentGroup, host string) []groupMemberView {
+	var out []groupMemberView
+	for _, p := range g.Pending {
+		m := p.Member
+		v := groupMemberView{ID: p.ID, Name: m.Name, Side: m.Side, Distro: m.Distro, Cwd: m.Cwd, Coordinator: p.Opener, State: "entrando", Pane: -1}
+		if v.Name == "" {
+			v.Name = "Agente novo"
+		}
+		if m.Host == host {
+			v.Pane = m.Pane
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // guestViews: os liberados de um grupo, como a tela mostra.
@@ -206,7 +228,7 @@ func (h *hub) groupsView(now time.Time, candidates bool) map[string]any {
 	out := []groupView{}
 	data := agentGroups.Load().Snapshot()
 	for _, g := range data.Groups {
-		v := groupView{ID: g.ID, Name: g.Name, Members: []groupMemberView{}, BridgeOnly: g.BridgeOnly, Guests: h.guestViews(g)}
+		v := groupView{ID: g.ID, Name: g.Name, Members: []groupMemberView{}, Pending: pendingViews(g, settings.hostID()), BridgeOnly: g.BridgeOnly, Guests: h.guestViews(g)}
 		for _, m := range g.Members {
 			v.Members = append(v.Members, h.groupMemberView(m, now))
 		}
@@ -232,6 +254,10 @@ func (s *server) serveAgentGroups(w http.ResponseWriter, r *http.Request, remote
 	action := strings.Trim(strings.TrimPrefix(r.URL.Path, agentGroupsRoute), "/")
 	if r.Method == http.MethodGet && action == "" {
 		writeJSON(w, http.StatusOK, h.groupsView(time.Now(), r.URL.Query().Get("abertos") == "1"))
+		return
+	}
+	if r.Method == http.MethodGet && (action == "mapa" || action == "mapa/conversa") {
+		s.serveAgentMap(w, r, store, action != "mapa")
 		return
 	}
 	if r.Method != http.MethodPost {

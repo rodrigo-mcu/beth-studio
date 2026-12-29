@@ -2572,6 +2572,7 @@ export function App() {
               setGroupsOpen(false);
               goPane(pane);
             }}
+            onKill={(pane) => setKillTarget({ pane, mode: "encerrar" })}
             onClose={() => setGroupsOpen(false)}
           />
         </ToolBoundary>

@@ -85,3 +85,14 @@ func wslLiteFrom(running []string, mem func(string) (linuxMemInfo, bool)) *WSLLi
 	v.Load = uint32((v.Used*100 + v.Total/2) / v.Total)
 	return v
 }
+
+// wslRunningSeen: as distros que a última varredura viu ligadas, se ela é recente. Não abre
+// processo.
+func wslRunningSeen(now time.Time, fresh time.Duration) []string {
+	wslMeterMu.Lock()
+	defer wslMeterMu.Unlock()
+	if wslMeterAt.IsZero() || now.Sub(wslMeterAt) > fresh {
+		return nil
+	}
+	return append([]string(nil), wslMeterRunning...)
+}

@@ -3,7 +3,7 @@
 import type { Connection } from "./connection";
 import { limitError } from "./limitStopped.ts";
 
-export type AgentState = "fechado" | "abrindo" | "falhou" | "hibernado" | "trabalhando" | "esperando" | "parado" | "aberto";
+export type AgentState = "fechado" | "abrindo" | "falhou" | "hibernado" | "trabalhando" | "esperando" | "parado" | "aberto" | "entrando";
 
 export interface GroupMember {
   id: string;
@@ -26,6 +26,8 @@ export interface AgentGroup {
   id: string;
   name: string;
   members: GroupMember[];
+  /** abertos pela ponte por um membro, ainda sem conversa registrada */
+  pending?: GroupMember[];
   /** "Ponte só dentro deste grupo" (ponte_grupos.go) */
   bridge_only?: boolean;
   /** quem de fora a pessoa liberou para falar com o grupo */
@@ -102,6 +104,7 @@ const STATES: Record<AgentState, { one: string; many: string; tone: StateTone; h
   trabalhando: { one: "trabalhando", many: "trabalhando", tone: "ok", help: "O agente está respondendo ou usando ferramentas." },
   esperando: { one: "esperando você", many: "esperando você", tone: "warn", help: "O agente fez uma pergunta ou pediu permissão e espera sua resposta." },
   abrindo: { one: "abrindo", many: "abrindo", tone: "busy", help: "O Studio está reabrindo o agente." },
+  entrando: { one: "entrando…", many: "entrando…", tone: "busy", help: "Outro agente do grupo acabou de abri-lo. Ele entra no grupo quando a conversa dele for registrada." },
   parado: { one: "parado", many: "parados", tone: "quiet", help: "Terminou o que fazia e está pronto para um pedido novo." },
   aberto: { one: "aberto", many: "abertos", tone: "open", help: "O terminal está aberto, mas ainda não dá para saber o que o agente está fazendo." },
   hibernado: { one: "hibernado", many: "hibernados", tone: "quiet", help: "O agente está dormindo para poupar memória. A conversa está guardada." },
