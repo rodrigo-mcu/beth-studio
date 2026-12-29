@@ -12,6 +12,7 @@ package main
 //	POST /api/claude-studio/install {side}          -> cstView
 //	POST /api/claude-studio/open {side}             -> {pane_id}
 //	POST /api/claude-studio/balance {}              -> cstView
+//	GET  /api/claude-studio/usage                   -> cstUsageView
 //
 // Nenhuma resposta leva chave, nem o apiKeyHelper do perfil (que pode ter uma dentro).
 
@@ -53,6 +54,7 @@ type cstProviderView struct {
 	KeySides []string `json:"helper_sides"` // lados em que vale o comando que o perfil já tinha
 	Test     *cstTest `json:"test,omitempty"`
 	Balance  string   `json:"balance,omitempty"`
+	NoBal    string   `json:"balance_note,omitempty"`
 	cstModels
 }
 
@@ -73,7 +75,8 @@ func cstProviderViews(d cstStoreData) []cstProviderView {
 			v.KeySides = append(v.KeySides, s)
 		}
 		cstBalances.Lock()
-		v.Balance = cstBalances.m[cstBalanceKey(p)].Text
+		b := cstBalances.m[cstBalanceKey(p)]
+		v.Balance, v.NoBal = b.Text, b.Note
 		cstBalances.Unlock()
 		out = append(out, v)
 	}
@@ -282,13 +285,24 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/claude-studio")
-	if path == "" || path == "/" || path == "/panes" {
+	if path == "" || path == "/" || path == "/panes" || path == "/usage" {
 		if r.Method != http.MethodGet {
 			http.Error(w, "use GET", http.StatusMethodNotAllowed)
 			return
 		}
 		if path == "/panes" {
 			writeJSON(w, http.StatusOK, s.hub.cstPanes(r.Context()))
+			return
+		}
+		if path == "/usage" {
+			ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+			defer cancel()
+			v, err := cstUsageNow(ctx, time.Now())
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, v)
 			return
 		}
 		writeJSON(w, http.StatusOK, s.hub.cstState(r.Context()))
@@ -414,14 +428,13 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 			return
 		}
 		var wg sync.WaitGroup
+		sides := cstSides(ctx)
 		for _, p := range d.Providers {
-			if k := cstKey(p.ID); k != "" {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					cstFetchBalance(ctx, p, k, false)
-				}()
-			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				cstRefreshBalance(ctx, p, sides)
+			}()
 		}
 		wg.Wait()
 	default:

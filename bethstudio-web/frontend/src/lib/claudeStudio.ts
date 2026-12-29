@@ -47,6 +47,8 @@ export interface CstProvider extends CstModels {
   helper_sides: string[];
   test?: CstTest;
   balance?: string;
+  /** por que não há saldo para mostrar */
+  balance_note?: string;
 }
 
 export interface CstCatalogItem extends CstModels {
@@ -66,6 +68,27 @@ export interface CstView {
   id?: string;
   test?: CstTest;
   error?: string;
+}
+
+/** claude_studio_usage.go: contado nas conversas gravadas no perfil, não no provedor. */
+export interface CstTokens {
+  requests: number;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+}
+
+export interface CstUsage {
+  today: CstTokens;
+  total: CstTokens;
+}
+
+export interface CstUsageView {
+  days: number;
+  providers: Record<string, CstUsage>;
+  other: CstUsage;
+  missing: string[];
 }
 
 export interface CstPane {
@@ -100,6 +123,24 @@ export function keyStatus(p: Pick<CstProvider, "has_key" | "helper_sides" | "tes
   if (t.code === "sem_credito") return { tone: "bad", text: "sem crédito" };
   if (t.code === "modelo") return { tone: "bad", text: "modelo não existe" };
   return { tone: "bad", text: "teste falhou" };
+}
+
+/** 950 · 12,3 mil · 63,9 mi · 3,1 bi */
+export function shortCount(n: number): string {
+  for (const [size, unit] of [[1e9, "bi"], [1e6, "mi"], [1e3, "mil"]] as const)
+    // 999.960 arredondaria para "1000 mil"
+    if (n >= size * 0.99995) return `${(n / size).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${unit}`;
+  return String(n);
+}
+
+export function requestsText(u: CstUsage): string {
+  const n = u.total.requests;
+  if (!n) return "nenhuma";
+  return `${n.toLocaleString("pt-BR")}${u.today.requests ? ` (hoje ${u.today.requests.toLocaleString("pt-BR")})` : ""}`;
+}
+
+export function tokensText(t: CstTokens): string {
+  return `entrada ${shortCount(t.input)} · saída ${shortCount(t.output)} · cache lido ${shortCount(t.cache_read)} · cache gravado ${shortCount(t.cache_write)}`;
 }
 
 /** Quem é afetado pela troca, antes de confirmar. */

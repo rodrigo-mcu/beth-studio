@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { affectedText, defaultSide, formFromCatalog, keyStatus, paneOptions, openText, parseTokens, providerHost, providerOrder, type CstSide } from "../src/lib/claudeStudio.ts";
+import { affectedText, defaultSide, formFromCatalog, keyStatus, paneOptions, openText, parseTokens, providerHost, providerOrder, requestsText, shortCount, tokensText, type CstSide } from "../src/lib/claudeStudio.ts";
 import { contextLine } from "../src/lib/chatContext.ts";
 
 const t = (ok: boolean, code: string) => ({ ok, code, msg: "", at: 1 });
@@ -62,4 +62,14 @@ test("Claude Studio: cartões com o provedor em uso primeiro", () => {
   assert.equal(openText(0), "nenhum aberto");
   assert.equal(openText(1), "1 aberto");
   assert.equal(openText(2), "2 abertos");
+});
+
+test("Claude Studio: requisições e tokens no cartão", () => {
+  const t = { requests: 8338, input: 63_980_090, output: 6_924_320, cache_read: 3_107_805_736, cache_write: 0 };
+  const zero = { requests: 0, input: 0, output: 0, cache_read: 0, cache_write: 0 };
+  assert.equal(requestsText({ today: { ...zero, requests: 12 }, total: t }), "8.338 (hoje 12)");
+  assert.equal(requestsText({ today: zero, total: t }), "8.338");
+  assert.equal(requestsText({ today: zero, total: zero }), "nenhuma");
+  assert.equal(tokensText(t), "entrada 64 mi · saída 6,9 mi · cache lido 3,1 bi · cache gravado 0");
+  assert.deepEqual([999, 1500, 999_990].map(shortCount), ["999", "1,5 mil", "1 mi"]);
 });

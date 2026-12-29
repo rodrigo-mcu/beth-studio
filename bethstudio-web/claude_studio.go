@@ -108,6 +108,8 @@ type cstProvider struct {
 
 type cstStoreData struct {
 	Providers []cstProvider `json:"providers"`
+	// Uses: as trocas, para dizer de qual provedor foi cada resposta (claude_studio_usage.go).
+	Uses []cstUseMark `json:"uses,omitempty"`
 }
 
 // cstCatalogItem: um provedor pronto. Os modelos e o contexto vêm das páginas oficiais ou do
@@ -611,6 +613,7 @@ func cstUse(ctx context.Context, id string, s cstSide, force bool) error {
 	if err := cstCommit(ctx, s, old, next); err != nil {
 		return err
 	}
+	cstNoteUse(s.ID, p.ID)
 	eventsLog.note("studio", "CLAUDE_STUDIO troca lado=%s catalogo=%s", s.Kind, p.Catalog)
 	return nil
 }
@@ -674,6 +677,9 @@ func cstUndo(ctx context.Context, s cstSide) error {
 	}
 	if err := cstCommit(ctx, s, cur, next); err != nil {
 		return err
+	}
+	if id, _, err := cstReadSide(s); err == nil {
+		cstNoteUse(s.ID, id)
 	}
 	eventsLog.note("studio", "CLAUDE_STUDIO voltar lado=%s", s.Kind)
 	return nil

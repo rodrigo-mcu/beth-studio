@@ -187,6 +187,7 @@ func cstProviderSays(b []byte, key string) string {
 
 type cstBalance struct {
 	Text string `json:"text"`
+	Note string `json:"note"` // por que não há saldo para mostrar
 	At   int64  `json:"at"`
 }
 
@@ -207,7 +208,43 @@ var cstBalanceURLs = func(p cstProvider) []string {
 
 func cstBalanceKey(p cstProvider) string { return p.ID + "#" + strconv.Itoa(p.KeyRev) }
 
-// cstFetchBalance lê o saldo, quando o provedor publica um. Falha fica calada: é só um extra.
+// cstBalanceDue: já passou o prazo da última consulta.
+func cstBalanceDue(p cstProvider) bool {
+	cstBalances.Lock()
+	defer cstBalances.Unlock()
+	old, ok := cstBalances.m[cstBalanceKey(p)]
+	return !ok || time.Since(time.Unix(old.At, 0)) >= cstBalanceTTL
+}
+
+// cstRefreshBalance consulta o saldo com a chave do cofre ou, no provedor que veio do perfil,
+// com a chave que o comando dele devolve.
+func cstRefreshBalance(ctx context.Context, p cstProvider, sides []cstSide) {
+	if len(cstBalanceURLs(p)) == 0 || !cstBalanceDue(p) {
+		return
+	}
+	key := cstKey(p.ID)
+	for _, s := range sides {
+		if key != "" {
+			break
+		}
+		if p.Helpers[s.ID] != "" && s.usable() == nil {
+			if k, err := s.fs.runHelper(ctx, p.Helpers[s.ID]); err == nil && cstKeyOK(k) == nil {
+				key = k
+			}
+		}
+	}
+	if key == "" {
+		if len(p.Helpers) > 0 {
+			cstBalances.Lock()
+			cstBalances.m[cstBalanceKey(p)] = cstBalance{Note: "não consegui ler a chave pelo comando do perfil", At: time.Now().Unix()}
+			cstBalances.Unlock()
+		}
+		return
+	}
+	cstFetchBalance(ctx, p, key, true)
+}
+
+// cstFetchBalance lê o saldo, quando o provedor publica um. A falha vira uma nota no cartão.
 func cstFetchBalance(ctx context.Context, p cstProvider, key string, force bool) {
 	urls := cstBalanceURLs(p)
 	if len(urls) == 0 || key == "" {
@@ -222,7 +259,12 @@ func cstFetchBalance(ctx context.Context, p cstProvider, key string, force bool)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	text := ""
+	text, note := "", ""
+	why := func(s string) {
+		if note == "" { // o primeiro endereço é o principal
+			note = s
+		}
+	}
 	for _, u := range urls {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
@@ -231,18 +273,23 @@ func cstFetchBalance(ctx context.Context, p cstProvider, key string, force bool)
 		cstHeaders(req, key)
 		res, err := cstHTTP.Do(req)
 		if err != nil {
+			why("o provedor não respondeu")
 			continue
 		}
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 		_ = res.Body.Close()
 		if res.StatusCode == 200 {
 			if text = cstBalanceText(p.Catalog, b); text != "" {
+				note = ""
 				break
 			}
+			why("o provedor não informou um saldo para esta chave")
+		} else {
+			why(fmt.Sprintf("o provedor recusou a consulta (HTTP %d)", res.StatusCode))
 		}
 	}
 	cstBalances.Lock()
-	cstBalances.m[id] = cstBalance{Text: text, At: time.Now().Unix()}
+	cstBalances.m[id] = cstBalance{Text: text, Note: note, At: time.Now().Unix()}
 	cstBalances.Unlock()
 }
 
@@ -255,6 +302,22 @@ func cstMoney(v float64, cur string) string {
 		return "¥ " + s
 	}
 	return s + " " + cur
+}
+
+// cstPlanText: o que resta do plano mensal da Silk, que é gasto antes dos créditos.
+func cstPlanText(v any, cur string) string {
+	p, _ := v.(map[string]any)
+	left, ok := p["remaining"].(float64)
+	if !ok {
+		return ""
+	}
+	out := " e plano com " + cstMoney(left, cur)
+	if s, _ := p["resets_at"].(string); s != "" {
+		if at, err := time.Parse(time.RFC3339, s); err == nil {
+			out += " até " + at.Local().Format("02/01")
+		}
+	}
+	return out
 }
 
 // cstBalanceText: o saldo para mostrar; "" quando o formato não é um conhecido.
@@ -322,7 +385,7 @@ func cstBalanceText(catalog string, b []byte) string {
 		default:
 			continue
 		}
-		return "saldo " + cstMoney(v, strings.ToUpper(cur))
+		return "saldo " + cstMoney(v, strings.ToUpper(cur)) + cstPlanText(o["plan"], strings.ToUpper(cur))
 	}
 	return ""
 }

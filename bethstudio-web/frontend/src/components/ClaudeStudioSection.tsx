@@ -13,9 +13,12 @@ import {
   parseTokens,
   providerHost,
   providerOrder,
+  requestsText,
+  tokensText,
   type CstCatalogItem,
   type CstForm,
   type CstProvider,
+  type CstUsageView,
   type CstView,
   type KeyTone,
 } from "@/lib/claudeStudio";
@@ -37,6 +40,11 @@ const TONE: Record<KeyTone, string> = {
   idle: "bg-bg-hover text-text-2",
 };
 
+function withBalance(p: CstProvider, v: CstView): CstProvider {
+  const n = v.providers.find((x) => x.id === p.id);
+  return n ? { ...p, balance: n.balance, balance_note: n.balance_note } : p;
+}
+
 type ApiError = Error & { data?: { code?: string } };
 
 export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
@@ -48,19 +56,24 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
   const [fail, setFail] = useState<{ id: string; msg: string; code?: string } | null>(null);
   const [form, setForm] = useState<CstForm | null>(null);
   const [removing, setRemoving] = useState("");
+  const [usage, setUsage] = useState<CstUsageView | "lendo" | "erro">("lendo");
 
   useEffect(() => {
     let alive = true;
+    conn
+      .api<CstUsageView>("/api/claude-studio/usage")
+      .then((u) => alive && setUsage(u))
+      .catch(() => alive && setUsage("erro"));
     conn
       .api<CstView>("/api/claude-studio")
       .then((v) => {
         if (!alive) return;
         setView(v);
         // o saldo vem depois, para não segurar a página
-        if (v.providers.some((p) => p.has_key))
+        if (v.providers.some((p) => p.has_key || p.helper_sides.length > 0))
           conn
             .api<CstView>("/api/claude-studio/balance", {})
-            .then((b) => alive && setView((cur) => (cur ? { ...cur, providers: cur.providers.map((p) => ({ ...p, balance: b.providers.find((x) => x.id === p.id)?.balance ?? p.balance })) } : b)))
+            .then((b) => alive && setView((cur) => (cur ? { ...cur, providers: cur.providers.map((p) => withBalance(p, b)) } : b)))
             .catch(() => undefined);
       })
       .catch((e: Error) => alive && setErr(e.message));
@@ -149,6 +162,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
     const editing = form?.id === p.id;
     const model = (cur && side?.model) || p.main;
     const context = (cur && side?.context) || p.context;
+    const used = typeof usage === "string" ? undefined : usage.providers[p.id];
     return (
       <div
         key={p.id}
@@ -170,7 +184,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
             <span className={cn(BADGE, TONE[k.tone])}>{k.text}</span>
           </div>
         </div>
-        <dl className="mt-2 grid grid-cols-[68px_1fr] gap-x-2 gap-y-1 text-[11.5px]">
+        <dl className="mt-2 grid grid-cols-[76px_1fr] gap-x-2 gap-y-1 text-[11.5px]">
           <dt className="text-text-2">Modelo</dt>
           <dd className="break-all text-text-1">{model}</dd>
           {!!context && (
@@ -179,10 +193,26 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
               <dd className="text-text-1">{formatTokens(context)}</dd>
             </>
           )}
-          {p.balance && (
+          {(p.balance || p.balance_note) && (
             <>
               <dt className="text-text-2">Saldo</dt>
-              <dd className="text-text-1">{p.balance}</dd>
+              <dd className={p.balance ? "text-text-1" : "text-text-3"}>{p.balance || p.balance_note}</dd>
+            </>
+          )}
+          {used && typeof usage !== "string" && (
+            <>
+              <dt className="text-text-2">Requisições</dt>
+              <dd className="text-text-1">
+                {requestsText(used)} <span className="text-text-3">em {usage.days} dias</span>
+              </dd>
+              {used.total.requests > 0 && (
+                <>
+                  <dt className="text-text-2">Tokens</dt>
+                  <dd className="text-text-1" title={used.today.requests ? `Hoje: ${tokensText(used.today)}` : undefined}>
+                    {tokensText(used.total)}
+                  </dd>
+                </>
+              )}
             </>
           )}
           {cur && (
@@ -298,6 +328,15 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
       {ready && !inUse && view.providers.length > 0 && <SettingsHint>Nenhum provedor em uso em {side?.label}. Clique em Usar num dos cartões.</SettingsHint>}
       {(err || view.error) && <SettingsHint className="text-status-err">{err || view.error}</SettingsHint>}
 
+      {view.providers.length > 0 && (
+        <SettingsHint>
+          {usage === "lendo"
+            ? "Contando as requisições…"
+            : usage === "erro"
+              ? "Não consegui contar as requisições."
+              : `Requisições e tokens são das conversas gravadas neste computador, no Windows e no WSL; erros e testes não entram.${usage.other.total.requests ? ` Sem provedor identificado: ${requestsText(usage.other)}.` : ""}${usage.missing.length ? ` Não deu para ler: ${usage.missing.join(", ")}.` : ""}`}
+        </SettingsHint>
+      )}
       <div className="grid items-start gap-2 md:grid-cols-2" data-testid="cst-cards">
         {providerOrder(view.providers, inUse?.id).map(card)}
         {form && !form.id ? (
