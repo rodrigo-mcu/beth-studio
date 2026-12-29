@@ -44,8 +44,8 @@ func TestClaudeStudioUsageCountsByProvider(t *testing.T) {
 
 	v, err := cstUsageNow(context.Background(), now)
 	cstMust(t, err)
-	if got, want := *v.Providers["pa"], (cstUsage{Today: cstTokens{1, 10, 20, 100, 5}, Total: cstTokens{2, 11, 22, 103, 9}}); got != want {
-		t.Fatalf("A: %+v, esperado %+v", got, want)
+	if got := v.Providers["pa"]; got.Today != (cstTokens{1, 10, 20, 100, 5}) || got.Total != (cstTokens{2, 11, 22, 103, 9}) {
+		t.Fatalf("A: %+v", got)
 	}
 	if v.Providers["pb"].Total != (cstTokens{1, 3, 4, 0, 0}) || v.Other.Total != (cstTokens{1, 7, 7, 0, 0}) || len(v.Missing) != 0 {
 		t.Fatalf("B %+v outros %+v faltam %v", v.Providers["pb"], v.Other, v.Missing)
@@ -71,6 +71,25 @@ func TestClaudeStudioUsageCountsByProvider(t *testing.T) {
 	cstMust(t, os.Remove(one))
 	if v, _ = cstUsageNow(context.Background(), now); v.Providers["pa"].Total.Requests != 1 {
 		t.Fatalf("conversa apagada ainda conta: %+v", v.Providers["pa"])
+	}
+}
+
+func TestClaudeStudioUsagePace(t *testing.T) {
+	loc := time.FixedZone("meia hora", 5*3600+1800) // a hora do relógio não é múltipla de 3600
+	now := time.Date(2026, 12, 29, 15, 10, 30, 0, loc)
+	var u cstUsage
+	for _, at := range []time.Time{
+		now, now.Add(-59 * time.Second), now.Add(-60 * time.Second), now.Add(-59 * time.Minute), now.Add(-time.Hour),
+		time.Date(2026, 12, 20, 9, 5, 1, 0, loc), time.Date(2026, 12, 20, 9, 5, 59, 0, loc), time.Date(2026, 12, 20, 9, 5, 9, 0, loc), time.Date(2026, 12, 20, 9, 59, 0, 0, loc),
+	} {
+		u.add(cstUseRec{at: at.Unix()}, now.Unix(), now.Unix())
+	}
+	u.peaks(loc)
+	if u.LastMinute != 2 || u.LastHour != 4 {
+		t.Fatalf("último minuto %d, última hora %d", u.LastMinute, u.LastHour)
+	}
+	if u.PeakMinute != (cstPeak{3, time.Date(2026, 12, 20, 9, 5, 0, 0, loc).Unix()}) || u.PeakHour != (cstPeak{4, time.Date(2026, 12, 20, 9, 0, 0, 0, loc).Unix()}) {
+		t.Fatalf("picos %+v %+v", u.PeakMinute, u.PeakHour)
 	}
 }
 

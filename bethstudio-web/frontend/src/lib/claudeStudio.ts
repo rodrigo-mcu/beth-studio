@@ -79,9 +79,19 @@ export interface CstTokens {
   cache_write: number;
 }
 
+export interface CstPeak {
+  requests: number;
+  /** início da hora ou do minuto, em segundos */
+  at: number;
+}
+
 export interface CstUsage {
   today: CstTokens;
   total: CstTokens;
+  last_hour: number;
+  last_minute: number;
+  peak_hour: CstPeak;
+  peak_minute: CstPeak;
 }
 
 export interface CstUsageView {
@@ -137,6 +147,21 @@ export function requestsText(u: CstUsage): string {
   const n = u.total.requests;
   if (!n) return "nenhuma";
   return `${n.toLocaleString("pt-BR")}${u.today.requests ? ` (hoje ${u.today.requests.toLocaleString("pt-BR")})` : ""}`;
+}
+
+export function paceText(u: Pick<CstUsage, "last_hour" | "last_minute">): string {
+  return `${u.last_hour.toLocaleString("pt-BR")} na última hora · ${u.last_minute.toLocaleString("pt-BR")} no último minuto`;
+}
+
+/** "436 numa hora (17/12 20h) · 30 num minuto (28/12 22:48)" */
+export function peakText(u: Pick<CstUsage, "peak_hour" | "peak_minute">): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const when = (at: number, minute: boolean) => {
+    const d = new Date(at * 1000);
+    return `${two(d.getDate())}/${two(d.getMonth() + 1)} ${two(d.getHours())}${minute ? `:${two(d.getMinutes())}` : "h"}`;
+  };
+  const n = (p: CstPeak) => p.requests.toLocaleString("pt-BR");
+  return `${n(u.peak_hour)} numa hora (${when(u.peak_hour.at, false)}) · ${n(u.peak_minute)} num minuto (${when(u.peak_minute.at, true)})`;
 }
 
 export function tokensText(t: CstTokens): string {

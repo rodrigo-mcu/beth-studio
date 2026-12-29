@@ -41,6 +41,54 @@ func (t *cstTokens) add(r cstUseRec) {
 type cstUsage struct {
 	Today cstTokens `json:"today"`
 	Total cstTokens `json:"total"` // os últimos cstUsageDays dias
+	// Ritmo, em requisições: a última hora e o último minuto corridos, e os maiores do período
+	// (hora e minuto do relógio).
+	LastHour   int64   `json:"last_hour"`
+	LastMinute int64   `json:"last_minute"`
+	PeakHour   cstPeak `json:"peak_hour"`
+	PeakMinute cstPeak `json:"peak_minute"`
+
+	minutes map[int64]int64 // início do minuto -> requisições
+}
+
+type cstPeak struct {
+	Requests int64 `json:"requests"`
+	At       int64 `json:"at"` // início da hora ou do minuto
+}
+
+func (u *cstUsage) add(r cstUseRec, now, today int64) {
+	u.Total.add(r)
+	if r.at >= today {
+		u.Today.add(r)
+	}
+	if ago := now - r.at; ago < 3600 {
+		u.LastHour++
+		if ago < 60 {
+			u.LastMinute++
+		}
+	}
+	if u.minutes == nil {
+		u.minutes = map[int64]int64{}
+	}
+	u.minutes[r.at-r.at%60]++
+}
+
+// peaks: no empate, vale o mais recente.
+func (u *cstUsage) peaks(loc *time.Location) {
+	top := func(m map[int64]int64) (p cstPeak) {
+		for at, n := range m {
+			if n > p.Requests || n == p.Requests && at > p.At {
+				p = cstPeak{Requests: n, At: at}
+			}
+		}
+		return p
+	}
+	hours := map[int64]int64{}
+	for at, n := range u.minutes {
+		hours[at-int64(time.Unix(at, 0).In(loc).Minute())*60] += n
+	}
+	u.PeakMinute, u.PeakHour = top(u.minutes), top(hours)
+	u.minutes = nil
 }
 
 type cstUsageView struct {
@@ -335,11 +383,12 @@ func cstUsageNow(ctx context.Context, now time.Time) (cstUsageView, error) {
 			if u == nil {
 				u = &v.Other
 			}
-			u.Total.add(r)
-			if r.at >= today.Unix() {
-				u.Today.add(r)
-			}
+			u.add(r, now.Unix(), today.Unix())
 		}
 	}
+	for _, u := range v.Providers {
+		u.peaks(now.Location())
+	}
+	v.Other.peaks(now.Location())
 	return v, nil
 }

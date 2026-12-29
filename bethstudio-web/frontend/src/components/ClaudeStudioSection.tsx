@@ -10,7 +10,9 @@ import {
   keyStatus,
   MODEL_TIP,
   openText,
+  paceText,
   parseTokens,
+  peakText,
   providerHost,
   providerOrder,
   requestsText,
@@ -61,10 +63,6 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
   useEffect(() => {
     let alive = true;
     conn
-      .api<CstUsageView>("/api/claude-studio/usage")
-      .then((u) => alive && setUsage(u))
-      .catch(() => alive && setUsage("erro"));
-    conn
       .api<CstView>("/api/claude-studio")
       .then((v) => {
         if (!alive) return;
@@ -79,6 +77,28 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
       .catch((e: Error) => alive && setErr(e.message));
     return () => {
       alive = false;
+    };
+  }, [conn]);
+
+  // o ritmo muda a cada minuto: conta de novo enquanto a página está aberta e visível
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      if (!document.hidden) {
+        try {
+          const u = await conn.api<CstUsageView>("/api/claude-studio/usage");
+          if (alive) setUsage(u);
+        } catch {
+          if (alive) setUsage((cur) => (typeof cur === "string" ? "erro" : cur));
+        }
+      }
+      if (alive) timer = setTimeout(() => void read(), 20_000);
+    };
+    void read();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
     };
   }, [conn]);
 
@@ -207,6 +227,10 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
               </dd>
               {used.total.requests > 0 && (
                 <>
+                  <dt className="text-text-2">Agora</dt>
+                  <dd className="text-text-1">{paceText(used)}</dd>
+                  <dt className="text-text-2">Pico</dt>
+                  <dd className="text-text-1">{peakText(used)}</dd>
                   <dt className="text-text-2">Tokens</dt>
                   <dd className="text-text-1" title={used.today.requests ? `Hoje: ${tokensText(used.today)}` : undefined}>
                     {tokensText(used.total)}
