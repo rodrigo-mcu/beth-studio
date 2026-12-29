@@ -55,7 +55,7 @@
       <a class="btn ghost" href="#how-it-works">See how it works</a>
       <a class="btn ghost" href="https://github.com/rodrigo-mcu/beth-studio">GitHub</a>
     </div>
-    <p class="note">Open source, MIT. Windows 10 or 11. Linux and macOS: planned, no date.</p>
+    <p class="note">Open source, MIT. Windows 10 or 11. macOS: early version. Linux: planned, no date.</p>
     <p class="prompt" aria-hidden="true">$ <span class="caret"></span></p>
 
     <ul class="pillars" aria-label="Beth Studio's four strongest points">
@@ -488,13 +488,29 @@
 
   <section id="whats-new" aria-labelledby="h-new">
     <div class="wrap">
-      <p class="sec-label">what’s new / version 0.5.0</p>
+      <p class="sec-label">what’s new / version 0.6.1</p>
       <h2 class="title" id="h-new">What’s new</h2>
-      <p class="sub">What version 0.5.0 brings since 0.4.1. Almost everything that touches the agents is optional and off by default: turn on in Settings only what you want.</p>
+      <p class="sub">What version 0.6 brings since 0.4.1, the last one available for download. Almost everything that touches the agents is optional and off by default: turn on in Settings only what you want.</p>
       <p class="legend"><span><span class="tag">Optional</span> off by default; nothing changes until you turn it on</span><span><span class="tag win">Windows only</span> relies on Windows features</span><span><span class="tag pc">PC only</span> not available on the phone or in Studio through the browser</span></p>
 
+      <div class="cat" id="n-060">
+        <div class="cat-head"><p class="idx">1</p><h3>New in 0.6: provider, search and voice</h3><p>Change Claude’s provider without closing the session, find a conversation and listen to the answer.</p></div>
+        <ul class="rows">
+          <li><h4>Claude Studio</h4><p>A separate Claude Code, with its own folder, where you change the API provider with the session open: the next question already goes to the new provider, with the history. The ready list has Silk, Malibu, OpenCheap, Compute Cheap, OpenCode, DeepSeek, OpenRouter, Z.ai, Kimi, or use another address. Each switch is tested first, and your usual Claude is not changed.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
+          <li><h4>Usage per provider</h4><p>Each provider has a card with the balance (when it publishes one), requests and tokens of the last 30 days, the pace of the last hour and minute, and the peaks. It is counted from the conversations saved on your computer.<br><span class="tag pc">PC only</span></p></li>
+          <li><h4>Search the sessions</h4><p>Look for a text in the Claude Code sessions of your terminals, on Windows and in WSL, and go straight to the right terminal. Each result says if the session is active, hibernated, stopped or ended. What you search is not written to any log.<br><span class="tag pc">PC only</span></p></li>
+          <li><h4>Answer item by item</h4><p>The Reply button quotes the agent’s message, or just the part you selected, in a window where you answer below each item. The agent receives only what you answered. On the PC and on the phone.</p></li>
+          <li><h4>Kokoro voice, free and on your PC</h4><p>A reading voice with three Brazilian Portuguese options, no account and no cost, and the text does not leave the computer. It is 358 MB, downloaded only when you ask. The phone can use it too.<br><span class="tag">Optional</span> <span class="tag win">Windows only</span></p></li>
+          <li><h4>Listen to the answer on the PC too</h4><p>A button in the terminal bar reads Claude’s last answer aloud. Pause, speed and Stop stay in view, even in another tab.<br><span class="tag pc">PC only</span></p></li>
+          <li><h4>Continue the agents stopped by a limit</h4><p>Solved the usage limit in one terminal? Studio lists the other Claudes that stopped on it, says who will continue and who stays out, and resumes the ones you confirm.<br><span class="tag pc">PC only</span></p></li>
+          <li><h4>Bridge messages</h4><p>See and search what the agents sent each other, find what was never delivered, erase messages, and pause one agent or the whole bridge.<br><span class="tag pc">PC only</span></p></li>
+          <li><h4>The phone shows whether a message arrived</h4><p>Each message shows as Sending, Queued, Delivered to the PC or Not sent, with Try again. The file viewer now zooms text, images and PDF.</p></li>
+          <li><h4>No more 15-second freezes</h4><p>Fixed a defect that froze every terminal for 15 seconds, a few times a day.</p></li>
+        </ul>
+      </div>
+
       <div class="cat" id="n-agents">
-        <div class="cat-head"><p class="idx">1</p><h3>Agents that work while you do something else</h3><p>Know what finished, what stopped and what is waiting for you, without checking every tab.</p></div>
+        <div class="cat-head"><p class="idx">2</p><h3>Agents that work while you do something else</h3><p>Know what finished, what stopped and what is waiting for you, without checking every tab.</p></div>
         <ul class="rows">
           <li><h4>Unread inbox for agents</h4><p>An icon in the tab bar counts the agents that finished their turn or started waiting for you while their terminal was off screen. The list shows a snippet of the last reply and takes you to the terminal in one click. “Aguardando você” (waiting for you) comes first.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
           <li><h4>A notice when an agent stops on a usage limit</h4><p>If Claude Code, Codex or another agent stops because the quota ran out, Studio tells you (notification, on-screen notice and a sound, if on) and gives the time it comes back when the agent prints it. It is only a notice: it does not switch accounts or work around the limit.<br><span class="tag">Optional</span> <span class="tag pc">PC only</span></p></li>
@@ -521,7 +537,7 @@
       </div>
 
       <div class="cat" id="n-terminals">
-        <div class="cat-head"><p class="idx">2</p><h3>Terminals and layout</h3><p>Find and reopen terminals with fewer clicks.</p></div>
+        <div class="cat-head"><p class="idx">3</p><h3>Terminals and layout</h3><p>Find and reopen terminals with fewer clicks.</p></div>
         <ul class="rows">
           <li><h4>All terminals: “Em aba” and “Na tela”</h4><p>In the grid, every terminal of an open tab gets a badge: “Em aba” (in a tab), in green, or “Na tela” (on screen) for the ones you are looking at now. Those running outside every tab are in the Sem aba (no tab) filter.</p></li>
           <li><h4>Start page to restore tabs</h4><p>From Terminal novo (new terminal), the start page brings old tabs back without closing or touching the current ones, and without duplicating terminals that are already in a tab.</p></li>
@@ -539,7 +555,7 @@
       </div>
 
       <div class="cat" id="n-pc">
-        <div class="cat-head"><p class="idx">3</p><h3>Keeping the PC up on heavy days</h3><p>Warnings before it freezes, naming the terminal or agent responsible.</p></div>
+        <div class="cat-head"><p class="idx">4</p><h3>Keeping the PC up on heavy days</h3><p>Warnings before it freezes, naming the terminal or agent responsible.</p></div>
         <ul class="rows">
           <li><h4>CPU, memory and process warnings</h4><p>A tray notification and a gauge in the tab bar when a process stays on high CPU for a long time, memory is almost full, a process keeps growing, the process count nears the point where the PC freezes, or one program opens too many copies. Each warning says which terminal or agent started the process, with an End button, from the phone too.<br><span class="tag win">Windows only</span></p></li>
           <li><h4>Emergency brake</h4><p>With Windows memory at 95%, or a program multiplying non-stop, Studio ends the culprit, only if it came from a Studio terminal or agent, and logs it.<br><span class="tag win">Windows only</span></p></li>
@@ -554,7 +570,7 @@
       </div>
 
       <div class="cat" id="n-phone">
-        <div class="cat-head"><p class="idx">4</p><h3>Phone and app</h3><p>Connecting the phone takes one scan, and the app gets out of the way.</p></div>
+        <div class="cat-head"><p class="idx">5</p><h3>Phone and app</h3><p>Connecting the phone takes one scan, and the app gets out of the way.</p></div>
         <ul class="rows">
           <li><h4>Connect the phone with a QR code</h4><p>Settings &gt; Celular (phone) shows a QR code as soon as it opens. Point the phone camera or the app at it and the phone is connected: no domain or password to type. The code works once and expires in 5 minutes; Gerar outro (make another) gives a new one, and the password never goes in the code.</p></li>
           <li><h4>A simpler Celular page</h4><p>The page starts with what you use: the QR code at the top, then the connected devices (rename, revoke). Cloudflare, your own server, the authenticator and the other setup steps sit folded under Configuração do acesso (access setup).<br><span class="tag pc">PC only</span></p></li>
@@ -622,6 +638,7 @@
           <li><h4>Agent waiting</h4><p>Recognizes the terminal bell, the terminal notification (OSC 9) and status variables, so it works with any agent that sends one of those signals. The notice clears when you type in the terminal or dismiss it.</p></li>
           <li><h4>Voice dictation</h4><p>Record, transcribe, correct if you want, review, and send to the terminal without Enter. See the section <a href="#voice">Talk instead of typing</a>.</p></li>
           <li><h4>AI providers</h4><p>Several transcription and correction providers, including local ones. Keys are encrypted by Windows, or read from environment variables. Code sign-in with your account for Grok Build and Codex, for correction and the database assistant.<br><span class="tag win">Windows only</span></p></li>
+          <li><h4>Claude Studio</h4><p>Changes the API provider of a separate Claude Code with the session open, tested first, with usage and balance per provider. Your usual Claude is not changed.<br><span class="tag pc">PC only</span></p></li>
           <li><h4>AI usage and cost</h4><p>Each paid call becomes a local log line, with no audio or text, with totals, a per-day chart, filtering, CSV export and a monthly limit warning.</p></li>
           <li><h4>Full voice test</h4><p>Runs the whole path (microphone, transcription, correction and final text) without sending anything to the terminal, showing time and cost for each step.</p></li>
           <li><h4>Wave, volume and pause while recording</h4><p>Sound wave with held peak and level hint, input volume from −12 to +12 dB, switches for automatic gain, noise and echo, and a Pause / Continue button. Long texts go through a temporary file instead of a direct paste.<br><span class="tag pc">PC only</span></p></li>
@@ -698,8 +715,8 @@
       </ol>
       <p class="note">The install is portable: no Windows registry entries and no hidden folders. Updating while the host is running does not take down your terminals.</p>
       <div class="planned">
-        <h3>Linux and macOS: planned</h3>
-        <p>Today Beth Studio runs on Windows only. There are plans to port it to Linux and macOS, but with no date and no commitment to deliver.</p>
+        <h3>macOS: early version. Linux: planned</h3>
+        <p>The release includes a <code>.dmg</code> for Macs with Apple Silicon and macOS 14 or later. It is newer and less tested than the Windows version, and Apple has not notarized it yet: the first time, right-click the app and choose <strong>Open</strong>. Linux is planned, with no date and no commitment to deliver.</p>
       </div>
     </div>
   </section>

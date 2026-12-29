@@ -55,7 +55,7 @@
       <a class="btn ghost" href="#como-funciona">Ver como funciona</a>
       <a class="btn ghost" href="https://github.com/rodrigo-mcu/beth-studio">GitHub</a>
     </div>
-    <p class="note">Código aberto, MIT. Windows 10 ou 11. Linux e macOS: planejado, sem data.</p>
+    <p class="note">Código aberto, MIT. Windows 10 ou 11. macOS: versão inicial. Linux: planejado, sem data.</p>
     <p class="prompt" aria-hidden="true">$ <span class="caret"></span></p>
 
     <ul class="pillars" aria-label="Os quatro pontos fortes do Beth Studio">
@@ -488,13 +488,29 @@
 
   <section id="novidades" aria-labelledby="h-novidades">
     <div class="wrap">
-      <p class="sec-label">novidades / versão 0.5.0</p>
+      <p class="sec-label">novidades / versão 0.6.1</p>
       <h2 class="title" id="h-novidades">Novidades</h2>
-      <p class="sub">O que a versão 0.5.0 traz desde a 0.4.1. Quase tudo que mexe com os agentes é opcional e vem desligado: ligue em Configurações só o que quiser.</p>
+      <p class="sub">O que a versão 0.6 traz desde a 0.4.1, a última que saiu para baixar. Quase tudo que mexe com os agentes é opcional e vem desligado: ligue em Configurações só o que quiser.</p>
       <p class="legend"><span><span class="tag">Opcional</span> vem desligado; nada muda até você ligar</span><span><span class="tag win">Só Windows</span> depende de recursos do Windows</span><span><span class="tag pc">Só no PC</span> não existe no celular nem no Studio pelo navegador</span></p>
 
+      <div class="cat" id="n-060">
+        <div class="cat-head"><p class="idx">1</p><h3>Novo na 0.6: o provedor, a busca e a voz</h3><p>Trocar o provedor do Claude sem fechar a sessão, achar uma conversa e ouvir a resposta.</p></div>
+        <ul class="rows">
+          <li><h4>Claude Studio</h4><p>Um Claude Code separado, com a própria pasta, em que você troca o provedor de API com a sessão aberta: a próxima pergunta já vai ao provedor novo, com o histórico. A lista pronta tem Silk, Malibu, OpenCheap, Compute Cheap, OpenCode, DeepSeek, OpenRouter, Z.ai, Kimi, ou use outro endereço. Cada troca é testada antes, e o seu Claude de sempre não é alterado.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Uso por provedor</h4><p>Cada provedor tem um cartão com saldo (quando ele publica), requisições e tokens dos últimos 30 dias, o ritmo da última hora e do último minuto e os picos. A conta é feita com as conversas gravadas no seu computador.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Buscar nas sessões</h4><p>Procure um texto nas sessões do Claude Code dos seus terminais, no Windows e no WSL, e vá direto ao terminal certo. Cada resultado diz se a sessão está ativa, hibernada, parada ou encerrada. O que você busca não vai para nenhum registro.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Responder item por item</h4><p>O botão Responder cita a mensagem do agente, ou só o trecho selecionado, numa janela em que você responde embaixo de cada item. O agente recebe só o que você respondeu. No PC e no celular.</p></li>
+          <li><h4>Voz Kokoro, grátis e no seu PC</h4><p>Uma voz de leitura com três opções brasileiras, sem conta e sem custo, e o texto não sai do computador. São 358 MB, baixados só quando você pede. O celular também pode usá-la.<br><span class="tag">Opcional</span> <span class="tag win">Só Windows</span></p></li>
+          <li><h4>Ouvir a resposta também no PC</h4><p>Um botão na barra do terminal lê a última resposta do Claude em voz alta. Pausar, velocidade e Parar ficam à vista, mesmo em outra aba.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Continuar os agentes parados pelo limite</h4><p>Resolveu o limite de uso num terminal? O Studio lista os outros Claudes que pararam por ele, diz quem vai continuar e quem fica de fora, e retoma os que você confirmar.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Mensagens da ponte</h4><p>Veja e busque o que os agentes mandaram uns aos outros, ache o que não foi entregue, apague e pause um agente ou a ponte inteira.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>O celular mostra se a mensagem chegou</h4><p>Cada mensagem aparece como Enviando, Na fila, Entregue ao PC ou Não enviada, com Tentar de novo. O visualizador de arquivos ganhou zoom em texto, imagem e PDF.</p></li>
+          <li><h4>Fim das paradas de 15 segundos</h4><p>Corrigido um defeito que congelava todos os terminais por 15 segundos, algumas vezes por dia.</p></li>
+        </ul>
+      </div>
+
       <div class="cat" id="n-agentes">
-        <div class="cat-head"><p class="idx">1</p><h3>Agentes que trabalham enquanto você faz outra coisa</h3><p>Saber o que terminou, o que parou e o que espera você, sem ficar olhando cada aba.</p></div>
+        <div class="cat-head"><p class="idx">2</p><h3>Agentes que trabalham enquanto você faz outra coisa</h3><p>Saber o que terminou, o que parou e o que espera você, sem ficar olhando cada aba.</p></div>
         <ul class="rows">
           <li><h4>Caixa de não lidos dos agentes</h4><p>Um ícone na barra de abas conta os agentes que terminaram a vez ou passaram a esperar você enquanto o terminal estava fora da tela. A lista mostra um trecho da última resposta e leva ao terminal com um clique. “Aguardando você” vem primeiro.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
           <li><h4>Aviso quando o agente para por limite de uso</h4><p>Se o Claude Code, o Codex ou outro agente parar porque a cota acabou, o Studio avisa (notificação, aviso na tela e som, se ligado) e diz a hora de volta quando o agente a mostra. É só um aviso: não troca de conta nem contorna o limite.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
@@ -521,7 +537,7 @@
       </div>
 
       <div class="cat" id="n-terminais">
-        <div class="cat-head"><p class="idx">2</p><h3>Terminais e organização</h3><p>Achar e reabrir terminais com menos cliques.</p></div>
+        <div class="cat-head"><p class="idx">3</p><h3>Terminais e organização</h3><p>Achar e reabrir terminais com menos cliques.</p></div>
         <ul class="rows">
           <li><h4>Todos os terminais: “Em aba” e “Na tela”</h4><p>Na grade, cada terminal de uma aba aberta ganha um selo: “Em aba”, em verde, ou “Na tela”, para os que você está vendo agora. Os que rodam fora de qualquer aba ficam no filtro Sem aba.</p></li>
           <li><h4>Página de início para restaurar abas</h4><p>Em Terminal novo, a Página de início traz de volta abas antigas sem fechar nem mexer nas atuais, e sem duplicar terminais que já estão numa aba.</p></li>
@@ -539,7 +555,7 @@
       </div>
 
       <div class="cat" id="n-pc">
-        <div class="cat-head"><p class="idx">3</p><h3>O PC de pé em dias pesados</h3><p>Avisos antes de travar, com o nome do terminal ou agente responsável.</p></div>
+        <div class="cat-head"><p class="idx">4</p><h3>O PC de pé em dias pesados</h3><p>Avisos antes de travar, com o nome do terminal ou agente responsável.</p></div>
         <ul class="rows">
           <li><h4>Avisos de CPU, memória e processos</h4><p>Notificação na bandeja e medidor na barra de abas quando um processo fica muito tempo com CPU alta, quando a memória está quase no fim, quando um processo cresce sem parar, quando o número de processos se aproxima do risco de travar ou quando o mesmo programa abre cópias demais. Cada aviso diz qual terminal ou agente abriu o processo, e há Encerrar, inclusive pelo celular.<br><span class="tag win">Só Windows</span></p></li>
           <li><h4>Freio de emergência</h4><p>Com a memória do Windows em 95%, ou um programa se multiplicando sem parar, o Studio encerra o culpado, só se ele veio de um terminal ou agente do Studio, e anota no registro.<br><span class="tag win">Só Windows</span></p></li>
@@ -554,7 +570,7 @@
       </div>
 
       <div class="cat" id="n-celular">
-        <div class="cat-head"><p class="idx">4</p><h3>Celular e app</h3><p>Conectar o celular é um escaneio só, e o app sai do caminho.</p></div>
+        <div class="cat-head"><p class="idx">5</p><h3>Celular e app</h3><p>Conectar o celular é um escaneio só, e o app sai do caminho.</p></div>
         <ul class="rows">
           <li><h4>Conectar o celular por QR code</h4><p>Configurações &gt; Celular mostra um QR code assim que abre. Aponte a câmera do celular ou o app e o celular fica conectado: sem digitar domínio nem senha. O código vale uma vez e vence em 5 minutos; Gerar outro dá um novo, e a senha nunca vai no código.</p></li>
           <li><h4>Página Celular mais simples</h4><p>A página começa pelo que se usa: o QR code no topo e, logo abaixo, os aparelhos conectados (renomear, revogar). Cloudflare, servidor próprio, autenticador e os outros passos de configuração ficam recolhidos em Configuração do acesso.<br><span class="tag pc">Só no PC</span></p></li>
@@ -622,6 +638,7 @@
           <li><h4>Agente aguardando</h4><p>Reconhece o sino, a notificação de terminal (OSC 9) e variáveis de status, então funciona com qualquer agente que envie um desses sinais. O aviso sai quando você digita no terminal ou o dispensa.</p></li>
           <li><h4>Ditado por voz</h4><p>Gravar, transcrever, corrigir se quiser, revisar e enviar ao terminal sem Enter. Veja a seção <a href="#voz">Fale em vez de digitar</a>.</p></li>
           <li><h4>Provedores de IA</h4><p>Vários provedores de transcrição e de correção, inclusive locais. Chaves cifradas pelo Windows, ou lidas de variáveis de ambiente. Login por código com conta para Grok Build e Codex, na correção e no assistente do banco.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Claude Studio</h4><p>Troca o provedor de API de um Claude Code separado com a sessão aberta, com teste antes, uso e saldo por provedor. O Claude de sempre não é alterado.<br><span class="tag pc">Só no PC</span></p></li>
           <li><h4>Uso e custos de IA</h4><p>Cada chamada paga vira uma linha de registro local, sem áudio nem texto, com totais, gráfico por dia, filtro, exportação em CSV e aviso de limite mensal.</p></li>
           <li><h4>Teste completo da voz</h4><p>Roda o caminho inteiro (microfone, transcrição, correção e texto final) sem enviar nada ao terminal, mostrando tempo e custo de cada etapa.</p></li>
           <li><h4>Onda, volume e pausa na gravação</h4><p>Onda do som com pico retido e dica de nível, volume de entrada de −12 a +12 dB, chaves de ganho automático, ruído e eco, e o botão Pausar / Continuar. Textos longos vão por arquivo temporário em vez de colagem direta.<br><span class="tag pc">Só no PC</span></p></li>
@@ -698,8 +715,8 @@
       </ol>
       <p class="note">A instalação é portátil: sem registro do Windows e sem pastas escondidas. Atualizar com o host rodando não derruba seus terminais.</p>
       <div class="planned">
-        <h3>Linux e macOS: planejado</h3>
-        <p>Hoje o Beth Studio só roda no Windows. Há planos de portá-lo para Linux e macOS, mas sem data e sem compromisso de entrega.</p>
+        <h3>macOS: versão inicial. Linux: planejado</h3>
+        <p>O release traz um <code>.dmg</code> para Mac com Apple Silicon e macOS 14 ou mais novo. É mais novo e menos testado que a versão do Windows, e a Apple ainda não o notarizou: na primeira vez, clique no app com o botão direito e escolha <strong>Abrir</strong>. O Linux está planejado, sem data e sem compromisso de entrega.</p>
       </div>
     </div>
   </section>
