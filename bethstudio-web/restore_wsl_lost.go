@@ -144,8 +144,10 @@ func (c *restoreCoordinator) wslWatch(list []byte, host string) bool {
 			return
 		}
 		if planned || (c.d.wslAuto != nil && c.d.wslAuto()) {
-			c.reopenWSL()
-			return
+			if c.reopenWSL() {
+				return
+			}
+			// a vez está ocupada: pergunta na faixa em vez de perder os terminais
 		}
 		if c.d.askReopen != nil {
 			c.d.askReopen(distro, len(lost))
@@ -182,12 +184,12 @@ func (c *restoreCoordinator) reopenWSL() bool { return c.reopenWSLOpt(false) }
 func (c *restoreCoordinator) reopenWSLOpt(retomar bool) bool {
 	c.mu.Lock()
 	lost := c.wsl.pending
-	c.wsl.pending = nil
-	c.wsl.quedaFile = ""
 	if len(lost) == 0 || c.running {
 		c.mu.Unlock()
-		return false
+		return false // ocupado (outra restauração ou "Abrir grupo"): os terminais continuam guardados
 	}
+	c.wsl.pending = nil
+	c.wsl.quedaFile = ""
 	c.running = true
 	host := c.wsl.host
 	c.wsl.prevWSL = nil // a próxima lista recomeça a conta (os ids antigos já foram tratados)

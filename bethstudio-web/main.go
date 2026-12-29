@@ -195,6 +195,8 @@ func main() {
 			log.Printf("restaurar: canal local não abriu: %v", err)
 			eventsLog.note("studio", "COMANDO_LOCAL canal_nao_abriu motivo=%s", oneLine(err.Error()))
 		}
+		// Grupos de agentes (agent_groups.go): sem grupo criado, só confere se o arquivo existe.
+		hub.groups = newHubGroups(ctx, hub)
 		// Reiniciar com pausa combinada (pausa.go): estado persistido e respostas pela ponte.
 		hub.pausa = newHubPausa(hub)
 		go hub.runPausa(ctx)

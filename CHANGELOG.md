@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Agent groups** (Tools > Grupos de agentes; Claude Code only, on the PC, Windows and WSL). Give a name to the agents that work together and, after a restart, reopen the closed ones with one click on **Abrir grupo**: each in its own folder and in the same conversation, a few at a time. Nothing opens by itself, and the same conversation is never opened twice, even together with the terminal restore. If a conversation cannot be resumed, the reason is shown and no new one takes its place.
 - **Agent chat for Codex and OpenCode**, on the PC and on the phone, on Windows and WSL. It opens as chat for those who already use Chat as the default view. The Studio shows a conversation only when it is sure which one belongs to the terminal (for example, not inside tmux, or with two OpenCode conversations of the same title in one folder); otherwise it says so and leaves the terminal on screen. Their files are only read. Claude's questions panel stays Claude only.
 
 ## [0.6.1] - 2026-12-29

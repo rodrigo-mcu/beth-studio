@@ -36,6 +36,7 @@ type claudeLive struct {
 	Cwd       string
 	Profile   string // CLAUDE_CONFIG_DIR, se não é o padrão
 	Since     int64 // unix (s): quando esta sessão começou neste processo
+	Switched  bool  // o mesmo processo trocou de sessão (/clear, /resume)
 }
 
 // parseClaudeLive lê o arquivo de sessão do processo pid, criado em ticks (campo 22
@@ -56,11 +57,11 @@ func parseClaudeLive(pid int, ticks, js string) *claudeLive {
 	if t, err := strconv.ParseInt(ticks, 10, 64); err != nil || t <= 0 || t != int64(r.ProcStart) {
 		return nil
 	}
-	since := int64(r.Since)
-	if since <= 0 {
+	since, switched := int64(r.Since), r.Since > 0
+	if !switched {
 		since = int64(r.StartedAt)
 	}
-	return &claudeLive{SessionID: r.SessionID, Kind: r.Kind, Cwd: r.Cwd, Since: since / 1000}
+	return &claudeLive{SessionID: r.SessionID, Kind: r.Kind, Cwd: r.Cwd, Since: since / 1000, Switched: switched}
 }
 
 // followPane: um terminal da lista do Studio.
@@ -155,7 +156,7 @@ func followClaudeSessions(dir, host string, linux map[string][]apNode, panes map
 		if !(ours && sameCwd(old.Cwd, l.Cwd)) && !sameCwd(p.Cwd, l.Cwd) {
 			continue
 		}
-		b, err := json.Marshal(agentRecord{Agent: "claude", SessionID: l.SessionID, Pane: pane, Host: host, Cwd: l.Cwd, Side: "wsl", Profile: l.Profile, At: l.Since})
+		b, err := json.Marshal(agentRecord{Agent: "claude", SessionID: l.SessionID, Pane: pane, Host: host, Cwd: l.Cwd, Side: "wsl", Profile: l.Profile, Source: liveSource(l, n.Cmd), At: l.Since})
 		if err != nil || os.MkdirAll(dir, 0o755) != nil || writeAtomic(file, b) != nil {
 			continue
 		}
@@ -168,6 +169,19 @@ func followClaudeSessions(dir, host string, linux map[string][]apNode, panes map
 		sort.Slice(out, func(i, j int) bool { return out[i].Pane < out[j].Pane })
 	}
 	return out
+}
+
+// liveSource: como a sessão começou, no mesmo vocabulário do gancho (SessionStart).
+func liveSource(l *claudeLive, cmd string) string {
+	if l.Switched {
+		return "clear" // /clear ou /resume: o arquivo não diz qual, e tanto faz
+	}
+	for _, t := range strings.Fields(cmd) {
+		if t == "--resume" || t == "-r" || t == "--continue" || t == "-c" || strings.HasPrefix(t, "--resume=") {
+			return "resume"
+		}
+	}
+	return "startup"
 }
 
 // paneRootClaudes: os Claudes que a pessoa abriu num terminal do Studio. Ficam de

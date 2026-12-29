@@ -189,6 +189,7 @@ func (h *hub) restartAgent(pane int, force, interrupt bool) restartResult {
 		cmd = withClaudeProfile(withSessionName(cmd, lite.Kind, a.Session), lite.Kind, resumeProfile(lite.Kind, a.Session))
 	}
 	why := fmt.Sprintf("CPU %.0f%%, %d MB", a.CPU, a.Mem>>20)
+	h.claims.Mark(a.Session, pane, time.Now()) // entre sair e voltar, ninguém a abre em outro terminal
 	if force {
 		if err := agentKill(a); err != nil {
 			return restartResult{Error: "não consegui encerrar o agente: " + err.Error()}

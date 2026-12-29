@@ -302,6 +302,8 @@ func (h *hub) runRestoreJob(file specsFile, c *restoreCoordinator) {
 	// uma hora: a pergunta do init espera o usuário (que pode estar longe do PC) e o init tem até 30 min
 	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 	defer cancel()
+	// conversa de um grupo que já está aberta noutro terminal: não recria o antigo
+	file.Specs = h.dropGroupSpecs(file.Specs)
 	log.Printf("restore: recriando %d terminais depois da queda do host", len(file.Specs))
 	lifeLog(fmt.Sprintf("host novo e vazio; recriando %d terminais da receita", len(file.Specs)))
 	// copia ANTES de recriar: recordSpawn apaga a aparencia do terminal antigo cujo id coincide com o novo

@@ -46,11 +46,15 @@ type resumeQueueItem struct {
 	resumeOffer
 	State string `json:"state"`
 	At    int64  `json:"at,omitempty"`
+	// After: não digitar antes disto (o shell do terminal novo ainda está subindo)
+	After int64 `json:"after,omitempty"`
 }
+
+func (it resumeQueueItem) pending() bool { return it.State == rqQueued || it.State == rqTyping }
 
 type resumeQueueState struct {
 	Host      string `json:"host"`
-	Source    string `json:"source"` // pausa | restauracao
+	Source    string `json:"source"` // pausa | restauracao | grupo
 	CreatedAt int64  `json:"created_at"`
 	BatchSize int    `json:"batch_size,omitempty"` // 0 = todos de uma vez
 	GapMs     int64  `json:"gap_ms,omitempty"`
@@ -138,13 +142,29 @@ func (q *resumeQueue) persistLocked() {
 }
 
 // Start: uma restauração (ou a pausa) terminou; `run` é digitado sozinho,
-// `band` vai para a faixa. Substitui a fila anterior (de outro host).
+// `band` vai para a faixa. Substitui a fila anterior, menos o que ainda está na fila
+// neste mesmo host ("Abrir grupo" ou outra restauração): esses terminais continuam
+// existindo, e a sessão que já está na fila não entra de novo.
 func (q *resumeQueue) Start(source, host string, run, band []resumeOffer, batch int, gap, first time.Duration) {
 	q.mu.Lock()
 	now := q.d.now()
 	st := resumeQueueState{Host: host, Source: source, CreatedAt: now.UnixMilli(), BatchSize: batch, GapMs: gap.Milliseconds(),
 		NextAt: now.Add(first).UnixMilli(), Offers: append([]resumeOffer{}, band...)}
+	inQueue := map[string]bool{}
+	if q.st.Host == host {
+		for _, it := range q.st.Items {
+			if it.pending() {
+				st.Items = append(st.Items, it)
+				inQueue[it.SessionID] = true
+			}
+		}
+	}
+	var dup []string
 	for _, o := range run {
+		if inQueue[o.SessionID] {
+			dup = append(dup, o.SessionID)
+			continue
+		}
 		st.Items = append(st.Items, resumeQueueItem{resumeOffer: o, State: rqQueued})
 	}
 	q.st = st
@@ -154,7 +174,80 @@ func (q *resumeQueue) Start(source, host string, run, band []resumeOffer, batch 
 	offers := append([]resumeOffer{}, q.st.Offers...)
 	q.mu.Unlock()
 	q.d.logf("RETOMAR fila origem=%s digitar=%d na_faixa=%d", source, len(run), len(band))
+	for range dup {
+		q.d.logf("RETOMAR pulada motivo=ja_na_fila")
+	}
 	q.d.showOffers(offers)
+}
+
+// Add põe uma retomada no fim da fila, sem mexer no que já está nela nem na faixa.
+// false: esta sessão já está na fila.
+func (q *resumeQueue) Add(source, host string, o resumeOffer, wait time.Duration) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	now := q.d.now()
+	if q.st.Host != "" && q.st.Host != host {
+		q.st = resumeQueueState{} // terminais de outro host já não existem
+	}
+	pending := false
+	for _, it := range q.st.Items {
+		if it.pending() {
+			if it.SessionID == o.SessionID {
+				return false
+			}
+			pending = true
+		}
+	}
+	q.st.Host = host
+	if !pending && !q.busy {
+		var keep []resumeQueueItem // o que acabou de ser digitado ainda interessa a um Studio reaberto
+		for _, it := range q.st.Items {
+			if it.State == rqDone && now.Sub(time.UnixMilli(it.At)) < resumeClaimTTL {
+				keep = append(keep, it)
+			}
+		}
+		q.st.Items, q.st.Source, q.st.CreatedAt = keep, source, now.UnixMilli()
+	}
+	it := resumeQueueItem{resumeOffer: o, State: rqQueued}
+	if wait > 0 {
+		it.After = now.Add(wait).UnixMilli()
+	}
+	q.st.Items = append(q.st.Items, it)
+	q.persistLocked()
+	return true
+}
+
+// ItemState: a situação da última retomada desta sessão neste terminal ("" = não está na fila).
+func (q *resumeQueue) ItemState(pane int, sid string) string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if it := q.itemLocked(pane, sid); it != nil {
+		return it.State
+	}
+	return ""
+}
+
+// itemLocked acha o item pelo terminal e pela sessão: a posição muda quando Start ou Add
+// mexem na fila enquanto o Tick digita.
+func (q *resumeQueue) itemLocked(pane int, sid string) *resumeQueueItem {
+	for i := len(q.st.Items) - 1; i >= 0; i-- {
+		if it := &q.st.Items[i]; it.PaneID == pane && it.SessionID == sid {
+			return it
+		}
+	}
+	return nil
+}
+
+// PendingSession: o terminal em que esta sessão está para ser retomada.
+func (q *resumeQueue) PendingSession(sid string) (int, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, it := range q.st.Items {
+		if it.pending() && it.SessionID == sid {
+			return it.PaneID, true
+		}
+	}
+	return 0, false
 }
 
 // SetOffers: a faixa mudou (a pessoa retomou ou esqueceu uma oferta).
@@ -269,10 +362,10 @@ func (q *resumeQueue) Tick() {
 	}
 	q.published = true
 	now := q.d.now()
-	var batch []int
-	for i, it := range q.st.Items {
-		if it.State == rqQueued {
-			batch = append(batch, i)
+	var batch []resumeOffer
+	for _, it := range q.st.Items {
+		if it.State == rqQueued && now.UnixMilli() >= it.After {
+			batch = append(batch, it.resumeOffer)
 			if q.st.BatchSize > 0 && len(batch) >= q.st.BatchSize {
 				break
 			}
@@ -301,29 +394,34 @@ func (q *resumeQueue) Tick() {
 	createdAt := q.st.CreatedAt
 	q.mu.Unlock()
 
-	for _, i := range batch {
+	setState := func(o resumeOffer, state string) bool {
 		q.mu.Lock()
-		o := q.st.Items[i].resumeOffer
-		q.mu.Unlock()
+		defer q.mu.Unlock()
+		it := q.itemLocked(o.PaneID, o.SessionID)
+		if it == nil {
+			return false // a fila foi trocada (host novo)
+		}
+		it.State, it.At = state, q.d.now().UnixMilli()
+		q.persistLocked()
+		return true
+	}
+	for _, o := range batch {
 		state := q.check(host, o, live, createdAt)
 		if state == "" {
-			q.mu.Lock()
-			q.st.Items[i].State = rqTyping
-			q.st.Items[i].At = q.d.now().UnixMilli()
-			q.persistLocked() // antes de digitar: um Studio que feche agora não digita de novo
-			q.mu.Unlock()
+			// antes de digitar: um Studio que feche agora não digita de novo
+			if !setState(o, rqTyping) {
+				continue
+			}
 			state = rqDone
-			if err := q.d.typeIn(o); err != nil {
+			if err := q.d.typeIn(o); errors.Is(err, errSessionClaimed) {
+				state = rqAlive
+			} else if err != nil {
 				state = rqFailed
 			}
 		} else {
 			q.d.logf("RETOMAR pulada pane=%d era=%d motivo=%s", o.PaneID, o.OldPane, state)
 		}
-		q.mu.Lock()
-		q.st.Items[i].State = state
-		q.st.Items[i].At = q.d.now().UnixMilli()
-		q.persistLocked()
-		q.mu.Unlock()
+		setState(o, state)
 		q.d.onResult(o.SessionID, state)
 	}
 
@@ -358,7 +456,7 @@ func newHubResumeQueue(h *hub) *resumeQueue {
 		// confere só pelos registros do hook, que são por host
 		paneAgents = nil
 	}
-	return newResumeQueue(resumeQueueDeps{
+	q := newResumeQueue(resumeQueueDeps{
 		now:  time.Now,
 		save: func(b []byte) error { return writeDurableWithBackup(resumeQueuePath(), b) },
 		load: func() ([]byte, bool) {
@@ -392,12 +490,40 @@ func newHubResumeQueue(h *hub) *resumeQueue {
 		},
 		logf: func(format string, args ...any) { eventsLog.note("studio", format, args...) },
 	})
+	// o que o Studio anterior acabou de digitar: o Claude pode ainda não ter aparecido
+	for _, it := range q.st.Items {
+		if at := time.UnixMilli(it.At); it.State == rqDone && time.Since(at) < resumeClaimTTL {
+			h.claims.Mark(it.SessionID, it.PaneID, at)
+		}
+	}
+	return q
+}
+
+// newHubClaims: as reservas (resume_claims.go) ligadas ao host e aos terminais de verdade.
+func newHubClaims() *resumeClaims {
+	c := newResumeClaims(time.Now)
+	c.host = settings.hostID
+	c.over = func(sid string, pane int, at time.Time) bool {
+		// a lista de terminais pode estar atrasada em relação a um que acabou de abrir
+		if time.Since(at) > 10*time.Second && !settings.liveHas([]int{pane}) {
+			return true
+		}
+		r, ok := recordAt(agentRecordsFor(agentSessionsDir(), settings.hostID()), pane)
+		return ok && r.SessionID == sid && r.Ended > at.Unix()
+	}
+	return c
 }
 
 // resumeBlocked: a mesma conferência da fila, para o "Retomar" da faixa.
 func (h *hub) resumeBlocked(o resumeOffer) string {
 	if h.resumeQ == nil {
 		return ""
+	}
+	if _, _, busy := h.claims.Active(o.SessionID); busy {
+		return rqAlive
+	}
+	if _, queued := h.resumeQ.PendingSession(o.SessionID); queued {
+		return rqAlive
 	}
 	var live map[int]bool
 	if ids := h.livePaneIDs(); ids != nil {

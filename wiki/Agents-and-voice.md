@@ -232,6 +232,17 @@ What to know:
 
 **Ferramentas > Buscar nas sessões** (Tools > Search the sessions; Claude Code only, PC only) finds a text in the Claude Code sessions of your terminals, on Windows and in WSL, and takes you to the terminal. You choose where to look (conversation, memory, instructions, saved state) and whether to include ended sessions. Each result says if the session is active, hibernated, stopped or ended. On Windows, a stopped or ended session can be erased: it goes to a trash folder first, and **Desfazer** (Undo) brings it back.
 
+### Agent groups
+
+**Ferramentas > Grupos de agentes** (Tools > Agent groups; Claude Code only, PC only) keeps together the agents that work on the same thing.
+
+- **Novo grupo** (New group): give it a name and choose among the open agents. An agent is in one group only: adding it to another removes it from the first.
+- After a restart nothing opens by itself. **Abrir grupo** (Open group) resumes the closed agents, a few at a time, each in its own folder and in the same conversation. You can close the window meanwhile.
+- If an agent cannot be opened, the reason is next to it: the conversation no longer exists, the folder is gone, or the conversation is already open. No new conversation is started in its place. A very large conversation asks for **Abrir mesmo assim** (Open anyway).
+- **Editar** (Edit): rename, say who coordinates whom (optional), remove an agent or delete the group. Terminals and conversations stay as they are.
+
+On Windows, an agent only shows up in the list if the hook of **Configurações > Retomar sessões** (Settings > Resume sessions) is installed.
+
 ### Bridge messages
 
 **Ferramentas > Mensagens da ponte** (Tools > Bridge messages) shows what the agents sent each other and what was never delivered. You can search, erase messages (with the count before), pause one agent or the whole bridge, and use **Interromper** (Interrupt) to stop everything at once.

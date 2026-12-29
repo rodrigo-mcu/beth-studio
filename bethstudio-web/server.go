@@ -199,6 +199,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveClaudeStudio(w, r, remoteKey)
 		return
 	}
+	if r.URL.Path == agentGroupsRoute || strings.HasPrefix(r.URL.Path, agentGroupsRoute+"/") {
+		s.serveAgentGroups(w, r, remoteKey)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/api/ai-accounts/") {
 		serveAIAccountsHidden(w, r, remoteKey)
 		return

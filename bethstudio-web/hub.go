@@ -66,6 +66,12 @@ type hub struct {
 	resumeMsg  []byte
 	// retomadas pendentes, duráveis (agent_resume_queue.go); nil sem supervisor
 	resumeQ *resumeQueue
+	// quem está retomando cada conversa agora (resume_claims.go)
+	claims *resumeClaims
+	// resumeTakeMu: tirar ofertas da faixa é ler e gravar; dois cliques não levam a mesma
+	resumeTakeMu sync.Mutex
+	// "Abrir grupo" (agent_groups_open.go); nil sem supervisor
+	groups *groupOpener
 	// "Continuar agentes parados pelo limite" (limit_continue.go)
 	limitOnce sync.Once
 	limit     *limitRunner
@@ -162,6 +168,7 @@ func newHub(readOnly bool) *hub {
 		spawnReq:   map[string]string{},
 		scrollWait: map[string]chan scrollResult{},
 		agents:     map[int][]byte{},
+		claims:     newHubClaims(),
 		content:    contentState{cache: map[int]cachedText{}},
 		status:     statusEvent{Ev: "status", State: "starting", Message: "iniciando", ReadOnly: readOnly},
 	}

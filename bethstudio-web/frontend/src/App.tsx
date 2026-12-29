@@ -52,6 +52,7 @@ import { IdleTerminals } from "@/components/IdleTerminals";
 import { LimitStoppedDialog } from "@/components/LimitStoppedDialog";
 import { PonteMensagens } from "@/components/PonteMensagens";
 import { ToolsMenu } from "@/components/ToolsMenu";
+import { AgentGroups } from "@/components/AgentGroups";
 import { SessionSearch } from "@/components/SessionSearch";
 import { ToolBoundary } from "@/components/ToolBoundary";
 import { ProcsAlertBell } from "@/components/ProcsAlertBell";
@@ -390,6 +391,7 @@ export function App() {
   const [bridgeMsgs, setBridgeMsgs] = useState(false);
   // "Buscar nas sessões" (session_search.go): procurar um texto nas sessões abertas
   const [sessSearchOpen, setSessSearchOpen] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState(false); // Grupos de agentes
   const [toolsMenu, setToolsMenu] = useState<{ x: number; y: number } | null>(null);
   const toolsClosedAt = useRef(0);
   const toolsButton = useRef<HTMLElement | null>(null);
@@ -2542,6 +2544,7 @@ export function App() {
           conn={conn}
           onLimit={() => setLimitOpen(true)}
           onBridge={() => setBridgeMsgs(true)}
+          onGroups={!readOnly && !isRemote() ? () => setGroupsOpen(true) : undefined}
           onSearchSessions={!isRemote() ? () => setSessSearchOpen(true) : undefined}
           onClose={(byKey) => {
             toolsClosedAt.current = byKey ? 0 : Date.now();
@@ -2560,6 +2563,18 @@ export function App() {
           }}
           onClose={() => setLimitOpen(false)}
         />
+      )}
+      {groupsOpen && !readOnly && !isRemote() && (
+        <ToolBoundary name="Grupos de agentes" onClose={() => setGroupsOpen(false)}>
+          <AgentGroups
+            conn={conn}
+            onGoToPane={(pane) => {
+              setGroupsOpen(false);
+              goPane(pane);
+            }}
+            onClose={() => setGroupsOpen(false)}
+          />
+        </ToolBoundary>
       )}
       {sessSearchOpen && !isRemote() && (
         <ToolBoundary name="Buscar nas sessões" onClose={() => setSessSearchOpen(false)}>

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { FastForward, MessagesSquare, Search } from "lucide-react";
+import { FastForward, MessagesSquare, Network, Search } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { menuFocusStep } from "@/lib/limitStopped";
 import { fetchOverview, pauseSign } from "@/lib/ponteMensagens";
 import { GlassMenu, MenuItem } from "./GlassMenu";
 
 /** Menu "Ferramentas" da lateral (ao lado de Configurações). Setas, Enter e Esc funcionam. */
-export function ToolsMenu({ x, y, conn, onLimit, onBridge, onSearchSessions, onClose }: { x: number; y: number; conn: Connection; onLimit: () => void; onBridge: () => void; onSearchSessions?: () => void; onClose: (byKey: boolean) => void }) {
+export function ToolsMenu({ x, y, conn, onLimit, onBridge, onGroups, onSearchSessions, onClose }: { x: number; y: number; conn: Connection; onLimit: () => void; onBridge: () => void; onGroups?: () => void; onSearchSessions?: () => void; onClose: (byKey: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const esc = useRef(false);
   const items = () => Array.from(box.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
@@ -50,6 +50,17 @@ export function ToolsMenu({ x, y, conn, onLimit, onBridge, onSearchSessions, onC
             onBridge();
           }}
         />
+        {onGroups && (
+          <MenuItem
+            icon={<Network size={14} />}
+            symbol="layout-grid"
+            label="Grupos de agentes"
+            onClick={() => {
+              onClose(false);
+              onGroups();
+            }}
+          />
+        )}
         {onSearchSessions && (
           <MenuItem
             icon={<Search size={14} />}

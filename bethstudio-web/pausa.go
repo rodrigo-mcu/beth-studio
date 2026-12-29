@@ -1064,6 +1064,13 @@ func (c *pausaCoord) continueStep() {
 	}
 }
 
+// activeNow: uma pausa combinada em andamento (vai reiniciar ou está retomando).
+func (c *pausaCoord) activeNow() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.st.Stage.active()
+}
+
 // resumingNow: a restauração que está terminando é a da pausa (ou o host caiu no meio dela).
 func (c *pausaCoord) resumingNow() bool {
 	c.mu.Lock()

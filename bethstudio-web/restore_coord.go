@@ -74,6 +74,11 @@ type restoreCoordinator struct {
 	retries    int    // reavaliacoes feitas esperando a identidade do host
 	pendFrozen bool   // o reconcile foi congelado so' esperando a identidade do host
 	running    bool
+	// decided: o host para o qual já se decidiu se há o que restaurar; missed: a última
+	// lista que chegou com "Abrir grupo" ocupando a vez da restauração (beginGroup)
+	decided    string
+	missed     []byte
+	missedHost string
 	// held: a pausa combinada está reiniciando o host; a lista que encolhe
 	// enquanto ele fecha não vira receita nem restauração (pausa.go)
 	held     bool
@@ -152,6 +157,7 @@ func (c *restoreCoordinator) onList(list []byte) {
 		return
 	}
 	if c.running {
+		c.missed, c.missedHost = append([]byte(nil), list...), c.d.hostID()
 		c.mu.Unlock()
 		return
 	}
@@ -193,10 +199,12 @@ func (c *restoreCoordinator) onList(list []byte) {
 	if restore {
 		c.mu.Lock()
 		if c.running {
+			c.missed, c.missedHost = append([]byte(nil), list...), host
 			c.mu.Unlock()
 			return
 		}
 		c.running = true
+		c.decided = host
 		c.resumed = true // o marcador gravado logo abaixo é desta restauração, não de uma interrompida
 		// a receita em disco continua sendo a do host antigo até a próxima gravação, e um
 		// terminal WSL novo ainda não informou a pasta: sem isto a faixa oferecia de novo
@@ -226,6 +234,9 @@ func (c *restoreCoordinator) onList(list []byte) {
 	// receita de outro host que não vai ser restaurada sozinha: guarda antes de a
 	// gravação normal (logo abaixo) a substituir, e pergunta se recria os que faltam
 	c.checkSaved(file, have, host, panes, list)
+	c.mu.Lock()
+	c.decided = host
+	c.mu.Unlock()
 	if wasPending { // era so' espera pela identidade: nada a restaurar, libera o reconcile
 		c.mu.Lock()
 		c.pendFrozen = false
@@ -365,6 +376,43 @@ func (c *restoreCoordinator) finished() {
 	c.mu.Unlock()
 	if c.d.clearMarker != nil && !keep {
 		c.d.clearMarker()
+	}
+}
+
+// beginGroup: "Abrir grupo" vai abrir terminais. Só depois de decidido se há o que
+// restaurar neste host (um terminal novo num host vazio impediria a restauração) e com
+// ninguém restaurando; até endGroup nenhuma restauração começa. Sem marcador em disco: um
+// grupo pela metade não continua sozinho no Studio seguinte.
+func (c *restoreCoordinator) beginGroup(host string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if host == "" || c.running || c.held || c.pendFrozen || c.wsl.checking || c.decided != host {
+		return false
+	}
+	c.running = true
+	c.missed = nil
+	if c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
+	return true
+}
+
+// endGroup devolve a vez e trata a lista que chegou nesse meio-tempo: a ponte só manda
+// outra quando algo muda, e o host pode ter caído enquanto o grupo abria.
+func (c *restoreCoordinator) endGroup() {
+	c.mu.Lock()
+	c.running = false
+	c.lastKey = ""
+	list, host := c.missed, c.missedHost
+	c.missed = nil
+	pend := c.pend
+	c.mu.Unlock()
+	switch cur := c.d.hostID(); {
+	case list != nil && (host == cur || host == ""):
+		c.onList(list)
+	case list == nil && pend.host != "" && pend.host == cur:
+		c.scheduleSave(pend.list, pend.host, countPanes(pend.list)) // a gravação que beginGroup parou
 	}
 }
 

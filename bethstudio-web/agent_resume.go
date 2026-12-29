@@ -46,6 +46,8 @@ type agentRecord struct {
 	Side      string `json:"side,omitempty"` // windows | wsl
 	// Profile: a pasta do perfil (CLAUDE_CONFIG_DIR) quando não é ~/.claude (claude_profiles.go)
 	Profile string `json:"profile,omitempty"`
+	// Source: como a sessão começou (startup, resume, clear, compact); vazio = não se sabe
+	Source    string `json:"source,omitempty"`
 	At        int64  `json:"at"`             // unix: último SessionStart
 	Ended     int64  `json:"ended,omitempty"`
 
@@ -92,6 +94,7 @@ func agentHookMain(args []string, in io.Reader) int {
 		Event     string `json:"hook_event_name"`
 		// o .jsonl da sessão: diz o perfil (a variável de ambiente não passa do WSL para o .exe)
 		Transcript string `json:"transcript_path"`
+		Source     string `json:"source"` // startup | resume | clear | compact
 	}
 	b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
 	_ = json.Unmarshal(b, &input)
@@ -133,6 +136,10 @@ func agentHookMain(args []string, in io.Reader) int {
 	}
 	now := time.Now().Unix()
 	rec := agentRecord{Agent: "claude", SessionID: input.SessionID, Pane: pane, Host: host, Cwd: input.Cwd, Side: side, Profile: claudeProfileOf(input.Transcript), At: now}
+	switch input.Source {
+	case "startup", "resume", "clear", "compact":
+		rec.Source = input.Source
+	}
 	if input.Event == "SessionEnd" {
 		// Sessão aberta antes de o hook existir também conta: a pessoa sai do
 		// Claude e a sessão fica anotada (encerrada) para retomar depois.
@@ -160,6 +167,13 @@ func agentHookMain(args []string, in io.Reader) int {
 		_ = writeAtomic(file, out)
 	}
 	return 0
+}
+
+func readAgentRecord(file string) (agentRecord, bool) {
+	var r agentRecord
+	raw, err := os.ReadFile(file)
+	ok := err == nil && len(raw) <= 16<<10 && json.Unmarshal(raw, &r) == nil && agentSessionIDRe.MatchString(r.SessionID)
+	return r, ok
 }
 
 // agentEndElsewhere: há um registro aberto desta sessão neste terminal em outro
@@ -430,6 +444,9 @@ type resumeOffer struct {
 	// Reason: por que ficou na faixa em vez de ser retomada sozinha (encerrada,
 	// grande, sem_conversa, incerta, ...).
 	Reason string `json:"reason,omitempty"`
+	// Profile: o perfil em que a conversa foi achada ("Abrir grupo"), para quando a leitura das
+	// distros ligadas ainda não viu a que acabou de subir.
+	Profile string `json:"profile,omitempty"`
 }
 
 // resumable: dá para retomar sem pedir confirmação (nem "Retomar todas" passa
@@ -620,6 +637,8 @@ func (h *hub) publishResumeOffers(offers []resumeOffer) {
 // grande só com o pedido explícito daquele terminal (force), a incerta só pelo
 // botão dela, e a sem conversa nunca.
 func (h *hub) takeResumeOffers(ids []int, all, run, force bool) []resumeOffer {
+	h.resumeTakeMu.Lock()
+	defer h.resumeTakeMu.Unlock()
 	h.mu.Lock()
 	want := map[int]bool{}
 	for _, id := range ids {
@@ -688,9 +707,22 @@ func (h *hub) resumeIn(o resumeOffer, tmpl string) (err error) {
 		return err
 	}
 	if o.Agent == "claude" {
-		cmd = withClaudeProfile(withSessionName(cmd, o.Kind, o.SessionID), o.Kind, resumeProfile(o.Kind, o.SessionID))
+		profile := resumeProfile(o.Kind, o.SessionID)
+		if profile == "" {
+			profile = o.Profile
+		}
+		cmd = withClaudeProfile(withSessionName(cmd, o.Kind, o.SessionID), o.Kind, profile)
 	}
 	cmd = resumeCdPrefix(o.Kind, o.SessionCwd, o.Cwd) + cmd
+	// o último passo antes de digitar: a mesma conversa nunca vai para dois terminais
+	if !h.claims.Typing(o.SessionID, o.PaneID) {
+		return errSessionClaimed
+	}
+	defer func() {
+		if err != nil {
+			h.claims.Drop(o.SessionID, o.PaneID)
+		}
+	}()
 	if err := h.bridge.write(map[string]any{"op": "send", "pane_id": o.PaneID, "data": cmd}); err != nil {
 		return err
 	}
@@ -718,7 +750,7 @@ func (h *hub) afterRestoreResume(specs []paneSpec, m map[int]int, force bool) {
 	if cfg.Mode == "off" && !pausing {
 		return
 	}
-	offers := classifyOffers(resumeOffers(specs, m), sessionHistoryStat, lifeLog)
+	offers := h.dropGroupOffers(classifyOffers(resumeOffers(specs, m), sessionHistoryStat, lifeLog))
 	if pausing && h.pausa.TakeOffers(offers) {
 		return
 	}
@@ -822,7 +854,9 @@ func (s *server) serveAgentResume(w http.ResponseWriter, r *http.Request) {
 					eventsLog.note("studio", "RETOMAR pulada pane=%d era=%d motivo=%s origem=faixa", o.PaneID, o.OldPane, why)
 					continue
 				}
-				if err := s.hub.resumeIn(o, tmpl); err != nil {
+				if err := s.hub.resumeIn(o, tmpl); errors.Is(err, errSessionClaimed) {
+					continue // outro clique já a está retomando
+				} else if err != nil {
 					writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 					return
 				}

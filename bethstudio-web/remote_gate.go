@@ -76,6 +76,10 @@ func remoteBlocked(sub, method string) bool {
 	if strings.HasPrefix(sub, "/api/claude-studio") {
 		return true
 	}
+	// Grupos de agentes: abrem terminais e retomam conversas neste PC (agent_groups_api.go).
+	if sub == agentGroupsRoute || strings.HasPrefix(sub, agentGroupsRoute+"/") {
+		return true
+	}
 	// Assistente de instalação do servidor (VPS): credenciais de root e da Cloudflare, só no PC.
 	if strings.HasPrefix(sub, "/api/vps/") {
 		return true

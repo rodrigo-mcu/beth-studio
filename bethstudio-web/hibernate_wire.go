@@ -235,7 +235,10 @@ func newHubHibernate(h *hub) *hibCoord {
 			return nil
 		},
 		profile: func(kind, sid string) string { return resumeProfile(kind, sid) },
-		woke: func(pane int, sid string) { h.watchAccountCopy(pane, "acordar", sid) },
+		woke: func(pane int, sid string) {
+			h.claims.Mark(sid, pane, time.Now())
+			h.watchAccountCopy(pane, "acordar", sid)
+		},
 		save: func(b []byte) error { return writeDurableWithBackup(hibernatePath(), b) },
 		load: func() ([]byte, bool) {
 			p := hibernatePath()

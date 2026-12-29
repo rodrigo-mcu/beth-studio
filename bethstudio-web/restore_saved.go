@@ -92,7 +92,15 @@ func (c *restoreCoordinator) restoreSaved() bool {
 	specs, host := c.saved.specs, c.saved.host
 	c.saved.specs = nil
 	c.mu.Unlock()
-	return c.startKept(host, specs, "restaurar", "recriando os %d terminais guardados do host %s")
+	if !c.startKept(host, specs, "restaurar", "recriando os %d terminais guardados do host %s") {
+		c.mu.Lock()
+		if c.saved.specs == nil {
+			c.saved.specs, c.saved.host = specs, host // ocupado: a lista continua guardada
+		}
+		c.mu.Unlock()
+		return false
+	}
+	return true
 }
 
 // recreateChosen: a página de início (start_page.go) pediu para recriar estes terminais
