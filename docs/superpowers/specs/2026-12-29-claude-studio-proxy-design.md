@@ -112,19 +112,23 @@ e dizer por quê; quem aplica é a pessoa.
 2. Troca automática, com as opções acima.
 3. Painel. As medidas já existem desde a etapa 1.
 
-4. OpenAI por chave de API: converter o pedido e a resposta (texto, ferramentas, imagens, raciocínio e
+4. OpenAI por chave de API e pela conta do ChatGPT/Codex: converter o pedido e a resposta (texto, ferramentas, imagens, raciocínio e
    streaming). O `claude-router-go` já tem essa conversão, e ela é o ponto de partida.
 
 ## Conta do ChatGPT (Codex)
 
-Em aberto (pergunta 22). A OpenAI tem um login oficial para aplicativos usarem o plano da pessoa
-(https://developers.openai.com/siwc/token-sharing-open-source/sign-in), mas os termos
-(https://openai.com/policies/sign-in-with-chatgpt-terms/, lidos em 2026-12-29) dizem "Use the user's
-plan only for the application they connected" e "Do not provide general-purpose API access for other
-tools". Um proxy que entrega o plano ao Claude Code parece ser esse caso proibido. O login que o
-`claude-router-go` usa é o do próprio programa Codex, num endereço interno sem documentação.
-Recomendação: OpenAI no `claude-studio` só por chave de API; a conta do ChatGPT continua no Codex, que
-já abre em terminal e em chat no Studio.
+Decisão do Rodrigo (pergunta 22, 2026-12-29): **entra no roteador**, como mais um provedor. O uso da
+própria conta é responsabilidade do cliente.
+
+- O login já existe no Studio: conta por código de aplicativo (`account_oauth.go`, provedor `codex`
+  em `voice.go`). O roteador usa essa conta, sem pedir outro login.
+- O formato é o Responses da OpenAI, num endereço interno do Codex. O ponto de partida da conversão
+  é `internal/transform/codex_*.go` do `claude-router-go`.
+- Vem desligada: só entra no roteador, e na troca automática, se a pessoa a puser na lista do modelo.
+  O cartão avisa uma vez que é a conta pessoal, que os termos da OpenAI limitam o uso do plano em
+  outras ferramentas e que o endereço pode mudar sem aviso.
+- Um cliente, a conta dele, no PC dele: sem juntar nem revezar contas de pessoas diferentes.
+- Limite do plano (5 h e semanal) conta como cota esgotada, com a hora em que volta, se informada.
 
 ## `claude-router-go`
 
