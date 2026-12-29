@@ -13,6 +13,7 @@ import {
   paceText,
   parseTokens,
   peakText,
+  permissionModes,
   providerHost,
   providerOrder,
   requestsText,
@@ -28,7 +29,7 @@ import { cstRefresh } from "@/lib/claudeStudioHook";
 import { formatTokens } from "@/lib/chatContext";
 import { ageText } from "@/lib/usageLimits";
 import { AccountIcon } from "./AiAccounts";
-import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel } from "./settings/SettingsUI";
+import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
 // Configurações > Claude Studio (claude_studio_api.go): um cartão por provedor, no
 // mesmo desenho dos cartões de Provedores de IA; o que está em uso vem primeiro.
@@ -441,6 +442,33 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
             </SettingsBtn>
           )}
         </SettingsRow>
+        {ready && side?.options && (
+          <>
+            <SettingsRow label="Permissões" hint="Vale para as sessões abertas daqui em diante. No bypass o Claude age sem perguntar; os bloqueios do perfil continuam valendo.">
+              <select
+                className={cn(field, "w-auto")}
+                aria-label="Permissões"
+                disabled={!!busy}
+                value={side.options.mode}
+                onChange={(e) => void call("options", { side: sideId, mode: e.target.value }, "options").catch(report)}
+              >
+                {permissionModes(side.options.mode).map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </SettingsRow>
+            <SettingsRow label="Claude sem mouse" hint="O Claude não captura o mouse: selecionar, copiar e rolar ficam com o terminal. Vale para as sessões abertas daqui em diante.">
+              <SettingsSwitch
+                label="Claude sem mouse"
+                on={side.options.no_mouse}
+                disabled={!!busy}
+                onChange={(v) => void call("options", { side: sideId, no_mouse: v }, "options").catch(report)}
+              />
+            </SettingsRow>
+          </>
+        )}
       </SettingsGroup>
     </div>
   );

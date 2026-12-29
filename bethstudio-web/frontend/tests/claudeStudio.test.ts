@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { affectedText, defaultSide, formFromCatalog, keyStatus, paneOptions, openText, paceText, parseTokens, peakText, providerHost, providerOrder, requestsText, shortCount, tokensText, type CstSide } from "../src/lib/claudeStudio.ts";
+import { affectedText, defaultSide, formFromCatalog, keyStatus, paneOptions, openText, paceText, parseTokens, peakText, permissionModes, providerHost, providerOrder, requestsText, shortCount, tokensText, type CstSide } from "../src/lib/claudeStudio.ts";
 import { contextLine } from "../src/lib/chatContext.ts";
 
 const t = (ok: boolean, code: string) => ({ ok, code, msg: "", at: 1 });
@@ -75,4 +75,10 @@ test("Claude Studio: requisições e tokens no cartão", () => {
   assert.equal(requestsText({ ...pace, today: zero, total: zero }), "nenhuma");
   assert.equal(tokensText(t), "entrada 64 mi · saída 6,9 mi · cache lido 3,1 bi · cache gravado 0");
   assert.deepEqual([999, 1500, 999_990].map(shortCount), ["999", "1,5 mil", "1 mi"]);
+});
+
+test("Claude Studio: modos de permissão", () => {
+  assert.equal(permissionModes("bypassPermissions").length, 4);
+  // um modo escrito à mão no arquivo não some da lista
+  assert.deepEqual(permissionModes("plan").at(-1), ["plan", "plan"]);
 });

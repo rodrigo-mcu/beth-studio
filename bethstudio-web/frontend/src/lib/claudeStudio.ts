@@ -19,6 +19,23 @@ export interface CstTest {
   at: number;
 }
 
+export interface CstOptions {
+  no_mouse: boolean;
+  mode: string;
+}
+
+const PERMISSION_MODES: [string, string][] = [
+  ["default", "Perguntar antes"],
+  ["acceptEdits", "Aceitar edições"],
+  ["auto", "Automático"],
+  ["bypassPermissions", "Não perguntar (bypass)"],
+];
+
+/** As opções da lista; um modo de fora dela (escrito à mão) aparece com o próprio nome. */
+export function permissionModes(current: string): [string, string][] {
+  return PERMISSION_MODES.some(([id]) => id === current) ? PERMISSION_MODES : [...PERMISSION_MODES, [current, current]];
+}
+
 export interface CstSide {
   id: string;
   label: string;
@@ -36,6 +53,8 @@ export interface CstSide {
   terminals: number[];
   can_undo?: boolean;
   command: "" | "ours" | "other";
+  /** o mouse e o modo de permissão do perfil (claude_studio_options.go) */
+  options?: CstOptions;
 }
 
 export interface CstProvider extends CstModels {

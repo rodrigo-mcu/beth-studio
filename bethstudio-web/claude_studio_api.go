@@ -10,6 +10,7 @@ package main
 //	POST /api/claude-studio/use {id, side, force}   -> cstView; 409 {error, code} se o teste falhar
 //	POST /api/claude-studio/undo {side}             -> cstView
 //	POST /api/claude-studio/install {side}          -> cstView
+//	POST /api/claude-studio/options {side, no_mouse?, mode?} -> cstView
 //	POST /api/claude-studio/open {side}             -> {pane_id}
 //	POST /api/claude-studio/balance {}              -> cstView
 //	GET  /api/claude-studio/usage                   -> cstUsageView
@@ -43,6 +44,8 @@ type cstSideView struct {
 	Terminals []int  `json:"terminals"`
 	CanUndo   bool   `json:"can_undo,omitempty"`
 	Command   string `json:"command"` // "" | ours | other
+	// Options: o mouse e o modo de permissão do perfil; nil = não deu para ler
+	Options *cstOptions `json:"options,omitempty"`
 }
 
 type cstProviderView struct {
@@ -154,6 +157,13 @@ func (h *hub) cstState(ctx context.Context) cstView {
 			if p, err := cst.provider(id); err == nil {
 				helper, _ := cstHelperFor(p, s)
 				sv.Stale = cstStale(cfg, p, helper)
+			}
+			if s.Exists {
+				if b, err := s.fs.read(s.Profile + "/settings.json"); err == nil {
+					if o, err := cstReadOptions(b); err == nil {
+						sv.Options = &o
+					}
+				}
 			}
 			sv.Terminals = cstTerminals(s, recs, live)
 			prev, _ := s.fs.read(s.Profile + "/" + cstPrevFile)
@@ -317,10 +327,12 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 		return
 	}
 	var body struct {
-		ID       string `json:"id"`
-		Side     string `json:"side"`
-		Force    bool   `json:"force"`
-		Key      string `json:"key"`
+		ID       string  `json:"id"`
+		Side     string  `json:"side"`
+		Force    bool    `json:"force"`
+		NoMouse  *bool   `json:"no_mouse"`
+		Mode     *string `json:"mode"`
+		Key      string  `json:"key"`
 		Provider struct {
 			ID      string `json:"id"`
 			Name    string `json:"name"`
@@ -380,7 +392,7 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 		}
 		t := cstTestProvider(ctx, p, sd)
 		test = &t
-	case "/use", "/undo", "/install":
+	case "/use", "/undo", "/install", "/options":
 		sd, ok := side()
 		if !ok {
 			return
@@ -391,6 +403,8 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 			err = cstUse(ctx, body.ID, sd, body.Force)
 		case "/undo":
 			err = cstUndo(ctx, sd)
+		case "/options":
+			err = cstSaveOptions(ctx, sd, body.NoMouse, body.Mode)
 		default:
 			if err = sd.usable(); err == nil {
 				err = sd.fs.install(ctx)
