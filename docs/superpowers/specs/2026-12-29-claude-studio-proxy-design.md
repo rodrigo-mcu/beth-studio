@@ -18,6 +18,10 @@ tempos.
 - Cair para outro modelo (ex.: do sem censura para o normal): **configurável**.
 - Contar as requisições e ter um **painel de estatísticas** (tempo de resposta, tok/s etc.) que
   ajude a definir a prioridade dos provedores.
+- Ao cadastrar um provedor, o Studio **coleta os modelos dele**. O `/model` do `claude-studio`
+  lista os modelos de todos os provedores; escolher o modelo define o provedor.
+- A cota pode acabar **só para um modelo** num provedor: a troca é por par provedor + modelo.
+- Quer contas de vários tipos: DeepSeek, GLM, OpenAI por API e a conta do ChatGPT/Codex.
 - O Claude Code oficial (`~/.claude`) fica de fora, como sempre.
 
 ## Modelos
@@ -32,12 +36,18 @@ tempos.
   são tratados como iguais sozinhos.
 - Nome pedido que não é um modelo lógico: vai a quem tiver exatamente esse modelo. Ninguém tem:
   erro claro, sem trocar por outro.
+- **`/model`**: uma linha por modelo lógico, sem repetir por provedor, com a descrição dizendo quem o
+  atende. Caminhos do Claude Code: `modelPicker` no perfil (já usado hoje) ou a descoberta por
+  `GET /v1/models` (`CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`), que só aceita ids que contenham
+  "claude" ou "anthropic", só é lida ao abrir e some se houver `replaceBuiltInOptions`. Decidir na
+  etapa 1, conferindo se a lista muda numa sessão aberta. Provedor com centenas de modelos: a pessoa
+  marca quais aparecem.
 - "Modelo não existe" respondido por um provedor tira aquele par da escolha até a próxima leitura.
 
 ## Escolha do provedor
 
 1. Os provedores do modelo pedido, na ordem da pessoa, menos os desligados, sem chave, sem crédito
-   ou em descanso.
+   ou em descanso. Sem crédito vale para a conta toda ou só para aquele modelo, conforme a resposta.
 2. A conversa **fica no mesmo provedor** enquanto ele servir: trocar perde o cache do histórico.
 3. Configurações, gerais e por modelo lógico:
 
@@ -58,7 +68,8 @@ tempos.
 
 - Processo próprio, separado do Studio: reiniciar o Studio não derruba conversa. O Studio o inicia,
   confere e reabre se cair. Atualizar o programa espera os pedidos em andamento.
-- Só o formato do Claude (`/v1/messages`, `count_tokens`, `/v1/models`), sem conversão para outros.
+- Nas etapas 1 a 3, só o formato do Claude (`/v1/messages`, `count_tokens`, `/v1/models`): DeepSeek,
+  GLM (Z.ai) e os outros do catálogo já o falam. A conversão para o formato da OpenAI é a etapa 4.
 - Escuta em `127.0.0.1` e, para o WSL, na placa do WSL, como a ponte (`ponte_wsl_listen.go`), com
   token próprio. Nunca na rede.
 - Repassa cabeçalhos e corpo como chegam (lista aberta), sem guardar a resposta antes de entregar:
@@ -101,8 +112,22 @@ e dizer por quê; quem aplica é a pessoa.
 2. Troca automática, com as opções acima.
 3. Painel. As medidas já existem desde a etapa 1.
 
+4. OpenAI por chave de API: converter o pedido e a resposta (texto, ferramentas, imagens, raciocínio e
+   streaming). O `claude-router-go` já tem essa conversão, e ela é o ponto de partida.
+
+## Conta do ChatGPT (Codex)
+
+Em aberto (pergunta 22). A OpenAI tem um login oficial para aplicativos usarem o plano da pessoa
+(https://developers.openai.com/siwc/token-sharing-open-source/sign-in), mas os termos
+(https://openai.com/policies/sign-in-with-chatgpt-terms/, lidos em 2026-12-29) dizem "Use the user's
+plan only for the application they connected" e "Do not provide general-purpose API access for other
+tools". Um proxy que entrega o plano ao Claude Code parece ser esse caso proibido. O login que o
+`claude-router-go` usa é o do próprio programa Codex, num endereço interno sem documentação.
+Recomendação: OpenAI no `claude-studio` só por chave de API; a conta do ChatGPT continua no Codex, que
+já abre em terminal e em chat no Studio.
+
 ## `claude-router-go`
 
 Referência de ideias (catálogo de modelos, repetição, registro de pedidos). Não será embutido: são
-28 mil linhas com banco, painel e conversão para outros formatos, e não encontramos nele a troca
-por falta de crédito.
+28 mil linhas com banco e painel próprios, e não encontramos nele a troca por falta de crédito. A
+conversão para o formato da OpenAI pode ser aproveitada na etapa 4.
