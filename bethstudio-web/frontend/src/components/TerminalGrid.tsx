@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, Bot, Columns2, Eye, FolderOpen, LayoutGrid, Loader2, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppWindow, Bot, Columns2, Eye, FolderOpen, LayoutGrid, Loader2, Network, Search, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo } from "@/lib/types";
 import type { Layout } from "@/lib/layout";
-import { buildCards, gridBadge, onScreenPanes, facetKindChips, facetStateCounts, filterCards, previewLines, toggleChip, type GridCard, type GridFilter, type GridKind } from "@/lib/termGrid";
+import { canOpen, fetchGroups, groupAction, groupsError, pollEvery, resumeLabel, type AgentGroup, type GroupRequest } from "@/lib/agentGroups";
+import { awayMembers, inGroup, tagGroups, buildCards, gridBadge, onScreenPanes, facetKindChips, facetStateCounts, filterCards, previewLines, toggleChip, type GridCard, type GridFilter, type GridKind } from "@/lib/termGrid";
 import { AgentBadge, KindIcon } from "./KindIcon";
 import { cn } from "@/lib/utils";
 import { SettingsBtn, SettingsSwitch } from "./settings/SettingsUI";
@@ -22,6 +23,8 @@ interface Props {
   onClose: () => void;
   /** abre "Continuar agentes parados pelo limite" */
   onLimit?: () => void;
+  /** abre o mapa do grupo; ausente = sem grupos de agentes aqui (celular, só leitura) */
+  onMap?: (group: string) => void;
 }
 
 const REFRESH_MS = 3000;
@@ -36,7 +39,39 @@ const FILTERS: { id: GridFilter; label: string; hint: string }[] = [
 /** Popup com todos os terminais em grade: print da tela, nome, tipo, pasta e aba, com busca. */
 const chipFocus = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
-export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOpen, onOpenBeside, onClose, onLimit }: Props) {
+export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOpen, onOpenBeside, onClose, onLimit, onMap }: Props) {
+  // grupos de agentes: um pedido ao abrir; só quem tem grupo é consultado de novo
+  const [groups, setGroups] = useState<AgentGroup[]>([]);
+  const [group, setGroup] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [groupErr, setGroupErr] = useState("");
+  const groupsOn = !!onMap;
+  const loadGroups = useCallback(
+    () =>
+      fetchGroups(conn)
+        .then((g) => setGroups((old) => (JSON.stringify(old) === JSON.stringify(g) ? old : g)))
+        .catch(() => undefined),
+    [conn],
+  );
+  useEffect(() => {
+    if (groupsOn) void loadGroups();
+  }, [groupsOn, loadGroups]);
+  const every = groups.length ? pollEvery(groups) : 0;
+  useEffect(() => {
+    if (!every) return;
+    const t = window.setInterval(() => !document.hidden && void loadGroups(), every);
+    return () => window.clearInterval(t);
+  }, [every, loadGroups]);
+  const picked = groups.find((g) => g.id === group);
+  const groupDo = (body: GroupRequest) => {
+    setBusy(true);
+    setGroupErr("");
+    groupAction(conn, "abrir", body)
+      .then(loadGroups)
+      .catch((e: unknown) => setGroupErr(groupsError(e)))
+      .finally(() => setBusy(false));
+  };
+
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<GridFilter>("all");
   const [kind, setKind] = useState<GridKind>("all");
@@ -69,19 +104,22 @@ export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOp
     };
   }, [conn]);
 
-  const cards = useMemo(() => buildCards(panes, layout, onScreenPanes(layout, stageHidden)), [panes, layout, stageHidden]);
+  const all = useMemo(() => tagGroups(buildCards(panes, layout, onScreenPanes(layout, stageHidden)), groups), [panes, layout, stageHidden, groups]);
+  const cards = useMemo(() => inGroup(all, picked?.id ?? ""), [all, picked?.id]);
   const screens = useMemo(() => {
     const m = new Map(shots);
-    for (const c of cards) {
+    for (const c of all) {
       const live = conn.lastScreenText(c.pane);
       if (live) m.set(c.pane, live);
     }
     return m;
-  }, [shots, cards, conn]);
+  }, [shots, all, conn]);
   const counts = useMemo(() => facetStateCounts(cards, kind, query, screens, withScreen), [cards, kind, query, screens, withScreen]);
   const kindChips = useMemo(() => facetKindChips(cards, filter, query, screens, withScreen, kindOrder, kind), [cards, filter, query, screens, withScreen, kindOrder, kind]);
   const shown = useMemo(() => filterCards(cards, filter, query, screens, withScreen, kind), [cards, filter, query, screens, withScreen, kind]);
+  const away = picked ? awayMembers(picked, filter, kind, query) : [];
   const clearFilters = () => {
+    setGroup("");
     setQuery("");
     setFilter("all");
     setKind("all");
@@ -116,7 +154,7 @@ export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOp
                 ref={inputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar por nome, pasta, tipo, aba ou #número…"
+                placeholder={groups.length ? "Buscar por nome, pasta, tipo, aba, grupo ou #número…" : "Buscar por nome, pasta, tipo, aba ou #número…"}
                 className="h-9 min-w-0 flex-1 bg-transparent text-[13px] text-text-1 outline-none placeholder:text-text-3"
               />
               {loading && <Loader2 size={13} className="shrink-0 animate-spin text-text-3" />}
@@ -153,8 +191,8 @@ export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOp
             ))}
           </div>
 
-          {cards.length > 0 && (
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Tipo de terminal">
+          {all.length + groups.length > 0 && (
+            <div className={cn("flex flex-wrap items-center gap-1.5", groups.length > 0 && "max-h-[68px] overflow-y-auto p-0.5")} role="group" aria-label={groups.length ? "Tipo de terminal e grupo" : "Tipo de terminal"}>
               {kindChips.map((chip) => (
                 <button
                   key={chip.id}
@@ -173,12 +211,47 @@ export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOp
                   <span className={cn("tabular-nums text-[11px]", kind === chip.id ? "text-text-2" : "text-text-3")}>{chip.count}</span>
                 </button>
               ))}
+              {groups.length > 0 && <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />}
+              {groups.map((g) => {
+                const on = picked?.id === g.id;
+                const n = filterCards(inGroup(all, g.id), filter, query, screens, withScreen, kind).length + awayMembers(g, filter, kind, query).length;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    aria-pressed={on}
+                    title={on ? `Grupo ${g.name} (clique de novo para tirar)` : `Mostrar só o grupo ${g.name}`}
+                    onClick={() => (setGroupErr(""), setGroup(toggleChip(group, g.id, "")))}
+                    className={cn("inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[12px]", chipFocus, on ? "bg-accent-soft font-medium text-text-1 ring-1 ring-accent/40" : "text-text-2 hover:bg-bg-hover hover:text-text-1")}
+                  >
+                    <Network size={12} className="shrink-0" aria-hidden="true" />
+                    <span className="max-w-[180px] truncate">{g.name}</span>
+                    <span className={cn("tabular-nums text-[11px]", on ? "text-text-2" : "text-text-3")}>{n}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {/* fora da fileira que rola: com muitos grupos, os botões continuam à vista */}
+          {picked && (
+            <div className="flex justify-end gap-1.5">
+              <SettingsBtn onClick={() => onMap?.(picked.id)}>Abrir mapa</SettingsBtn>
+              {picked.members.some(canOpen) && (
+                <SettingsBtn tone="accent" disabled={busy} onClick={() => groupDo({ group: picked.id })}>
+                  Abrir grupo
+                </SettingsBtn>
+              )}
             </div>
           )}
         </div>
 
         <div className="bt-sheet__body !pt-3">
-          {shown.length === 0 ? (
+          {groupErr && (
+            <p role="alert" className="mb-2 text-[12px] text-status-err">
+              {groupErr}
+            </p>
+          )}
+          {shown.length === 0 && away.length > 0 ? null : shown.length === 0 ? (
             <div className="px-3 py-14 text-center text-[13px] text-text-2">
               {cards.length === 0 ? (
                 "Nenhum terminal aberto."
@@ -194,9 +267,26 @@ export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOp
           ) : (
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(248px,1fr))] gap-3">
               {shown.map((c, i) => (
-                <Card key={`${c.state}-${c.pane}-${i}`} c={c} lines={previewLines(screens.get(c.pane))} first={!!query.trim() && i === 0} onOpen={onOpen} onBeside={onOpenBeside} />
+                <Card key={`${c.state}-${c.pane}-${i}`} c={c} lines={previewLines(screens.get(c.pane))} first={!!query.trim() && i === 0} onOpen={onOpen} onBeside={onOpenBeside} onGroup={setGroup} />
               ))}
             </ul>
+          )}
+          {picked && away.length > 0 && (
+            <section aria-label="Agentes fechados do grupo" className={shown.length ? "mt-4" : undefined}>
+              <h3 className="mb-2 text-[12px] font-semibold text-text-2">Sem terminal ({away.length})</h3>
+              <ul className="grid grid-cols-[repeat(auto-fill,minmax(248px,1fr))] gap-3">
+                {away.map((m) => (
+                  <li key={m.id} className="flex items-center gap-2 rounded-lg border border-dashed border-border-strong px-2.5 py-2">
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-text-1" title={m.name}>
+                      {m.name}
+                    </span>
+                    <SettingsBtn disabled={busy || !canOpen(m)} title={m.note} onClick={() => groupDo({ group: picked.id, members: [m.id], force: !!m.can_force })}>
+                      {resumeLabel(m)}
+                    </SettingsBtn>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
       </div>
@@ -204,7 +294,7 @@ export function TerminalGrid({ conn, panes, layout, kindOrder, stageHidden, onOp
   );
 }
 
-function Card({ c, lines, first, onOpen, onBeside }: { c: GridCard; lines: string[]; first: boolean; onOpen: (c: GridCard) => void; onBeside: (c: GridCard) => void }) {
+function Card({ c, lines, first, onOpen, onBeside, onGroup }: { c: GridCard; lines: string[]; first: boolean; onOpen: (c: GridCard) => void; onBeside: (c: GridCard) => void; onGroup: (id: string) => void }) {
   const gone = c.state === "gone";
   return (
     <li>
@@ -268,9 +358,23 @@ function Card({ c, lines, first, onOpen, onBeside }: { c: GridCard; lines: strin
                 <span className="truncate">{c.path}</span>
               </div>
             )}
-            <div className="mt-0.5 truncate text-[11px] text-text-3">
-              {c.kindLabel && <>{c.kindLabel} · </>}
-              {c.where}
+            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-text-3">
+              <span className="min-w-0 flex-1 truncate">
+                {c.kindLabel && <>{c.kindLabel} · </>}
+                {c.where}
+              </span>
+              {c.group && (
+                <button
+                  type="button"
+                  className={cn("inline-flex max-w-[45%] shrink-0 items-center gap-0.5 rounded-full bg-bg-hover px-1.5 text-[10px] leading-4 text-text-2 hover:text-text-1", chipFocus)}
+                  title={`Mostrar só o grupo ${c.group.name}`}
+                  onClick={(e) => (e.stopPropagation(), onGroup(c.group!.id))}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <Network size={9} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">{c.group.name}</span>
+                </button>
+              )}
             </div>
           </div>
           {!gone && (

@@ -3,7 +3,7 @@
 // Desenho aprovado: docs/superpowers/specs/2026-12-29-grupos-de-agentes-maquete.html.
 
 import type { Connection } from "./connection";
-import type { AgentState, GroupMember } from "./agentGroups";
+import { canOpen, type AgentState, type GroupMember } from "./agentGroups.ts";
 
 export interface MapUsage {
   requests: number;
@@ -78,6 +78,31 @@ const q = encodeURIComponent;
 export const fetchMap = (conn: Api, group: string, agent = "") => conn.api<AgentMapData>(`/api/agent-groups/mapa?grupo=${q(group)}${agent ? `&agente=${q(agent)}` : ""}`);
 export const fetchTalk = (conn: Api, group: string, a: string, b: string) =>
   conn.api<{ messages: MapMessage[]; total: number }>(`/api/agent-groups/mapa/conversa?grupo=${q(group)}&a=${q(a)}&b=${q(b)}`);
+
+// ---------- ações do agente escolhido ----------
+
+export type CardAction = "chat" | "terminal" | "resume";
+
+/** O que dá para fazer com o agente; hasChat = o terminal dele tem a visão Chat. */
+export function cardActions(a: Pick<MapAgent, "state" | "pane">, hasChat: boolean): CardAction[] {
+  if (a.pane >= 0) return hasChat && a.state !== "entrando" ? ["chat", "terminal"] : ["terminal"];
+  // "abrindo": o botão de retomar fica à vista, desligado
+  return canOpen(a as GroupMember) || a.state === "abrindo" ? ["resume"] : [];
+}
+
+/**
+ * Onde fica a barrinha de ações, em pontos da tela dentro da vista: abaixo do cartão; se não couber,
+ * acima. area = a parte da vista que o painel lateral não cobre; bottom = a faixa dos controles.
+ * null = o cartão não está à vista.
+ */
+export function actionBarAt(card: Rect, bar: { w: number; h: number }, area: { w: number; h: number }, gap = 8, bottom = 62): Pt | null {
+  if (card.x + card.w <= 0 || card.x >= area.w || card.y + card.h <= 0 || card.y >= area.h) return null;
+  const x = Math.max(8, Math.min(card.x + card.w / 2 - bar.w / 2, area.w - bar.w - 8));
+  const below = card.y + card.h + gap;
+  const above = card.y - gap - bar.h;
+  const floor = area.h - bottom - bar.h;
+  return { x, y: below <= floor ? Math.max(8, below) : above >= 8 ? Math.min(above, floor) : Math.max(8, floor) };
+}
 
 // ---------- textos ----------
 

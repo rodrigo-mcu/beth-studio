@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
-import { canOpen, groupCounts, groupsError, stateHelp, stateText, type escStack, type GroupAction, type GroupRequest } from "@/lib/agentGroups";
+import { canOpen, groupCounts, groupsError, resumeLabel, stateHelp, stateText, type escStack, type GroupAction, type GroupRequest } from "@/lib/agentGroups";
 import * as am from "@/lib/agentMap";
 import { isFrameless, isMacTitlebar, startDrag, useWindowState, winCommand } from "@/lib/windowFrame";
 import { cn } from "@/lib/utils";
@@ -25,6 +25,29 @@ function State({ s, text }: { s: am.MapAgent["state"]; text?: string }) {
   );
 }
 
+type ChatOrTerm = "chat" | "terminal";
+
+const ACTION_TIP: Record<ChatOrTerm, string> = { chat: "Ver a conversa dele em formato de chat", terminal: "Ir para o terminal dele" };
+
+/** Os botões do agente escolhido (cartão, painel e lista); o primeiro é o principal. */
+function Actions({ a, list, busy, onGo, onResume }: { a: am.MapAgent; list: am.CardAction[]; busy: boolean; onGo: (pane: number, view: ChatOrTerm) => void; onResume: (a: am.MapAgent) => void }) {
+  return (
+    <>
+      {list.map((x, i) =>
+        x === "resume" ? (
+          <button key={x} type="button" className="am-btn am-btn--acc" disabled={busy || !canOpen(a)} onClick={() => onResume(a)}>
+            {resumeLabel(a)}
+          </button>
+        ) : (
+          <button key={x} type="button" className={cn("am-btn", !i && "am-btn--acc")} title={ACTION_TIP[x]} onClick={() => onGo(a.pane, x)}>
+            {x === "chat" ? "Abrir conversa" : "Terminal"}
+          </button>
+        ),
+      )}
+    </>
+  );
+}
+
 function Head({ a, env, cut }: { a: am.MapAgent; env: string; cut?: boolean }) {
   return (
     <span className="am-hd">
@@ -32,7 +55,9 @@ function Head({ a, env, cut }: { a: am.MapAgent; env: string; cut?: boolean }) {
         CC
       </span>
       <span>
-        <span className={cn("am-nm", cut && "am-cut")}>{a.name}</span>
+        <span className={cn("am-nm", cut && "am-two")} title={a.name}>
+          {a.name}
+        </span>
         <span className={cn("am-env", cut && "am-cut")}>{env}</span>
       </span>
     </span>
@@ -49,9 +74,10 @@ function AgentSide({
   leads,
   busy,
   error,
-  act,
+  actions,
+  onGo,
+  onResume,
   onPick,
-  onGoToPane,
   onKill,
   onClose,
 }: {
@@ -62,9 +88,10 @@ function AgentSide({
   leads: number;
   busy: boolean;
   error: string;
-  act: Act;
+  actions: am.CardAction[];
+  onGo: (pane: number, view: ChatOrTerm) => void;
+  onResume: (a: am.MapAgent) => void;
   onPick: (s: Sel) => void;
-  onGoToPane: (pane: number) => void;
   onKill: (pane: number) => void;
   onClose: () => void;
 }) {
@@ -98,6 +125,11 @@ function AgentSide({
       <div className="am-sbody">
         <div>
           <State s={a.state} />
+          {a.pane >= 0 && (
+            <div className="am-sacts">
+              <Actions a={a} list={actions} busy={busy} onGo={onGo} onResume={onResume} />
+            </div>
+          )}
           <div className="break-words">{am.doingText(a)}</div>
           {use.title && <div className="am-hint">Assunto: {use.title}</div>}
           {a.state === "esperando" && <div className="am-callout">Responda no terminal dele.</div>}
@@ -186,26 +218,19 @@ function AgentSide({
           </div>
         )}
       </div>
-      <div className="am-sfoot">
-        {a.pane >= 0 ? (
-          <>
-            <button type="button" className="am-btn am-btn--acc" onClick={() => onGoToPane(a.pane)}>
-              Ir para o terminal
+      {a.pane >= 0 ? (
+        !joining && (
+          <div className="am-sfoot">
+            <button type="button" className="am-btn am-btn--danger ml-auto" onClick={() => onKill(a.pane)}>
+              Fechar
             </button>
-            {!joining && (
-              <button type="button" className="am-btn am-btn--danger ml-auto" onClick={() => onKill(a.pane)}>
-                Fechar
-              </button>
-            )}
-          </>
-        ) : joining ? (
-          <span className="am-hint">O terminal dele ainda está abrindo.</span>
-        ) : (
-          <button type="button" className="am-btn am-btn--acc" disabled={busy || !canOpen(a)} onClick={() => void act(a.id, "abrir", { group: data.id, members: [a.id], force: !!a.can_force })}>
-            {a.can_force ? "Abrir mesmo assim" : canOpen(a) ? "Retomar conversa" : "Abrindo…"}
-          </button>
-        )}
-      </div>
+          </div>
+        )
+      ) : (
+        <div className="am-sfoot">
+          {joining ? <span className="am-hint">O terminal dele ainda está abrindo.</span> : <Actions a={a} list={actions} busy={busy} onGo={onGo} onResume={onResume} />}
+        </div>
+      )}
     </>
   );
 }
@@ -357,6 +382,7 @@ export function AgentMap({
   onBack,
   onClose,
   onGoToPane,
+  hasChat,
   onKill,
 }: {
   conn: Connection;
@@ -368,7 +394,10 @@ export function AgentMap({
   esc: ReturnType<typeof escStack>;
   onBack: () => void;
   onClose: () => void;
-  onGoToPane: (pane: number) => void;
+  /** view = em que visão mostrar o terminal */
+  onGoToPane: (pane: number, view?: ChatOrTerm) => void;
+  /** o terminal tem a visão Chat */
+  hasChat: (pane: number) => boolean;
   onKill: (pane: number) => void;
 }) {
   const win = useWindowState();
@@ -505,7 +534,7 @@ export function AgentMap({
   const stopDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => stopDrag.current?.(), []);
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button || (e.target as Element).closest(".am-ctrl, .am-legend, .am-lbl, .am-hit")) return;
+    if (e.button || (e.target as Element).closest(".am-ctrl, .am-legend, .am-lbl, .am-hit, .am-acts")) return;
     const id = (e.target as Element).closest<HTMLElement>(".am-node")?.dataset.node;
     const from = id ? pos[id] : view;
     const { clientX, clientY } = e;
@@ -570,8 +599,10 @@ export function AgentMap({
   const link = sel?.type === "link" ? data?.links.find((l) => am.linkKey(l) === sel.id) : undefined;
   const open = !!(node || link);
   const back = useRef<Sel>(null); // de onde o painel foi aberto, para devolver o foco
+  const [last, setLast] = useState(""); // item da lista que fica com as ações depois de fechar o painel
   const closeSide = useCallback(() => {
     back.current = sel;
+    if (sel?.type === "node") setLast(sel.id);
     setSel(null);
   }, [sel]);
   const closeRef = useRef(closeSide);
@@ -588,6 +619,50 @@ export function AgentMap({
     if (data && sel && !open) setSel(null);
   }, [data, sel, open]);
 
+  const actionsOf = (a: am.MapAgent) => am.cardActions(a, a.pane >= 0 && hasChat(a.pane));
+  const actAndLoad: Act = (w, action, req) =>
+    act(w, action, req).then((ok) => {
+      void load();
+      return ok;
+    });
+  const resume = (a: am.MapAgent) => void actAndLoad(a.id, "abrir", { group: data?.id ?? group.id, members: [a.id], force: !!a.can_force });
+
+  // barrinha de ações junto do cartão escolhido: vai dentro do mundo (ordem do Tab) sem o zoom
+  const barEl = useRef<HTMLDivElement>(null);
+  const [barSize, setBarSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = barEl.current;
+    if (el && (el.offsetWidth !== barSize.w || el.offsetHeight !== barSize.h)) setBarSize({ w: el.offsetWidth, h: el.offsetHeight });
+  });
+  const barFor = (a: am.MapAgent) => {
+    const list = actionsOf(a);
+    const p = pos[a.id];
+    if (!list.length || !p || !size.w) return null;
+    // em tela média o painel fica por cima da vista
+    const over = window.innerWidth < 1200 ? SIDE : 0;
+    const card = { x: view.x + p.x * view.k, y: view.y + p.y * view.k, w: am.NODE_W * view.k, h: am.NODE_H * view.k };
+    // quem espera você tem um halo em volta: a barrinha fica depois dele
+    const at = am.actionBarAt(card, barSize, { w: size.w - over, h: size.h }, a.state === "esperando" ? 8 + 9 * view.k : 8);
+    if (!at) return null;
+    return (
+      <div ref={barEl} role="group" aria-label={`Ações de ${a.name}`} className="am-acts" style={{ left: (at.x - view.x) / view.k, top: (at.y - view.y) / view.k, transform: `scale(${1 / view.k})` }}>
+        <Actions a={a} list={list} busy={busy} onGo={onGoToPane} onResume={resume} />
+      </div>
+    );
+  };
+
+  // Duplo clique no cartão = terminal. O primeiro clique abre o painel e o mapa se reajusta, então o
+  // segundo pode cair fora do cartão: vale o lugar e a hora do primeiro, não o que está embaixo.
+  const firstClick = useRef<{ pane: number; t: number; x: number; y: number } | null>(null);
+  const onDouble = (e: React.MouseEvent) => {
+    const f = firstClick.current;
+    firstClick.current = null;
+    if (!f || !e.detail || e.timeStamp - f.t > 500 || Math.hypot(e.clientX - f.x, e.clientY - f.y) > 6) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onGoToPane(f.pane, "terminal");
+  };
+
   const dim = (l: am.MapLink) => !!sel && (sel.type === "link" ? sel.id !== am.linkKey(l) : l.a !== sel.id && l.b !== sel.id);
   const waiting = agents.filter((a) => a.state === "esperando");
   const closed = agents.filter(canOpen).length;
@@ -599,7 +674,7 @@ export function AgentMap({
       : "Mensagens da ponte: últimos 7 dias";
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Mapa do grupo ${group.name}`} className="am fixed inset-0 z-[70] flex flex-col">
+    <div role="dialog" aria-modal="true" aria-label={`Mapa do grupo ${group.name}`} className="am fixed inset-0 z-[70] flex flex-col" onClickCapture={onDouble}>
       <TopResizeEdges state={win} />
       <header className="am-top" style={isMacTitlebar() ? { paddingLeft: 84 } : undefined}>
         <button type="button" className="am-btn shrink-0" onClick={onBack}>
@@ -659,12 +734,19 @@ export function AgentMap({
           <div className="am-list">
             <h3>Agentes</h3>
             {am.byUrgency(agents).map((a) => (
-              <button key={a.id} type="button" className={cn("am-row", `am-row--${am.nodeLook(a.state)}`)} data-node={a.id} onClick={() => setSel({ type: "node", id: a.id })}>
-                <Head a={a} env={`${am.toolPlace(a)}${up.has(a.id) ? `, coordenado por ${nameOf(up.get(a.id)!)}` : kids(a.id) ? `, coordena ${kids(a.id)}` : ""}`} />
-                <State s={a.state} />
-                <span className="break-words">{am.doingText(a)}</span>
-                <span className="am-use">{am.usageText(a.use)}</span>
-              </button>
+              <Fragment key={a.id}>
+                <button type="button" className={cn("am-row", `am-row--${am.nodeLook(a.state)}`, (picked || last) === a.id && "am-row--on")} data-node={a.id} onClick={() => setSel({ type: "node", id: a.id })}>
+                  <Head a={a} env={`${am.toolPlace(a)}${up.has(a.id) ? `, coordenado por ${nameOf(up.get(a.id)!)}` : kids(a.id) ? `, coordena ${kids(a.id)}` : ""}`} />
+                  <State s={a.state} />
+                  <span className="break-words">{am.doingText(a)}</span>
+                  <span className="am-use">{am.usageText(a.use)}</span>
+                </button>
+                {(picked || last) === a.id && (
+                  <div role="group" aria-label={`Ações de ${a.name}`} className="am-racts">
+                    <Actions a={a} list={actionsOf(a)} busy={busy} onGo={onGoToPane} onResume={resume} />
+                  </div>
+                )}
+              </Fragment>
             ))}
             <h3>Mensagens entre agentes</h3>
             {data.links.length ? <LinkRows links={data.links} nameOf={nameOf} onPick={setSel} /> : <p className="am-hint">Nenhuma mensagem nos últimos 7 dias.</p>}
@@ -699,21 +781,27 @@ export function AgentMap({
                 </span>
               ))}
               {agents.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  data-node={a.id}
-                  aria-pressed={sel?.id === a.id}
-                  title={a.name}
-                  className={cn("am-node", `am-node--${am.nodeLook(a.state)}`, sel?.id === a.id && "am-node--on")}
-                  style={{ left: pos[a.id]?.x, top: pos[a.id]?.y }}
-                  onClick={() => !moved.current && setSel({ type: "node", id: a.id })}
-                >
-                  <Head a={a} env={am.toolPlace(a)} cut />
-                  <State s={a.state} />
-                  <span className="am-doing am-cut">{am.doingText(a)}</span>
-                  <span className="am-use am-cut">{am.usageText(a.use)}</span>
-                </button>
+                <Fragment key={a.id}>
+                  <button
+                    type="button"
+                    data-node={a.id}
+                    aria-pressed={sel?.id === a.id}
+                    title={a.name}
+                    className={cn("am-node", `am-node--${am.nodeLook(a.state)}`, sel?.id === a.id && "am-node--on")}
+                    style={{ left: pos[a.id]?.x, top: pos[a.id]?.y }}
+                    onClick={(e) => {
+                      if (moved.current) return;
+                      if (e.detail && a.pane >= 0) firstClick.current = { pane: a.pane, t: e.timeStamp, x: e.clientX, y: e.clientY };
+                      setSel({ type: "node", id: a.id });
+                    }}
+                  >
+                    <Head a={a} env={am.toolPlace(a)} cut />
+                    <State s={a.state} />
+                    <span className="am-doing am-cut">{am.doingText(a)}</span>
+                    <span className="am-use am-cut">{am.usageText(a.use)}</span>
+                  </button>
+                  {sel?.id === a.id && barFor(a)}
+                </Fragment>
               ))}
               {wires.map(({ link: l }, i) => {
                 const id = am.linkKey(l);
@@ -774,14 +862,10 @@ export function AgentMap({
                 leads={kids(node.id)}
                 busy={busy}
                 error={error?.where === node.id ? error.text : ""}
-                act={(w, action, req) =>
-                  act(w, action, req).then((ok) => {
-                    void load();
-                    return ok;
-                  })
-                }
+                actions={actionsOf(node)}
+                onGo={onGoToPane}
+                onResume={resume}
                 onPick={setSel}
-                onGoToPane={onGoToPane}
                 onKill={onKill}
                 onClose={closeSide}
               />

@@ -547,7 +547,7 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane, onMap }: { conn
  * "Grupos de agentes" (agent_groups.go). O Studio faz tudo no Go: fechar esta janela não
  * interrompe "Abrir grupo", e abrir de novo mostra o andamento.
  */
-export function AgentGroups({ conn, onGoToPane, onKill, onClose }: { conn: Connection; onGoToPane: (pane: number) => void; onKill: (pane: number) => void; onClose: () => void }) {
+export function AgentGroups({ conn, initialMap, onGoToPane, hasChat, onKill, onClose }: { conn: Connection; initialMap?: string; onGoToPane: (pane: number, view?: "chat" | "terminal") => void; hasChat: (pane: number) => boolean; onKill: (pane: number) => void; onClose: () => void }) {
   const [groups, setGroups] = useState<AgentGroup[] | null>(null);
   const [err, setErr] = useState(""); // falha ao ler os grupos
   const [fail, setFail] = useState<Failure>(null); // falha de uma ação
@@ -559,7 +559,7 @@ export function AgentGroups({ conn, onGoToPane, onKill, onClose }: { conn: Conne
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<number[]>([]);
-  const [mapOf, setMapOf] = useState(""); // o grupo com o mapa aberto
+  const [mapOf, setMapOf] = useState(initialMap ?? ""); // o grupo com o mapa aberto
   const seq = useRef(0); // a resposta atrasada de uma leitura não cobre a mais nova
 
   const load = useCallback(async () => {
@@ -573,7 +573,8 @@ export function AgentGroups({ conn, onGoToPane, onKill, onClose }: { conn: Conne
       if (n === seq.current) setErr(groupsError(e));
     }
   }, [conn]);
-  useEffect(() => void (mapOf || load()), [load, mapOf]); // com o mapa aberto, quem pergunta é ele
+  // com o mapa aberto, quem pergunta é ele (menos ao abrir já no mapa: falta saber o nome do grupo)
+  useEffect(() => void ((mapOf && groups) || load()), [load, mapOf, groups === null]);
   const every = pollEvery(groups);
   useEffect(() => {
     if (mapOf) return;
@@ -664,7 +665,7 @@ export function AgentGroups({ conn, onGoToPane, onKill, onClose }: { conn: Conne
       document.removeEventListener("keydown", onKey, true);
       if (before?.isConnected) before.focus();
     };
-  }, [esc, mapOf]); // o mapa é outra janela, no lugar desta
+  }, [esc, shownMap?.id]); // o mapa é outra janela, no lugar desta
 
   if (shownMap)
     return (
@@ -680,6 +681,7 @@ export function AgentGroups({ conn, onGoToPane, onKill, onClose }: { conn: Conne
           onBack={() => setMapOf("")}
           onClose={onClose}
           onGoToPane={onGoToPane}
+          hasChat={hasChat}
           onKill={onKill}
         />
       </div>

@@ -1,6 +1,7 @@
 // Cartoes do popup "Todos os terminais" (grade com busca): um por terminal,
 // vivo (em aba, em aba fechada ou solto) ou encerrado. Funcoes puras.
 import type { PaneInfo } from "./types.ts";
+import type { AgentGroup, GroupMember } from "./agentGroups.ts";
 import { closedGroupOf, findPane, leaves, tabById, tabDisplayName, type Layout } from "./layout.ts";
 import { AGENT_FILTER, KIND_LABEL, kindGroup, visibleKindOrder, type KindGroup } from "./kinds.ts";
 import { paneLabel, shortCwd } from "./panes.ts";
@@ -23,6 +24,8 @@ export interface GridCard {
   info?: PaneInfo;
   /** sendo exibido agora no palco desta janela (aba ativa, todos os paineis da divisao) */
   onScreen?: boolean;
+  /** grupo de agentes a que o terminal pertence */
+  group?: { id: string; name: string };
 }
 
 export type GridFilter = "all" | "tab" | "hidden" | "gone";
@@ -133,7 +136,7 @@ function inFilter(c: GridCard, f: GridFilter): boolean {
 
 /** Texto onde a busca procura (minusculo): titulo, pasta, caminho, tipo, aba, id e, se houver, a tela. */
 function haystack(c: GridCard, screen?: string): string {
-  return [c.title, c.info ? paneLabel(c.info) : "", lastFolder(c.path), c.path, c.kindLabel, c.where, c.info?.ssh_host ?? "", c.info?.agent_name ?? "", `#${c.pane} pane ${c.pane}`, screen ?? ""]
+  return [c.title, c.info ? paneLabel(c.info) : "", lastFolder(c.path), c.path, c.kindLabel, c.where, c.info?.ssh_host ?? "", c.info?.agent_name ?? "", c.group?.name ?? "", `#${c.pane} pane ${c.pane}`, screen ?? ""]
     .join("\n")
     .toLowerCase();
 }
@@ -231,4 +234,30 @@ export function previewLines(raw: string | undefined, max = 7, width = 90): stri
     .map((r) => r.replace(/\s+$/, ""))
     .filter((r) => r.trim() !== "");
   return rows.slice(-max).map((r) => (r.length > width ? r.slice(0, width) : r));
+}
+
+// ---------- grupos de agentes ----------
+
+/** Marca em cada cartão o grupo do terminal (encerrado não entra: o número pode ter sido do outro). */
+export function tagGroups(cards: GridCard[], groups: AgentGroup[]): GridCard[] {
+  const by = new Map<number, { id: string; name: string }>();
+  for (const g of groups) for (const m of g.members) if (m.pane >= 0) by.set(m.pane, { id: g.id, name: g.name });
+  if (!by.size) return cards;
+  return cards.map((c) => (c.state !== "gone" && by.has(c.pane) ? { ...c, group: by.get(c.pane) } : c));
+}
+
+/** "" = sem filtro de grupo. */
+export const inGroup = (cards: GridCard[], group: string) => (group ? cards.filter((c) => c.group?.id === group) : cards);
+
+/**
+ * Os agentes do grupo sem terminal. Não são terminais: só aparecem em "Todos" (estado) e em
+ * Todos/Agentes (tipo), e a busca olha o nome, a pasta e o grupo.
+ */
+export function awayMembers(group: AgentGroup, filter: GridFilter, kind: GridKind, query: string): GroupMember[] {
+  if (filter !== "all" || (kind !== "all" && kind !== AGENT_FILTER)) return [];
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return group.members.filter((m) => {
+    const h = [m.name, group.name, m.cwd, m.distro ?? ""].join("\n").toLowerCase();
+    return m.pane < 0 && m.state !== "entrando" && terms.every((t) => h.includes(t));
+  });
 }

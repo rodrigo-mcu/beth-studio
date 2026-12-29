@@ -391,7 +391,7 @@ export function App() {
   const [bridgeMsgs, setBridgeMsgs] = useState(false);
   // "Buscar nas sessões" (session_search.go): procurar um texto nas sessões abertas
   const [sessSearchOpen, setSessSearchOpen] = useState(false);
-  const [groupsOpen, setGroupsOpen] = useState(false); // Grupos de agentes
+  const [groupsOpen, setGroupsOpen] = useState<boolean | string>(false); // Grupos de agentes; texto = abre no mapa do grupo
   const [toolsMenu, setToolsMenu] = useState<{ x: number; y: number } | null>(null);
   const toolsClosedAt = useRef(0);
   const toolsButton = useRef<HTMLElement | null>(null);
@@ -2568,8 +2568,12 @@ export function App() {
         <ToolBoundary name="Grupos de agentes" onClose={() => setGroupsOpen(false)}>
           <AgentGroups
             conn={conn}
-            onGoToPane={(pane) => {
+            initialMap={typeof groupsOpen === "string" ? groupsOpen : undefined}
+            hasChat={(pane) => !!chatSt.panes[String(pane)]}
+            onGoToPane={(pane, view) => {
               setGroupsOpen(false);
+              // a visão vale só para este terminal (o mesmo caminho do "Só terminal | Chat | Os dois")
+              if (view && chatSt.panes[String(pane)] && effectiveMode(chatSt, pane) !== view) setChatMode(pane, view);
               goPane(pane);
             }}
             onKill={(pane) => setKillTarget({ pane, mode: "encerrar" })}
@@ -2667,6 +2671,14 @@ export function App() {
           kindOrder={sidebarPrefs.kind_order}
           stageHidden={stageHidden}
           onClose={() => setTermGrid(false)}
+          onMap={
+            readOnly || isRemote()
+              ? undefined
+              : (id) => {
+                  setTermGrid(false);
+                  setGroupsOpen(id);
+                }
+          }
           onLimit={
             readOnly || isRemote()
               ? undefined

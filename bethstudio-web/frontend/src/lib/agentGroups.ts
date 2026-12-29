@@ -86,6 +86,9 @@ export async function groupAction(conn: Api, action: GroupAction, body: GroupReq
 /** Agente que "Abrir grupo" vai abrir. */
 export const canOpen = (m: GroupMember) => m.state === "fechado" || m.state === "falhou";
 
+/** O botão que abre um agente sem terminal. */
+export const resumeLabel = (m: GroupMember) => (m.can_force ? "Abrir mesmo assim" : canOpen(m) ? "Retomar conversa" : "Abrindo…");
+
 /** Agentes abertos que ainda dá para liberar: nem do grupo, nem já liberados. */
 export const guestChoices = (g: AgentGroup, open: OpenAgent[]) => open.filter((a) => a.group !== g.id && !g.guests?.some((x) => x.pane === a.pane));
 

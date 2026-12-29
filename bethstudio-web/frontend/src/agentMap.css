@@ -66,6 +66,12 @@ html:not(.dark) .am { --am-warn: 217 119 6; --am-wtext: 146 76 4; --am-ok: 4 120
 .am-doing { font-size: 12.5px; line-height: 18px; }
 .am-use { font-size: 11px; line-height: 14px; color: rgb(var(--bt-text-2)); font-variant-numeric: tabular-nums; }
 .am-node .am-use { margin-top: auto; }
+.am-two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+/* ações do agente escolhido: junto do cartão (sem o zoom), no painel e na lista */
+.am-acts { position: absolute; z-index: 2; transform-origin: 0 0; width: max-content; display: flex; gap: 6px; padding: 5px; background: rgb(var(--bt-bg-card)); border: 1px solid rgb(var(--bt-border-strong)); border-radius: 10px; box-shadow: 0 6px 18px rgb(0 0 0 / .3); cursor: default; }
+.am-sacts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.am-sacts .am-btn { flex: 1; }
+.am-racts { display: flex; flex-wrap: wrap; gap: 8px; margin: -2px 0 12px; }
 /* de longe: só nome e situação, maiores */
 .am-far .am-node { padding: 8px 10px; justify-content: space-between; }
 .am-far .am-node .am-tool, .am-far .am-node .am-env, .am-far .am-node .am-doing, .am-far .am-node .am-use, .am-far .am-coord { display: none; }
@@ -125,6 +131,7 @@ html:not(.dark) .am { --am-warn: 217 119 6; --am-wtext: 146 76 4; --am-ok: 4 120
 .am-row .am-nm, .am-row .am-env { overflow-wrap: anywhere; }
 .am-row .am-st { margin-right: 10px; }
 .am-row .am-use { display: block; margin-top: 6px; }
+.am-row--on { box-shadow: 0 0 0 2px rgb(var(--bt-accent-text)); }
 .am-row--closed { border-style: dashed; }
 .am-row--err { border-color: rgb(var(--bt-err)); }
 .am-row--waiting { border: 2px solid rgb(var(--am-warn)); background: rgb(var(--am-warn) / .13); }

@@ -155,3 +155,26 @@ test("aberto pela ponte e ainda entrando: sem números, sob quem o abriu e sem c
   assert.equal(m.parents([{ id: "a" }, novo]).get("n1"), "a");
   assert.equal(m.parents([novo]).size, 0); // quem o abriu saiu do grupo
 });
+
+test("ações do agente escolhido, pela situação", () => {
+  const at = (state: AgentState, pane: number, chat: boolean) => m.cardActions({ state, pane }, chat);
+  assert.deepEqual(at("parado", 3, true), ["chat", "terminal"]);
+  assert.deepEqual(at("esperando", 3, false), ["terminal"]);
+  assert.deepEqual(at("entrando", 3, true), ["terminal"]);
+  assert.deepEqual(at("entrando", -1, false), []);
+  assert.deepEqual(at("fechado", -1, false), ["resume"]);
+  assert.deepEqual(at("falhou", -1, false), ["resume"]);
+  assert.deepEqual(at("abrindo", -1, false), ["resume"]);
+});
+
+test("barrinha de ações: abaixo do cartão, acima se não couber, dentro da vista livre", () => {
+  const bar = { w: 200, h: 40 };
+  const area = { w: 800, h: 600 };
+  const at = (x: number, y: number, w = 248, h = 132) => m.actionBarAt({ x, y, w, h }, bar, area);
+  assert.deepEqual(at(100, 100), { x: 124, y: 240 });
+  assert.deepEqual(at(100, 420), { x: 124, y: 372 }); // embaixo ficam os controles
+  assert.equal(at(700, 100)!.x, 800 - 200 - 8); // não passa para baixo do painel
+  assert.equal(at(-200, 100)!.x, 8);
+  assert.deepEqual(at(100, 0, 496, 590), { x: 248, y: 498 }); // cartão maior que a vista
+  for (const [x, y] of [[900, 100], [100, 700], [-300, 100], [100, -200]]) assert.equal(at(x, y), null);
+});

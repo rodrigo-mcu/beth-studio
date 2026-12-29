@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PaneInfo } from "../src/lib/types.ts";
 import type { Layout } from "../src/lib/layout.ts";
-import { buildCards, countByFilter, facetKindChips, facetStateCounts, filterCards, gridBadge, onScreenPanes, previewLines, toggleChip } from "../src/lib/termGrid.ts";
+import { buildCards, countByFilter, facetKindChips, facetStateCounts, filterCards, awayMembers, inGroup, tagGroups, gridBadge, onScreenPanes, previewLines, toggleChip } from "../src/lib/termGrid.ts";
 
 function pane(id: number, title: string, cwd = ""): PaneInfo {
   return {
@@ -220,4 +220,23 @@ test("sem filtro Fora da tela: vivos fora de abas abertas ja' sao o filtro Sem a
   assert.deepEqual(Object.keys(countByFilter(cards)).sort(), ["all", "gone", "hidden", "tab"]);
   const semSelo = cards.filter((c) => c.state !== "gone" && !gridBadge(c)).map((c) => c.pane);
   assert.deepEqual(filterCards(cards, "hidden", "").map((c) => c.pane), semSelo);
+});
+
+test("grupos de agentes: marca, filtro combinado, fechados e tela sem grupos", () => {
+  const cards = buildCards([pane(1, "claude", "file:///C:/p/api"), pane(2, "bash"), pane(4, "solto")], layout);
+  // sem grupos: os mesmos cartões
+  assert.equal(tagGroups(cards, []), cards);
+  const member = (id: string, p: number, state: "fechado" | "parado" = "parado") => ({ id, name: id, side: "windows", cwd: "C:\\x", state, pane: p });
+  const adm = { id: "g1", name: "ADM", members: [member("a", 1), member("b", 4), member("Financeiro", -1, "fechado")] };
+  const marked = tagGroups(cards, [adm]);
+  assert.deepEqual(inGroup(marked, "g1").map((c) => c.pane).sort(), [1, 4]);
+  assert.equal(inGroup(marked, ""), marked);
+  // com o estado (Sem aba) e a busca pelo nome do grupo
+  assert.deepEqual(filterCards(inGroup(marked, "g1"), "hidden", "adm").map((c) => c.pane), [4]);
+  assert.deepEqual(filterCards(marked, "all", "adm").map((c) => c.pane).sort(), [1, 4]);
+  assert.deepEqual(awayMembers(adm, "all", "all", "").map((m) => m.id), ["Financeiro"]);
+  assert.equal(awayMembers(adm, "all", "agent", "finan").length, 1);
+  assert.equal(awayMembers(adm, "tab", "all", "").length, 0);
+  assert.equal(awayMembers(adm, "all", "wsl", "").length, 0);
+  assert.equal(awayMembers(adm, "all", "all", "outro").length, 0);
 });
