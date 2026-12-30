@@ -6,6 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
+The Claude Studio gets easier to set up and to choose models in: you connect a provider with just its key and tick models by name, each with a queue of providers. The agent chat gains a fourth style, and the group map can add and open agents.
+
+**Coming from 0.7.0?** The host did not change in this version, so there is no need to restart it: your terminals can keep running. Install it with `BethStudio-Setup.exe` or the zip. **Instalar só a interface** (interface only) does not work from 0.7.0, because the new interface needs the new Studio program. **Coming from 0.6.0 or 0.6.1?** The host did not change either. **Coming from 0.4.1 or earlier?** The host changed in 0.5.0; see the note under 0.6.1.
+
+### New since 0.7.0
+
+- **Models by name, with a queue of providers** (Claude Studio with the Router): tick a model once and every provider that publishes that name can serve it.
+- **Connect with just the key**: the Studio reads the provider's model list and opens it for you.
+- **NanoGPT** and, experimentally, **SubQ** in the list of providers, and **providers with OpenAI's API** (experimental).
+- **Claude Studio providers in the Contas de IA card**.
+- **Group map**: add agents and open a new one without leaving it.
+- **Limpo chat style** (optional; the default does not change).
+- Fixed: a `claude -p` run inside an agent's terminal no longer takes the place of its conversation.
+
+### Added
+
+- **Claude Studio, models by name** (with the Beth Studio Router on). **Modelos** lists everything your providers publish, one line per name: the same name in several providers is one model, a different name is another model. Search, filter by provider or **Sem censura**, and tick what `/model` should show. Each model shows its queue of providers (1º, 2º, 3º) with the state of each; arrows change the order and a click puts a provider first. A provider that publishes the same name later enters at the end of the queue; one you took out does not come back by itself.
+- **Claude Studio: connect with the key.** Paste the key and click **Conectar**. With the Router on, the provider's model list opens for you to tick.
+- **NanoGPT** in the list of providers, with balance and the context size of each model. Experimental: not yet tested with a real key.
+- **SubQ** in the list of providers, with a context of 4 million tokens. Experimental: tested with a fake server and the real Claude Code, not yet with a real key. It needs the Router, Claude Code's web search does not work with it and there is no balance on its card.
+- **Providers with OpenAI's API** (Responses or Chat Completions): **Outro endereço > Formato da API**. Experimental: tested with fake servers and the real Claude Code, not yet with a real key. It needs the Router, which translates requests and answers, and Claude Code's web search does not work with these providers. The default is still Claude's format.
+- OpenCode Go and Zen: the context size and type of each model, from their public list.
+- **Contas de IA** card: a **Claude Studio** group with each registered provider, its balance, the state of its key, who is answering and who is resting, and until when.
+- **Group map**: **Adicionar agentes** opens the same search list as the group card, and the agents enter in a free place without moving the cards you arranged.
+- **Abrir um agente novo** (in that list, on the map and on the group card): choose Windows or a WSL distro, the folder, an optional name and which Claude, and a terminal opens with Claude already in the group. If Claude does not start, the place is undone and a notice says why. The WSL path has not been tested on a real distro.
+- **Agent chat: Limpo style** (Configurações > Chat do agente > Estilo do chat; optional, PC only). A quiet page with a header showing the conversation and its state, one line per agent action and a card when the agent waits for you in the terminal. The default is still **Balões**.
+
+### Changed
+
+- Claude Studio: the **Troca automática** tab is now **Avisos e proteções**, and the rule for a provider without credit is at the top of **Modelos**. The **Modelos** tab replaces the table of models and providers.
+
+### Fixed
+
+- A `claude -p` run inside an agent's terminal no longer takes the place of its conversation, in the graphical chat and when resuming. **WSL:** if you had turned on session resume or the bridge's automatic listening there, turn it on again in each distribution so the new hook command is written.
+- Claude Studio: the OpenCheap balance is read from the right address.
+- Claude Studio: after a provider's address changes to another server, the model list of the old one is no longer kept.
+- A name with curly quotes no longer breaks the command that opens an agent in PowerShell.
+
 ## [0.7.0] - 2026-12-29
 
 Agents that work together get a group and a map, the chat now reads Codex and OpenCode, and the Claude Studio gains the Beth Studio Router.

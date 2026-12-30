@@ -898,3 +898,15 @@ Dois defeitos vistos no uso real (03/12, 01:46–01:49), com prova no
   repetição.
 - **Configurações em janela separada** (`47b8130`), só no Windows.
 - O host não mudou desde a 0.6.1.
+
+## 2026-12-30 — Modelos por nome no Router, API da OpenAI e versão 0.8.0
+
+- **Modelos por nome** (`5c509a4`): decisão do Rodrigo de que nome igual em vários provedores é um
+  modelo só, com fila; nome diferente é outro modelo. O Router não monta fila com modelos diferentes.
+- **API da OpenAI** (`f413c2c`), **NanoGPT** (`6ec9550`) e **SubQ** (`40c2b05`): experimentais, sem
+  teste com chave real.
+- **Mapa do grupo**: adicionar e abrir agentes (`0e1985a`, `2c13b6e`); o caminho do WSL não teve
+  teste real.
+- **Estilo Limpo** do chat (`3208f23`), opcional; o padrão continua Balões.
+- Um `claude -p` rodado no terminal de um agente tomava o lugar da conversa dele; corrigido.
+- `apiLevel` 5: não dá para instalar só a interface sobre a 0.7.0. O host não mudou desde a 0.7.0.
