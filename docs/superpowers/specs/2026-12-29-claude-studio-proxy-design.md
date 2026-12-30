@@ -386,3 +386,16 @@ conversão para o formato da OpenAI pode ser aproveitada na etapa 4.
 `TestClaudeRouterLiveSwitch` e `TestClaudeRouterLiveUpdate` (com `BETHSTUDIO_TEST_CLAUDE`) falharam
 em 29/12 rodando em paralelo ("o Router não abriu. Nada mudou no perfil") e passaram isolados: rodar
 um por vez.
+
+## Modelos por nome e OpenCode Go (2026-12-30)
+
+- Decisão do Rodrigo: nome igual (sem diferença de maiúsculas) em vários provedores é um modelo só, com fila;
+  nome diferente é outro modelo. O Router não monta fila com modelos diferentes. `/model` mostra só os marcados.
+- **OpenCode Go converte o formato no servidor dele.** Pelo endereço `/anthropic`, com o Claude Code real, uma
+  leitura de arquivo com `Read` e a resposta final funcionaram em `glm-5.3-fast`, `deepseek-v4.1-flash-fast` e
+  `kimi-k3.1-pro-fast` (a lista dele os marca só como Chat Completions), `qwen3.8-flash` e `claude-haiku-5-5`.
+  Não testados: os que ele marca como Responses (GPT, Grok, Muse, Subq), o Gemini, imagem e conversa longa.
+- Teste com `claude -p` no perfil: use `--settings '{"disableAllHooks":true}'`. Com `--strict-mcp-config` a ponte da
+  sessão não entra, e o gancho `ponte-hook` espera até 90 s por ela.
+- Pergunta 41, aberta: abrir um agente novo pelo mapa do grupo (exige uma ação nova no Go; hoje só entram agentes já
+  abertos).
