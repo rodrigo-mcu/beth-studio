@@ -172,7 +172,7 @@ func rtrWake(ctx context.Context, provider, model string) error {
 	if key == "" {
 		return errors.New(p.Name + " está sem chave")
 	}
-	if t := cstProbe(ctx, p.BaseURL, key, rest.With); !t.OK {
+	if t := cstProbe(ctx, *p, key, rest.With); !t.OK {
 		return errors.New(p.Name + " ainda não atende. " + t.Msg)
 	}
 	return rtrTell(ctx, s.cfg.Port, s.token, rtrOrder{Op: "tirar", Provider: p.ID, Back: true})

@@ -185,7 +185,7 @@ func rtrProviderSaved(id string) {
 		defer cancel()
 		key := firstStr(cstKey(id), rtrCopiedKey(id))
 		if key != "" {
-			ms, err := rtrFetchModels(ctx, p.BaseURL, key)
+			ms, err := rtrFetchModels(ctx, *p, key)
 			rtrNoteList(id, ms, err, time.Now())
 		}
 		rtrSyncSides(ctx)

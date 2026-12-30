@@ -194,7 +194,7 @@ func rtrNotText(content []byte) (think, data int) {
 // rtrFit: o que se sabe do tamanho de uma conversa.
 type rtrFit struct {
 	Key    string // provedor|modelo que mediu
-	Form   string // a forma do raciocínio que foi enviada: outra forma conta blocos diferentes
+	Form   string // a API da OpenAI, ou a forma do raciocínio enviada: outra forma conta blocos diferentes
 	Tokens int64
 	Shape  rtrShape
 	// Held: o texto do pedido que o Router não enviou; 0 = nenhum desde a última resposta
@@ -285,7 +285,8 @@ func (g *rtrGate) at(t rtrTarget, row *rtrRow) *rtrGate {
 	return g
 }
 
-// stop vê o pedido como ele iria. first = nada foi enviado ainda nesta tentativa. Devolve a resposta para
+// stop vê o pedido como ele iria. Para a API da OpenAI vale o corpo do Claude, antes da tradução: a conta
+// só usa quanto o texto cresceu desde a última medida, e as duas são do mesmo corpo. first = nada foi enviado ainda nesta tentativa. Devolve a resposta para
 // o Claude quando ele não cabe; nil = enviar.
 func (g *rtrGate) stop(body []byte, form string, first bool) *rtrBad {
 	g.body, g.form = body, form
@@ -304,7 +305,12 @@ func (g *rtrGate) stop(body []byte, form string, first bool) *rtrBad {
 	sh := rtrShapeOf(body)
 	est := f.tokens(sh)
 	least := est
-	if form != "" {
+	switch form {
+	case "":
+	case cstAPIResponses, cstAPIChat:
+		// só o raciocínio que este provedor criou vai a ele, e ele ainda pode ignorar o antigo
+		least -= int64(sh.Think / 4)
+	default:
 		// com "enabled" os blocos de raciocínio contam, e uma recusa ainda pode tirá-los (sendThinking):
 		// só não cabe se não couber nem sem eles, a no máximo 1 token por byte
 		least -= int64(sh.Think)

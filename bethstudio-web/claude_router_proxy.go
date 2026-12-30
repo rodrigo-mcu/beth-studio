@@ -1,6 +1,7 @@
 package main
 
-// claude_router_proxy.go — o servidor do Beth Studio Router. Só o formato do Claude:
+// claude_router_proxy.go — o servidor do Beth Studio Router. Para o Claude, só o formato dele (um
+// provedor da API da OpenAI é traduzido em claude_router_openai.go):
 //
 //	POST /v1/messages, /v1/messages/count_tokens   repassa ao provedor escolhido
 //	GET  /v1/models, /v1/models/<id>               os modelos lógicos
@@ -29,6 +30,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"bethstudio-web/internal/openaibridge"
 )
 
 const (
@@ -366,11 +369,18 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 			delete(tried, key)
 		}
 		out := rtrSetModel(body, asked, from, to, t.Model)
+		if t.api() == "" { // a Anthropic recusaria o raciocínio que veio da OpenAI
+			out = openaibridge.StripReasoning(out)
+		} else if base.Kind == "count" {
+			p.countTokens(w, r, t, out, &row)
+			note(row, began)
+			return
+		}
 		var ans *rtrAns
 		var bad *rtrBad
-		if base.Kind == "messages" && cstFixedThinking(t.P) { // cada tentativa com o ajuste do seu provedor
+		if base.Kind == "messages" && t.api() == "" && cstFixedThinking(t.P) { // cada tentativa com o ajuste do seu provedor
 			ans, bad, row.Think = p.sendThinking(r, path, t, out, t.P.ID+"|"+session+"|"+base.Agent, auto, more && stream, gate.at(t, &row))
-		} else if bad = gate.at(t, &row).stop(out, "", true); bad == nil {
+		} else if bad = gate.at(t, &row).stop(out, t.api(), true); bad == nil {
 			ans, bad = p.send(r, path, t, out, auto, more && stream)
 			gate.learn(bad)
 		}
@@ -548,6 +558,8 @@ type rtrAns struct {
 	err    *error // por que chunks fechou; ler só depois disso
 	ended  bool   // a resposta chegou ao fim normal
 	close  func()
+	// bad: o erro que a API da OpenAI mandou no meio; ler só depois do evento error (rtrTranslate)
+	bad **openaibridge.Error
 }
 
 // rtrPump lê o corpo em outra goroutine, para o primeiro evento poder ser esperado com prazo. Os
@@ -599,14 +611,27 @@ func rtrFirstEvent(b []byte) (e []byte, ok bool) {
 // send faz uma tentativa. Volta com a resposta que começou, ou com a falha.
 func (p *rtrProxy) send(r *http.Request, path string, t rtrTarget, body []byte, peek, limited bool) (*rtrAns, *rtrBad) {
 	ctx, cancel := context.WithCancel(r.Context())
-	req, err := rtrRequest(ctx, r, path, t, body)
+	var conv *openaibridge.Request // nil = o provedor fala o formato do Claude
+	var req *http.Request
+	var err error
+	if t.api() == "" {
+		req, err = rtrRequest(ctx, r, path, t, body)
+	} else {
+		var bad *openaibridge.Error
+		if conv, bad = openaibridge.Convert(body, t.bridge()); bad != nil {
+			cancel()
+			return nil, rtrBridgeBad(bad, t)
+		}
+		req, err = rtrOpenAIRequest(ctx, t, conv)
+	}
 	if err != nil {
 		cancel()
 		return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyNet}, status: http.StatusBadGateway, own: t.P.Name + ": " + err.Error() + "."}
 	}
 	var late atomic.Bool
+	var timer *time.Timer
 	if limited {
-		timer := time.AfterFunc(rtrHeadWait, func() { late.Store(true); cancel() })
+		timer = time.AfterFunc(rtrHeadWait, func() { late.Store(true); cancel() })
 		defer timer.Stop()
 	}
 	sent := time.Now()
@@ -622,6 +647,9 @@ func (p *rtrProxy) send(r *http.Request, path string, t rtrTarget, body []byte, 
 			msg = "O servidor demorou demais para responder."
 		}
 		return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyNet, Out: true, Account: true}, status: http.StatusBadGateway, own: t.P.Name + ": " + msg, retry: true}
+	}
+	if conv != nil && timer != nil { // abaixo, a espera pelo primeiro evento pode ser longa
+		timer.Stop()
 	}
 	done := make(chan struct{})
 	quit := func() { close(done); cancel(); _ = res.Body.Close() }
@@ -649,16 +677,33 @@ func (p *rtrProxy) send(r *http.Request, path string, t rtrTarget, body []byte, 
 		if err != nil && r.Context().Err() != nil {
 			return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyCancel}, status: res.StatusCode, gone: true}
 		}
+		if conv != nil {
+			return nil, rtrBridgeBad(openaibridge.ConvertError(res.StatusCode, res.Header, b), t)
+		}
 		return nil, failed(res.StatusCode, b)
 	}
 	a := &rtrAns{res: res, sent: sent, close: quit}
 	a.chunks, a.err = rtrPump(res.Body, done)
-	if !peek || !rtrIsSSE(res) {
+	var enough <-chan time.Time
+	if conv != nil {
+		if bad := a.translate(conv, t, done); bad != nil {
+			quit()
+			if r.Context().Err() != nil {
+				return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyCancel}, status: res.StatusCode, gone: true}
+			}
+			return nil, bad
+		}
+	}
+	if conv == nil && !peek || !rtrIsSSE(res) {
 		return a, nil
 	}
-	// alguns servidores dão o erro como primeiro evento, com status 200: ainda dá para trocar
-	timer := time.NewTimer(rtrPeekWait)
-	defer timer.Stop()
+	// alguns servidores dão o erro como primeiro evento, com status 200: ainda dá para trocar. Com a
+	// API da OpenAI a espera acaba no primeiro conteúdo ou no primeiro ping (rtrPingEvery)
+	if conv == nil {
+		wait := time.NewTimer(rtrPeekWait)
+		defer wait.Stop()
+		enough = wait.C
+	}
 	for {
 		select {
 		case c, ok := <-a.chunks:
@@ -667,12 +712,15 @@ func (p *rtrProxy) send(r *http.Request, path string, t rtrTarget, body []byte, 
 				if r.Context().Err() != nil {
 					return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyCancel}, status: res.StatusCode, gone: true}
 				}
-				return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyNet, Out: true, Account: true}, status: http.StatusBadGateway, own: t.P.Name + ": a conexão caiu antes da resposta.", retry: true}
+				return nil, rtrCutBefore(t)
 			}
 			a.head = append(a.head, c...)
 			e, ok := rtrFirstEvent(a.head)
 			if e != nil {
 				quit()
+				if conv != nil {
+					return nil, rtrBridgeBad(*a.bad, t)
+				}
 				bad := failed(res.StatusCode, a.head)
 				bad.v = rtrJudge(rtrStreamStatus(e), res.Header, e, t.Model, time.Now())
 				return nil, bad
@@ -680,7 +728,7 @@ func (p *rtrProxy) send(r *http.Request, path string, t rtrTarget, body []byte, 
 			if ok {
 				return a, nil
 			}
-		case <-timer.C:
+		case <-enough:
 			return a, nil
 		}
 	}
@@ -740,6 +788,9 @@ func (p *rtrProxy) relay(w http.ResponseWriter, r *http.Request, a *rtrAns, t rt
 		row.Why = rtrWhyCancel
 	case m.errBody != nil:
 		v := rtrJudge(rtrStreamStatus(m.errBody), a.res.Header, m.errBody, t.Model, time.Now())
+		if a.bad != nil {
+			v = rtrBridgeVerdict(*a.bad, t.Model, time.Now())
+		}
 		row.Why = v.Why
 		return &v
 	case !m.done:

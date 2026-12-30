@@ -275,6 +275,10 @@ func TestReasoningRoundTrip(t *testing.T) {
 	if s := `{"messages":[]}`; string(StripReasoning([]byte(s))) != s {
 		t.Error("mudou um corpo sem raciocínio nosso")
 	}
+	// a marca só num texto: nem os espaços mudam
+	if s := `{"messages": [ {"role":"user", "content":"\"oaib1.x\""} , {"role":"assistant","content":[ {"type":"text","text":"\"oaib1."} ]} ]}`; string(StripReasoning([]byte(s))) != s {
+		t.Errorf("mudou um corpo sem raciocínio nosso: %s", StripReasoning([]byte(s)))
+	}
 }
 
 func TestURLAndModels(t *testing.T) {

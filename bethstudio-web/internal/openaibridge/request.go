@@ -1363,7 +1363,7 @@ func StripReasoning(body []byte) []byte {
 	if json.Unmarshal(body, &top) != nil || json.Unmarshal(top["messages"], &msgs) != nil {
 		return body
 	}
-	out := []byte{'['}
+	out, changed := []byte{'['}, false
 	for _, m := range msgs {
 		if bytes.Contains(m, []byte(`"`+sigMark)) {
 			var f map[string]json.RawMessage
@@ -1375,17 +1375,24 @@ func StripReasoning(body []byte) []byte {
 						keep = append(keep, b)
 					}
 				}
-				if len(keep) == 0 {
+				if len(keep) == 0 && len(l) > 0 {
+					changed = true
 					continue // era só raciocínio
 				}
-				f["content"], _ = marshalRaw(keep)
-				m, _ = marshalRaw(f)
+				if len(keep) < len(l) {
+					changed = true
+					f["content"], _ = marshalRaw(keep)
+					m, _ = marshalRaw(f)
+				}
 			}
 		}
 		if len(out) > 1 {
 			out = append(out, ',')
 		}
 		out = append(out, m...)
+	}
+	if !changed { // a marca estava só num texto da conversa
+		return body
 	}
 	// só a lista muda de bytes; o resto do corpo fica como estava
 	i := bytes.Index(body, top["messages"])

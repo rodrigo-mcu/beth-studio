@@ -39,7 +39,7 @@ type rtrRest struct {
 	Since    int64  `json:"since"`
 	Until    int64  `json:"until"`
 	Tries    int    `json:"tries,omitempty"`
-	// Mark muda com a chave ou o endereço: o descanso era do cadastro antigo.
+	// Mark muda com a chave, o endereço ou a API: o descanso era do cadastro antigo.
 	Mark string `json:"mark"`
 	// Balance: o saldo visto durante o descanso. Se subir, ele acaba.
 	Balance *float64 `json:"balance,omitempty"`
@@ -102,6 +102,9 @@ func rtrStickKey(session, logical string) string { return session + "|" + logica
 func (s *rtrSnap) markOf(p cstProvider) string {
 	h := hmac.New(sha256.New, []byte(s.token))
 	fmt.Fprintf(h, "%s\n%s", p.BaseURL, s.keys[p.ID])
+	if p.openai() { // o que se aprendeu pela outra API não vale nesta
+		fmt.Fprintf(h, "\n%s", p.API)
+	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }
 

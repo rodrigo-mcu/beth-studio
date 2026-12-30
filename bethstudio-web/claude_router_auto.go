@@ -179,13 +179,18 @@ func rtrErrText(b []byte) string {
 	return strings.Join(out, " ")
 }
 
+// rtrAccountWide: a falta de crédito é da conta toda, e não só deste modelo.
+func rtrAccountWide(text, model string) bool {
+	return !rtrOneModelRe.MatchString(text) && (len(model) < 4 || !strings.Contains(strings.ToLower(text), strings.ToLower(model)))
+}
+
 // rtrJudge: o que um erro do provedor quer dizer. model = o nome pedido a ele.
 func rtrJudge(status int, h http.Header, b []byte, model string, now time.Time) rtrVerdict {
 	text := rtrErrText(b)
 	v := rtrVerdict{Until: rtrWhen(h, b, now)}
 	credit := func() rtrVerdict {
 		v.Why, v.Out = "sem_credito", true
-		v.Account = !rtrOneModelRe.MatchString(text) && (len(model) < 4 || !strings.Contains(strings.ToLower(text), strings.ToLower(model)))
+		v.Account = rtrAccountWide(text, model)
 		return v
 	}
 	switch {

@@ -92,3 +92,13 @@ func TestStreamMemory(t *testing.T) {
 	}
 	runtime.KeepAlive(s)
 }
+
+// Todo pedido a um provedor da Anthropic passa por aqui: sem a marca, tem de custar quase nada.
+func BenchmarkStripNothing4MB(b *testing.B) {
+	body := bigBody()
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for range b.N {
+		StripReasoning(body)
+	}
+}

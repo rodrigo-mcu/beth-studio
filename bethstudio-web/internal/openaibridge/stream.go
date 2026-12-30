@@ -253,6 +253,19 @@ func (s *Stream) Ping() []byte {
 	return s.result()
 }
 
+// FeedWhole recebe uma resposta inteira (Whole) no lugar do SSE pedido e devolve todos os eventos.
+func (s *Stream) FeedWhole(body []byte) []byte {
+	s.out = s.out[:0]
+	if !s.over {
+		if bad := s.r.whole(s.m, body); bad != nil {
+			s.fail(bad)
+		} else {
+			s.end()
+		}
+	}
+	return s.result()
+}
+
 // Close diz que o provedor fechou a conexão. ErrCut = faltou o fim.
 func (s *Stream) Close() ([]byte, error) {
 	s.out = s.out[:0]

@@ -705,3 +705,46 @@ func FuzzStreamGarbage(f *testing.F) {
 		}
 	})
 }
+
+// Um servidor pode mandar JSON a quem pediu SSE, e o contrário.
+func TestWrongShape(t *testing.T) {
+	for _, c := range []struct {
+		api        API
+		whole, sse string
+	}{
+		{Responses, `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"oi"}]},{"type":"function_call","call_id":"c1","name":"Bash","arguments":"{\"a\":1}","status":"completed"}],"usage":{"input_tokens":9,"output_tokens":2}}`,
+			"data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"oi\"}\n\n" +
+				"data: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"Bash\",\"arguments\":\"{\\\"a\\\":1}\",\"status\":\"completed\"}}\n\n" +
+				"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":9,\"output_tokens\":2}}}\n\n"},
+		{Chat, `{"choices":[{"index":0,"message":{"content":"oi","tool_calls":[{"id":"c1","function":{"name":"Bash","arguments":"{\"a\":1}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":9,"completion_tokens":2}}`,
+			"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"oi\"}}]}\n\n" +
+				"data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"Bash\",\"arguments\":\"{\\\"a\\\":1}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n"},
+	} {
+		r, bad := Convert([]byte(`{"model":"m","max_tokens":9,"messages":[{"role":"user","content":"x"}]}`), Options{API: c.api})
+		if bad != nil {
+			t.Fatal(bad)
+		}
+		if !Whole([]byte(" \n"+c.whole)) || Whole([]byte(c.sse)) {
+			t.Error("Whole")
+		}
+		s := r.NewStream()
+		g := readClaude(t, append(append([]byte(nil), s.Ping()...), s.FeedWhole([]byte(c.whole))...))
+		if !g.Done || g.Stop != "tool_use" || len(g.Blocks) != 2 || !s.Done() || s.Err() != nil {
+			t.Errorf("%+v", g)
+		}
+		for _, body := range []string{c.whole, c.sse} {
+			b, u, bad := r.Response([]byte(body))
+			if bad != nil || !strings.Contains(string(b), `"text":"oi"`) || !strings.Contains(string(b), `"input":{"a":1}`) || !strings.Contains(string(b), `"stop_reason":"tool_use"`) || u.In != 9 || u.Out != 2 {
+				t.Errorf("%s %+v %v", b, u, bad)
+			}
+		}
+		if _, _, bad := r.Response([]byte(c.sse[:len(c.sse)/3])); bad == nil || bad.Kind != KindServer {
+			t.Errorf("cortado: %v", bad)
+		}
+		s = r.NewStream()
+		if g := readClaude(t, s.FeedWhole([]byte(`{"error":{"code":"insufficient_quota","message":"x"}}`))); g.Err == nil || s.Err().Kind != KindCredit {
+			t.Errorf("%+v", g)
+		}
+	}
+}

@@ -96,6 +96,11 @@ type cstProvider struct {
 	Name    string `json:"name"`
 	Catalog string `json:"catalog,omitempty"`
 	BaseURL string `json:"base_url"`
+	// API: o formato que ele fala: vazio = Anthropic, "openai" = Responses, "openai-chat" = Chat
+	// Completions. Os dois últimos, só pelo Router (claude_router_openai.go).
+	API string `json:"api,omitempty"`
+	// Reasons: o modelo raciocina? vazio = pelo nome, "yes", "no". Só com a API da OpenAI.
+	Reasons string `json:"reasons,omitempty"`
 	cstModels
 	// KeyRev muda a cada chave digitada: vai no comando do apiKeyHelper, para o Claude
 	// aberto não usar a chave antiga que ele guarda por alguns minutos.
@@ -237,6 +242,15 @@ func cstClean(p *cstProvider) error {
 		return err
 	}
 	p.BaseURL = u
+	if !containsStr([]string{"", cstAPIResponses, cstAPIChat}, p.API) {
+		return errors.New("tipo de API desconhecido")
+	}
+	if !p.openai() {
+		p.Reasons = ""
+	}
+	if !containsStr([]string{"", "yes", "no"}, p.Reasons) {
+		return errors.New("em O modelo raciocina, escolha automático, sim ou não")
+	}
 	for _, m := range []*string{&p.Main, &p.Opus, &p.Sonnet, &p.Haiku, &p.Fable, &p.Small} {
 		if *m = strings.TrimSpace(*m); *m != "" && !cstModelRe.MatchString(*m) {
 			return errors.New("nome de modelo inválido: use o nome exato que o provedor publica")
@@ -374,7 +388,21 @@ func cstSave(in cstProvider, key string) (string, error) {
 	if !cstIDRe.MatchString(in.ID) {
 		return "", errors.New("provedor inválido")
 	}
-	return in.ID, cst.change(func(d *cstStoreData) error {
+	if in.openai() && !isNew {
+		if p, err := cst.provider(in.ID); err == nil && !p.openai() {
+			if !cst.op.TryLock() { // nenhum perfil pode passar a usá-lo enquanto isto é conferido
+				return "", errors.New("já há uma troca em andamento")
+			}
+			defer cst.op.Unlock()
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := cstNotDirect(ctx, in.ID); err != nil {
+				return "", err
+			}
+		}
+	}
+	newAPI := false
+	err := cst.change(func(d *cstStoreData) error {
 		p := d.find(in.ID)
 		switch {
 		case p == nil && !isNew:
@@ -391,7 +419,8 @@ func cstSave(in cstProvider, key string) (string, error) {
 				return errors.New("o endereço mudou de servidor: digite a chave desse servidor")
 			}
 		}
-		if same := p.sameModels(in.cstModels); p.BaseURL != in.BaseURL || !same {
+		newAPI = p.API != in.API
+		if same := p.sameModels(in.cstModels); p.BaseURL != in.BaseURL || !same || newAPI || p.Reasons != in.Reasons {
 			p.Test = nil
 			if !same {
 				p.Picker = nil
@@ -408,8 +437,13 @@ func cstSave(in cstProvider, key string) (string, error) {
 			}
 		}
 		p.Name, p.BaseURL, p.cstModels, p.CompactSeen = in.Name, in.BaseURL, in.cstModels, true
+		p.API, p.Reasons = in.API, in.Reasons
 		return nil
 	})
+	if err == nil && newAPI {
+		rtrForgetList(in.ID) // o que o Router aprendeu dele cai pela marca (markOf)
+	}
+	return in.ID, err
 }
 
 // cstImport: o que o perfil usa hoje vira um provedor cadastrado, com o apiKeyHelper dele.
@@ -436,7 +470,8 @@ func cstImport(side string, cfg cstCfg) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	same := func(p *cstProvider) bool { return p.BaseURL == base && p.full().sameModels(cfg.full()) }
+	// um perfil só fala o formato da Anthropic
+	same := func(p *cstProvider) bool { return !p.openai() && p.BaseURL == base && p.full().sameModels(cfg.full()) }
 	for i := range d.Providers {
 		p := &d.Providers[i]
 		if same(p) && (cfg.Helper != "" && p.Helpers[side] == cfg.Helper ||
@@ -601,6 +636,9 @@ func cstUse(ctx context.Context, id string, s cstSide, force bool) error {
 	if err != nil {
 		return err
 	}
+	if p.openai() {
+		return errCstOpenAI
+	}
 	if err := s.usable(); err != nil {
 		return err
 	}
@@ -702,6 +740,13 @@ func cstUndo(ctx context.Context, s cstSide) error {
 		if _, err := cst.provider(m[1]); err != nil {
 			return errors.New("o provedor anterior foi apagado do cadastro")
 		}
+	}
+	d, err := cst.load()
+	if err != nil {
+		return err
+	}
+	if d.directOpenAI(s.ID, pc) != nil {
+		return errCstOpenAI
 	}
 	next, err := cstRestore(cur, prev)
 	if err != nil {

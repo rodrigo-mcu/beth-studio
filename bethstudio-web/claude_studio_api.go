@@ -56,6 +56,8 @@ type cstProviderView struct {
 	Name     string   `json:"name"`
 	Catalog  string   `json:"catalog,omitempty"`
 	BaseURL  string   `json:"base_url"`
+	API      string   `json:"api,omitempty"`     // cstProvider.API
+	Reasons  string   `json:"reasons,omitempty"` // cstProvider.Reasons
 	HasKey   bool     `json:"has_key"`
 	KeySides []string `json:"helper_sides"` // lados em que vale o comando que o perfil já tinha
 	Test     *cstTest `json:"test,omitempty"`
@@ -76,7 +78,7 @@ type cstView struct {
 func cstProviderViews(d cstStoreData) []cstProviderView {
 	out := []cstProviderView{}
 	for _, p := range d.Providers {
-		v := cstProviderView{ID: p.ID, Name: p.Name, Catalog: p.Catalog, BaseURL: p.BaseURL, HasKey: cstKey(p.ID) != "", KeySides: []string{}, Test: p.Test, cstModels: p.cstModels}
+		v := cstProviderView{ID: p.ID, Name: p.Name, Catalog: p.Catalog, BaseURL: p.BaseURL, API: p.API, Reasons: p.Reasons, HasKey: cstKey(p.ID) != "", KeySides: []string{}, Test: p.Test, cstModels: p.cstModels}
 		for s := range p.Helpers {
 			v.KeySides = append(v.KeySides, s)
 		}
@@ -208,6 +210,7 @@ type cstPaneProv struct {
 	Model string   `json:"model"`
 	Sides []string `json:"sides,omitempty"` // vazio = qualquer lado (chave no cofre)
 	NoKey bool     `json:"no_key,omitempty"`
+	API   string   `json:"api,omitempty"` // da OpenAI: só pelo Router, não dá para escolher aqui
 }
 
 var cstPanesCache struct {
@@ -258,7 +261,7 @@ func (h *hub) cstPanes(ctx context.Context) cstPanesView {
 		}
 		if d, err := cst.load(); err == nil {
 			for _, p := range d.Providers {
-				o := cstPaneProv{ID: p.ID, Name: p.Name, Model: p.full().Main}
+				o := cstPaneProv{ID: p.ID, Name: p.Name, Model: p.full().Main, API: p.API}
 				if cstKey(p.ID) == "" {
 					for s := range p.Helpers {
 						o.Sides = append(o.Sides, s)
@@ -351,6 +354,8 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 			Name    string `json:"name"`
 			Catalog string `json:"catalog"`
 			BaseURL string `json:"base_url"`
+			API     string `json:"api"`
+			Reasons string `json:"reasons"`
 			cstModels
 		} `json:"provider"`
 	}
@@ -382,7 +387,7 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 	switch path {
 	case "/save":
 		b := body.Provider
-		id, err := cstSave(cstProvider{ID: b.ID, Name: b.Name, Catalog: b.Catalog, BaseURL: b.BaseURL, cstModels: b.cstModels}, body.Key)
+		id, err := cstSave(cstProvider{ID: b.ID, Name: b.Name, Catalog: b.Catalog, BaseURL: b.BaseURL, API: b.API, Reasons: b.Reasons, cstModels: b.cstModels}, body.Key)
 		if err != nil {
 			fail(err)
 			return

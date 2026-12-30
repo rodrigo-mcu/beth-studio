@@ -1,6 +1,7 @@
 package openaibridge
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -830,46 +831,25 @@ func (s *bodySink) stop() {
 	s.b = append(s.b, '}')
 }
 
-// Response traduz uma resposta inteira (sem streaming), com status 200.
+// Response traduz uma resposta inteira (sem streaming), com status 200. Aceita também o SSE de um
+// servidor que o manda sem ninguém pedir.
 func (r *Request) Response(body []byte) ([]byte, Usage, *Error) {
 	out := &bodySink{}
 	m := newMachine(r, out)
-	broken := &Error{Kind: KindServer, Status: 502, Type: "api_error", Message: "the provider's answer is not in the expected format"}
-	if r.o.API == Chat {
-		var c chatChunk
-		if json.Unmarshal(body, &c) != nil {
-			return nil, Usage{}, broken
-		}
-		if len(c.Error) > 0 && string(c.Error) != "null" {
-			return nil, Usage{}, classify(0, nil, readError(body))
-		}
-		if len(c.Choices) == 0 {
-			return nil, Usage{}, broken
-		}
-		reason, bad := chatReason(m.chat(&c))
-		if bad == nil {
-			bad = m.end(reason)
-		}
-		if bad != nil {
-			return nil, m.usage, bad
-		}
+	var bad *Error
+	if Whole(body) {
+		bad = r.whole(m, body)
 	} else {
-		var x struct {
-			outResponse
-			Output []outItem `json:"output"`
+		s := &Stream{r: r, m: m} // os blocos vão para out; os eventos que ele monta não são usados
+		s.Feed(body)
+		if _, err := s.Close(); err != nil {
+			bad = serverError(502, "the provider closed the connection before the end of the answer")
+		} else {
+			bad = s.err
 		}
-		if json.Unmarshal(body, &x) != nil || x.Status == "" && x.Output == nil && x.Error == nil {
-			return nil, Usage{}, broken
-		}
-		if x.Status == "" && x.Error != nil {
-			x.Status = "failed"
-		}
-		for i := range x.Output {
-			m.itemDone(i, &x.Output[i])
-		}
-		if bad := m.response(&x.outResponse); bad != nil {
-			return nil, m.usage, bad
-		}
+	}
+	if bad != nil {
+		return nil, m.usage, bad
 	}
 	b := append([]byte(nil), `{"id":"msg_`...)
 	b = append(b, randomHex(12)...)
@@ -882,4 +862,47 @@ func (r *Request) Response(body []byte) ([]byte, Usage, *Error) {
 	b = append(b, `,"usage":`...)
 	b = m.usage.json(b)
 	return append(b, '}'), m.usage, nil
+}
+
+// Whole diz, pelo começo de uma resposta, se ela vem inteira (JSON, ou uma página HTML) e não em SSE.
+// O Content-Type não basta: há servidor que o manda errado.
+func Whole(start []byte) bool {
+	start = bytes.TrimLeft(start, " \t\r\n")
+	return len(start) > 0 && (start[0] == '{' || start[0] == '[' || start[0] == '<')
+}
+
+// whole passa uma resposta inteira pela machine.
+func (r *Request) whole(m *machine, body []byte) *Error {
+	broken := &Error{Kind: KindServer, Status: 502, Type: "api_error", Message: "the provider's answer is not in the expected format"}
+	if r.o.API == Chat {
+		var c chatChunk
+		if json.Unmarshal(body, &c) != nil {
+			return broken
+		}
+		if len(c.Error) > 0 && string(c.Error) != "null" {
+			return classify(0, nil, readError(body))
+		}
+		if len(c.Choices) == 0 {
+			return broken
+		}
+		reason, bad := chatReason(m.chat(&c))
+		if bad != nil {
+			return bad
+		}
+		return m.end(reason)
+	}
+	var x struct {
+		outResponse
+		Output []outItem `json:"output"`
+	}
+	if json.Unmarshal(body, &x) != nil || x.Status == "" && x.Output == nil && x.Error == nil {
+		return broken
+	}
+	if x.Status == "" && x.Error != nil {
+		x.Status = "failed"
+	}
+	for i := range x.Output {
+		m.itemDone(i, &x.Output[i])
+	}
+	return m.response(&x.outResponse)
 }

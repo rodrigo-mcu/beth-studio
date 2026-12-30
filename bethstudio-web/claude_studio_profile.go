@@ -231,6 +231,9 @@ func cstReadCfg(b []byte) (cstCfg, error) {
 // cstApply põe o provedor no settings.json. Variável que não vale mais fica vazia, e não
 // apagada: a sessão aberta já a leu e só um valor novo a substitui.
 func cstApply(old []byte, p cstProvider, helper string) ([]byte, error) {
+	if p.openai() {
+		return nil, errCstOpenAI
+	}
 	o, err := parseJSONObj(old)
 	if err != nil {
 		return nil, err

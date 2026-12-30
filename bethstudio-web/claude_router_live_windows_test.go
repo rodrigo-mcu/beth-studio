@@ -97,7 +97,7 @@ func (l *rtrLive) server(name, key string) *httptest.Server {
 		c.hist = len(seen)
 		c.defer_, c.ref = strings.Contains(string(raw), `"defer_loading"`), strings.Contains(all, `"type":"tool_reference"`)
 		c.thinks = strings.Contains(all, `"signature"`)
-		if m := regexp.MustCompile(`"signature":\s*"assinado-([^"]*)"`).FindStringSubmatch(all); m != nil && m[1] != name {
+		if m := regexp.MustCompile(`"signature":\s*"assinado-([^"]*)"`).FindStringSubmatch(all); m != nil && m[1] != name || strings.Contains(all, `"oaib1.`) {
 			c.status = 400
 		}
 		l.mu.Lock()
@@ -759,5 +759,113 @@ func TestClaudeRouterLiveFit(t *testing.T) {
 	if got = strings.Join(ask("sexta pergunta"), ","); strings.Contains(got, "compaction") {
 		t.Errorf("o /autocompact da pessoa não valeu: %s", got)
 	}
+	cstMust(t, rtrTurnOff(ctx))
+}
+
+// TestClaudeRouterLiveOpenAI: o Claude Code de verdade com um provedor da API Responses: uma ferramenta vai
+// e volta, com o raciocínio cifrado, um ping no meio e a mesma conversa passando pela Anthropic antes e depois.
+func TestClaudeRouterLiveOpenAI(t *testing.T) {
+	l := newRtrLive(t)
+	rtrFakeProcess(t)
+	ponteToolPath = func() string { return l.tool }
+	oaiFast(t, &rtrPingEvery, time.Second)
+	ctx := context.Background()
+	a := l.server("A", cstFakeA)
+	var bad, last []string // o que o servidor não gostou, e os pedidos com ferramentas
+	o := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if r.URL.String() != "/v1/responses" {
+			w.WriteHeader(404)
+			return
+		}
+		var b struct {
+			Model  string
+			Stream bool
+			Input  []json.RawMessage
+		}
+		_ = json.Unmarshal(raw, &b)
+		c := rtrLiveCall{srv: "O", model: b.Model, key: "errada", status: 200, thinks: strings.Contains(string(raw), "CIFRADO-DA-OPENAI")}
+		if r.Header.Get("Authorization") == "Bearer "+cstFakeB {
+			c.key = "certa"
+		}
+		used := false // já há um resultado de ferramenta depois da última pergunta
+		for _, m := range b.Input {
+			if q := rtrQRe.FindAllString(string(m), -1); q != nil {
+				c.q, used = q[len(q)-1], false
+			}
+			used = used || strings.Contains(string(m), `"function_call_output"`)
+		}
+		tools := strings.Contains(string(raw), `"name":"Read"`)
+		l.mu.Lock()
+		l.calls = append(l.calls, c)
+		id := fmt.Sprint("call_", len(l.calls))
+		if len(r.Header) != 6 || strings.Contains(string(raw), "assinado-A") {
+			bad = append(bad, fmt.Sprint(r.Header))
+		}
+		if tools {
+			last = append(last, string(raw))
+		}
+		l.mu.Unlock()
+		if !b.Stream {
+			_, _ = io.WriteString(w, oaiWhole)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		put := func(s string) { _, _ = io.WriteString(w, s); w.(http.Flusher).Flush() }
+		put(oaiBegin + oaiEv("response.output_item.done", `,"output_index":0,"item":`+oaiThink))
+		if tools && !used {
+			p, _ := json.Marshal(fmt.Sprintf(`{"file_path":%q}`, filepath.Join(l.work, "x.txt")))
+			put(oaiEv("response.output_item.added", `,"output_index":1,"item":{"type":"function_call","call_id":"`+id+`","name":"Read","arguments":""}`))
+			put(oaiEv("response.function_call_arguments.delta", `,"output_index":1,"delta":`+string(p)))
+			put(oaiEv("response.output_item.done", `,"output_index":1,"item":{"type":"function_call","call_id":"`+id+`","name":"Read","status":"completed","arguments":`+string(p)+`}`))
+		} else {
+			time.Sleep(3500 * time.Millisecond) // pensando
+			put(oaiEv("response.output_text.delta", `,"output_index":1,"content_index":0,"delta":"RESPOSTA-`+strings.TrimPrefix(c.q, "PERGUNTA-")+`-DE-O"`))
+		}
+		put(oaiEv("response.completed", `,"response":{"status":"completed",`+oaiUse+`}`))
+	}))
+	t.Cleanup(o.Close)
+	l.open(`"ANTHROPIC_BASE_URL":"` + a.URL + `","ANTHROPIC_DEFAULT_MODEL":"modelo-a","ANTHROPIC_DEFAULT_SONNET_MODEL":"modelo-a","ANTHROPIC_DEFAULT_OPUS_MODEL":"modelo-a","ANTHROPIC_DEFAULT_HAIKU_MODEL":"modelo-a"`)
+	cstWrite(t, filepath.Join(l.work, "x.txt"), "CONTEUDO-DO-ARQUIVO")
+	ido, err := cstSave(cstProvider{Name: "Oa", BaseURL: o.URL, API: cstAPIResponses, cstModels: cstModels{Main: "gpt-6.1-sol"}}, cstFakeB)
+	cstMust(t, err)
+	cstMust(t, rtrTurnOn(ctx))
+	time.Sleep(4 * time.Second)
+	l.ask("UM", "A")
+	cstMust(t, rtrChange(func(c *rtrCfg) error {
+		c.Models[0].Routes = append([]rtrRoute{{Provider: ido, Model: "gpt-6.1-sol"}}, c.Models[0].Routes...)
+		return nil
+	}))
+	from := l.mark()
+	if got := l.ask("DOIS", "O"); len(got) < 2 {
+		t.Errorf("a ferramenta não foi e voltou: %+v", got)
+	}
+	l.mu.Lock()
+	if n := len(last); n == 0 || !strings.Contains(last[n-1], "CONTEUDO-DO-ARQUIVO") || !strings.Contains(last[n-1], "CIFRADO-DA-OPENAI") || !strings.Contains(last[n-1], "PERGUNTA-UM") {
+		t.Errorf("a volta da ferramenta: %d pedidos", n)
+	}
+	if len(bad) > 0 {
+		t.Errorf("foi à OpenAI o que não devia: %v", bad)
+	}
+	l.mu.Unlock()
+	rtrSwap(t)
+	for _, c := range l.ask("TRES", "A") {
+		if c.status != 200 {
+			t.Errorf("a Anthropic recebeu o raciocínio da OpenAI: %+v", c)
+		}
+	}
+	rtrSwap(t)
+	if got := l.ask("QUATRO", "O"); !got[0].thinks {
+		t.Errorf("a OpenAI não recebeu de volta o raciocínio dela: %+v", got)
+	}
+	if s := l.screen(from); strings.Contains(s, "APIError") || strings.Contains(s, "Retrying") {
+		t.Errorf("a pessoa viu um erro: %s", s[max(0, len(s)-800):])
+	}
+	for _, why := range rtrLiveWhy(t) {
+		if why != "" && why != rtrWhyCancel {
+			t.Errorf("medida com falha: %s", why)
+		}
+	}
+	l.dump()
 	cstMust(t, rtrTurnOff(ctx))
 }

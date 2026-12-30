@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"bethstudio-web/internal/openaibridge"
 )
 
 const (
@@ -403,7 +405,10 @@ func rtrSideOn(ctx context.Context, s cstSide) error {
 	})
 }
 
-var errRtrNoCopy = errors.New("não achei a cópia do modo direto. Escolha um provedor em Usar")
+var (
+	errRtrNoCopy   = errors.New("não achei a cópia do modo direto. Escolha um provedor em Usar")
+	errRtrNoDirect = errors.New("o modo direto voltaria para um provedor da API da OpenAI, que só funciona pelo Router. O perfil ficou sem provedor: escolha um em Usar")
+)
 
 func rtrCanServe(id string) error {
 	s, err := rtrSnapNow()
@@ -430,6 +435,7 @@ func rtrCanServe(id string) error {
 // rtrSideOff devolve o perfil ao modo direto. Um perfil que a pessoa já tirou do Router fica como
 // está. cst.op já está preso.
 func rtrSideOff(ctx context.Context, s cstSide) error {
+	var lost error
 	if err := s.usable(); err != nil {
 		return err
 	}
@@ -455,6 +461,13 @@ func rtrSideOff(ctx context.Context, s cstSide) error {
 			})
 			return errRtrNoCopy
 		}
+		d, err := cst.load()
+		if err != nil {
+			return err
+		}
+		if pc, err := cstReadCfg(prev); err == nil && d.directOpenAI(s.ID, pc) != nil {
+			prev, lost = []byte("{}"), errRtrNoDirect
+		}
 		next, err := cstRestore(cur, prev)
 		if err != nil {
 			return err
@@ -472,12 +485,15 @@ func rtrSideOff(ctx context.Context, s cstSide) error {
 			_ = s.fs.write(ctx, s.Profile, cstKeyRel(rtrID), nil, nil, true)
 		}
 	}
-	return rtrChange(func(c *rtrCfg) error {
+	if err := rtrChange(func(c *rtrCfg) error {
 		if x := c.Sides[s.ID]; x != nil {
 			x.Applied = false
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	return lost
 }
 
 // rtrSideErrs: por que um lado ainda não está no modo pedido.
@@ -785,7 +801,7 @@ func rtrTurnOff(ctx context.Context) error {
 		if x := c.Sides[s.ID]; x == nil || !x.Applied || !s.Running {
 			continue
 		}
-		if err := rtrSideOff(ctx, s); errors.Is(err, errRtrNoCopy) {
+		if err := rtrSideOff(ctx, s); errors.Is(err, errRtrNoCopy) || errors.Is(err, errRtrNoDirect) {
 			lost = fmt.Errorf("%s: %w", s.Label, err)
 		} else if err != nil {
 			bad = errors.Join(bad, fmt.Errorf("%s: %w", s.Label, err))
@@ -833,7 +849,7 @@ func rtrCollect(ctx context.Context, force bool) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ms, err := rtrFetchModels(ctx, p.BaseURL, s.keys[p.ID])
+			ms, err := rtrFetchModels(ctx, p, s.keys[p.ID])
 			rtrNoteList(p.ID, ms, err, time.Now())
 		}()
 	}
@@ -858,6 +874,20 @@ func rtrNoteList(id string, ms []rtrListed, err error, now time.Time) {
 	}
 }
 
+// rtrForgetList: o provedor mudou de API, e a lista era da outra.
+func rtrForgetList(id string) {
+	rtrMu.Lock()
+	defer rtrMu.Unlock()
+	all := rtrLoadLists()
+	if _, ok := all[id]; !ok {
+		return
+	}
+	delete(all, id)
+	if b, err := json.Marshal(all); err == nil {
+		_ = writeDurablePerm(rtrListsPath(), b, 0o600)
+	}
+}
+
 // rtrListURLs: onde procurar a lista, sempre no mesmo servidor (a chave vai junto). Vários
 // provedores servem o formato do Claude em /anthropic e a lista um nível acima.
 func rtrListURLs(base string) []string {
@@ -868,14 +898,31 @@ func rtrListURLs(base string) []string {
 	return out
 }
 
-func rtrFetchModels(ctx context.Context, base, key string) ([]rtrListed, error) {
+func rtrFetchModels(ctx context.Context, p cstProvider, key string) ([]rtrListed, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	claude := func(h http.Header) {
+		cstHeaders(h, key)
+		h.Set("Anthropic-Version", "2023-06-01")
+	}
+	if p.openai() {
+		ms, _, err := rtrFetchList(ctx, openaibridge.URL(p.BaseURL, "/models"), func(h http.Header) { rtrOpenAIHeaders(h, key, false) })
+		out := []rtrListed{}
+		for _, m := range ms {
+			if openaibridge.TextModel(m.ID) {
+				out = append(out, m)
+			}
+		}
+		if err == nil && len(out) == 0 {
+			err = errors.New("a lista não tem nenhum modelo de texto")
+		}
+		return out, err
+	}
 	var last error
-	for _, u := range rtrListURLs(base) {
-		ms, more, err := rtrFetchList(ctx, u, key)
+	for _, u := range rtrListURLs(p.BaseURL) {
+		ms, more, err := rtrFetchList(ctx, u, claude)
 		if err == nil && more { // paginada, como a da Anthropic
-			if all, _, err := rtrFetchList(ctx, u+"?limit=1000", key); err == nil {
+			if all, _, err := rtrFetchList(ctx, u+"?limit=1000", claude); err == nil {
 				ms = all
 			}
 		}
@@ -889,13 +936,12 @@ func rtrFetchModels(ctx context.Context, base, key string) ([]rtrListed, error) 
 	return nil, last
 }
 
-func rtrFetchList(ctx context.Context, u, key string) ([]rtrListed, bool, error) {
+func rtrFetchList(ctx context.Context, u string, head func(http.Header)) ([]rtrListed, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, false, errors.New("endereço inválido")
 	}
-	cstHeaders(req, key)
-	req.Header.Set("Anthropic-Version", "2023-06-01")
+	head(req.Header)
 	res, err := cstHTTP.Do(req)
 	if err != nil {
 		return nil, false, errors.New(strings.TrimSuffix(cstNetErr(err), "."))

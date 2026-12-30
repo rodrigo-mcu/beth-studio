@@ -1,7 +1,7 @@
 # Beth Studio Router: provedores que falam a API da OpenAI
 
-Estado em 2026-12-29: **o tradutor está pronto, revisado e testado com exemplos; nada foi ligado ao Router e nada
-foi testado com uma chave real.** Conta do ChatGPT/Codex fica fora deste trabalho. Contexto:
+Estado em 2026-12-30: **ligado ao Router e desligado por padrão: só vale para o provedor cadastrado com a API da
+OpenAI. Testado com servidores falsos e com o Claude Code de verdade; nada foi testado com uma chave real.** Conta do ChatGPT/Codex fica fora deste trabalho. Contexto:
 [proxy do Claude Studio](2026-12-29-claude-studio-proxy-design.md).
 
 Código: `bethstudio-web/internal/openaibridge/`. É um pacote puro: não abre rede, não grava em disco,
@@ -120,7 +120,9 @@ s.Ping()             // numa pausa longa
 s.Close()            // o provedor fechou; ErrCut = faltou o fim
 s.Err(); s.Usage(); s.Done(); s.Removed()
 
-r.Response(body)                      // resposta inteira, sem streaming
+r.Response(body)                      // resposta inteira, sem streaming; aceita SSE também
+openaibridge.Whole(start)             // o corpo é uma resposta inteira, e não SSE
+s.FeedWhole(body)                     // resposta inteira a quem pediu streaming
 openaibridge.ConvertError(status, header, body) // *Error: Kind, Status, Body(), Header()
 openaibridge.ConvertCount(body, o); openaibridge.ParseCount(b); openaibridge.CountBody(n); openaibridge.EstimateTokens(body, o)
 openaibridge.StripReasoning(body)     // ao mandar a conversa a um provedor da Anthropic
@@ -132,28 +134,58 @@ openaibridge.TextModel(id)            // esconde da lista modelos de voz, imagem
 `Reasoning` automático decide pelo nome na Responses e no Chat com `Official`.
 `Stream` não aceita uso simultâneo: `Feed` e `Ping` na mesma goroutine.
 
-## O que falta no Router
+## Como ficou no Router (30/12/2026)
 
-1. **Cadastro** (`cstProvider`): tipo de API (`anthropic`, o padrão; `openai`; `openai-chat`), teto de
-   saída e se o modelo raciocina. O teste do cadastro também tem de falar o formato certo.
-2. **Só pelo Router.** Este provedor não pode ser aplicado direto no perfil do `claude-studio`, que só
-   fala o formato da Anthropic.
-3. **Endereço:** `URL` aceita cadastro com ou sem `/v1`. Não repassar o `?beta=true`.
-4. **Modelos** (`rtrFetchList`): `GET /v1/models` com `Authorization: Bearer`. O formato já serve ao
-   `rtrParseList`; filtrar com `TextModel`. A lista não traz o contexto: a pessoa informa, ou o Claude
-   Code supõe 1 milhão.
-5. **Pedido** (`rtrRequest`): `Convert` no lugar de `rtrNoToolSearch`, com cabeçalhos **novos**: só
-   `Authorization`, `Content-Type` e `Accept`. Copiar os do Claude mandaria à OpenAI os ids de conversa.
-   Um erro de `Convert` vai direto ao Claude, sem trocar de provedor.
-6. **Pedido a provedor da Anthropic:** passar por `StripReasoning` se a conversa já esteve na OpenAI.
-7. **Resposta** (`send` e `relay`): os bytes de `rtrPump` passam por `Feed` antes de `rtrFirstEvent` e de
-   `put`. `Close` no fim; com `ErrCut`, seguir o caminho atual de resposta cortada. Um relógio chama
-   `Ping` depois de uns 15 s sem entregar nada.
-8. **Erro** (`failed`): `ConvertError`, os cabeçalhos de `Error.Header()` e o motivo de `Error.Kind`, sem
-   reler o texto com `rtrJudge`. No meio do streaming, `Stream.Err().Kind`: o `Retry-After` não vai no evento.
-9. **Medidas:** o `rtrMeter` lê o fluxo já traduzido e não muda.
-10. **Contagem:** `ConvertCount` com prazo curto e, se falhar, `EstimateTokens`.
-11. **Origem:** usar o id do provedor mais a revisão da chave (`KeyRev`).
+Código: `claude_router_openai.go`, chamado por `claude_router_proxy.go`. O formato de um pedido é decidido
+só em `rtrTarget.api()`; as opções do tradutor, em `rtrTarget.bridge()`.
+
+1. **Cadastro** (`cstProvider`): `api` (vazio = Anthropic, `openai` = Responses, `openai-chat` = Chat) e
+   `reasons` (vazio = automático, `yes`, `no`; limpo quando a API é a da Anthropic). O teto de saída é o
+   `output` que já existia. O teste do cadastro e o "Tentar agora" falam o formato do provedor. `apiLevel` = 4.
+   Mudar `api` apaga o teste e a lista de modelos; descansos e limites aprendidos caem porque a marca
+   (`markOf`) inclui a API. A marca de um provedor da Anthropic não mudou.
+2. **Só pelo Router.** `cstUse`, "Voltar" e `cstApply` recusam. Mudar para a API da OpenAI é recusado se um
+   perfil usa o provedor direto, se voltaria para ele ao desligar o Router, ou se um lado que já o usou não
+   pode ser lido (WSL desligado). Se mesmo assim a cópia do modo direto apontar para um, desligar o Router
+   deixa o perfil sem provedor e avisa.
+3. **Endereço:** `URL`, com ou sem `/v1`, sem o `?beta=true`.
+4. **Modelos:** `GET /v1/models`, filtrado por `TextModel`. A pessoa informa o contexto.
+5. **Pedido:** `Convert`, com `Authorization`, `Content-Type`, `Accept`, `Accept-Encoding: identity` e
+   `User-Agent: beth-studio`. Nada é copiado do Claude. Um erro de `Convert` vai ao Claude sem trocar.
+6. **Para a Anthropic:** todo corpo passa por `StripReasoning` antes da trava e do ajuste de raciocínio.
+   Sem a marca é só uma busca, e o corpo é o mesmo.
+7. **Resposta:** `rtrTranslate` fica entre `rtrPump` e o resto, numa goroutine só; `rtrFirstEvent`, `relay` e
+   `rtrMeter` continuam lendo o formato do Claude. Os cabeçalhos ao Claude são novos.
+8. **Erro:** `ConvertError`, `Error.Header()` e `rtrBridgeVerdict`, que segue as regras de `rtrJudge`. A chave
+   vira "(chave)" também no evento de erro no meio do streaming.
+9. **Medidas:** não mudaram. O modelo na resposta é o nome no provedor, como o uso por provedor precisa.
+10. **Contagem:** 5 s para `input_tokens`; depois, a estimativa. Uma falha não descansa o provedor.
+11. **Origem:** id do provedor mais `KeyRev`.
+
+**Espera do primeiro conteúdo.** O Router segura os cabeçalhos até o primeiro conteúdo ou o primeiro ping, aos
+15 s. Até ali um erro ainda troca de provedor, ou chega com o status certo. Depois, um `ping` a cada 15 s sem
+nada entregue. Sem nenhum byte do provedor por 10 minutos, a conexão é dada como morta: sem isso, os nossos
+pings esconderiam a queda.
+
+**Formato trocado.** JSON a quem pediu streaming, e SSE a quem não pediu, são convertidos (`Whole`,
+`FeedWhole`, `Response`), pelo começo do corpo e não pelo `Content-Type`.
+
+**Trava da conversa grande demais.** Mede o corpo do Claude, antes da tradução, dos dois lados da conta. O
+raciocínio é descontado (1 token a cada 4 bytes), porque a OpenAI pode ignorar o antigo.
+
+**Decidido:** busca na web dá erro claro; MCP vai inteiro desde o começo; o resumo do raciocínio é pedido
+quando o Claude Code o pede; `Official` = o endereço é `api.openai.com`.
+
+**Fica como limite:** a busca na web do Claude Code é um pedido só com essa ferramenta. Com a OpenAI na
+frente ela sempre falha, mesmo que outro provedor da lista, da Anthropic, pudesse atender.
+
+### O que faltaria para o formato por modelo
+
+No OpenCode Go só alguns modelos falam o formato da Anthropic. Um pedido já passa por `rtrTarget`, que tem o
+modelo: no envio, só `api()` e `bridge()` mudam. Faltaria: guardar o formato por modelo no cadastro ou na rota
+e mostrá-lo na tela; `markOf`, que é por provedor, levar em conta o modelo; as travas do modo direto
+(`openai()`, `cstNotDirect`, `directOpenAI`) olharem os modelos que o perfil usa; a lista de modelos aceitar
+os dois formatos no mesmo servidor; e o teto de saída e o `reasons` por modelo.
 
 ## O que se perde em relação à Anthropic
 
@@ -189,6 +221,13 @@ openaibridge.TextModel(id)            // esconde da lista modelos de voz, imagem
   contar. As proporções da estimativa, acima, são de antes da revisão; o peso do texto não mudou.
 - Streaming: 1,3 µs por pedaço de texto. Depois de 64 MB de resposta, menos de 2 MB guardados.
 
+- Router (`claude_router_openai_test.go`, 30/12): os 11 pontos, os dois formatos, com e sem streaming, troca,
+  corte, ping, contagem, chave que não vaza e recusa do modo direto. `TestClaudeRouterLiveOpenAI` passa o Claude
+  Code de verdade por um servidor falso da Responses: uma ferramenta vai e volta, e a conversa passa por
+  Anthropic, OpenAI, Anthropic e OpenAI.
+- Defeito corrigido ao ligar: `StripReasoning` refazia a lista de mensagens quando a marca `oaib1.` só aparecia
+  num texto da conversa, e o corpo deixava de ser idêntico.
+
 ## Só um teste com chave real responde
 
 1. Se o `id` do raciocínio é aceito de volta com `store: false`, e se o histórico refeito conta como igual
@@ -205,15 +244,13 @@ openaibridge.TextModel(id)            // esconde da lista modelos de voz, imagem
 9. Quais modelos aceitam `configuration_update` e `additional_tools` (o corte no GPT-5.4 é dedução), e se
    `allowed_tools` aceita ferramenta que entrou por `additional_tools`.
 10. Se um raciocínio sozinho é mesmo recusado.
+11. Se um servidor da Anthropic com raciocínio de limite fixo aceita uma ferramenta em andamento sem o bloco de
+    raciocínio dela, quando a troca acontece no meio do turno.
 
 ## Perguntas para o Rodrigo
 
 Sem número aqui; a conversa principal numera ao perguntar.
 
-- Busca na web: deixar com erro claro (como está) ou usar a busca da própria OpenAI?
-- Ferramentas MCP: mandar todas desde o começo (como está) ou só as que o Claude carregar, que gasta
-  menos mas depende do modelo aceitar?
-- Mostrar o resumo do raciocínio quando o Claude Code o pedir (como está) ou nunca pedir à OpenAI?
 - Quais servidores só com Chat interessam primeiro? Vale testar cada um antes de oferecer pronto.
 - Pode criar uma chave de API da OpenAI só para estes testes, com teto de gasto baixo?
 

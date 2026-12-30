@@ -28,11 +28,11 @@ var cstHTTP = &http.Client{
 
 const cstTestTokens = 16 // alguns servidores recusam menos que isso
 
-func cstHeaders(r *http.Request, key string) {
+func cstHeaders(h http.Header, key string) {
 	// o Claude Code manda o valor do apiKeyHelper nos dois
-	r.Header.Set("Authorization", "Bearer "+key)
-	r.Header.Set("X-Api-Key", key)
-	r.Header.Set("User-Agent", "beth-studio")
+	h.Set("Authorization", "Bearer "+key)
+	h.Set("X-Api-Key", key)
+	h.Set("User-Agent", "beth-studio")
 }
 
 func cstUUID() string {
@@ -58,7 +58,7 @@ func cstProbeAll(ctx context.Context, p cstProvider, key string) cstTest {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res[i] = cstProbe(ctx, p.BaseURL, key, n)
+			res[i] = cstProbe(ctx, p, key, n)
 		}()
 	}
 	wg.Wait()
@@ -74,18 +74,23 @@ func cstProbeAll(ctx context.Context, p cstProvider, key string) cstTest {
 	return cstTest{OK: true, Code: "ok", Msg: msg, At: time.Now().Unix()}
 }
 
-func cstProbe(ctx context.Context, base, key, model string) cstTest {
+func cstProbe(ctx context.Context, p cstProvider, key, model string) cstTest {
 	t := cstTest{At: time.Now().Unix()}
 	fail := func(code, msg string) cstTest {
 		t.Code, t.Msg = code, msg
 		return t
 	}
-	body, _ := json.Marshal(map[string]any{"model": model, "max_tokens": cstTestTokens, "messages": []any{map[string]string{"role": "user", "content": "Oi"}}})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/messages", bytes.NewReader(body))
+	body := rtrAskBody(model)
+	if to := (rtrTarget{P: p, Model: model, Key: key}); to.api() != "" {
+		code, msg := cstProbeOpenAI(ctx, to, body)
+		t.OK = code == "ok"
+		return fail(code, msg)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.BaseURL+"/v1/messages", bytes.NewReader(body))
 	if err != nil {
 		return fail("rede", "Endereço inválido.")
 	}
-	cstHeaders(req, key)
+	cstHeaders(req.Header, key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Anthropic-Version", "2023-06-01")
 	req.Header.Set("X-Claude-Code-Session-Id", cstUUID()) // o OpenCode Go exige uma sessão
@@ -280,7 +285,7 @@ func cstFetchBalance(ctx context.Context, p cstProvider, key string, force bool)
 		if err != nil {
 			continue
 		}
-		cstHeaders(req, key)
+		cstHeaders(req.Header, key)
 		res, err := cstHTTP.Do(req)
 		if err != nil {
 			why("o provedor não respondeu")
