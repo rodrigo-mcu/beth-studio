@@ -366,3 +366,11 @@ test("take: devolve para o campo; a que está indo não sai", async () => {
   assert.equal(p.take(f)?.edit, "oi");
   assert.equal(p.list(1).length, 0);
 });
+
+test("msgKey: o \"Imagem: \" que o Studio põe antes da imagem não atrapalha o casamento", () => {
+  const img = "![image](C:/a b.png)";
+  assert.equal(msgKey(`Imagem: ${img}\nveja`), msgKey(`${img}\nveja`));
+  assert.equal(msgKey("Imagem: [Image #1] veja", 1), msgKey(`${img} veja`));
+  assert.equal(msgKey(`Imagem: ${img}`), msgKey(img));
+  assert.notEqual(msgKey("Imagem: boa"), msgKey("boa"));
+});

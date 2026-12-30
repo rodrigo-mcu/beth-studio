@@ -112,7 +112,7 @@ func TestPasteImageSavesPNGAndPastesMarkdown(t *testing.T) {
 	}
 	last := rec.reqs[len(rec.reqs)-1]
 	wantText := "![image](" + strings.ReplaceAll(want, `\`, "/") + ")"
-	if last["op"] != "paste" || last["pane_id"].(float64) != 1 || last["data"] != wantText {
+	if last["op"] != "paste" || last["pane_id"].(float64) != 1 || last["data"] != pasteImageLead+wantText {
 		t.Fatalf("paste sent = %v, want %q", last, wantText)
 	}
 	// pane 2 has a Linux cwd => WSL path

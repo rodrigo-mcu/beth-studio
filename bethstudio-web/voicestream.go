@@ -487,7 +487,7 @@ func (s *server) serveCorrect(w http.ResponseWriter, r *http.Request, text strin
 	log.Printf("voz: correção ok em %s (1º trecho em %s), %d → %d caracteres, tokens %d/%d%s, US$ %.6f",
 		total.Round(time.Millisecond), first.Round(time.Millisecond), utf8.RuneCountInString(text), utf8.RuneCountInString(out),
 		rec.InTokens, rec.OutTokens, map[bool]string{true: " (estimado)"}[rec.Estimated], rec.CostUSD)
-	emit(map[string]any{"done": true, "text": out, "ms": total.Milliseconds(), "ttfb_ms": first.Milliseconds(),
+	emit(map[string]any{"done": true, "text": spokenText(out), "ms": total.Milliseconds(), "ttfb_ms": first.Milliseconds(),
 		"provider": pc.def.Name, "model": model, "in_tokens": rec.InTokens, "out_tokens": rec.OutTokens,
 		"cost_usd": rec.CostUSD, "cost_estimated": rec.Estimated || rec.PriceSource != "api"})
 }
@@ -544,7 +544,7 @@ func (s *server) transcribeAndLog(w http.ResponseWriter, r *http.Request, audio 
 	rec = recordUsage(rec, price)
 	log.Printf("voz: transcrição ok — %d bytes por %s em %s (1º byte em %s), %d caracteres, US$ %.6f",
 		len(audio), pc.def.ID, total.Round(time.Millisecond), pc.stats.ttfb.Round(time.Millisecond), utf8.RuneCountInString(text), rec.CostUSD)
-	writeJSON(w, http.StatusOK, map[string]any{"text": text, "ms": total.Milliseconds(), "ttfb_ms": pc.stats.ttfb.Milliseconds(),
+	writeJSON(w, http.StatusOK, map[string]any{"text": spokenText(text), "ms": total.Milliseconds(), "ttfb_ms": pc.stats.ttfb.Milliseconds(),
 		"provider": pc.def.Name, "model": model, "audio_sec": audioSec, "bytes": len(audio), "route": pc.sttRoute(),
 		"cost_usd": rec.CostUSD, "cost_estimated": rec.Estimated || rec.PriceSource != "api"})
 }

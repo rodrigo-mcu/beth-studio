@@ -8,6 +8,7 @@ package main
 //   - nome: clipboard-<largura>x<altura>-<unix millis>.png, sempre PNG
 //     (a GUI reencoda o bitmap da area de transferencia para PNG);
 //   - texto colado (send_paste, bracketed): ![image](C:/tmp/.../x.png)
+//     (na frente da mensagem vai com "Imagem: " antes: paste_bang.go)
 //     com barras normais; em pane WSL o caminho vira /mnt/c/... pela regra
 //     de wtinator::wsl::windows_path_to_wsl_mount.
 //

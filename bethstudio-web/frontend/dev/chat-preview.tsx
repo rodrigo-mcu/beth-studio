@@ -268,6 +268,15 @@ const mqView = () => ({ enabled: true, views: { "1": { ...mq, items: [...mq.item
 Object.assign((window as never as { __chat: object }).__chat, { mqSend: () => { const it = mq.items.shift(); if (it) { mq.sent = { id: it.id, at: Date.now() }; mqSet?.(mqView()); setTimeout(() => record(it.text), 1500); } } });
 let olderLeft = Number(q.get("older") ?? 0);
 const changes = { folder: "C:\\mobi", resolve: (p: string) => p, open: (path: string, folder: string) => ((window as never as { __opened: unknown }).__opened = { path, folder }) };
+// ?suggest=texto: a sugestão apagada do Claude na caixa do terminal; window.__screen(linha) troca a linha da caixa
+const promptBox = (line: string) => `${"─".repeat(40)}\n\x1b[39m❯\xa0${line}\r\n${"─".repeat(40)}\n  ⏵⏵ auto mode on`;
+const dimmed = (t: string) => `\x1b[38:2::95:95:95m${t}`;
+let term = promptBox(dimmed(q.get("suggest") ?? ""));
+const screens = new Set<(s: { text: string }) => void>();
+(window as unknown as Record<string, unknown>).__screen = (line: string, dim = true) => {
+  term = promptBox(dim ? dimmed(line) : line);
+  screens.forEach((fn) => fn({ text: term }));
+};
 const conn = {
   api: async (path: string, body?: { pane?: number; epoch?: number; path?: string }): Promise<unknown> => {
     calls.push({ path, body });
@@ -367,7 +376,12 @@ const conn = {
     if (voiceMode === "auth") throw Object.assign(new Error("falta a chave do provedor"), { kind: "auth" });
     return { text: voiceMode === "empty" ? "" : "este texto veio da minha voz", ms: 800, ttfb_ms: 300, provider: "Provedor de teste", model: "m", audio_sec: 2, bytes: blob.size, cost_usd: 0, cost_estimated: false };
   },
-  lastScreenText: () => (q.get("band") === "1" ? "Do you want to proceed?\n❯ 1. Yes\n  2. No" : ""),
+  lastScreenText: () => (q.get("band") === "1" ? "Do you want to proceed?\n❯ 1. Yes\n  2. No" : term),
+  onScreen: (_p: number, fn: (s: { text: string }) => void) => {
+    screens.add(fn);
+    fn({ text: term });
+    return () => void screens.delete(fn);
+  },
 } as never;
 
 const filePaths = q.get("talk") === "arquivos" ? { paneKind: "wsl", paneWsl: true, paneDistro: q.get("distro") ?? "Debian", paneCwd: "file://PC/home/ana/proj" } : undefined;

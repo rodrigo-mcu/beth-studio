@@ -202,6 +202,7 @@ func (b *bridge) closeStdin() {
 
 // write sends one JSON request line. Returns an error while the bridge is down.
 func (b *bridge) write(v any) error {
+	v = b.hub.safePaste(v) // paste_bang.go
 	line, err := json.Marshal(v)
 	if err != nil {
 		return err

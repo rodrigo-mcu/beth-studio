@@ -86,6 +86,7 @@ export function msgKey(text: string, images = 0): string {
   const t = text
     .normalize("NFC")
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, "")
+    .replace(/Imagem:\s+(?=!\[|\[Image[ :#]|\[imagem\])/g, "") // posto pelo Studio na colagem (paste_bang.go)
     .replace(/!\[[^\]]*\]\([^)]*\)|\[Image[ :#][^\]]*\]|\[imagem\]/gi, () => {
       images++;
       return "";
