@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent as RMouseEvent, type MutableRefObject } from "react";
-import { Check, Loader2, Mic, Pause, Play, RotateCcw, SlidersHorizontal, Square } from "lucide-react";
+import { Check, Loader2, Mic, Pause, Play, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { SPEAK_REQUEST } from "@/lib/chatCompose";
 import type { Connection } from "@/lib/connection";
 import { audioInputs, micLabel, resolveMic, type MicChoice } from "@/lib/mic";
@@ -246,7 +246,7 @@ export function DictationBar({ conn, pane, label, field, ctl, onNote }: { conn: 
           </button>
           {cancel}
           <button ref={main} type="button" className="bd-btn bd-btn--rec" title="Para a gravação e põe o texto no campo (máx. 10 min por gravação)" onClick={s.stop}>
-            <Square size={11} fill="currentColor" /> Transcrever
+            <Check size={14} strokeWidth={3} aria-hidden /> Transcrever
           </button>
         </div>
         {warn && (

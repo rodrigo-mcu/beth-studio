@@ -22,6 +22,7 @@ import {
 import { deliverToChat, takeDictated } from "@/lib/speakTarget";
 import { chatDraft, chatOutbox } from "@/lib/chatOutbox";
 import { answersInTerminal, commandSkipsQueue, enterOnSlash, showCompact, slashCommandOf, slashFill, type SlashItem } from "@/lib/chatSlash";
+import { acceptsSuggestion, claudeSuggestion, watchSuggestion } from "@/lib/chatSuggest";
 import { screenLooksLikePrompt } from "@/lib/msgQueue";
 import { isRemote } from "@/lib/remote";
 import { ClaudeStudioChip } from "./ClaudeStudioChip";
@@ -167,7 +168,39 @@ export const ChatComposer = forwardRef<
     };
   }, []);
 
-  // cresce com o texto, até 8 linhas (depois rola dentro do campo)
+  // a sugestão que o Claude Code mostra apagada na caixa do terminal (lib/chatSuggest.ts): só com o campo
+  // vazio e o agente parado; fora disso nem lê a tela
+  const canSuggest = !readOnly && !busy && draft === "" && (!kind || kind === "claude");
+  const [suggestion, setSuggestion] = useState("");
+  // a que estava na tela ao enviar ainda fica lá um instante: não volta ao campo
+  const usedSuggestion = useRef("");
+  useEffect(() => {
+    if (busy) usedSuggestion.current = "";
+  }, [busy]);
+  useEffect(() => {
+    if (!canSuggest) return;
+    const stop = watchSuggestion(conn, pane, (t) => {
+      if (t && t === usedSuggestion.current) return setSuggestion("");
+      usedSuggestion.current = "";
+      setSuggestion(t);
+    });
+    return () => {
+      stop();
+      setSuggestion("");
+    };
+  }, [conn, pane, canSuggest]);
+  const ghost = canSuggest ? suggestion : "";
+  /** só preenche o campo, com o cursor no fim; quem envia é a pessoa */
+  const takeSuggestion = () => {
+    if (!ghost) return;
+    setDraft(ghost);
+    window.setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(ghost.length, ghost.length);
+    }, 0);
+  };
+
+  // cresce com o texto (ou a sugestão), até 8 linhas (depois rola dentro do campo)
   useLayoutEffect(() => {
     const ta = inputRef.current;
     if (!ta) return;
@@ -175,7 +208,7 @@ export const ChatComposer = forwardRef<
     const rows = growRows(ta.scrollHeight - PAD, LINE, MAX_ROWS);
     ta.style.height = `${rows * LINE + PAD}px`;
     ta.style.overflowY = ta.scrollHeight - PAD > MAX_ROWS * LINE ? "auto" : "hidden";
-  }, [draft]);
+  }, [draft, ghost]);
 
   // libera as miniaturas ao sair do chat
   useEffect(() => () => chipsRef.current.forEach((c) => c.thumb && URL.revokeObjectURL(c.thumb)), []);
@@ -295,6 +328,7 @@ export const ChatComposer = forwardRef<
   };
 
   const clearAfterSend = () => {
+    usedSuggestion.current = claudeSuggestion(conn.lastScreenText(pane));
     setDraft("");
     writeDraft(store, keyRef.current, "", Date.now());
     chipsRef.current.forEach((c) => c.thumb && URL.revokeObjectURL(c.thumb));
@@ -370,6 +404,11 @@ export const ChatComposer = forwardRef<
         pickSlash(picked);
         return;
       }
+    }
+    if (ghost && acceptsSuggestion({ key: e.key, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey, isComposing: e.nativeEvent.isComposing })) {
+      e.preventDefault();
+      takeSuggestion();
+      return;
     }
     const act = composerKeyAction({ ...e, isComposing: e.nativeEvent.isComposing });
     if (act === "send") {
@@ -522,8 +561,9 @@ export const ChatComposer = forwardRef<
           value={draft}
           rows={1}
           disabled={readOnly}
-          placeholder={readOnly ? "Somente leitura" : `Escreva ao ${agent}…`}
+          placeholder={readOnly ? "Somente leitura" : ghost || `Escreva ao ${agent}…`}
           aria-label="Mensagem ao agente"
+          aria-description={ghost ? `Sugestão do ${agent}: ${ghost}. Tab põe no campo.` : undefined}
           aria-autocomplete={slash.shown ? "list" : undefined}
           aria-controls={slash.shown ? SLASH_LIST_ID : undefined}
           aria-activedescendant={slash.shown && slash.at >= 0 ? `${SLASH_LIST_ID}-${slash.at}` : undefined}
@@ -556,6 +596,11 @@ export const ChatComposer = forwardRef<
           </button>
           <MicButton conn={conn} pane={pane} ctl={dict} size={clean ? 15 : 17} className="bc-tool" disabled={readOnly} onNote={setNote} />
           {clean && provider}
+          {ghost && (
+            <button type="button" className="bs-suggest" aria-label={`Usar a sugestão: ${ghost}`} title={`Põe a sugestão do ${agent} no campo, sem enviar (Tab ou seta para a direita)`} onClick={takeSuggestion}>
+              Usar <kbd>Tab</kbd>
+            </button>
+          )}
           <span className="bc-tools-gap" />
           {clean && queued}
           {parts && (
@@ -566,7 +611,7 @@ export const ChatComposer = forwardRef<
           )}
           {clean && compact}
           {button === "stop" ? (
-            <button type="button" className="bc-send bc-stop" disabled={readOnly} aria-label="Parar" title="Parar (Esc interrompe)" onClick={stop}>
+            <button type="button" className="bc-send bc-stop" disabled={readOnly} aria-label={`Parar o ${agent}`} title={`Interrompe o ${agent}, como o Esc no terminal${dict.on ? ". Não mexe no ditado" : ""}`} onClick={stop}>
               <Square size={12} fill="currentColor" strokeWidth={0} />
             </button>
           ) : (

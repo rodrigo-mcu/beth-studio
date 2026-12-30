@@ -39,6 +39,7 @@ const conn = {
   send: () => true,
   upload: async () => ({ text: "" }),
   lastScreenText: () => "",
+  onScreen: () => () => undefined,
 } as never;
 
 let show: (n: number) => void = () => undefined;

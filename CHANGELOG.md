@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Agent chat: Claude's suggestion in the message field.** The next message Claude Code suggests in gray in the terminal now shows in gray in the chat field too. **Tab**, the right arrow or **Usar** puts it in the field; nothing is sent until you press Enter.
+
+### Changed
+
+- Dictation in the chat: **Transcrever** has a check mark instead of the square, which was the same as the button that stops the agent. That button's tip now says which agent it interrupts.
+
+### Fixed
+
+- A message that started with a pasted image was run as a shell command by Claude Code and Codex, because the image link starts with "!". The Studio now puts "Imagem: " before it (or a space, when there is already text in Claude's box). Commands you type with "!" do not change. Needs the new `bethstudio-web.exe`.
+
 ## [0.8.0] - 2026-12-30
 
 The Claude Studio gets easier to set up and to choose models in: you connect a provider with just its key and tick models by name, each with a queue of providers. The agent chat gains a fourth style, and the group map can add and open agents.

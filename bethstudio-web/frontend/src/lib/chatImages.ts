@@ -15,6 +15,9 @@ const IMG_EXT = IMAGE_FILE_EXT.map((e) => e.slice(1)).join("|");
 const MD_RE = /!\[[^\]]*\]\(\s*<?([^)\s>]+(?:\s[^)>]*)?)>?\s*\)/g;
 const BARE_RE = new RegExp(String.raw`(?:[A-Za-z]:[\\/]|\\\\|/mnt/[a-zA-Z]/)[^\s"'<>|*?]+?\.(?:${IMG_EXT})(?![\w])`, "gi");
 
+/** O que o Studio põe antes da imagem que abre a mensagem, para o "!" não virar comando no agente (paste_bang.go). */
+const IMAGE_LEAD = /^\s*Imagem: (?=!\[image\]\()/;
+
 /** Caminho local de imagem que o Studio pode abrir (Windows, UNC ou /mnt/c); sem "..". Senão null. */
 export function localImagePath(raw: string): string | null {
   let p = raw.trim().replace(/^<|>$/g, "");
@@ -47,7 +50,7 @@ export function extractUserImages(text: string): string[] {
  */
 export function hideImageMarkdown(text: string, shown: (path: string) => boolean): string {
   let changed = false;
-  const out = text.replace(MD_RE, (all, raw: string) => {
+  const out = text.replace(IMAGE_LEAD, "").replace(MD_RE, (all, raw: string) => {
     const p = localImagePath(raw);
     if (!p || !shown(p)) return all;
     changed = true;

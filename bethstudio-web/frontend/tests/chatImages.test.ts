@@ -37,3 +37,11 @@ test("hideImageMarkdown: tira só o ![..](imagem local) mostrada e arruma os esp
   assert.equal(hideImageMarkdown("![x](https://a/b.png) ok", () => true), "![x](https://a/b.png) ok");
   assert.equal(hideImageMarkdown("sem imagem", () => true), "sem imagem");
 });
+
+test("hideImageMarkdown: o \"Imagem: \" que o Studio põe na frente some junto com a imagem", () => {
+  const img = "![image](C:/tmp/x/a.png)";
+  assert.equal(hideImageMarkdown(`Imagem: ${img}\nveja isto`, () => true), "veja isto");
+  assert.equal(hideImageMarkdown(`Imagem: ${img}`, () => true), "");
+  assert.equal(hideImageMarkdown(`Imagem: ${img} oi`, () => false), `Imagem: ${img} oi`);
+  assert.equal(hideImageMarkdown(`Imagem: a de baixo ${img}`, () => true), "Imagem: a de baixo");
+});
