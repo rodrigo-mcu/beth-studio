@@ -247,3 +247,27 @@ func TestProfileRealData(t *testing.T) {
 	}
 	t.Logf("iguais=%d outros=%d", same, diff)
 }
+
+// O caminho achado na pasta padrão também fica guardado: no WSL cada procura passa pela rede, pasta por pasta.
+func TestFindSessionFileRemembersTheDefaultFolder(t *testing.T) {
+	sid := "cccccccc-0000-4000-8000-000000000077"
+	f := filepath.Join(t.TempDir(), sid+".jsonl")
+	if err := os.WriteFile(f, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	glob := func(string) []string { n++; return []string{f} }
+	for i := 0; i < 3; i++ {
+		if p := findSessionFile(glob, "", []string{"DistroFalsa"}, "", sid); p != f {
+			t.Fatalf("achou %q", p)
+		}
+	}
+	if n != 1 {
+		t.Fatalf("procurou %d vezes", n)
+	}
+	// apagado: procura de novo em vez de devolver o caminho antigo
+	_ = os.Remove(f)
+	if p := findSessionFile(func(string) []string { return nil }, "", []string{"DistroFalsa"}, "", sid); p != "" {
+		t.Fatalf("arquivo apagado: %q", p)
+	}
+}

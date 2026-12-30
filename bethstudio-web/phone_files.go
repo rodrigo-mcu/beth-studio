@@ -287,6 +287,9 @@ func (c *chatCoord) AgentCites(pane int, raws []string) map[string]bool {
 	out := map[string]bool{}
 	c.mu.Lock()
 	r := c.readers[pane]
+	if r != nil && r.parked {
+		r = nil // a conversa não está mais aberta
+	}
 	c.mu.Unlock()
 	if r == nil {
 		return out

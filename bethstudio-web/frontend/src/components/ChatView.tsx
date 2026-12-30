@@ -1,4 +1,4 @@
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createContext, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowDown, ChevronRight, Download, Info, List, MessageSquareDashed, MoreHorizontal, Pencil, Search, TerminalSquare } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { queueText, screenLooksLikePrompt, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
@@ -20,6 +20,7 @@ import {
   type ChatSteps,
   type ChatStyle,
 } from "@/lib/chat";
+import { drawFrom, FIRST_DRAW, MORE_DRAW, recallChat, rememberChat } from "@/lib/chatMemory";
 import { fluidRows } from "@/lib/chatFluid";
 import { marginRows, type NoteRow } from "@/lib/chatMargin";
 import { askedAction, replyMeta } from "@/lib/chatClean";
@@ -60,6 +61,8 @@ import { ChatComposer, type ComposerHandle, type ComposerQueue } from "./ChatCom
 
 const PAGE = 80; // mensagens desenhadas de uma vez (o resto sob "Mostrar anteriores")
 const FLUID_PAGES = 4; // no Fluido os turnos prontos são uma linha e a resposta: cabem mais mensagens por vez
+const HURRY_MS = 300; // depois de enviar, a mensagem aparece logo: não espera a consulta lenta do agente parado
+const HURRY_FOR_MS = 6000;
 /** O nome do agente deste terminal nos balões. */
 const AgentName = createContext("Claude");
 
@@ -281,6 +284,7 @@ export function ChatView({
   mode,
   waiting,
   agent,
+  session,
   title,
   readOnly,
   onShowTerminal,
@@ -301,6 +305,8 @@ export function ChatView({
   waiting: boolean;
   /** codex | opencode; ausente = Claude */
   agent?: string;
+  /** a sessão que o Studio diz que o terminal mostra: com ela, a conversa guardada aparece na hora ao voltar à aba */
+  session?: string;
   /** nome da conversa, se o agente ou a pessoa deu um (cabeçalho do estilo Limpo) */
   title?: string;
   readOnly: boolean;
@@ -322,14 +328,19 @@ export function ChatView({
   style?: CSSProperties;
 }) {
   const baseFold = useContext(FoldCtx);
-  const [model, setModel] = useState<ChatModel>(EMPTY_CHAT);
-  const modelRef = useRef<ChatModel>(EMPTY_CHAT);
+  const [model, setModel] = useState<ChatModel>(() => recallChat(conn, pane, session, Date.now()) ?? EMPTY_CHAT);
+  const modelRef = useRef<ChatModel>(model);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const hurryUntil = useRef(0);
+  const pollSoon = useRef<() => void>(() => undefined);
   const agentId = model.state ? model.agent : (agent ?? "");
   const agentName = agentLabel(agentId || "claude")?.label ?? "Agente";
   const agentRef = useRef(agentName);
   agentRef.current = agentName;
   const [screenPrompt, setScreenPrompt] = useState(false);
   const [shown, setShown] = useState(PAGE);
+  const [drawn, setDrawn] = useState(FIRST_DRAW); // quantas entraram na tela até agora (lib/chatMemory.ts)
   const listRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const untouched = useRef(true);
@@ -364,16 +375,24 @@ export function ChatView({
   useEffect(() => {
     let stop = false;
     let timer = 0;
-    modelRef.current = EMPTY_CHAT;
+    let asking = false;
+    const start = recallChat(conn, pane, sessionRef.current, Date.now()) ?? EMPTY_CHAT;
+    let back = start !== EMPTY_CHAT; // mostrando a conversa guardada, ainda sem resposta do Studio
+    modelRef.current = start;
     const tick = async () => {
-      if (stop) return;
+      if (stop || asking) return;
+      asking = true;
       const hidden = document.visibilityState === "hidden";
       if (!hidden) {
         const m = modelRef.current;
         try {
           const poll = await conn.api<ChatPoll>("/api/chat/poll", { pane, session: m.session, epoch: m.epoch, since: m.rev });
           if (stop) return;
-          const next = applyPoll(modelRef.current, poll);
+          const other = back && poll.state === "ok" && poll.session !== modelRef.current.session;
+          const next = applyPoll(other ? EMPTY_CHAT : modelRef.current, poll);
+          // o que chegou com a aba fora da tela não entra animado
+          if (back && next.state === "ok") born.current = { epoch: next.epoch, seq: next.items[next.items.length - 1]?.seq ?? 0, seen: new Set() };
+          back = false;
           if (next !== modelRef.current) {
             modelRef.current = next;
             setModel(next);
@@ -382,12 +401,22 @@ export function ChatView({
           /* o próximo ciclo tenta de novo */
         }
       }
-      timer = window.setTimeout(() => void tick(), pollDelayMs(modelRef.current, hidden));
+      asking = false;
+      if (stop) return;
+      const wait = pollDelayMs(modelRef.current, hidden);
+      timer = window.setTimeout(() => void tick(), !hidden && modelRef.current.phase !== "busy" && Date.now() < hurryUntil.current ? Math.min(wait, HURRY_MS) : wait);
+    };
+    pollSoon.current = () => {
+      if (asking) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void tick(), HURRY_MS);
     };
     void tick();
     return () => {
       stop = true;
       window.clearTimeout(timer);
+      pollSoon.current = () => undefined;
+      rememberChat(conn, pane, modelRef.current, Date.now());
       void conn.api("/api/chat/close", { pane }).catch(() => undefined);
     };
   }, [conn, pane]);
@@ -409,7 +438,7 @@ export function ChatView({
   // o começo fica ancorado no mesmo item: a janela não desliza (tirar itens de cima fazia a rolagem pular).
   const anchorId = useRef<string | null>(null);
   const visible = useMemo(() => {
-    const base = Math.max(0, items.length - limit);
+    const base = drawFrom(items, drawn, Math.max(0, items.length - limit));
     let start = base;
     if (!stickRef.current && anchorId.current) {
       const idx = items.findIndex((i) => i.id === anchorId.current);
@@ -418,7 +447,19 @@ export function ChatView({
     anchorId.current = items[start]?.id ?? null;
     return start > 0 ? items.slice(start) : items;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, limit, away]);
+  }, [items, limit, away, drawn]);
+  // a tela primeiro; o resto da conversa entra em seguida, um pedaço por vez, sem prender a página
+  const partly = drawn !== Infinity && items.length > 0;
+  const first = visible[0]?.id;
+  useEffect(() => {
+    if (!partly) return;
+    const t = window.setTimeout(() => {
+      const start = items.findIndex((i) => i.id === first);
+      startTransition(() => setDrawn(start <= Math.max(0, items.length - limit) ? Infinity : items.length - start + MORE_DRAW));
+    }, 40);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partly, first, limit, items.length]);
   const phaseBusy = model.phase === "busy";
   const rows = useMemo(() => buildRows(visible), [visible]);
   const cut = visible.length < items.length || model.hasOlder;
@@ -493,6 +534,7 @@ export function ChatView({
   }, [active?.itemId, active?.key, active?.ordinal]);
   useSearchMarks(listRef, searchOpen, qDeb, active, rows);
   const openSearch = () => {
+    setDrawn(Infinity);
     setSearchOpen(true);
     setMenuOpen(false);
     setIndexOpen(false);
@@ -533,6 +575,7 @@ export function ChatView({
     return { at, top: drawn.find((d) => d.id === msgs[at]?.id)?.top };
   };
   const jumpTo = (id: string) => {
+    setDrawn(Infinity);
     leaveEnd();
     untouched.current = false;
     pinned.current = id;
@@ -640,12 +683,17 @@ export function ChatView({
     el.scrollTo({ top: el.scrollHeight, behavior: smooth && !reducedMotion() ? "smooth" : "auto" });
   };
 
-  // fica no fim, a não ser que a pessoa tenha rolado para cima
-  useEffect(() => {
+  // fica no fim, a não ser que a pessoa tenha rolado para cima; antes de pintar, senão aparecia um quadro no começo da conversa
+  useLayoutEffect(() => {
     if (!stickRef.current) return;
     toEnd(false); // sem rolagem suave: ela brigava com a mão da pessoa a cada consulta
     if (items.length > 0) firstScroll.current = false;
-  }, [model.rev, shown, typing, items.length, away]);
+  }, [model.rev, shown, drawn, typing, items.length, away]);
+  // a primeira parte não encheu a tela (respostas curtas): completa já, para nada se mexer depois
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (partly && el && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight * 1.5) setDrawn(Infinity);
+  }, [partly, first]);
 
   // Fluido: imagem que carrega depois da mensagem também empurra o fim (na busca, quem manda é o resultado). Se a altura mudou por um clique da
   // pessoa (abrir uma ação), não mexe: ela está lendo ali.
@@ -740,6 +788,7 @@ export function ChatView({
   };
 
   const showOlder = () => {
+    setDrawn(Infinity);
     if (items.length > limit) {
       setShown((n) => n + PAGE);
       return;
@@ -1012,6 +1061,8 @@ export function ChatView({
         onSent={() => {
           stickRef.current = true;
           setAway(false);
+          hurryUntil.current = Date.now() + HURRY_FOR_MS;
+          pollSoon.current();
         }}
       />
       {reply && !readOnly && (

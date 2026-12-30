@@ -157,7 +157,7 @@ func findSessionFile(glob func(string) []string, home string, distros []string, 
 	}
 	for _, g := range sessionHistoryGlobs(home, distros, sid) {
 		if m := glob(g); len(m) > 0 {
-			return m[0]
+			return keep(m[0]) // no WSL a procura olha pasta por pasta pela rede (~2 ms cada): não repetir a cada abertura do chat
 		}
 	}
 	for _, group := range sessionProfileGlobs(home, distros, sid) {

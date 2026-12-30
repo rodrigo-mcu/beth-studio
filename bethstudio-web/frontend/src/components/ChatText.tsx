@@ -6,7 +6,9 @@ import { renderMarkdownSafe } from "@/lib/markdownSafe";
 import { decorateCode } from "@/lib/chatView";
 import { chatImagePath } from "@/lib/chatImagePaths";
 import type { PaneLinkCtx } from "@/lib/localFile";
+import { Kept } from "@/lib/chatKept";
 import { FOLD_LINES, foldLabel, mayFold, overflowsFold } from "@/lib/chatFold";
+import { TextCache } from "@/lib/chatMemory";
 import { KeepCtx, useKept } from "./ChatKeep";
 import { SearchCtx } from "./ChatSearch";
 
@@ -15,10 +17,15 @@ import { SearchCtx } from "./ChatSearch";
 /** O terminal da conversa, para achar as imagens que o agente cita. Ausente = caminho não vira clique. */
 export const ImagePathCtx = createContext<PaneLinkCtx | null>(null);
 
+const rendered = new TextCache(6_000_000); // o markdown já convertido: voltar à aba não converte tudo de novo
+
 // O clique num caminho de imagem ([data-bc-img]) é do ChatView, que tem o visualizador.
 export function Markdown({ text, conn }: { text: string; conn: Connection }) {
   const paths = useContext(ImagePathCtx);
-  const html = useMemo(() => decorateCode(renderMarkdownSafe(text, paths ? { imagePath: (raw) => chatImagePath(raw, paths) !== null } : {})), [text, paths]);
+  const html = useMemo(
+    () => rendered.get(text, paths ? JSON.stringify(paths) : "", () => decorateCode(renderMarkdownSafe(text, paths ? { imagePath: (raw) => chatImagePath(raw, paths) !== null } : {}))),
+    [text, paths],
+  );
   return (
     <div
       className="md-view bc-md"
@@ -57,6 +64,8 @@ const FOLD_LINE_PX = 22.5; // 14,5px x 1,55 (o .bc-root)
 /** Onde a mensagem longa dobra. O estilo Margem dobra antes o pedido da pessoa; a altura em si é do CSS. */
 export const FoldCtx = createContext({ lines: FOLD_LINES, linePx: FOLD_LINE_PX, more: "Ver mais" });
 
+const overBefore = new Kept(4000); // passou da dobra na última medida: a mensagem já nasce dobrada, sem uma segunda passada
+
 /** Mensagem longa: dobra em ~12 linhas com degradê e "Ver mais / Ver menos". A busca abre a que tem o resultado. `whole`: nasce inteira e não dobra. */
 export function Foldable({ segKey, text, whole = false, children }: { segKey: string; text: string; whole?: boolean; children: React.ReactNode }) {
   const { active } = useContext(SearchCtx);
@@ -69,7 +78,7 @@ export function Foldable({ segKey, text, whole = false, children }: { segKey: st
   const may = !keepWhole && mayFold(text, lines);
   const [kept, setExp] = useKept("fold", [segKey]);
   const exp = kept ?? false;
-  const [over, setOver] = useState(false);
+  const [over, setOver] = useState(() => may && overBefore.get("fold", [segKey]) === true);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -77,13 +86,17 @@ export function Foldable({ segKey, text, whole = false, children }: { segKey: st
       setOver(false);
       return;
     }
-    const measure = () => setOver(overflowsFold(el.scrollHeight, linePx, lines));
+    const measure = () => {
+      const v = overflowsFold(el.scrollHeight, linePx, lines);
+      overBefore.set("fold", [segKey], v);
+      setOver(v);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [may, text, lines, linePx]);
+  }, [may, text, lines, linePx, segKey]);
   useEffect(() => {
     if (active && active.key === segKey) setExp(true);
   }, [active, segKey]);

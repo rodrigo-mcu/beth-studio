@@ -81,14 +81,9 @@ func (h *hub) paneWaiting(pane int) bool {
 // Viewing: um chat do agente está lendo este terminal agora.
 func (c *chatCoord) Viewing(pane int, now time.Time) bool {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	r := c.readers[pane]
-	c.mu.Unlock()
-	if r == nil {
-		return false
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return now.Sub(r.lastPoll) < chatLiveWindow
+	return r != nil && !r.parked && now.Sub(r.lastPoll) < chatLiveWindow
 }
 
 // HasSession: há mensagem na fila desta sessão.

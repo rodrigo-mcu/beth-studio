@@ -145,7 +145,7 @@ interface Props {
   /** fila de mensagens ao agente (msg_queue.go): ausente = desligada ou terminal sem agente */
   msgQueue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void };
   /** chat nativo do agente (chat_api.go): ausente = terminal sem conversa gravada (ou remoto) */
-  chat?: { mode: ChatMode; onMode: (m: ChatMode) => void; waiting: boolean; agent?: string; changes?: ChatChanges };
+  chat?: { mode: ChatMode; onMode: (m: ChatMode) => void; waiting: boolean; agent?: string; session?: string; changes?: ChatChanges };
   /** "Ouvir a última resposta do agente": só em terminal cuja conversa o Studio sabe ler */
   listen?: boolean;
   /** hibernar agentes parados (hibernate.go): ausente = opção desligada */
@@ -430,6 +430,16 @@ export function TerminalView({
   const queueFocusRef = useRef(() => {});
   queueFocusRef.current = () => setQueueFocusN((n) => n + 1);
   const rendererRef = useRef<RendererHandle | null>(null);
+  const covered = chat?.mode === "chat"; // o chat ocupa a área toda do terminal
+  // Com o chat por cima, o xterm (contexto WebGL, shaders, atlas de letras) é criado logo DEPOIS de o chat aparecer:
+  // criado antes, ele segurava o primeiro quadro da troca de aba, e ninguém o vê.
+  const [termGo, setTermGo] = useState(!covered);
+  useEffect(() => {
+    if (termGo) return;
+    if (!covered) return setTermGo(true);
+    const t = window.setTimeout(() => setTermGo(true), 200);
+    return () => window.clearTimeout(t);
+  }, [termGo, covered]);
   const lastUserInput = useRef(0);
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
@@ -445,7 +455,7 @@ export function TerminalView({
   // ja' que o xterm nao expõe "esta célula é um link OSC 8" pela API pública.
   const rawRowsRef = useRef<string[]>([]);
 
-  const [size, setSize] = useState<{ cols: number; rows: number } | null>(null);
+  const [size, setSize] = useState<{ cols: number; rows: number } | null>(() => (pane ? { cols: pane.size.cols, rows: pane.size.rows } : null));
   const [hasSelection, setHasSelection] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   // o que a seleção é, se for link, pasta ou arquivo (calculado ao abrir o menu)
@@ -852,6 +862,7 @@ export function TerminalView({
 
   // Cria o xterm para este pane.
   useEffect(() => {
+    if (!termGo) return;
     const el = termElRef.current!;
     const term = new Terminal({
       cols: pane?.size.cols ?? 80,
@@ -1472,7 +1483,7 @@ export function TerminalView({
       termRef.current = null;
     };
     // pane muda a cada `list`; so' o id recria o terminal.
-  }, [conn, paneId]);
+  }, [conn, paneId, termGo]);
 
   // Tema / fonte / tamanho (configuracao salva ou pre-visualizacao).
   useEffect(() => {
@@ -1564,7 +1575,7 @@ export function TerminalView({
     return () => {
       alive = false;
     };
-  }, [colors, family, fixedFont, paneId, sizeMode, eff.bold]);
+  }, [colors, family, fixedFont, paneId, sizeMode, eff.bold, termGo]);
 
   // Fechar o menu: só o GlassMenu (clique fora / Esc / item). Não ouvir
   // blur/mousedown aqui — no Mac o NSPopover do menu tira o foco do WebView
@@ -2048,7 +2059,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             pane={paneId}
             mode="chat"
             waiting={chat.waiting}
-            agent={chat.agent} title={usage?.agent?.title}
+            agent={chat.agent} session={chat.session} title={usage?.agent?.title}
             changes={chat.changes}
             paths={paneCtxRef.current}
             shortcuts={settings?.shortcuts}
@@ -2075,7 +2086,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             pane={paneId}
             mode="both"
             waiting={chat.waiting}
-            agent={chat.agent} title={usage?.agent?.title}
+            agent={chat.agent} session={chat.session} title={usage?.agent?.title}
             changes={chat.changes}
             paths={paneCtxRef.current}
             shortcuts={settings?.shortcuts}
