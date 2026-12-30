@@ -3,7 +3,8 @@ package main
 // chat_api.go — chat nativo (fase 1): a visão de conversa de um terminal de agente, lida do
 // transcrito do Claude (ou do Codex e do OpenCode: chat_agents.go). Opcional: o padrão é "Só terminal" e, sem ninguém pedindo, nenhum
 // leitor existe (custo zero). Cada leitor só vive enquanto a janela o consulta (terminal
-// visível em modo chat/os dois); parado por 30 s, é descartado.
+// visível em modo chat/os dois). Fechado, ou parado por 30 s, ele fica guardado sem trabalhar
+// (chatKeep): voltar à aba manda só o que mudou, em vez de reler e reenviar a conversa.
 //
 // API (só no Studio deste computador; o celular fica com a tela do terminal):
 //
@@ -36,6 +37,8 @@ import (
 const (
 	chatMaxReaders = 6
 	chatIdle       = 30 * time.Second
+	chatKeep       = 10 * time.Minute // leitor guardado (aba fora da tela): por quanto tempo
+	chatMaxKept    = 8                // e quantos (cada um segura o trecho lido, alguns MB)
 	chatLiveWindow = 10 * time.Second // leitor consultado há menos que isto conta para o teto
 	chatRetryEvery = 5 * time.Second  // de quanto em quanto tempo procurar um arquivo que não existia
 	chatMaxViews   = 500
@@ -70,10 +73,13 @@ type chatReader struct {
 	state    string
 	tail     *claudeTail
 	oc       *ocTail // conversa do OpenCode (tail é a base dela); nil nos outros agentes
-	lastPoll time.Time
 	lastTry  time.Time
 	started  int64 // início da sessão (unix), do registro do hook
 	agent    string // "" = Claude
+
+	// protegidos por chatCoord.mu, não por mu
+	lastPoll time.Time
+	parked   bool // guardado: ninguém consulta e não conta para o teto
 }
 
 func (r *chatReader) refresh() (bool, bool, error) {
@@ -316,33 +322,57 @@ type chatPollReq struct {
 }
 
 func (c *chatCoord) sweepLocked(now time.Time) {
+	kept := 0
 	for p, r := range c.readers {
-		if now.Sub(r.lastPoll) > chatIdle {
-			delete(c.readers, p)
-			c.deps.logf("CHAT leitor fechado pane=%d (parado)", p)
+		if !r.parked && now.Sub(r.lastPoll) > chatIdle {
+			r.parked = true
+			c.deps.logf("CHAT leitor guardado pane=%d (parado)", p)
 		}
+		if r.parked && now.Sub(r.lastPoll) > chatKeep {
+			delete(c.readers, p)
+			continue
+		}
+		if r.parked {
+			kept++
+		}
+	}
+	for ; kept > chatMaxKept; kept-- {
+		old := -1
+		for p, r := range c.readers {
+			if r.parked && (old < 0 || r.lastPoll.Before(c.readers[old].lastPoll)) {
+				old = p
+			}
+		}
+		delete(c.readers, old)
 	}
 }
 
-func (c *chatCoord) readerFor(pane int, now time.Time) (*chatReader, bool) {
+// readerFor: o leitor do terminal; woke = estava guardado. ok falso = leitores demais.
+func (c *chatCoord) readerFor(pane int, now time.Time) (r *chatReader, woke, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.sweepLocked(now)
-	if r, ok := c.readers[pane]; ok {
-		return r, true
+	r, had := c.readers[pane]
+	if had && !r.parked {
+		r.lastPoll = now
+		return r, false, true
 	}
 	live := 0
 	for _, r := range c.readers {
-		if now.Sub(r.lastPoll) < chatLiveWindow {
+		if !r.parked && now.Sub(r.lastPoll) < chatLiveWindow {
 			live++
 		}
 	}
 	if live >= chatMaxReaders {
-		return nil, false
+		return nil, false, false
 	}
-	r := &chatReader{pane: pane, state: chatStNoSession}
+	if had {
+		r.parked, r.lastPoll = false, now
+		return r, true, true
+	}
+	r = &chatReader{pane: pane, state: chatStNoSession, lastPoll: now}
 	c.readers[pane] = r
-	return r, true
+	return r, false, true
 }
 
 func (c *chatCoord) nextEpoch() int64 {
@@ -379,7 +409,7 @@ func (c *chatCoord) poll(req chatPollReq, now time.Time, recs []agentRecord, rec
 		}
 		return chatPoll{State: st, Items: []chatItem{}, Reset: true}
 	}
-	r, ok := c.readerFor(req.Pane, now)
+	r, woke, ok := c.readerFor(req.Pane, now)
 	if !ok {
 		return chatPoll{State: chatStLimit, Session: rec.SessionID, Items: []chatItem{}, Reset: true}
 	}
@@ -389,7 +419,10 @@ func (c *chatCoord) poll(req chatPollReq, now time.Time, recs []agentRecord, rec
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.lastPoll, r.started = now, rec.At
+	r.started = rec.At
+	if woke {
+		r.lastTry = time.Time{} // quem abre o chat não espera a próxima tentativa
+	}
 	agent := ""
 	if !rec.isClaude() {
 		agent = rec.Agent
@@ -636,19 +669,35 @@ func (c *chatCoord) Older(pane int) chatPoll {
 
 func (c *chatCoord) Close(pane int) {
 	c.mu.Lock()
-	_, had := c.readers[pane]
-	delete(c.readers, pane)
+	r, had := c.readers[pane]
+	had = had && !r.parked
+	if had {
+		r.parked = true
+		c.sweepLocked(c.deps.now())
+	}
 	c.mu.Unlock()
 	if had {
-		c.deps.logf("CHAT leitor fechado pane=%d", pane)
+		c.deps.logf("CHAT leitor guardado pane=%d", pane)
+		// sem nenhum chat aberto ninguém mais varre: solta a memória no prazo
+		time.AfterFunc(chatKeep+time.Second, func() {
+			c.mu.Lock()
+			c.sweepLocked(c.deps.now())
+			c.mu.Unlock()
+		})
 	}
 }
 
-// Readers: quantos leitores existem (testes e diagnóstico).
+// Readers: quantos leitores trabalham (testes e diagnóstico); os guardados ficam de fora.
 func (c *chatCoord) Readers() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return len(c.readers)
+	n := 0
+	for _, r := range c.readers {
+		if !r.parked {
+			n++
+		}
+	}
+	return n
 }
 
 // ---- ligação ao Studio --------------------------------------------------------------

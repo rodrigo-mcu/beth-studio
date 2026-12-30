@@ -226,6 +226,43 @@ func TestChatReaderCapAndIdleSweep(t *testing.T) {
 	}
 }
 
+// Sair da aba e voltar: o leitor guardado manda só o que mudou, não a conversa inteira.
+func TestChatClosedReaderResumesWhereItStopped(t *testing.T) {
+	h := newChatHarness(t)
+	p := h.session(t, 1, "aaaaaaaa-1111", userStr("u1", "", "primeira"))
+	r := h.c.Poll(chatPollReq{Pane: 1})
+	h.c.Close(1)
+	if h.c.Readers() != 0 {
+		t.Fatal("guardado não pode contar como aberto")
+	}
+	writeLines(t, p, userStr("u2", "u1", "segunda"))
+	h.now = h.now.Add(chatIdle + time.Minute)
+	back := h.c.Poll(chatPollReq{Pane: 1, Session: r.Session, Epoch: r.Epoch, Since: r.Rev})
+	if back.Reset || len(back.Items) != 1 || back.Items[0].ID != "u2" {
+		t.Fatalf("na volta: %+v", back)
+	}
+	// passado o prazo, começa do zero
+	h.c.Close(1)
+	h.now = h.now.Add(chatKeep + time.Minute)
+	if back = h.c.Poll(chatPollReq{Pane: 1, Session: r.Session, Epoch: back.Epoch, Since: back.Rev}); !back.Reset || len(back.Items) != 2 {
+		t.Fatalf("depois do prazo: %+v", back)
+	}
+}
+
+func TestChatKeepsFewClosedReaders(t *testing.T) {
+	h := newChatHarness(t)
+	h.recs = nil
+	for i := 0; i < chatMaxKept+3; i++ {
+		h.session(t, i, fmt.Sprintf("aaaaaaaa-%04d", i), userStr("u", "", "x"))
+		h.now = h.now.Add(time.Second)
+		h.c.Poll(chatPollReq{Pane: i})
+		h.c.Close(i)
+	}
+	if n := len(h.c.readers); n != chatMaxKept || h.c.readers[0] != nil {
+		t.Fatalf("guardados %d, o mais antigo devia sair", n)
+	}
+}
+
 func TestChatViewPrefsPersistBySession(t *testing.T) {
 	h := newChatHarness(t)
 	h.session(t, 1, "aaaaaaaa-1111", userStr("u1", "", "x"))

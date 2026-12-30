@@ -2299,7 +2299,7 @@ export function App() {
                       agent={snap.agents[pane]}
                       chat={
                         !isRemote() && chatSt.panes[String(pane)]
-                          ? { mode: effectiveMode(chatSt, pane), onMode: (m: ChatMode) => setChatMode(pane, m), waiting: !!snap.agents[pane], agent: chatSt.panes[String(pane)].agent, changes: chatChanges(pane) }
+                          ? { mode: effectiveMode(chatSt, pane), onMode: (m: ChatMode) => setChatMode(pane, m), waiting: !!snap.agents[pane], agent: chatSt.panes[String(pane)].agent, session: chatSt.panes[String(pane)].session, changes: chatChanges(pane) }
                           : undefined
                       }
                       listen={!isRemote() && !!chatSt.panes[String(pane)]}
