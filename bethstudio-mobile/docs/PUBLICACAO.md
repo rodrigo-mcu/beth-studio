@@ -450,7 +450,7 @@ memória, a build deve avisar se não existir.
 2. Tocar no microfone da barra de cima. O sistema pergunta o microfone **uma
    vez**. O app mostra o aviso de privacidade do PC (a mesma confirmação do web
    app) na primeira gravação.
-3. Falar, tocar no quadrado. O texto entra no campo "Mensagem para o terminal"
+3. Falar, tocar no ✓. O texto entra no campo "Mensagem para o terminal"
    do terminal aberto; confira e toque em Enviar (no web app).
 4. Sem rede/PC desligado: o áudio fica na lista (botão de lista com contador)
    e é reenviado sozinho. Falhou 6 vezes: **Tentar de novo / Baixar /

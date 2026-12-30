@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { Copy, History, Loader2, Mic, Pause, Play, RotateCcw, Send, Settings2, Square, Trash2, X } from "lucide-react";
+import { Check, Copy, History, Loader2, Mic, Pause, Play, RotateCcw, Send, Settings2, Trash2, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import type { PaneInfo } from "@/lib/types";
 import { paneLabel } from "@/lib/panes";
@@ -285,7 +285,7 @@ export function SpeakDialog({ conn, pane, info, onClose, onOpenSettings, onSent,
                 </button>
                 </div>
                 <button className="flex items-center gap-1.5 rounded bg-[#DC2626] px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-[#B91C1C]" onClick={stop} title="Para a gravação e transcreve (máx. 10 min por gravação)">
-                  <Square size={13} fill="currentColor" /> Transcrever
+                  <Check size={14} strokeWidth={3} aria-hidden /> Transcrever
                 </button>
               </div>
               {/* Cancelar sozinho, no meio e longe do Transcrever: evita o clique errado */}

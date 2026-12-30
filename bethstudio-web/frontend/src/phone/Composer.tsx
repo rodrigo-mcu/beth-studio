@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
-import { AlertCircle, Check, ClipboardPaste, CloudOff, ImagePlus, Loader2, Mic, Send, Square, X } from "lucide-react";
+import { AlertCircle, Check, ClipboardPaste, CloudOff, ImagePlus, Loader2, Mic, Send, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { composeMessage, isLongPaste } from "@/lib/voice";
 import { phonePaste } from "@/lib/phoneScreen";
@@ -1131,7 +1131,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, 
                   disabled={readOnly || busy || phase === "privacy"}
                   onClick={talk}
                 >
-                  {nativeRec ? <Square size={20} /> : <Mic size={22} />}
+                  {nativeRec ? <Check size={20} strokeWidth={3} /> : <Mic size={22} />}
                 </button>
               )}
               <button
@@ -1152,7 +1152,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, 
               disabled={readOnly || busy || phase === "privacy"}
               onClick={talk}
             >
-              {nativeRec ? <Square size={20} /> : <Mic size={22} />}
+              {nativeRec ? <Check size={20} strokeWidth={3} /> : <Mic size={22} />}
             </button>
           ) : null}
         </div>

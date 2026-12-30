@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Dictation in the chat: **Transcrever** has a check mark instead of the square, which was the same as the button that stops the agent. That button's tip now says which agent it interrupts.
+- Dictation in the chat: **Transcrever** has a check mark instead of the square, which was the same as the button that stops the agent. That button's tip now says which agent it interrupts. The other buttons that finish a recording to transcribe it have the same check mark: the **Falar** window, the phone page (**Parar** in the full-screen recorder, **Responder** and the microphone button while the app records) and the recording bar of the phone app.
 
 ### Fixed
 

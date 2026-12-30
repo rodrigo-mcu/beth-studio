@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, Mic, Reply, Send, Square } from "lucide-react";
+import { Check, Loader2, Mic, Reply, Send } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { composeReply, keepable, parseReply, plainQuote, planLine, planReply, quoteDraft, readReply, writeReply } from "@/lib/chatReply";
 import { micMode } from "@/lib/phoneNative";
@@ -254,7 +254,7 @@ export function ReplySheet({
             onPointerDown={(e) => e.preventDefault()} // o cursor e o teclado ficam onde estão
             onClick={mic.toggle}
           >
-            {mic.talk === "working" ? <Loader2 size={20} className="p-spin" /> : recording ? <Square size={16} fill="currentColor" /> : <Mic size={20} />}
+            {mic.talk === "working" ? <Loader2 size={20} className="p-spin" /> : recording ? <Check size={16} strokeWidth={3} /> : <Mic size={20} />}
           </button>
         )}
       </footer>

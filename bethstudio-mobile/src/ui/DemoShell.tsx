@@ -127,7 +127,7 @@ export function DemoShell({ lang, shot = null, onExit, onConnect }: Props) {
               <Ionicons name="close" size={24} color={C.text1} />
             </Pressable>
             <Pressable style={[s.iconBtn, s.stop]} onPress={() => void stop()} accessibilityRole="button" accessibilityLabel={lang === "pt" ? "Parar" : "Stop"}>
-              <Ionicons name="stop" size={22} color={C.text1} />
+              <Ionicons name="checkmark" size={22} color={C.text1} />
             </Pressable>
           </View>
         ) : (

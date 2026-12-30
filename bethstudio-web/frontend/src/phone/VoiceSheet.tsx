@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, ChevronDown, CloudOff, Download, Mic, RotateCcw, Send, Square, Trash2, X } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, CloudOff, Download, Mic, RotateCcw, Send, Trash2, X } from "lucide-react";
 import { clock } from "./audio";
 import { WAVE_SLOTS, waveBars, type SheetView, type Wave } from "./dictation";
 
@@ -151,7 +151,7 @@ export function VoiceSheet(p: Props) {
       )}
 
       <footer className="pv-foot">
-        {p.view === "recording" && btn("Parar", <Square size={20} fill="currentColor" aria-hidden="true" />, p.onStop, "pv-btn--rec", p.starting)}
+        {p.view === "recording" && btn("Parar", <Check size={20} strokeWidth={3} aria-hidden="true" />, p.onStop, "pv-btn--rec", p.starting)}
         {p.view === "correcting" && btn("Pular correção", null, p.onSkip, "pv-btn--soft pv-btn--main")}
         {p.view === "review" && btn(p.sending ? "Enviando…" : "Enviar", <Send size={20} aria-hidden="true" />, p.onSend, "pv-btn--main", !p.canSend)}
         {p.view === "problem" && btn("Tentar de novo", <RotateCcw size={20} aria-hidden="true" />, p.onRetry, "pv-btn--main")}

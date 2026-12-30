@@ -311,7 +311,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
                 <Ionicons name="close" size={24} color={C.text1} />
               </Pressable>
               <Pressable style={[s.iconBtn, s.stop]} onPress={() => void onMic()} accessibilityRole="button" accessibilityLabel="Parar e transcrever">
-                <Ionicons name="stop" size={22} color={C.text1} />
+                <Ionicons name="checkmark" size={22} color={C.text1} />
               </Pressable>
             </>
           ) : (
