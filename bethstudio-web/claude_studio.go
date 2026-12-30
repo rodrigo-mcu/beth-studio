@@ -169,7 +169,7 @@ var cstCatalog = []cstCatalogItem{
 		cstModels:   cstModels{Main: "deepseek-v4.1-flash-1214", Context: 1048576},
 		Suggestions: []string{"deepseek-v4.1-flash-1214", "glm-5.4", "kimi-k3.1-pro", "claude-sonnet-5.6", "claude-opus-5.6", "claude-haiku-5.5"},
 		Privacy:     "A política deles pede para não mandar dados pessoais ou confidenciais. Parte dos pedidos vai a vendedores independentes.",
-		balance:     []string{"https://api.opencheap.si/v1/balance", "https://app.opencheap.si/api/v1/balance"}},
+		balance:     []string{"https://app.opencheap.si/v1/balance", "https://app.opencheap.si/api/v1/balance"}},
 	{ID: "nano-gpt", Name: "NanoGPT", BaseURL: "https://api.nano-gpt.com/api",
 		cstModels:   cstModels{Main: "arnict/deepseek-v4.1-flash-1214-uncensored", Context: 1048576},
 		Suggestions: []string{"arnict/deepseek-v4.1-flash-1214-uncensored", "deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.4-uncensored"},
