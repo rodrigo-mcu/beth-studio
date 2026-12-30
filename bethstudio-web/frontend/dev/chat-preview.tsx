@@ -174,6 +174,34 @@ if (q.get("talk") === "erp") {
   );
   if (!live) items.push(A("e8", 10, day(0, 14, 53), [{ kind: "text", text: "Faltam 8 peças do M2989 e uma fonte.\n\n### O que falta\n\n| Produto | Pedido | Entregue | Falta | Previsão |\n| --- | --- | --- | --- | --- |\n| M2989 leitor facial | 50 | 42 | 8 | sexta, com a ordem 8812 |\n| M2912 módulo de relé | 10 | 10 | 0 | entregue |\n| Fonte 12 V 5 A | 10 | 9 | 1 | em estoque, separar |\n\n### Como consultar\n\nO comando mostra só o que está pendente:\n\n```sh\nmcu erp pedido 20353 --pendente --formato tabela\nmcu erp estoque M2989\n```\n\nNa tela, é a aba **Entregas** do pedido." }]));
 }
+// ?talk=limpo: raciocínio, ações, edição, erro, código longo, tabela e lista (conferir o estilo Limpo); ?long=1: série longa de ações
+if (q.get("talk") === "limpo") {
+  const live = q.get("busy") === "1";
+  const edit = (path: string, from: string, to: string) => tool("Edit", path, { input: JSON.stringify({ file_path: path, old_string: from, new_string: to }), result: "ok" });
+  const code = "export function somarMeses(data: Date, meses: number): Date {\n  const proxima = new Date(data);\n  const ultimo = ultimoDia(proxima.getFullYear(), proxima.getMonth() + meses);\n  proxima.setDate(Math.min(data.getDate(), ultimo));\n  proxima.setMonth(proxima.getMonth() + meses);\n  return proxima;\n}";
+  items.length = 0;
+  items.push(
+    U("l1", 1, day(0, 9, 2), "Por que `somarMeses()` pula para março quando eu rodo no dia 31 de janeiro?"),
+    A("l2", 2, day(0, 9, 2), [{ kind: "thinking", text: "setMonth mantém o dia do mês. Fevereiro não tem dia 31, então a data transborda." }, { kind: "text", text: "O `setMonth()` mantém o dia do mês, e fevereiro não tem dia 31: a data transborda para março. Limite o dia ao último do mês de destino antes de trocar o mês:\n\n```ts\n" + code + "\n```" }]),
+    U("l3", 3, day(0, 9, 10), "Corrige isso no projeto, roda os testes e me diz quais telas usam essa função."),
+    A("l4", 4, day(0, 9, 11), [
+      { kind: "thinking", text: "Primeiro acho quem usa a função, depois corrijo e rodo os testes." },
+      { kind: "text", text: "Vou achar quem usa a função, corrigir e testar." },
+      ...(q.get("long") === "1" ? Array.from({ length: 9 }, (_, i) => tool("Read", `C:\\mobi\\src\\telas\\Tela${i + 1}.tsx`)) : []),
+      tool("Grep", "somarMeses"),
+      tool("Read", "C:\\mobi\\src\\lib\\datas.ts"),
+      edit("C:\\mobi\\src\\lib\\datas.ts", "  proxima.setMonth(m);", "  const ultimo = ultimoDia(ano, m);\n  proxima.setDate(Math.min(dia, ultimo));\n  proxima.setMonth(m);\n  return proxima;"),
+      tool("Bash", "pnpm test src/lib/datas.test.ts", { input: "pnpm test src/lib/datas.test.ts", err: true, result: "✖ 29 de fevereiro em ano bissexto\n  esperado 29, veio 28" }),
+    ]),
+    A("l5", 5, day(0, 9, 13), [
+      { kind: "text", text: "Um teste falhou no ano bissexto: eu calculava o último dia com o ano antigo." },
+      edit("C:\\mobi\\src\\lib\\datas.ts", "ultimoDia(ano, m)", "ultimoDia(anoDestino, m)"),
+      tool("Bash", "pnpm test src/lib/datas.test.ts", live ? { pending: true, has_result: false } : { input: "pnpm test", result: "18 testes passaram" }),
+    ]),
+  );
+  if (!live) items.push(A("l6", 6, day(0, 9, 14), [{ kind: "text", text: "Corrigido em `src/lib/datas.ts`. Os **18 testes** passaram, com um caso novo para 29 de fevereiro.\n\n### Telas que usam a função\n\n| Tela | Uso | Efeito do erro |\n| --- | --- | --- |\n| Contas a pagar | próxima parcela | pulava fevereiro |\n| Contratos | renovação | vencia dois dias depois |\n| Agenda | repetir todo mês | sumia do mês curto |\n\nO que conferir depois:\n\n- As parcelas **já gravadas** com a data errada não mudam sozinhas.\n- A renovação de contratos roda à noite; a de hoje já usa a correção.\n- O relatório mensal lê a data pronta e não precisou de ajuste.\n\nPara listar as parcelas gravadas com a data errada:\n\n```sql\nselect id, cliente, vencimento\nfrom parcelas\nwhere extract(day from vencimento) < 4\n  and dia_combinado >= 29\norder by vencimento;\n```\n\nSe quiser, eu preparo a correção dessas parcelas para você revisar antes de rodar." }]));
+  if (q.get("think") === "1") items.push(U("l7", 7, day(0, 9, 20), "Prepara, sim."));
+}
 // ?agent=codex|opencode: uma conversa como o Studio a entrega para esses agentes (edição gravada como diff)
 const agentParam = q.get("agent") ?? "";
 if (agentParam) {
@@ -237,13 +265,15 @@ const conn = {
       }
       sentBy.set(pn, sent + 1);
       const model = { codex: "gpt-5-codex", opencode: "modelo-exemplo" }[agentParam] ?? "claude-sonnet-5-5";
-      const p: ChatPoll = { ...(agentParam ? { agent: agentParam } : {}), usage: q.get("usage") === "0" ? undefined : { tokens: 138_705, model }, state: "ok", session: "demo", epoch: 1, rev, reset: first, items: first ? items : extra, phase: busy ? "busy" : "idle", has_older: olderLeft > 0, stats: { lines: 0, skipped: 0, read_kb: 0 } };
+      const p: ChatPoll = { ...(agentParam ? { agent: agentParam } : {}), usage: q.get("usage") === "0" ? undefined : { tokens: 138_705, model, output: Number(q.get("output") ?? 0) || undefined }, state: "ok", session: "demo", epoch: 1, rev, reset: first, items: first ? items : extra, phase: busy ? "busy" : "idle", has_older: olderLeft > 0, stats: { lines: 0, skipped: 0, read_kb: 0 } };
       return p;
     }
     if (q.get("page")) {
       if (path === "/api/chat") return { default: "terminal", internal: false, questions: false };
       throw new Error("sem servidor na página de conferência"); // as outras seções mostram o estado de falha delas
     }
+    // ?provider=1: terminal de um perfil do Claude Studio (etiqueta do provedor no campo)
+    if (path === "/api/claude-studio/panes" && q.get("provider") === "1") return { panes: { "1": { side: "windows", provider: "p1", name: "OpenCode Go" } }, providers: [{ id: "p1", name: "OpenCode Go", model: "modelo-a" }, { id: "p2", name: "Outro", model: "modelo-b" }] };
     return { panes: {} };
   },
   getBlob: async (u: string): Promise<{ blob: Blob; headers: Headers }> => {
@@ -305,7 +335,7 @@ function Demo() {
             ● Lendo ChatView.tsx…
           </div>
         )}
-        {mode === "chat" && <ChatView changes={changes} styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={1} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={queueProp} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
+        {mode === "chat" && <ChatView changes={changes} styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={1} title={q.get("title") ?? undefined} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={queueProp} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
         {mode === "both" && (
           <>
             <div {...split.dividerProps} />

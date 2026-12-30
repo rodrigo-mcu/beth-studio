@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent } from "react";
-import { ArrowUp, FileText, Mic, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, FileText, Mic, Paperclip, Plus, Square, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { insertAtSelection, pruneChips, removeChip, type ChatChip } from "@/lib/chatAttach";
 import { filesFromTransfer, isImageFile } from "@/lib/pasteMedia";
@@ -23,6 +23,7 @@ import { screenLooksLikePrompt } from "@/lib/msgQueue";
 import { isRemote } from "@/lib/remote";
 import { ClaudeStudioChip } from "./ClaudeStudioChip";
 import { contextLine, type ChatUsage, type ContextWindow } from "@/lib/chatContext";
+import { contextParts } from "@/lib/chatClean";
 import { cn } from "@/lib/utils";
 
 // Campo de mensagem do chat: caixa arredondada que cresce até 8 linhas, anexar, microfone (o "Falar"),
@@ -79,6 +80,8 @@ export const ChatComposer = forwardRef<
     fluid?: boolean;
     /** estilo Margem: rodapé em frases, sem ponto do meio */
     plain?: boolean;
+    /** estilo Limpo: tudo dentro da caixa, com "+" para anexar; o estado do agente está no cabeçalho */
+    clean?: boolean;
     usage: ChatUsage | null;
     ctxWindow: ContextWindow;
     /** contexto do provedor em uso (Claude Studio), para o % na janela automática */
@@ -89,7 +92,7 @@ export const ChatComposer = forwardRef<
     onSent: () => void;
     onViewImages?: (images: { src: string; name: string }[], start: number) => void;
   }
->(function ChatComposer({ conn, pane, session, readOnly, busy, agent, kind = "", fluid = false, plain = false, usage, ctxWindow, providerWindow, queue, dictationElsewhere, onSent, onViewImages }, ref) {
+>(function ChatComposer({ conn, pane, session, readOnly, busy, agent, kind = "", fluid = false, plain = false, clean = false, usage, ctxWindow, providerWindow, queue, dictationElsewhere, onSent, onViewImages }, ref) {
   const key = draftKey(session, pane);
   const keyRef = useRef(key);
   const [draft, setDraft] = useState(() => readDraft(store, key));
@@ -308,6 +311,14 @@ export const ChatComposer = forwardRef<
   const line = contextLine(usage, ctxWindow, providerWindow, !kind);
   const ctx = plain ? line.replace(" · ", ", ") : line;
   const badge = queue ? queueBadge(queue.count) : "";
+  const provider = !isRemote() && !kind && <ClaudeStudioChip conn={conn} pane={pane} readOnly={readOnly} onMessage={setNote} />;
+  const queued = badge && (
+    <button type="button" className="bc-qbadge" title="Abrir a fila de mensagens" onClick={() => queue?.open()}>
+      {badge}
+    </button>
+  );
+  const parts = clean ? contextParts(usage, ctxWindow, providerWindow, !kind) : null;
+  const enterTip = clean ? "Enter; Shift ou Alt+Enter quebra a linha" : "Enter";
   // no estilo Fluido o rodapé fica fora da caixa do campo
   const foot = (
     <div className="bc-composer-foot">
@@ -332,14 +343,10 @@ export const ChatComposer = forwardRef<
             {ctx}
           </span>
         )}
-        {!isRemote() && !kind && <ClaudeStudioChip conn={conn} pane={pane} readOnly={readOnly} onMessage={setNote} />}
+        {provider}
       </span>
       <span className="bc-foot-r">
-        {badge && (
-          <button type="button" className="bc-qbadge" title="Abrir a fila de mensagens" onClick={() => queue?.open()}>
-            {badge}
-          </button>
-        )}
+        {queued}
         <span className="bc-hint">{plain ? "Enter envia, Shift/Alt+Enter quebra a linha" : "Enter envia · Shift/Alt+Enter quebra a linha"}</span>
       </span>
     </div>
@@ -416,7 +423,7 @@ export const ChatComposer = forwardRef<
             }}
           />
           <button type="button" className="bc-tool" disabled={readOnly} aria-label="Anexar arquivo" title="Anexar arquivo ou imagem (também dá para soltar aqui)" onClick={() => fileRef.current?.click()}>
-            <Paperclip size={17} />
+            {clean ? <Plus size={16} /> : <Paperclip size={17} />}
           </button>
           <button
             type="button"
@@ -426,9 +433,17 @@ export const ChatComposer = forwardRef<
             title="Ditar por voz: o texto entra no campo para você revisar"
             onClick={() => window.dispatchEvent(new CustomEvent(SPEAK_REQUEST, { detail: { pane } }))}
           >
-            <Mic size={17} />
+            <Mic size={clean ? 15 : 17} />
           </button>
+          {clean && provider}
           <span className="bc-tools-gap" />
+          {clean && queued}
+          {parts && (
+            <span className="bc-ctx" title="Modelo e tokens da última resposta do agente (entrada + cache), lidos da conversa gravada">
+              {parts.model && <span className="cl-ctx-model">{parts.model}</span>}
+              <span>{parts.count}</span>
+            </span>
+          )}
           {button === "stop" ? (
             <button type="button" className="bc-send bc-stop" disabled={readOnly} aria-label="Parar" title="Parar (Esc interrompe)" onClick={stop}>
               <Square size={12} fill="currentColor" strokeWidth={0} />
@@ -439,16 +454,16 @@ export const ChatComposer = forwardRef<
               className="bc-send"
               disabled={readOnly || !hasText}
               aria-label={button === "queue" ? "Enfileirar" : "Enviar"}
-              title={button === "queue" ? "Agente ocupado: entra na fila (Enter)" : "Enviar (Enter)"}
+              title={button === "queue" ? `Agente ocupado: entra na fila (${enterTip})` : `Enviar (${enterTip})`}
               onClick={send}
             >
               <ArrowUp size={16} strokeWidth={2.4} />
             </button>
           )}
         </div>
-        {!fluid && foot}
+        {!fluid && !clean && foot}
       </div>
-      {fluid && foot}
+      {fluid && !clean && foot}
     </div>
   );
 });

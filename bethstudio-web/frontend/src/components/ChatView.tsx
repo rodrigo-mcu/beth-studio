@@ -22,6 +22,7 @@ import {
 } from "@/lib/chat";
 import { fluidRows } from "@/lib/chatFluid";
 import { marginRows, type NoteRow } from "@/lib/chatMargin";
+import { askedAction, replyMeta } from "@/lib/chatClean";
 import { diffReason } from "@/lib/chatFiles";
 import { currentMessage, drawCount, stepMessage, userMessages } from "@/lib/chatIndex";
 import { eventMatches, shortcutLabel, shortcutOf } from "@/lib/shortcut";
@@ -46,6 +47,7 @@ import { ActionRun, Thinking } from "./ChatActions";
 import { Enter, FluidCtx, TurnView, type FluidEnv } from "./ChatFluid";
 import { FilesCtx, type FilesEnv } from "./ChatFiles";
 import { MarginRow, NoteButton, NoteText } from "./ChatMargin";
+import { CleanAsk, CleanCtx, CleanHeader, CleanWait } from "./ChatClean";
 import { ChatIndex } from "./ChatIndex";
 import { KeepCtx, keptChoices } from "./ChatKeep";
 import { FoldCtx, Foldable, ImagePathCtx, Markdown } from "./ChatText";
@@ -88,6 +90,7 @@ function LoneNote({ note }: { note: NoteRow["note"] }) {
   );
 }
 const PROMPT_FOLD = { lines: 6, linePx: 24, more: "Ver tudo" }; // 15px x 1,6 (o CSS do estilo Margem)
+const CLEAN_FOLD = { lines: 12, linePx: 24, more: "Ver mais" }; // a linha do chatClean.css
 
 /** Posição da bolha dentro do grupo: os cantos que encostam na vizinha ficam retos. */
 function join(segs: Segment[], i: number): string {
@@ -278,6 +281,7 @@ export function ChatView({
   mode,
   waiting,
   agent,
+  title,
   readOnly,
   onShowTerminal,
   queue,
@@ -297,6 +301,8 @@ export function ChatView({
   waiting: boolean;
   /** codex | opencode; ausente = Claude */
   agent?: string;
+  /** nome da conversa, se o agente ou a pessoa deu um (cabeçalho do estilo Limpo) */
+  title?: string;
   readOnly: boolean;
   onShowTerminal: () => void;
   /** fila de mensagens (ligada e terminal com agente): ausente = Enter sempre envia */
@@ -315,6 +321,7 @@ export function ChatView({
   className?: string;
   style?: CSSProperties;
 }) {
+  const baseFold = useContext(FoldCtx);
   const [model, setModel] = useState<ChatModel>(EMPTY_CHAT);
   const modelRef = useRef<ChatModel>(EMPTY_CHAT);
   const agentId = model.state ? model.agent : (agent ?? "");
@@ -339,7 +346,8 @@ export function ChatView({
   const stylePref = useChatStyle();
   const styleNow = styleOverride ?? stylePref;
   const margin = styleNow === "margin";
-  const fluid = styleNow === "fluid" || margin; // a Margem é o Fluido com outra disposição
+  const clean = styleNow === "clean";
+  const fluid = styleNow === "fluid" || margin || clean; // a Margem e o Limpo são o Fluido com outra disposição
   const stepsPref = useChatSteps();
   const alwaysOpen = (stepsOverride ?? stepsPref) === "open";
   const ctxWindow = useContextWindow();
@@ -416,6 +424,7 @@ export function ChatView({
   const cut = visible.length < items.length || model.hasOlder;
   const turns = useMemo(() => (fluid ? fluidRows(rows, { busy: phaseBusy, cut }) : null), [fluid, rows, phaseBusy, cut]);
   const pages = useMemo(() => (margin && turns ? marginRows(turns) : null), [margin, turns]);
+  const lastReply = useMemo(() => (clean && turns ? replyMeta(turns, model.usage) : null), [clean, turns, model.usage]);
   // Fluido: a entrada animada é só do que chega ao vivo (seq maior que o da primeira carga), uma vez por mensagem
   const born = useRef({ epoch: -1, seq: 0, seen: new Set<string>() });
   if (model.state === "ok" && born.current.epoch !== model.epoch) {
@@ -619,6 +628,7 @@ export function ChatView({
     : undefined;
   const band = needsTerminal(waiting, screenPrompt);
   const typing = phaseBusy && !band;
+  const cleanEnv = useMemo(() => (clean ? { waiting: band } : null), [clean, band]);
   // no Fluido a ação em curso já pulsa na linha dela: os três pontos ficam para quando não há nenhuma
   const acting = fluid && !!items[items.length - 1]?.blocks?.some((b) => b.pending);
 
@@ -789,42 +799,48 @@ export function ChatView({
     </div>
   );
 
+  const toolbar = model.state === "ok" && items.length > 0 && (
+    <div className="bc-tbar">
+      {flash && <span className="bc-flash" role="status">{flash}</span>}
+      {fluid && (
+        <button type="button" data-chat-index aria-label="Suas mensagens" aria-haspopup="dialog" aria-expanded={indexOpen} title={`Suas mensagens (${shortcutLabel(prevKey)} anterior, ${shortcutLabel(nextKey)} próxima)`} onClick={openIndex}>
+          <List size={15} />
+        </button>
+      )}
+      <button type="button" aria-label="Buscar na conversa" title="Buscar na conversa (Ctrl+F)" onClick={openSearch}>
+        <Search size={14} />
+      </button>
+      <div className="bc-menuwrap">
+        <button type="button" aria-label="Menu do chat" aria-haspopup="menu" aria-expanded={menuOpen} title="Mais" onClick={() => setMenuOpen(!menuOpen)}>
+          <MoreHorizontal size={15} />
+        </button>
+        {menuOpen && (
+          <div className="bc-menu" role="menu" onMouseLeave={() => setMenuOpen(false)}>
+            <button type="button" role="menuitem" onClick={openSearch}>
+              <Search size={13} aria-hidden /> Buscar na conversa <kbd>Ctrl+F</kbd>
+            </button>
+            <button type="button" role="menuitem" onClick={exportMd}>
+              <Download size={13} aria-hidden /> Exportar para Markdown
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   return (
-    <div className={cn("bc-root", className)} data-own-wheel style={style} data-chat-pane={pane} data-chat-mode={mode} data-bubble={bubble} data-style={fluid ? "fluid" : undefined} data-layout={margin ? "margin" : undefined} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()} onKeyDown={onRootKey}>
-      {!margin && bandView}
+    <div className={cn("bc-root", className)} data-own-wheel style={style} data-chat-pane={pane} data-chat-mode={mode} data-bubble={bubble} data-style={fluid ? "fluid" : undefined} data-layout={margin ? "margin" : clean ? "clean" : undefined} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()} onKeyDown={onRootKey}>
+      {!margin && !clean && bandView}
+      {clean && (
+        <CleanHeader title={title || `Conversa com ${agentName}`} agent={agentName} phase={band ? "waiting" : model.state !== "ok" ? null : phaseBusy ? "busy" : "ready"}>
+          {toolbar}
+        </CleanHeader>
+      )}
       <div className="bc-scrollwrap">
         {searchOpen ? (
           <SearchBar inputRef={searchInput} query={query} onQuery={setQuery} cur={Math.min(cur, Math.max(0, hits.length - 1))} total={hits.length} partial={model.hasOlder} onStep={(d) => setCur((c) => stepHit(c, hits.length, d))} onClose={closeSearch} />
         ) : (
-          model.state === "ok" &&
-          items.length > 0 && (
-            <div className="bc-tbar">
-              {flash && <span className="bc-flash" role="status">{flash}</span>}
-              {fluid && (
-                <button type="button" data-chat-index aria-label="Suas mensagens" aria-haspopup="dialog" aria-expanded={indexOpen} title={`Suas mensagens (${shortcutLabel(prevKey)} anterior, ${shortcutLabel(nextKey)} próxima)`} onClick={openIndex}>
-                  <List size={15} />
-                </button>
-              )}
-              <button type="button" aria-label="Buscar na conversa" title="Buscar na conversa (Ctrl+F)" onClick={openSearch}>
-                <Search size={14} />
-              </button>
-              <div className="bc-menuwrap">
-                <button type="button" aria-label="Menu do chat" aria-haspopup="menu" aria-expanded={menuOpen} title="Mais" onClick={() => setMenuOpen(!menuOpen)}>
-                  <MoreHorizontal size={15} />
-                </button>
-                {menuOpen && (
-                  <div className="bc-menu" role="menu" onMouseLeave={() => setMenuOpen(false)}>
-                    <button type="button" role="menuitem" onClick={openSearch}>
-                      <Search size={13} aria-hidden /> Buscar na conversa <kbd>Ctrl+F</kbd>
-                    </button>
-                    <button type="button" role="menuitem" onClick={exportMd}>
-                      <Download size={13} aria-hidden /> Exportar para Markdown
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          )
+          !clean && toolbar
         )}
         {indexOpen && !searchOpen && (
           <ChatIndex
@@ -847,6 +863,8 @@ export function ChatView({
           <ImagePathCtx.Provider value={imagePaths}>
           <KeepCtx.Provider value={fluid ? keptChoices : null}>
           <AgentName.Provider value={agentName}>
+          <CleanCtx.Provider value={cleanEnv}>
+          <FoldCtx.Provider value={clean ? CLEAN_FOLD : baseFold}>
           <div className="bc-col">
             {model.state !== "ok" && (
               <div className="bc-empty">
@@ -898,7 +916,7 @@ export function ChatView({
                 <FilesCtx.Provider value={filesEnv}>
                 {turns.map((r, i) =>
                   r.type === "turn" ? (
-                    <TurnView key={r.key} row={r} conn={conn} last={i === turns.length - 1} always={alwaysOpen} />
+                    <TurnView key={r.key} row={r} conn={conn} last={i === turns.length - 1} always={alwaysOpen} meta={lastReply?.key === r.key ? lastReply.meta : undefined} />
                   ) : r.type === "group" ? (
                     <Enter key={r.key} id={r.key} itemId={r.key}>
                       <GroupView row={r} conn={conn} onResend={onResend} />
@@ -929,7 +947,8 @@ export function ChatView({
                 <GroupView key={r.key} row={r} conn={conn} onResend={onResend} />
               ),
             )}
-            {typing && !acting && (
+            {clean && typing && !acting && <CleanWait />}
+            {!clean && typing && !acting && (
               <div className="bc-grp" data-side="agent">
                 <div className="bc-brow">
                   <div className="bc-b bc-typing" data-side="agent" data-join="one" aria-hidden>
@@ -943,6 +962,8 @@ export function ChatView({
               </div>
             )}
           </div>
+          </FoldCtx.Provider>
+          </CleanCtx.Provider>
           </AgentName.Provider>
           </KeepCtx.Provider>
           </ImagePathCtx.Provider>
@@ -968,6 +989,7 @@ export function ChatView({
           {announce}
         </div>
       </div>
+      {clean && band && <CleanAsk asked={askedAction(items)} onShowTerminal={onShowTerminal} />}
       {margin && band && <div className="mg-bandrow">{bandView}</div>}
       <ChatComposer
         ref={composer}
@@ -980,6 +1002,7 @@ export function ChatView({
         kind={agentId}
         fluid={fluid}
         plain={margin}
+        clean={clean}
         usage={model.usage}
         ctxWindow={ctxWindow}
         providerWindow={providerWindow}

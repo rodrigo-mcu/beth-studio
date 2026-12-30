@@ -4,10 +4,12 @@ import type { Connection } from "@/lib/connection";
 import type { Segment } from "@/lib/chatView";
 import { baseName, changesRest, workLabel, type TurnRow } from "@/lib/chatFluid";
 import type { NoteRow } from "@/lib/chatMargin";
+import { groupedCount, type ReplyMeta } from "@/lib/chatClean";
 import type { Kept } from "@/lib/chatKept";
 import { cn } from "@/lib/utils";
 import { sameFiles } from "@/lib/chatFiles";
 import { ActionRun, Thinking } from "./ChatActions";
+import { CleanCtx, CleanMeta } from "./ChatClean";
 import { CopyBtn } from "./ChatCopy";
 import { ListenReply } from "./Listen";
 import { ReplyButton } from "./ChatReply";
@@ -75,6 +77,7 @@ function Collapse({ open, instant, children }: { open: boolean; instant: boolean
 const itemOf = (segKey: string) => segKey.slice(0, segKey.lastIndexOf(":"));
 
 function Step({ s, ts, live, conn }: { s: Segment; ts?: string; live: boolean; conn: Connection }) {
+  const clean = useContext(CleanCtx) !== null;
   if (s.kind === "thinking") return <Thinking text={s.text} k={s.key} />;
   if (s.kind === "text") {
     return (
@@ -95,6 +98,18 @@ function Step({ s, ts, live, conn }: { s: Segment; ts?: string; live: boolean; c
   const all = s.blocks.map((b, i) => ({ b, k: s.keys[i] }));
   const running = live ? all.filter((x) => x.b.pending) : [];
   const rest = running.length ? all.filter((x) => !x.b.pending) : all;
+  if (clean) {
+    // Limpo: uma linha por ação; numa série longa, as primeiras ficam juntas
+    const n = groupedCount(rest.length);
+    return (
+      <>
+        {n > 0 && <ActionRun blocks={rest.slice(0, n).map((x) => x.b)} keys={rest.slice(0, n).map((x) => x.k)} />}
+        {[...rest.slice(n), ...running].map((x) => (
+          <ActionRun key={x.k} blocks={[x.b]} keys={[x.k]} />
+        ))}
+      </>
+    );
+  }
   return (
     <>
       {rest.length > 0 && <ActionRun blocks={rest.map((x) => x.b)} keys={rest.map((x) => x.k)} />}
@@ -124,6 +139,8 @@ interface TurnProps {
   always: boolean;
   /** estilo Margem: os avisos internos deste turno (ausente = Fluido) */
   notes?: NoteRow[];
+  /** estilo Limpo: modelo e tokens da última resposta */
+  meta?: ReplyMeta;
 }
 
 const sameNotes = (a?: NoteRow[], b?: NoteRow[]) => a?.length === b?.length && (a ?? []).every((n, i) => n.item === b?.[i].item);
@@ -137,6 +154,8 @@ function sameTurn(a: TurnProps, b: TurnProps): boolean {
     a.last === b.last &&
     a.always === b.always &&
     sameNotes(a.notes, b.notes) &&
+    a.meta?.model === b.meta?.model &&
+    a.meta?.output === b.meta?.output &&
     x.key === y.key &&
     x.live === y.live &&
     x.open === y.open &&
@@ -150,7 +169,7 @@ function sameTurn(a: TurnProps, b: TurnProps): boolean {
   );
 }
 
-export const TurnView = memo(function TurnView({ row, conn, last, always, notes }: TurnProps) {
+export const TurnView = memo(function TurnView({ row, conn, last, always, notes, meta }: TurnProps) {
   const env = useContext(FluidCtx);
   const store = useContext(KeepCtx);
   const { active } = useContext(SearchCtx);
@@ -267,6 +286,7 @@ export const TurnView = memo(function TurnView({ row, conn, last, always, notes 
       {body}
       {!row.live && (
         <div className="bc-turn-foot">
+          {meta && <CleanMeta meta={meta} />}
           {row.time && <span>{row.time}</span>}
           {tools}
         </div>

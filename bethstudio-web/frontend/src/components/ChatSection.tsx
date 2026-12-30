@@ -62,12 +62,12 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
         <SettingsSectionLabel>Aparência</SettingsSectionLabel>
         <SettingsGroup>
           <div className="flex gap-2 px-3 py-2" role="group" aria-label="Estilo do chat">
-            {(["bubbles", "fluid", "margin"] as ChatStyle[]).map((v) => (
+            {(["bubbles", "fluid", "margin", "clean"] as ChatStyle[]).map((v) => (
               <SettingsChoice
                 key={v}
                 on={style === v}
                 title={`Estilo do chat: ${CHAT_STYLE_LABEL[v]}`}
-                sub={v === "bubbles" ? "O original (padrão)" : v === "fluid" ? "Os passos recolhem, a resposta fica" : "Pedido e resposta na coluna; hora e ações ao lado"}
+                sub={v === "bubbles" ? "O original (padrão)" : v === "fluid" ? "Os passos recolhem, a resposta fica" : v === "margin" ? "Pedido e resposta na coluna; hora e ações ao lado" : "Muito espaço em branco; uma linha por ação"}
                 onClick={() => saveChatStyle(v)}
               />
             ))}
@@ -135,7 +135,7 @@ export function ChatSection({ conn, onMessage }: { conn: Connection; onMessage: 
       </div>
       <SettingsHint>
         Mostra a conversa do Claude Code, do Codex ou do OpenCode (lida do que eles gravam no disco) como mensagens, no Windows e no WSL. O agente continua no terminal de sempre: o que você escreve no
-        chat vai ao terminal como se tivesse digitado. Escolha por terminal no botão do chat na barra dele (ou Ctrl+Shift+K). A largura vale só no modo Só chat; nos estilos Fluido e Margem ela muda a coluna central, e o texto mantém o tamanho de linha confortável. A janela de contexto só serve para a porcentagem no rodapé do chat (os tokens vêm do que o agente gravou na última resposta; no Codex a janela é a que ele informa). No Claude, só funciona em terminais cuja sessão o
+        chat vai ao terminal como se tivesse digitado. Escolha por terminal no botão do chat na barra dele (ou Ctrl+Shift+K). A largura vale só no modo Só chat; nos estilos Fluido, Margem e Limpo ela muda a coluna central, e o texto mantém o tamanho de linha confortável. A janela de contexto só serve para a porcentagem no rodapé do chat (os tokens vêm do que o agente gravou na última resposta; no Codex a janela é a que ele informa). No Claude, só funciona em terminais cuja sessão o
         Retomar sessões gravou; no Codex e no OpenCode, quando dá para saber com certeza qual conversa é a do terminal. Pedidos de permissão e telas do agente (/model, /config…) continuam no terminal: o chat avisa e abre o terminal num clique. Com
         &quot;Só terminal&quot; nada é lido. No máximo 6 conversas ao vivo ao mesmo tempo, só dos terminais à vista.
       </SettingsHint>

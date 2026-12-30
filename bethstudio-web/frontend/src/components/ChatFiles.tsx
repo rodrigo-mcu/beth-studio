@@ -2,6 +2,7 @@ import { createContext, useContext, useState } from "react";
 import { ChevronRight, GitCompareArrows, Loader2 } from "lucide-react";
 import { baseName } from "@/lib/chatFluid";
 import { diffReason, dirLabel, recordedEdits, type FileChange } from "@/lib/chatFiles";
+import { CleanCtx } from "./ChatClean";
 import { useKept } from "./ChatKeep";
 import { FileKindIcon } from "./FileKindIcon";
 
@@ -58,6 +59,7 @@ export function ChangedFiles({ ids, files, partial }: { ids: string[]; files: Fi
 
 function FileRow({ f, id }: { f: FileChange; id: string }) {
   const env = useContext(FilesCtx);
+  const clean = useContext(CleanCtx) !== null;
   const [why, setWhyState] = useState<string | null>(() => openWhy.get(id) ?? null); // aberto aqui, com o motivo
   const setWhy = (v: string | null) => {
     if (v === null) openWhy.delete(id);
@@ -100,7 +102,7 @@ function FileRow({ f, id }: { f: FileChange; id: string }) {
         <span className="bc-file-dir">{dir}</span>
         {f.add !== null && f.del !== null && (
           <span className="bc-file-stat" aria-label={`${f.add} linhas postas, ${f.del} tiradas`}>
-            <span className="bc-add">+{f.add}</span> <span className="bc-del">−{f.del}</span>
+            <span className="bc-add">+{f.add}</span> {!(clean && f.del === 0) && <span className="bc-del">−{f.del}</span>}
           </span>
         )}
         {busy ? <Loader2 size={13} className="bc-file-go animate-spin" aria-hidden /> : why !== null ? <ChevronRight size={13} className="bc-file-go bc-chev bc-chev-open" aria-hidden /> : <GitCompareArrows size={13} className="bc-file-go" aria-hidden />}

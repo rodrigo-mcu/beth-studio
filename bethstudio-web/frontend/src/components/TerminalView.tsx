@@ -2048,7 +2048,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             pane={paneId}
             mode="chat"
             waiting={chat.waiting}
-            agent={chat.agent}
+            agent={chat.agent} title={usage?.agent?.title}
             changes={chat.changes}
             paths={paneCtxRef.current}
             shortcuts={settings?.shortcuts}
@@ -2075,7 +2075,7 @@ Arraste para outra aba ou para a borda de outro terminal`
             pane={paneId}
             mode="both"
             waiting={chat.waiting}
-            agent={chat.agent}
+            agent={chat.agent} title={usage?.agent?.title}
             changes={chat.changes}
             paths={paneCtxRef.current}
             shortcuts={settings?.shortcuts}

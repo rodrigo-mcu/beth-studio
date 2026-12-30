@@ -29,7 +29,11 @@ export function Markdown({ text, conn }: { text: string; conn: Connection }) {
           const code = copy.closest(".bc-code")?.querySelector("pre")?.textContent ?? "";
           void copyText(code).then((ok) => {
             copy.textContent = ok ? "Copiado" : "Falhou";
-            window.setTimeout(() => (copy.textContent = "Copiar"), 1400);
+            copy.setAttribute("data-state", ok ? "ok" : "fail"); // no Limpo o botão é um ícone: o texto só aparece agora
+            window.setTimeout(() => {
+              copy.textContent = "Copiar";
+              copy.removeAttribute("data-state");
+            }, 1400);
           });
           return;
         }

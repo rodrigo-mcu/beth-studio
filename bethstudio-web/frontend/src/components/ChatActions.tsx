@@ -1,11 +1,14 @@
 import { useContext, useEffect } from "react";
-import { ChevronRight, FileText, Globe, ListChecks, Pencil, Search, SquareTerminal, Wrench, Sparkles } from "lucide-react";
+import { Brain, ChevronRight, FileText, Globe, ListChecks, Pencil, Search, SquareTerminal, Wrench, Sparkles } from "lucide-react";
 import type { ChatBlock } from "@/lib/chat";
 import { actionsSummary, clipResult, editStat, shortArg, toolKind, toolStatus, type ToolKind, type ToolStatus } from "@/lib/chatView";
-import { editStatOf } from "@/lib/chatFiles";
+import { dirLabel, editStatOf } from "@/lib/chatFiles";
+import { actionVerb } from "@/lib/chatClean";
 import { CopyBtn } from "./ChatCopy";
 import { cn } from "@/lib/utils";
 import { KeepCtx, useKept } from "./ChatKeep";
+import { CleanCtx } from "./ChatClean";
+import { FilesCtx } from "./ChatFiles";
 import { SearchCtx } from "./ChatSearch";
 
 // Ações do agente (arquivos lidos, comandos, buscas...) como "chips" de uma linha sob a bolha.
@@ -38,6 +41,14 @@ function Dot({ status }: { status: ToolStatus }) {
   return <span className="bc-dot" data-status={status} role="img" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]} />;
 }
 
+/** A pasta do arquivo, em cinza, antes do nome (estilo Limpo). */
+function ArgDir({ path }: { path: string }) {
+  const env = useContext(FilesCtx);
+  if (!/[\\/]/.test(path)) return null;
+  const dir = dirLabel(env?.resolve(path) ?? path, env?.folder ?? "");
+  return dir ? <span className="cl-dir">{dir}/</span> : null;
+}
+
 function Chip({ b, k }: { b: ChatBlock; k?: string }) {
   const [kept, setOpen] = useKept("chip", k ? [k] : undefined);
   const open = kept ?? false;
@@ -48,18 +59,21 @@ function Chip({ b, k }: { b: ChatBlock; k?: string }) {
   const arg = shortArg(kind, b.brief);
   const fluid = useContext(KeepCtx) !== null; // só o estilo Fluido fornece o contexto
   const stat = fluid ? editStatOf(b) : editStat(b); // no Fluido, a mesma conta da lista de arquivos
-  const label = VERB[kind] || b.tool || "Ferramenta";
+  const clean = useContext(CleanCtx);
+  const label = clean ? actionVerb(b, clean.waiting) : VERB[kind] || b.tool || "Ferramenta";
+  const shine = !!clean && status === "running" && !clean.waiting;
   const res = b.has_result ? clipResult(b.result || "", 6000) : null;
   return (
     <div className="bc-chipwrap" data-status={status} data-hit-block={active?.block === b || undefined}>
       <button type="button" className="bc-chip" aria-expanded={open} title={b.brief || undefined} onClick={() => setOpen(!open)}>
-        <Icon size={13} className="bc-chip-ico" aria-hidden />
-        <span className="bc-chip-verb">{label}</span>
-        {arg && <span className="bc-chip-arg">{arg}</span>}
+        <Icon size={clean ? 14 : 13} className="bc-chip-ico" aria-hidden />
+        <span className={cn("bc-chip-verb", shine && "cl-shine")}>{label}</span>
+        {clean && (kind === "read" || kind === "edit") && <ArgDir path={b.brief ?? ""} />}
+        {arg && <span className="bc-chip-arg" data-kind={clean ? kind : undefined}>{arg}</span>}
         {stat && (
           <span className="bc-chip-diff" aria-label={`${stat.add} linhas postas, ${stat.del} tiradas`}>
             <span className="bc-add">+{stat.add}</span>
-            <span className="bc-del">−{stat.del}</span>
+            {!(clean && stat.del === 0) && <span className="bc-del">−{stat.del}</span>}
           </span>
         )}
         <Dot status={status} />
@@ -88,6 +102,7 @@ function Chip({ b, k }: { b: ChatBlock; k?: string }) {
 
 /** `keys`: a chave de cada ação (só o Fluido usa: guarda o que foi aberto à mão). */
 export function ActionRun({ blocks, keys }: { blocks: ChatBlock[]; keys?: string[] }) {
+  const clean = useContext(CleanCtx) !== null;
   const [choice, setOpen] = useKept("run", keys);
   const store = useContext(KeepCtx);
   // uma ação aberta à mão que entrou num grupo "N ações" leva o grupo aberto junto
@@ -102,7 +117,7 @@ export function ActionRun({ blocks, keys }: { blocks: ChatBlock[]; keys?: string
   return (
     <div className="bc-chipwrap bc-run" data-status={sum.status}>
       <button type="button" className="bc-chip bc-chip-group" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Wrench size={13} className="bc-chip-ico" aria-hidden />
+        <Wrench size={clean ? 14 : 13} className="bc-chip-ico" aria-hidden />
         <span className="bc-chip-verb">{blocks.length} ações</span>
         <span className="bc-chip-arg">{sum.text}</span>
         <Dot status={sum.status} />
@@ -120,12 +135,13 @@ export function ActionRun({ blocks, keys }: { blocks: ChatBlock[]; keys?: string
 }
 
 export function Thinking({ text, k }: { text: string; k?: string }) {
+  const clean = useContext(CleanCtx);
   const [kept, setOpen] = useKept("think", k ? [k] : undefined);
   const open = kept ?? false;
   return (
     <div className="bc-think">
       <button type="button" className="bc-think-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Sparkles size={12} aria-hidden />
+        {clean ? <Brain size={14} aria-hidden /> : <Sparkles size={12} aria-hidden />}
         Pensamento
         <ChevronRight size={12} className={cn("bc-chev", open && "bc-chev-open")} aria-hidden />
       </button>
