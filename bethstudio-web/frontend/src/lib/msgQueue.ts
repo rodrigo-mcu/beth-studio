@@ -18,6 +18,8 @@ export interface QueuePaneView {
   phase: string;
   paused: boolean;
   items: QueueItem[];
+  /** a última que o Studio mandou ao agente; ausente = nenhuma, ou exe antigo */
+  sent?: { id: string; at: number };
 }
 
 export interface QueueView {

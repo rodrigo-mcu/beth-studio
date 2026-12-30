@@ -3,6 +3,7 @@ import { ArrowDown, ChevronRight, Download, Info, List, MessageSquareDashed, Mor
 import type { Connection } from "@/lib/connection";
 import { queueText, screenLooksLikePrompt, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
 import { cn } from "@/lib/utils";
+import { ChatPending, lastSeq, sentJustNow, useChatPending } from "./ChatPending";
 import { agentLabel } from "@/shared/agentNames";
 import { useCstPanes } from "@/lib/claudeStudioHook";
 import {
@@ -360,12 +361,16 @@ export function ChatView({
   const [cur, setCur] = useState(0);
   const searchInput = useRef<HTMLInputElement>(null);
 
+  const polledAt = useRef(0);
+  const pollNow = useRef<() => void>(() => undefined);
+
   // consulta o servidor enquanto o chat está à vista; ao sair, o leitor é fechado
   useEffect(() => {
     let stop = false;
     let timer = 0;
     modelRef.current = EMPTY_CHAT;
     const tick = async () => {
+      timer = 0;
       if (stop) return;
       const hidden = document.visibilityState === "hidden";
       if (!hidden) {
@@ -373,6 +378,7 @@ export function ChatView({
         try {
           const poll = await conn.api<ChatPoll>("/api/chat/poll", { pane, session: m.session, epoch: m.epoch, since: m.rev });
           if (stop) return;
+          if (poll.state === "ok") polledAt.current = Date.now();
           const next = applyPoll(modelRef.current, poll);
           if (next !== modelRef.current) {
             modelRef.current = next;
@@ -382,7 +388,12 @@ export function ChatView({
           /* o próximo ciclo tenta de novo */
         }
       }
-      timer = window.setTimeout(() => void tick(), pollDelayMs(modelRef.current, hidden));
+      timer = window.setTimeout(() => void tick(), pollDelayMs(modelRef.current, hidden, sentJustNow(pane)));
+    };
+    pollNow.current = () => {
+      if (!timer) return; // já há uma leitura em andamento
+      window.clearTimeout(timer);
+      void tick();
     };
     void tick();
     return () => {
@@ -430,6 +441,8 @@ export function ChatView({
   if (model.state === "ok" && born.current.epoch !== model.epoch) {
     born.current = { epoch: model.epoch, seq: items[items.length - 1]?.seq ?? 0, seen: new Set() };
   }
+  const sent = useChatPending(pane, model, polledAt, queue?.view, paths?.paneCwd);
+  for (const id of sent.arrived) born.current.seen.add(id); // já estava na tela como envio: entra sem animação
   const leaveEnd = () => {
     if (stickRef.current) awayBase.current = modelRef.current.items.length;
     stickRef.current = false;
@@ -645,7 +658,7 @@ export function ChatView({
     if (!stickRef.current) return;
     toEnd(false); // sem rolagem suave: ela brigava com a mão da pessoa a cada consulta
     if (items.length > 0) firstScroll.current = false;
-  }, [model.rev, shown, typing, items.length, away]);
+  }, [model.rev, shown, typing, items.length, away, sent.pending, sent.others, queue?.view]);
 
   // Fluido: imagem que carrega depois da mensagem também empurra o fim (na busca, quem manda é o resultado). Se a altura mudou por um clique da
   // pessoa (abrir uma ação), não mexe: ela está lendo ali.
@@ -880,7 +893,7 @@ export function ChatView({
                 </button>
               </div>
             )}
-            {model.state === "ok" && items.length === 0 && (
+            {model.state === "ok" && items.length === 0 && sent.pending.length === 0 && (
               <div className="bc-empty">
                 <MessageSquareDashed size={22} aria-hidden />
                 <p>Nenhuma mensagem ainda.</p>
@@ -961,6 +974,19 @@ export function ChatView({
                 </div>
               </div>
             )}
+            <ChatPending
+              conn={conn}
+              pane={pane}
+              p={sent}
+              agent={agentName}
+              cwd={paths?.paneCwd}
+              margin={margin}
+              queue={queue}
+              renderText={(id, text) => <UserBody conn={conn} id={id} text={text} />}
+              onPutBack={(t) => composer.current?.putBack(t)}
+              onSendAgain={(t) => void composer.current?.deliver(t).then((why) => why && composer.current?.putBack(t))}
+              onShowTerminal={onShowTerminal}
+            />
           </div>
           </FoldCtx.Provider>
           </CleanCtx.Provider>
@@ -1007,16 +1033,22 @@ export function ChatView({
         ctxWindow={ctxWindow}
         providerWindow={providerWindow}
         queue={composerQueue}
+        mark={() => ({ session: modelRef.current.session, seq: lastSeq(modelRef.current) })}
+        cwd={paths?.paneCwd}
+        title={title}
+        onShowTerminal={onShowTerminal}
         dictationElsewhere={replyDictates}
         onViewImages={(images, start) => setViewer({ images, start })}
         onSent={() => {
           stickRef.current = true;
           setAway(false);
+          pollNow.current();
         }}
       />
       {reply && !readOnly && (
         <ReplyDialog
           key={`${reply.key}#${reply.n}`}
+          conn={conn}
           to={reply.to}
           agent={agentName}
           pane={pane}

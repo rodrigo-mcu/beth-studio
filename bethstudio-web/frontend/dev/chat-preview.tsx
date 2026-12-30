@@ -2,12 +2,17 @@
 // NÃO entra no build. Usa mensagens inventadas e uma conexão falsa; não toca o Studio nem o host.
 // Parâmetros: ?theme=dark|light|navy&mode=chat|both&busy=1&band=1&away=1&bubble=neutral|accent|amber
 // &agent=codex|opencode (conversa inventada desse agente) &state=sessao_ambigua (o chat recusado)
+// &tokens=559000 (contexto do rodapé) &send=slow|fail|lost|hold (envio lento, recusado, que não chega na conversa, na fila do Claude)
+// &voice=ok|err|auth|empty (transcrição de mentira) &mq=1 (fila do Studio viva: enfileira, edita, manda)
+// window.__chat.record(texto) grava a mensagem na conversa, como o Claude faria; window.__calls = pedidos ao programa
 // &compare=1 (três cores lado a lado) &queue=3 (fila ligada, N na fila) &usage=1 (contexto no rodapé)
 import { createRoot } from "react-dom/client";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import "../src/index.css";
 import { applyUI, LIGHT, NAVY_DARK, VSCODE_DARK } from "../src/lib/uiTheme.ts";
 import { ChatView } from "../src/components/ChatView.tsx";
+import { SpeakDialog } from "../src/components/SpeakDialog.tsx";
+import { SPEAK_REQUEST } from "../src/lib/chatCompose.ts";
 import { ChatSection } from "../src/components/ChatSection.tsx";
 import { SettingsDialog } from "../src/components/SettingsDialog.tsx";
 import { ChatModeSwitch, useChatSplit } from "../src/components/ChatModeSwitch.tsx";
@@ -229,10 +234,47 @@ let rev = 1;
 const sentBy = new Map<number, number>();
 let busy = q.get("busy") === "1";
 Object.assign(window, { __chat: { push: (it: ChatItem) => pushed.push(it), busy: (v: boolean) => (busy = v), report, A, U, tool, day, workEnd } });
+const calls: { path: string; body: unknown }[] = [];
+let recSeq = 1_000_000;
+const record = (text: string) => pushed.push(U(`rec${++recSeq}`, recSeq, new Date().toISOString(), text));
+const cqueue: { id: string; text: string; ts: string }[] = [];
+const cmd = (name: string, desc: string, over = {}) => ({ name, desc, source: "builtin", send: "now", ...over });
+const COMMANDS = [cmd("/mcp", "Servidores MCP: ver, reconectar, ligar e desligar"), cmd("/model", "Trocar o modelo (ou /model nome)"), cmd("/compact", "Resumir a conversa"), cmd("/clear", "Começar uma conversa nova, com o contexto vazio"), cmd("/resume", "Retomar uma conversa anterior"), cmd("/context", "O que está ocupando o contexto"), cmd("/usage", "Custo da sessão, uso do plano e atividade"), cmd("/rename", "Renomear a conversa"), cmd("/effort", "Nível de esforço do modelo"), cmd("/code-review", "Revisar as mudanças (code review)"), cmd("/compactar", "Grava a memória da sessão em disco e prepara o /compact", { source: "user" }), cmd("/deploy-teste", "Publica a versão de teste", { source: "project", hint: "<ambiente>" })];
+const voice = { settings: { stt_provider: "p", stt_model: "", language: "pt", llm_enabled: false, llm_provider: "", llm_model: "", prompt: "", vocabulary: "", prefix_enabled: false, prefix_text: "", send_direct: false, privacy_ack: q.get("privacy") !== "0", mic_device_id: "", mic_label: "" }, providers: [{ id: "p", name: "Provedor de teste", kind: "", base_url: "", stt: true, llm: false, needs_key: true, models_list: false, prefs: {}, configured: q.get("voice") !== "auth" }], default_prompt: "", default_prefix: "", default_vocabulary: "" };
+let voiceMode = q.get("voice") ?? "ok";
+Object.assign(window, { __calls: calls, __voice: (m: string) => (voiceMode = m) });
+Object.assign((window as never as { __chat: object }).__chat, { record });
+let mqSet: ((v: unknown) => void) | null = null;
+const mq = { key: "k", phase: "running", paused: false, items: [] as { id: string; text: string; at: number }[], sent: undefined as { id: string; at: number } | undefined };
+const mqView = () => ({ enabled: true, views: { "1": { ...mq, items: [...mq.items] } } });
+Object.assign((window as never as { __chat: object }).__chat, { mqSend: () => { const it = mq.items.shift(); if (it) { mq.sent = { id: it.id, at: Date.now() }; mqSet?.(mqView()); setTimeout(() => record(it.text), 1500); } } });
 let olderLeft = Number(q.get("older") ?? 0);
 const changes = { folder: "C:\\mobi", resolve: (p: string) => p, open: (path: string, folder: string) => ((window as never as { __opened: unknown }).__opened = { path, folder }) };
 const conn = {
   api: async (path: string, body?: { pane?: number; epoch?: number; path?: string }): Promise<unknown> => {
+    calls.push({ path, body });
+    const b = body as Record<string, never> | undefined;
+    if (path.startsWith("/api/phone/commands")) return { commands: COMMANDS };
+    if (path === "/api/voice") return voice;
+    if (path === "/api/voice/settings") return ((voice.settings = body as never), voice);
+    if (path === "/api/ai-usage?recent=0") return { over_limit: false, limit_usd: 0, month: { usd: 0 } };
+    if (path.startsWith("/api/msgqueue/")) {
+      const op = path.split("/").pop();
+      if (op === "add") mq.items.push({ id: `m${++recSeq}`, text: b!.text, at: Date.now() });
+      if (op === "delete") mq.items = mq.items.filter((i) => i.id !== b!.id);
+      if (op === "edit") mq.items = mq.items.map((i) => (i.id === b!.id ? { ...i, text: b!.text } : i));
+      return mqView();
+    }
+    if (path === "/api/phone/message") {
+      const how = q.get("send") ?? "ok";
+      const at = Date.now();
+      if (how === "slow") await new Promise((r) => setTimeout(r, 3000));
+      if (how === "fail") throw Object.assign(new Error("Este terminal não está mais aberto no PC."), { status: 410, data: {} });
+      await new Promise((r) => setTimeout(r, 550)); // cola, espera, Enter
+      if (how === "hold") cqueue.push({ id: `q${++recSeq}`, text: b!.text, ts: new Date().toISOString() });
+      else if (how !== "lost") setTimeout(() => record(b!.text), 40);
+      return { ok: true, at };
+    }
     if (path === "/api/worktree/diff") {
       const f = body?.path ?? "";
       if (f.includes("solto")) throw new Error("esta pasta não está num repositório git");
@@ -265,7 +307,7 @@ const conn = {
       }
       sentBy.set(pn, sent + 1);
       const model = { codex: "gpt-5-codex", opencode: "modelo-exemplo" }[agentParam] ?? "claude-sonnet-5-5";
-      const p: ChatPoll = { ...(agentParam ? { agent: agentParam } : {}), usage: q.get("usage") === "0" ? undefined : { tokens: 138_705, model, output: Number(q.get("output") ?? 0) || undefined }, state: "ok", session: "demo", epoch: 1, rev, reset: first, items: first ? items : extra, phase: busy ? "busy" : "idle", has_older: olderLeft > 0, stats: { lines: 0, skipped: 0, read_kb: 0 } };
+      const p: ChatPoll = { ...(agentParam ? { agent: agentParam } : {}), usage: q.get("usage") === "0" ? undefined : { tokens: Number(q.get("tokens") ?? 138_705), model, output: Number(q.get("output") ?? 0) || undefined }, state: "ok", session: "demo", epoch: 1, rev, reset: first, items: first ? items : extra, phase: busy ? "busy" : "idle", queued: [...cqueue], has_older: olderLeft > 0, stats: { lines: 0, skipped: 0, read_kb: 0 } };
       return p;
     }
     if (q.get("page")) {
@@ -283,7 +325,14 @@ const conn = {
   },
   paste: () => true,
   send: () => undefined,
-  upload: async () => ({ text: "![image](x.png)" }),
+  upload: async (path: string, blob: Blob) => {
+    calls.push({ path, body: blob.size });
+    if (!path.startsWith("/api/voice/transcribe")) return { text: "![image](x.png)" };
+    await new Promise((r) => setTimeout(r, 1200));
+    if (voiceMode === "err") throw Object.assign(new Error("o provedor não respondeu"), { kind: "network" });
+    if (voiceMode === "auth") throw Object.assign(new Error("falta a chave do provedor"), { kind: "auth" });
+    return { text: voiceMode === "empty" ? "" : "este texto veio da minha voz", ms: 800, ttfb_ms: 300, provider: "Provedor de teste", model: "m", audio_sec: 2, bytes: blob.size, cost_usd: 0, cost_estimated: false };
+  },
   lastScreenText: () => (q.get("band") === "1" ? "Do you want to proceed?\n❯ 1. Yes\n  2. No" : ""),
 } as never;
 
@@ -322,8 +371,19 @@ function Compare() {
 function Demo() {
   const [mode, setMode] = useState<ChatMode>((q.get("mode") as ChatMode) ?? "both");
   const split = useChatSplit(mode === "both");
+  const [mqv, setMqv] = useState(mqView());
+  mqSet = setMqv as never;
+  // a janela Falar, como o App a abre: pelo menu do microfone (ajustes) ou, com ?speak=1, gravando
+  const [speak, setSpeak] = useState<"" | "settings" | "record">(q.get("speak") === "1" ? "record" : "");
+  useEffect(() => {
+    const f = () => setSpeak("settings");
+    window.addEventListener(SPEAK_REQUEST, f);
+    return () => window.removeEventListener(SPEAK_REQUEST, f);
+  }, []);
+  const live = q.get("mq") === "1" ? { view: mqv.views["1"], onView: setMqv as never, onOpen: () => undefined } : queueProp;
   return (
     <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
+      {speak && <SpeakDialog conn={conn} pane={1} info={undefined} target="chat" settings={speak === "settings"} onClose={() => setSpeak("")} onOpenSettings={() => undefined} onSent={() => undefined} />}
       <header className="bt-termbar" style={{ display: "flex", alignItems: "center", gap: 6, height: 34, padding: "0 10px", background: "rgb(var(--bt-bg-panel))" }}>
         <span style={{ flex: 1, fontSize: 12 }}>{agentParam || "claude"} · beth-studio</span>
         <ChatModeSwitch mode={mode} onMode={setMode} />
@@ -335,7 +395,7 @@ function Demo() {
             ● Lendo ChatView.tsx…
           </div>
         )}
-        {mode === "chat" && <ChatView changes={changes} styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={1} title={q.get("title") ?? undefined} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={queueProp} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
+        {mode === "chat" && <ChatView changes={changes} styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={1} title={q.get("title") ?? undefined} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={live} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
         {mode === "both" && (
           <>
             <div {...split.dividerProps} />

@@ -101,6 +101,7 @@ var agentCommandSets = map[string][]agentCommand{
 type commandDir struct {
 	root   string // a pasta que contém .claude
 	source string
+	config string // a própria pasta de configuração (perfil com CLAUDE_CONFIG_DIR), no lugar de root/.claude
 }
 
 // listAgentCommands: embutidos + projeto + usuário, sem repetir nome (o primeiro vence:
@@ -120,10 +121,14 @@ func listAgentCommands(agent string, dirs []commandDir) []agentCommand {
 	}
 	var extra []agentCommand
 	for _, d := range dirs {
-		if d.root == "" {
+		base := d.config
+		if base == "" && d.root != "" {
+			base = filepath.Join(d.root, ".claude")
+		}
+		if base == "" {
 			continue
 		}
-		for _, c := range readClaudeCommandDir(d.root, d.source) {
+		for _, c := range readClaudeCommandDir(base, d.source) {
 			if seen[c.Name] {
 				continue
 			}
@@ -142,9 +147,8 @@ func listAgentCommands(agent string, dirs []commandDir) []agentCommand {
 
 const maxCommandFiles = 300
 
-func readClaudeCommandDir(root, source string) []agentCommand {
+func readClaudeCommandDir(base, source string) []agentCommand {
 	var out []agentCommand
-	base := filepath.Join(root, ".claude")
 	cmds := filepath.Join(base, "commands")
 	var files []string
 	if m, _ := filepath.Glob(filepath.Join(cmds, "*.md")); m != nil {
@@ -285,8 +289,50 @@ func clipDesc(s string) string {
 	return s
 }
 
-// paneCommandDirs: a pasta do terminal (projeto) e a pasta do usuário. No WSL, pelo
-// caminho \\wsl.localhost\distro\… (a pasta do usuário de lá vem da ponte).
+// projectCommandDirs: a pasta do terminal e as de cima até a raiz do repositório (a que tem
+// .git), como o Claude Code procura. Fora de um repositório, só a pasta do terminal.
+func projectCommandDirs(cwd string) []commandDir {
+	if cwd == "" {
+		return nil
+	}
+	dirs := []commandDir{{root: cwd, source: "project"}}
+	for dir, i := cwd, 0; i < 12; i++ {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return dirs
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			break
+		}
+		dir = up
+		dirs = append(dirs, commandDir{root: dir, source: "project"})
+	}
+	return dirs[:1]
+}
+
+// claudeUserDir: a pasta da pessoa. Com outro perfil (claude_profiles.go) o Claude lê os
+// comandos e skills dele, e não os de ~/.claude.
+func claudeUserDir(home, profile, distro string) commandDir {
+	if profile != "" && distro != "" && strings.HasPrefix(profile, "/") {
+		profile = `\\wsl.localhost\` + distro + strings.ReplaceAll(profile, "/", `\`)
+	}
+	return commandDir{root: home, source: "user", config: profile}
+}
+
+// paneProfile: o perfil do Claude aberto neste terminal ("" = o padrão).
+func (h *hub) paneProfile(pane int) string {
+	if h.chat == nil {
+		return ""
+	}
+	rec, ok := chatRecordFor(h.chat.deps.records(), pane)
+	if !ok || !rec.isClaude() {
+		return ""
+	}
+	return claudeProfileDir(rec.Profile)
+}
+
+// paneCommandDirs: as pastas do projeto e a da pessoa. No WSL, pelo caminho
+// \\wsl.localhost\distro\… (a pasta da pessoa de lá vem da ponte).
 func (h *hub) paneCommandDirs(pane int) []commandDir {
 	var cwd, kind string
 	for _, p := range h.sysmonPanes() {
@@ -295,6 +341,7 @@ func (h *hub) paneCommandDirs(pane int) []commandDir {
 		}
 	}
 	deps := defaultChatPathDeps()
+	profile := h.paneProfile(pane)
 	if wsl, distro := paneWSL(PaneKind{Kind: kind}, cwd); wsl && distro != "" {
 		var dirs []commandDir
 		lin := wslLinuxCwd(cwd)
@@ -302,14 +349,15 @@ func (h *hub) paneCommandDirs(pane int) []commandDir {
 			lin = p
 		}
 		if lin != "" {
-			dirs = append(dirs, commandDir{`\\wsl.localhost\` + distro + strings.ReplaceAll(lin, "/", `\`), "project"})
+			dirs = projectCommandDirs(`\\wsl.localhost\` + distro + strings.ReplaceAll(lin, "/", `\`))
 		}
-		if home := deps.wslHome(distro); home != "" {
-			dirs = append(dirs, commandDir{home, "user"})
+		home := ""
+		if profile == "" {
+			home = deps.wslHome(distro)
 		}
-		return dirs
+		return append(dirs, claudeUserDir(home, profile, distro))
 	}
-	return []commandDir{{windowsCwd(cwd), "project"}, {deps.home(), "user"}}
+	return append(projectCommandDirs(windowsCwd(cwd)), claudeUserDir(deps.home(), profile, ""))
 }
 
 func (s *server) serveAgentCommands(w http.ResponseWriter, r *http.Request) {

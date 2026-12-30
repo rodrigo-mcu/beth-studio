@@ -151,7 +151,8 @@ test("errorRecovery: chave invalida so' oferece configurar; senao, tenta de novo
 
 test("Falar: 'Tentar novamente' reenvia o áudio já gravado (sem gravar de novo)", async () => {
   const fs = await import("node:fs");
-  const src = fs.readFileSync("src/components/SpeakDialog.tsx", "utf8");
+  const src = fs.readFileSync("src/lib/useSpeak.ts", "utf8");
+  const view = fs.readFileSync("src/components/SpeakDialog.tsx", "utf8");
   // retry() usa o audio guardado em lastAudio e chama process() direto,
   // sem passar por start()/getUserMedia
   const m = src.match(/const retry = \(\) => \{[\s\S]*?\n  \};/);
@@ -165,8 +166,8 @@ test("Falar: 'Tentar novamente' reenvia o áudio já gravado (sem gravar de novo
   assert.match(src, /lastAudio\.current = \{ blob, audioMs \};\s*\n\s*void process\(blob, s, audioMs\);/);
   assert.match(src, /lastAudio\.current = null; \/\/ audio inutilizavel/);
   // chave invalida: sem "Tentar novamente", com link direto para Provedores de IA
-  assert.match(src, /onOpenSettings\("provedores"\)/);
-  assert.match(src, /recovery\.authRequired/);
+  assert.match(view, /onOpenSettings\("provedores"\)/);
+  assert.match(view, /recovery\.authRequired/);
 });
 
 test("errorRecovery: correção vazia (kind empty) oferece tentar de novo, como qualquer outro erro", async () => {
@@ -176,7 +177,8 @@ test("errorRecovery: correção vazia (kind empty) oferece tentar de novo, como 
 
 test("Falar: 'Corrigir novamente' reenvia o texto já transcrito (sem regravar) e nunca aceita correção vazia como sucesso", async () => {
   const fs = await import("node:fs");
-  const src = fs.readFileSync("src/components/SpeakDialog.tsx", "utf8");
+  const src = fs.readFileSync("src/lib/useSpeak.ts", "utf8");
+  const view = fs.readFileSync("src/components/SpeakDialog.tsx", "utf8");
   const m = src.match(/const retryCorrection = \(\) => \{[\s\S]*?\n  \};/);
   assert.ok(m, "função retryCorrection não encontrada");
   const body = m![0];
@@ -188,6 +190,6 @@ test("Falar: 'Corrigir novamente' reenvia o texto já transcrito (sem regravar) 
   assert.match(body, /if \(!c\.text\.trim\(\)\) throw new VoiceError\("a correção voltou vazia", \{ kind: "empty" \}\);/);
   assert.match(src, /if \(!c\.text\.trim\(\)\) throw new VoiceError\("a correção voltou vazia", \{ kind: "empty" \}\);/g);
   // o botão fica ao lado de Descartar / Gravar de novo / Enviar ao terminal, so' com correção ligada
-  assert.match(src, /snap\?\.settings\.llm_enabled && original\.trim\(\) && \(/);
-  assert.match(src, />\s*Corrigir novamente\s*</);
+  assert.match(view, /snap\?\.settings\.llm_enabled && original\.trim\(\) && \(/);
+  assert.match(view, />\s*Corrigir novamente\s*</);
 });

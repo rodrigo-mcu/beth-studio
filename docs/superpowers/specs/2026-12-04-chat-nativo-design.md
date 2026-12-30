@@ -457,6 +457,25 @@ sugestões ("sim pra todas"). Em 2026-12-29 o trabalho ainda não estava no `mai
   conferido), para ler o banco do OpenCode, em vez de virar dois programas.
 - Na dúvida sobre qual conversa é de qual terminal, o chat não aparece.
 
+### Decisões de 2026-12-30: envio à vista, comandos com "/" e ditado no campo
+
+Pedido do Rodrigo, por voz. Vale para o chat do PC, nos quatro estilos.
+
+- **Envio** (`shared/outbox.ts`, o mesmo do celular; lista do PC em `lib/chatOutbox.ts`; desenho em
+  `ChatPending.tsx`). Entrega por `POST /api/phone/message`, que não digita duas vezes o mesmo id. O provisório
+  é conferido no mesmo desenho em que a mensagem gravada chega; casa pelo texto sem espaços e sem marca de
+  imagem, só com mensagem mais nova que a última da tela no envio, uma para uma.
+- **Onde estava o atraso** (medido neste PC em 85 colagens de `events.log` contra os `.jsonl`): 0,44 s (mediana)
+  até o Claude registrar, 0,40 s disso é a espera antes do Enter; depois, até 2 s da leitura seguinte. Com o
+  agente ocupado, a mensagem só aparecia quando ele a lia. A espera do Enter ficou: sem ela, na ConPTY, o
+  Enter vira quebra de linha.
+- **Fila do Studio:** a vista traz `sent` (a última mandada), para o chat distinguir envio de exclusão.
+- **Comandos:** nomes em `agent_commands.go`; quais só respondem no terminal, em `lib/chatSlash.ts` (documentação
+  oficial e o que as conversas deste PC gravaram). Vão como teclas, não como colagem. Com o agente ocupado, o
+  Claude tem a sua própria espera para comandos: não entram na fila do Studio se ela está vazia.
+- **Ditado:** `lib/useSpeak.ts` é a gravação e a transcrição, usada pela janela Falar e pelo campo
+  (`Dictation.tsx`); `lib/speakSession.ts` garante um microfone por vez e guarda o áudio de quem saiu do chat.
+
 ## 8. Perguntas para o Rodrigo
 
 1. **Padrão do celular:** quando o terminal estiver em "Só terminal", o celular

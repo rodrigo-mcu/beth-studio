@@ -27,6 +27,16 @@ export function useMicDevices() {
   return { devices, refresh };
 }
 
+/** Os nomes só aparecem depois de uma permissão: abre e fecha o microfone uma vez. */
+export async function askMicNames(conn: Connection): Promise<void> {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    s.getTracks().forEach((t) => t.stop());
+  } catch (e) {
+    micLog(conn, `nomes: getUserMedia erro ${(e as DOMException).name}`);
+  }
+}
+
 interface Props {
   conn: Connection;
   value: MicChoice;
@@ -45,15 +55,7 @@ export function MicPicker({ conn, value, onChange, withTest, disabled }: Props) 
   const selected = value.id ? (resolved.found ? resolved.deviceId : value.id) : "";
   const defMic = defaultMicLabel();
 
-  const askNames = async () => {
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-      s.getTracks().forEach((t) => t.stop());
-    } catch (e) {
-      micLog(conn, `nomes: getUserMedia erro ${(e as DOMException).name}`);
-    }
-    await refresh();
-  };
+  const askNames = () => askMicNames(conn).then(refresh);
 
   return (
     <div className="space-y-2">

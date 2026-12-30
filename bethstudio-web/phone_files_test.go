@@ -34,8 +34,8 @@ func TestPhoneFileCandidates(t *testing.T) {
 		t.Skip("caminhos do Windows")
 	}
 	on := func() []string { return []string{"Debian"} }
-	win := []commandDir{{`C:\proj`, "project"}, {`C:\Users\u`, "user"}}
-	wsl := []commandDir{{`\\wsl.localhost\Debian\srv\app`, "project"}, {`\\wsl.localhost\Debian\home\u`, "user"}}
+	win := []commandDir{{root: `C:\proj`, source: "project"}, {root: `C:\Users\u`, source: "user"}}
+	wsl := []commandDir{{root: `\\wsl.localhost\Debian\srv\app`, source: "project"}, {root: `\\wsl.localhost\Debian\home\u`, source: "user"}}
 	for _, c := range []struct {
 		raw  string
 		dirs []commandDir
@@ -82,7 +82,7 @@ func TestPhoneFileUp(t *testing.T) {
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	dirs := []commandDir{{work, "project"}}
+	dirs := []commandDir{{root: work, source: "project"}}
 	none := func() []string { return nil }
 	for _, c := range []struct{ raw, state, want string }{
 		{"acesso/src/x.c", "ok", "acesso/src/x.c"}, // outro repositório, duas pastas acima

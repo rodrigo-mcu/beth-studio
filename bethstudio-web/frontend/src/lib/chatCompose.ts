@@ -45,7 +45,8 @@ export function attachPathText(path: string, wsl: boolean): string {
   return /\s/.test(p) ? `"${p}"` : p;
 }
 
-export const SPEAK_REQUEST = "bethstudio:chat-speak"; // chat -> App: abrir o Falar para este terminal, destino chat
+export const SPEAK_REQUEST = "bethstudio:chat-speak"; // chat -> App: abrir a janela Falar no histórico e nos ajustes, sem gravar
+export const CHAT_DICTATE = "bethstudio:chat-dictate"; // App -> chat: gravar no campo (o "Falar" geral com o foco no chat)
 export const CHAT_INSERT = "bethstudio:chat-insert"; // SpeakDialog -> chat: texto ditado para o cursor
 
 export interface ChatInsertDetail {

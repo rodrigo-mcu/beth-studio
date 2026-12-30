@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,11 @@ func mqSessionOf(pane int) string {
 	}
 	return best.SessionID
 }
+
+var mqCommandRe = regexp.MustCompile(`^/[A-Za-z][\w:.-]*$`)
+
+// mqOneWordCommand: "/compact", sem argumento. "/tmp/x" e frases são texto comum.
+func mqOneWordCommand(text string) bool { return mqCommandRe.MatchString(strings.TrimSpace(text)) }
 
 func newHubMsgQueue(h *hub) *mqCoord {
 	return newMQCoord(mqDeps{
@@ -53,8 +59,13 @@ func newHubMsgQueue(h *hub) *mqCoord {
 			if h.bridge == nil {
 				return errBridgeDown
 			}
-			// colagem (bracketed paste) e, um instante depois, Enter: como o "Falar" e a ponte
-			if err := h.bridge.write(map[string]any{"op": "paste", "pane_id": pane, "data": text}); err != nil {
+			// colagem (bracketed paste) e, um instante depois, Enter: como o "Falar" e a ponte;
+			// comando de uma palavra vai como teclas, como na lista "/" do celular
+			op := "paste"
+			if mqOneWordCommand(text) {
+				op = "send"
+			}
+			if err := h.bridge.write(map[string]any{"op": op, "pane_id": pane, "data": text}); err != nil {
 				return err
 			}
 			go func() {

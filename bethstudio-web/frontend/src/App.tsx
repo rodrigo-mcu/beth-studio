@@ -95,7 +95,9 @@ import { Loader2 } from "lucide-react";
 import { KillDialog, type KillMode } from "@/components/KillDialog";
 import { SeparateDialog } from "@/components/SeparateDialog";
 import { SpeakDialog } from "@/components/SpeakDialog";
-import { parseSpeakRequest, SPEAK_REQUEST } from "@/lib/chatCompose";
+import { CHAT_DICTATE, parseSpeakRequest, SPEAK_REQUEST } from "@/lib/chatCompose";
+import { MIC_TAKEN, micOwner } from "@/lib/speakSession";
+import { OPEN_SETTINGS } from "@/components/Dictation";
 import { placeOf, speakTarget, type Place } from "@/lib/speakTarget";
 import { ZoomBadge } from "@/components/ZoomBadge";
 import { useAgentAlerts, useNotifyPrefs, useQuotaStopAlerts } from "@/lib/notify";
@@ -442,9 +444,18 @@ export function App() {
   const [separateTarget, setSeparateTarget] = useState<number | null>(null);
   const [speakPane, setSpeakPane] = useState<number | null>(null);
   const [speakAsked, setSpeakAsked] = useState<"any" | "chat">("any"); // "chat": pelo microfone do próprio chat
+  const [speakSettings, setSpeakSettings] = useState(false); // abre no histórico e nos ajustes, sem gravar
   const openSpeak = (p: number) => {
+    if (micOwner() === "field") return setNotice(MIC_TAKEN.field);
     setSpeakAsked("any");
+    setSpeakSettings(false);
     setSpeakPane(p);
+  };
+  /** O "Falar" geral: com o foco no chat, grava no próprio campo; senão abre a janela. */
+  const speakHere = (p: number) => {
+    const inChat = !isRemote() && speakTarget({ mode: effectiveMode(chatStRef.current, p), asked: "any", last: lastPlace[p] }) === "chat";
+    if (inChat && !window.dispatchEvent(new CustomEvent(CHAT_DICTATE, { cancelable: true, detail: { pane: p } }))) return;
+    openSpeak(p);
   };
   // onde o foco esteve por último em cada terminal (chat ou tela): em "Os dois" o ditado vai para lá
   const [lastPlace, setLastPlace] = useState<Record<number, Place>>({});
@@ -489,6 +500,14 @@ export function App() {
     if (canDetachSettings && loadSettingsWindow(() => localStorage)) openSettingsWindow(sec);
     else openSettingsBox(sec);
   };
+  const openSettingsRef = useRef(openSettings);
+  openSettingsRef.current = openSettings;
+  // o ditado dentro do chat pede as configurações de voz por evento
+  useEffect(() => {
+    const f = (e: Event) => openSettingsRef.current((e as CustomEvent<{ section: SettingsSection }>).detail.section);
+    window.addEventListener(OPEN_SETTINGS, f);
+    return () => window.removeEventListener(OPEN_SETTINGS, f);
+  }, []);
   useEffect(() => {
     if (!canDetachSettings) return;
     const offRelay = startSettingsRelay();
@@ -595,12 +614,13 @@ export function App() {
   const readOnly = snap.status?.read_only ?? false;
   // Papéis de agentes (papeis.go): desligado por padrão.
   const papeis = usePapeis(conn, readOnly);
-  // o microfone do campo do chat pede o "Falar" com destino no chat (o texto volta por evento, sem passar por props)
+  // o menu do microfone do chat pede a janela "Falar" com o histórico e os ajustes (o texto volta por evento, sem passar por props)
   useEffect(() => {
     const f = (e: Event) => {
       const p = parseSpeakRequest((e as CustomEvent).detail);
       if (p === null || readOnly) return;
       setSpeakAsked("chat");
+      setSpeakSettings(true);
       setSpeakPane(p);
     };
     window.addEventListener(SPEAK_REQUEST, f);
@@ -1167,7 +1187,7 @@ export function App() {
     onDatabase: openDatabase,
     onTools: () => setToolScreen("ssh"),
     onNewFile: () => newScratch(focusedFolder()),
-    onSpeak: readOnly || focusedPane === null ? undefined : () => openSpeak(focusedPane),
+    onSpeak: readOnly || focusedPane === null ? undefined : () => speakHere(focusedPane),
     onToolsMenu:
       readOnly || isRemote()
         ? undefined
@@ -2127,7 +2147,7 @@ export function App() {
               onDatabase={openDatabase}
               onTools={() => setToolScreen("ssh")}
               onNewFile={() => newScratch(focusedFolder())}
-              onSpeak={readOnly || focusedPane === null ? undefined : () => openSpeak(focusedPane)}
+              onSpeak={readOnly || focusedPane === null ? undefined : () => speakHere(focusedPane)}
               hideActions
               waitingTabs={waitingTabs}
               sidebarCollapsed={sidebarCollapsed}
@@ -2431,6 +2451,7 @@ export function App() {
           pane={speakPane}
           info={paneById.get(speakPane)}
           target={speakTo}
+          settings={speakSettings}
           onClose={() => {
             const target = speakPane;
             setSpeakPane(null);

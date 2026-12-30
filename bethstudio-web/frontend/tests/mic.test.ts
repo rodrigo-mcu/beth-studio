@@ -123,18 +123,18 @@ test("busca sem acento, filtro por função e ordem", () => {
 
 test("Falar: a gravação começa uma vez só (o efeito não depende dos callbacks do App)", async () => {
   const fs = await import("node:fs");
-  const src = fs.readFileSync("src/components/SpeakDialog.tsx", "utf8");
+  const src = fs.readFileSync("src/lib/useSpeak.ts", "utf8");
   const i = src.indexOf("loadVoice(conn)");
   assert.ok(i > 0);
   const deps = src.slice(i).match(/\n {2}\}, \[([^\]]*)\]\);/);
   assert.equal(deps?.[1], "conn");
   // um getUserMedia por gravação, protegido contra repetição
-  assert.match(src, /if \(busy\.current \|\| closed\.current\)/);
+  assert.match(src, /if \(busy\.current \|\| closed\.current \|\| gone\.current\)/);
   assert.equal((src.match(/getUserMedia\(/g) ?? []).length, 1);
 });
 
 test("Falar: por padrão a correção não aparece chegando (só com a opção ligada)", async () => {
   const fs = await import("node:fs");
-  const src = fs.readFileSync("src/components/SpeakDialog.tsx", "utf8");
+  const src = fs.readFileSync("src/lib/useSpeak.ts", "utf8");
   assert.match(src, /onDelta: s\.settings\.show_correction_stream \? setStreamText : undefined/);
 });

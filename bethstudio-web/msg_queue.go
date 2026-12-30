@@ -72,6 +72,7 @@ type mqPane struct {
 	readyN    int
 	awaitBusy bool
 	sentAt    time.Time
+	sentID    string
 	seen      time.Time
 }
 
@@ -80,6 +81,13 @@ type mqView struct {
 	Phase  string   `json:"phase"`
 	Paused bool     `json:"paused"`
 	Items  []mqItem `json:"items"`
+	// Sent: a última que o Studio mandou, para o chat saber que ela saiu por envio e não por exclusão
+	Sent *mqSent `json:"sent,omitempty"`
+}
+
+type mqSent struct {
+	ID string `json:"id"`
+	At int64  `json:"at"`
 }
 
 type mqDeps struct {
@@ -184,6 +192,9 @@ func (c *mqCoord) viewLocked(pane int) mqView {
 	if q := c.f.Queues[st.key]; q != nil {
 		v.Paused = q.Paused
 		v.Items = append(v.Items, q.Items...)
+	}
+	if st.sentID != "" {
+		v.Sent = &mqSent{ID: st.sentID, At: st.sentAt.UnixMilli()}
 	}
 	return v
 }
@@ -351,6 +362,7 @@ func (c *mqCoord) sendItemLocked(pane int, st *mqPane, q *mqQueue, idx int, it m
 	q.Touched = now.UnixMilli()
 	st.awaitBusy = true
 	st.sentAt = now
+	st.sentID = it.ID
 	st.readyN = 0
 	c.d.logf("FILA %s pane=%d restantes=%d", what, pane, len(q.Items))
 	return true

@@ -1,13 +1,17 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
-import { Mic, Reply } from "lucide-react";
-import { CHAT_INSERT, parseInsert, SPEAK_REQUEST } from "@/lib/chatCompose";
+import { Reply } from "lucide-react";
+import { CHAT_DICTATE, CHAT_INSERT, parseInsert, parseSpeakRequest } from "@/lib/chatCompose";
+import type { Connection } from "@/lib/connection";
 import { composeReply, keepable, parseReply, plainQuote, planLine, planReply, quoteDraft, readReply, writeReply } from "@/lib/chatReply";
 import { ReplyEditor, type ReplyEditorHandle } from "@/lib/ReplyEditor";
+import { DictationBar, MicButton, useDictation } from "./Dictation";
 import { FloatingDialog } from "./settings/FloatingDialog";
 
 // "Responder" no chat do PC: o botão de cada mensagem do agente, a janela móvel e como a resposta enviada
 // aparece na conversa. A regra do que vai ao agente está em lib/chatReply.ts. Nada daqui vai a log.
+
+const REPLY_DICTATED = "bethstudio:reply-dictated"; // ditado que ficou pronto depois de a janela fechar
 
 export interface ReplyTo {
   id: string;
@@ -74,6 +78,7 @@ export function UserText({ text }: { text: string }) {
 }
 
 export function ReplyDialog({
+  conn,
   to,
   agent,
   pane,
@@ -83,6 +88,7 @@ export function ReplyDialog({
   onSend,
   onClose,
 }: {
+  conn: Connection;
   to: ReplyTo;
   agent: string;
   pane: number;
@@ -124,6 +130,36 @@ export function ReplyDialog({
     };
   }, []);
 
+  // ditado aqui mesmo (Dictation); a janela fechou no meio: o texto entra na resposta guardada desta mensagem
+  const dict = useDictation(`r:${storeKey}`, setProblem);
+  const field = {
+    key: `r:${storeKey}`,
+    insert: (msg: string, body: string, notice: string) => {
+      if (notice) setD((v) => ({ ...v, notice }));
+      editor.current?.dictate(body || msg);
+    },
+    whenGone: (_msg: string, body: string, notice: string) => {
+      // a mesma resposta já foi aberta de novo: o texto entra nela
+      if (!window.dispatchEvent(new CustomEvent(REPLY_DICTATED, { cancelable: true, detail: { key: storeKey, body, notice } }))) return;
+      const had = readReply(localStorage, storeKey) ?? { text: opened };
+      writeReply(localStorage, storeKey, { ...had, ...(notice && { notice }), text: `${had.text.replace(/\s+$/u, "")}\n\n${body}` }, Date.now());
+    },
+  };
+  const insertRef = useRef(field.insert);
+  insertRef.current = field.insert;
+  useEffect(() => {
+    const f = (e: Event) => {
+      const x = (e as CustomEvent<{ key: string; body: string; notice: string }>).detail;
+      if (x.key !== storeKey) return;
+      e.preventDefault();
+      insertRef.current(x.body, x.body, x.notice);
+    };
+    window.addEventListener(REPLY_DICTATED, f);
+    return () => window.removeEventListener(REPLY_DICTATED, f);
+  }, [storeKey]);
+  const dictToggle = useRef(dict.toggle);
+  dictToggle.current = dict.toggle;
+
   // Ditado: com o foco vindo desta janela, o texto do Falar entra aqui, e não no campo do chat.
   useEffect(() => {
     dictates.current = true;
@@ -139,9 +175,16 @@ export function ReplyDialog({
       if (x.notice) setD((v) => ({ ...v, notice: x.notice }));
       editor.current?.dictate(x.body ?? x.text);
     };
+    const speak = (e: Event) => {
+      if (parseSpeakRequest((e as CustomEvent).detail) !== pane || !dictates.current) return;
+      e.preventDefault();
+      dictToggle.current();
+    };
+    window.addEventListener(CHAT_DICTATE, speak);
     document.addEventListener("focusin", focus);
     window.addEventListener(CHAT_INSERT, take);
     return () => {
+      window.removeEventListener(CHAT_DICTATE, speak);
       document.removeEventListener("focusin", focus);
       window.removeEventListener(CHAT_INSERT, take);
       dictates.current = false;
@@ -183,15 +226,18 @@ export function ReplyDialog({
         }}
       >
         <ReplyEditor ref={editor} value={d.text} onChange={(text) => setD((v) => ({ ...v, text }))} onSend={() => void send()} />
+        {dict.on && (
+          <div className="bd-in-reply">
+            <DictationBar conn={conn} pane={pane} label={`Resposta ao ${agent}`} field={field} ctl={dict} onNote={setProblem} />
+          </div>
+        )}
         {problem && (
           <div className="rp-problem" role="alert">
             {problem}
           </div>
         )}
         <div className="rp-foot">
-          <button type="button" className="rp-mic" aria-label="Ditar por voz" title="Ditar por voz: o texto entra onde está o cursor" onClick={() => window.dispatchEvent(new CustomEvent(SPEAK_REQUEST, { detail: { pane } }))}>
-            <Mic size={16} />
-          </button>
+          <MicButton conn={conn} pane={pane} ctl={dict} size={16} className="rp-mic" onNote={setProblem} />
           <span className="rp-says" role="status">
             {planLine(plan, d.text, opened)}
           </span>

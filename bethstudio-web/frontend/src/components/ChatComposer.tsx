@@ -1,11 +1,11 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent } from "react";
-import { ArrowUp, FileText, Mic, Paperclip, Plus, Square, X } from "lucide-react";
+import { ArrowUp, FileText, Paperclip, Plus, Square, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { insertAtSelection, pruneChips, removeChip, type ChatChip } from "@/lib/chatAttach";
 import { filesFromTransfer, isImageFile } from "@/lib/pasteMedia";
-import { chatEnterDelayMs, composerKeyAction, insertNewline, isSlashCommand } from "@/lib/chat";
+import { composerKeyAction, insertNewline } from "@/lib/chat";
 import { growRows } from "@/lib/chatView";
-import { draftAfterKeyChange, draftKey, readDraft, writeDraft, type DraftStorage } from "@/lib/chatDraft";
+import { draftAfterKeyChange, draftKey, joinDraft, readDraft, writeDraft, type DraftStorage } from "@/lib/chatDraft";
 import {
   attachPathText,
   attachPlan,
@@ -15,20 +15,26 @@ import {
   parseInsert,
   primaryButton,
   queueBadge,
+  CHAT_DICTATE,
+  parseSpeakRequest,
   sendDecision,
-  SPEAK_REQUEST,
 } from "@/lib/chatCompose";
-import { takeDictated } from "@/lib/speakTarget";
+import { deliverToChat, takeDictated } from "@/lib/speakTarget";
+import { chatDraft, chatOutbox } from "@/lib/chatOutbox";
+import { answersInTerminal, commandSkipsQueue, enterOnSlash, showCompact, slashCommandOf, slashFill, type SlashItem } from "@/lib/chatSlash";
 import { screenLooksLikePrompt } from "@/lib/msgQueue";
 import { isRemote } from "@/lib/remote";
 import { ClaudeStudioChip } from "./ClaudeStudioChip";
-import { contextLine, type ChatUsage, type ContextWindow } from "@/lib/chatContext";
+import { contextLine, contextPercent, windowSize, type ChatUsage, type ContextWindow } from "@/lib/chatContext";
 import { contextParts } from "@/lib/chatClean";
 import { cn } from "@/lib/utils";
+import { DictationBar, MicButton, useDictation } from "./Dictation";
+import { SLASH_LIST_ID, SlashMenu, useSlash } from "./SlashMenu";
 
 // Campo de mensagem do chat: caixa arredondada que cresce até 8 linhas, anexar, microfone (o "Falar"),
 // enviar/parar, estado do agente, contexto e as miniaturas dos anexos. Enter envia; Shift, Alt ou
-// Ctrl+Enter quebram a linha. O texto vai ao PTY como colar + Enter (igual ao celular).
+// Ctrl+Enter quebram a linha. Ao enviar, o campo fica livre na hora: quem entrega e mostra o estado é a lista de
+// envios (lib/chatOutbox.ts, desenhada na conversa por ChatPending).
 // O rascunho fica guardado por conversa (sobrevive à troca de aba e ao F5); nunca vai a log.
 
 const LINE = 21; // line-height do campo, em px
@@ -37,6 +43,8 @@ const MAX_ROWS = 8;
 
 export interface ComposerHandle {
   setText: (t: string) => void;
+  /** devolve ao campo um texto que não foi, sem apagar o que já está escrito */
+  putBack: (t: string) => void;
   /** entrega um texto pelo caminho deste campo (fila, agente ocupado), sem mexer no que está escrito nele; devolve o motivo quando não foi */
   deliver: (t: string) => Promise<string | null>;
   focus: () => void;
@@ -87,16 +95,29 @@ export const ChatComposer = forwardRef<
     /** contexto do provedor em uso (Claude Studio), para o % na janela automática */
     providerWindow?: number;
     queue?: ComposerQueue;
+    /** a conversa e a última mensagem na tela: quem casa o envio com a conversa parte daqui */
+    mark: () => { session: string; seq: number };
+    /** pasta do terminal */
+    cwd?: string;
+    /** nome da conversa, para o histórico do ditado */
+    title?: string;
+    onShowTerminal: () => void;
     /** true = quem recebe o ditado agora é a janela do Responder */
     dictationElsewhere?: { current: boolean };
     onSent: () => void;
     onViewImages?: (images: { src: string; name: string }[], start: number) => void;
   }
->(function ChatComposer({ conn, pane, session, readOnly, busy, agent, kind = "", fluid = false, plain = false, clean = false, usage, ctxWindow, providerWindow, queue, dictationElsewhere, onSent, onViewImages }, ref) {
+>(function ChatComposer({ conn, pane, session, readOnly, busy, agent, kind = "", fluid = false, plain = false, clean = false, usage, ctxWindow, providerWindow, queue, mark, cwd, title, onShowTerminal, dictationElsewhere, onSent, onViewImages }, ref) {
   const key = draftKey(session, pane);
   const keyRef = useRef(key);
   const [draft, setDraft] = useState(() => readDraft(store, key));
-  const [note, setNote] = useState("");
+  const [note, setNoteText] = useState("");
+  const [toTerminal, setToTerminal] = useState(false); // o aviso traz o caminho para o terminal
+  const setNote = (m: string, terminal = false) => {
+    setNoteText(m);
+    setToTerminal(terminal);
+  };
+  const [askCompact, setAskCompact] = useState(false);
   const [chips, setChips] = useState<ChatChip[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -113,11 +134,11 @@ export const ChatComposer = forwardRef<
       setDraft(t);
       window.setTimeout(() => inputRef.current?.focus(), 0);
     },
-    deliver: async (t) => {
-      const r = await deliver(t, true);
-      setNote(r.ok ? r.note : "");
-      return r.ok ? null : r.note || "Este terminal está somente leitura.";
+    putBack: (t) => {
+      setDraft((d) => joinDraft(d, t));
+      window.setTimeout(() => inputRef.current?.focus(), 0);
     },
+    deliver: async (t) => deliver(t, true),
     focus: () => inputRef.current?.focus(),
   }));
 
@@ -172,13 +193,37 @@ export const ChatComposer = forwardRef<
     }, 0);
   };
 
-  // texto ditado no "Falar" (microfone deste campo): entra no cursor para revisar, nunca é enviado
+  // ---- ditado aqui mesmo (Dictation) ----
+  const dict = useDictation(`p:${pane}`, setNote);
+  const field = {
+    key: `p:${pane}`,
+    insert: (msg: string) => insertText(msg),
+    // o chat saiu da tela: se ele já voltou, o campo novo pega; senão fica guardado para quando abrir
+    whenGone: (msg: string) => {
+      const offer = () => !window.dispatchEvent(new CustomEvent(CHAT_INSERT, { cancelable: true, detail: { pane, text: msg } }));
+      deliverToChat(store, pane, msg, offer, Date.now());
+    },
+  };
+  const dictToggle = useRef(dict.toggle);
+  dictToggle.current = dict.toggle;
+  useEffect(() => {
+    const f = (e: Event) => {
+      if (parseSpeakRequest((e as CustomEvent).detail) !== pane || readOnly || dictationElsewhere?.current) return;
+      e.preventDefault(); // diz ao App que não precisa da janela
+      dictToggle.current();
+    };
+    window.addEventListener(CHAT_DICTATE, f);
+    return () => window.removeEventListener(CHAT_DICTATE, f);
+  }, [pane, readOnly, dictationElsewhere]);
+
+  // texto ditado na janela "Falar", ou aqui antes de o chat sair da tela: entra no cursor para revisar, nunca é enviado
   useEffect(() => {
     const f = (e: Event) => {
       const d = parseInsert((e as CustomEvent).detail);
       if (!d || d.pane !== pane || dictationElsewhere?.current) return;
       e.preventDefault(); // diz a quem mandou que o texto ficou aqui
       insertText(d.text);
+      setNote("");
     };
     window.addEventListener(CHAT_INSERT, f);
     const kept = takeDictated(store, pane); // ditado com este chat fechado
@@ -258,34 +303,44 @@ export const ChatComposer = forwardRef<
 
   const hasText = draft.trim() !== "";
   const button = primaryButton({ busy, hasText, queueOn });
-  /** `guard`: com uma pergunta do agente aberta na tela, vai para a fila ou não vai (o texto escolheria uma opção). */
-  const deliver = async (text: string, guard = false): Promise<{ ok: boolean; note: string }> => {
-    const asking = guard && screenLooksLikePrompt(conn.lastScreenText(pane));
-    const how = sendDecision({ text, readOnly, busy: busy || asking, queueOn });
-    if (how === "none") return { ok: false, note: "" };
-    if (how === "queue" && queue) {
-      try {
-        await queue.add(text);
-      } catch (e) {
-        return { ok: false, note: `Não entrou na fila: ${(e as Error).message}. O texto continua aqui.` };
-      }
-      onSent();
-      return { ok: true, note: "Na fila: o Studio manda quando o agente ficar pronto." };
-    }
-    if (asking) return { ok: false, note: "O agente espera uma escolha no terminal. Responda lá primeiro; o texto continua aqui." };
-    if (!conn.paste(pane, text)) return { ok: false, note: "Sem conexão com o PC. O texto continua aqui." };
-    // como o campo do celular: o Enter vai depois de uma pausa, para o agente separar a colagem
-    window.setTimeout(() => conn.send(pane, "\r"), chatEnterDelayMs(text));
+  const slash = useSlash(conn, pane, !readOnly && (!kind || kind === "claude"), draft);
+  /**
+   * Entrega e devolve na hora: null = está na lista de envios (ou na fila do Studio), que mostra o que houver;
+   * texto = não saiu, e por quê. `guard`: com uma pergunta do agente aberta na tela, vai para a fila ou não vai
+   * (o texto escolheria uma opção). Comando da lista é sempre assim.
+   */
+  const deliver = (text: string, guard = false): string | null => {
+    if (readOnly) return "Este terminal está somente leitura.";
+    const cmd = slashCommandOf(slash.all, text);
+    const asking = (guard || !!cmd) && screenLooksLikePrompt(conn.lastScreenText(pane));
+    const direct = commandSkipsQueue({ command: !!cmd, waiting: queue?.count ?? 0, asking });
+    const how = sendDecision({ text, readOnly, busy: (busy && !direct) || asking, queueOn });
+    if (how === "none") return "A mensagem está vazia.";
+    const d = chatDraft(pane, text, mark(), { cwd, command: !!cmd });
+    if (how === "queue" && queue) void chatOutbox.hold(d, () => queue.add(text));
+    else if (asking) return "O agente espera uma escolha no terminal. Responda lá primeiro; o texto continua aqui.";
+    else chatOutbox.send(conn, d);
     onSent();
-    return { ok: true, note: isSlashCommand(text) ? "Comandos com / podem abrir uma tela do agente que o chat não mostra: confira no terminal." : "" };
+    if (cmd && answersInTerminal(cmd, text)) setNote(`${cmd.name} abre no terminal: o resultado não aparece na conversa.`, true);
+    else setNote("");
+    return null;
   };
   const send = () => {
     const text = draft.replace(/\s+$/u, "");
     if (!text.trim() || readOnly) return;
-    void deliver(text).then((r) => {
-      if (r.ok) clearAfterSend();
-      setNote(r.note);
-    });
+    const why = deliver(text);
+    if (why) setNote(why, /terminal/.test(why));
+    else clearAfterSend();
+  };
+
+  const pickSlash = (c: SlashItem) => {
+    const t = slashFill(c);
+    setDraft(t);
+    if (!c.needsText && !c.hint) slash.close();
+    window.setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(t.length, t.length);
+    }, 0);
   };
 
   const stop = () => {
@@ -295,6 +350,27 @@ export const ChatComposer = forwardRef<
   };
 
   const onKey = (e: RKeyboardEvent<HTMLTextAreaElement>) => {
+    if (slash.shown && !e.nativeEvent.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      const n = slash.shown.length;
+      const picked = slash.shown[slash.at] ?? null;
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (step) {
+        e.preventDefault();
+        slash.setAt(slash.at < 0 ? (step > 0 ? 0 : n - 1) : (slash.at + step + n) % n);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        slash.close();
+        return;
+      }
+      if ((e.key === "Tab" && picked) || (e.key === "Enter" && picked && enterOnSlash(draft, picked) === "fill")) {
+        e.preventDefault();
+        pickSlash(picked);
+        return;
+      }
+    }
     const act = composerKeyAction({ ...e, isComposing: e.nativeEvent.isComposing });
     if (act === "send") {
       e.preventDefault();
@@ -315,6 +391,12 @@ export const ChatComposer = forwardRef<
   const queued = badge && (
     <button type="button" className="bc-qbadge" title="Abrir a fila de mensagens" onClick={() => queue?.open()}>
       {badge}
+    </button>
+  );
+  const pct = usage && usage.tokens > 0 ? contextPercent(usage.tokens, usage.limit || (kind ? null : windowSize(ctxWindow, usage.tokens, usage.model, providerWindow))) : null;
+  const compact = !readOnly && showCompact(pct, kind) && (
+    <button type="button" className="bs-compact" aria-expanded={askCompact} title="Resume a conversa e libera contexto (/compact)" onClick={() => setAskCompact(!askCompact)}>
+      Compactar
     </button>
   );
   const parts = clean ? contextParts(usage, ctxWindow, providerWindow, !kind) : null;
@@ -343,6 +425,7 @@ export const ChatComposer = forwardRef<
             {ctx}
           </span>
         )}
+        {compact}
         {provider}
       </span>
       <span className="bc-foot-r">
@@ -357,8 +440,49 @@ export const ChatComposer = forwardRef<
       {note && (
         <div className="bc-note" role="status">
           {note}
+          {toTerminal && (
+            <button type="button" className="bs-link" onClick={onShowTerminal}>
+              Ir para o terminal
+            </button>
+          )}
         </div>
       )}
+      {dict.behind && (
+        <div className="bc-note" role="status">
+          Transcrevendo o que você ditou…
+        </div>
+      )}
+      {askCompact && compact && (
+        <div
+          className="bs-ask"
+          role="group"
+          aria-label="Compactar a conversa"
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.stopPropagation();
+            setAskCompact(false);
+          }}
+        >
+          <span>Compactar a conversa? O {agent} troca o histórico por um resumo e segue daqui.{busy ? " Acontece quando ele terminar o que está fazendo." : ""}</span>
+          <button type="button" className="bd-btn" onClick={() => setAskCompact(false)}>
+            Cancelar
+          </button>
+          <button
+            type="button"
+            autoFocus
+            className="bd-btn bd-btn--go"
+            onClick={() => {
+              setAskCompact(false);
+              const why = deliver("/compact", true);
+              if (why) setNote(why, true);
+              inputRef.current?.focus();
+            }}
+          >
+            Compactar
+          </button>
+        </div>
+      )}
+      {slash.shown && <SlashMenu items={slash.shown} at={slash.at} onPick={pickSlash} onHover={slash.setAt} />}
       <div className={cn("bc-composer", dragOver && "bc-composer-drag")} data-disabled={readOnly || undefined}>
         {chips.length > 0 && (
           <div className="bc-attach">
@@ -392,6 +516,7 @@ export const ChatComposer = forwardRef<
             ))}
           </div>
         )}
+        {dict.on && <DictationBar conn={conn} pane={pane} label={title} field={field} ctl={dict} onNote={setNote} />}
         <textarea
           ref={inputRef}
           value={draft}
@@ -399,6 +524,9 @@ export const ChatComposer = forwardRef<
           disabled={readOnly}
           placeholder={readOnly ? "Somente leitura" : `Escreva ao ${agent}…`}
           aria-label="Mensagem ao agente"
+          aria-autocomplete={slash.shown ? "list" : undefined}
+          aria-controls={slash.shown ? SLASH_LIST_ID : undefined}
+          aria-activedescendant={slash.shown && slash.at >= 0 ? `${SLASH_LIST_ID}-${slash.at}` : undefined}
           className="bc-input"
           style={{ height: LINE + PAD }}
           onChange={(e) => {
@@ -407,6 +535,7 @@ export const ChatComposer = forwardRef<
           }}
           onKeyDown={onKey}
           onPaste={onPaste}
+          onBlur={slash.close}
         />
         <div className="bc-tools">
           <input
@@ -425,16 +554,7 @@ export const ChatComposer = forwardRef<
           <button type="button" className="bc-tool" disabled={readOnly} aria-label="Anexar arquivo" title="Anexar arquivo ou imagem (também dá para soltar aqui)" onClick={() => fileRef.current?.click()}>
             {clean ? <Plus size={16} /> : <Paperclip size={17} />}
           </button>
-          <button
-            type="button"
-            className="bc-tool"
-            disabled={readOnly}
-            aria-label="Ditar por voz"
-            title="Ditar por voz: o texto entra no campo para você revisar"
-            onClick={() => window.dispatchEvent(new CustomEvent(SPEAK_REQUEST, { detail: { pane } }))}
-          >
-            <Mic size={clean ? 15 : 17} />
-          </button>
+          <MicButton conn={conn} pane={pane} ctl={dict} size={clean ? 15 : 17} className="bc-tool" disabled={readOnly} onNote={setNote} />
           {clean && provider}
           <span className="bc-tools-gap" />
           {clean && queued}
@@ -444,6 +564,7 @@ export const ChatComposer = forwardRef<
               <span>{parts.count}</span>
             </span>
           )}
+          {clean && compact}
           {button === "stop" ? (
             <button type="button" className="bc-send bc-stop" disabled={readOnly} aria-label="Parar" title="Parar (Esc interrompe)" onClick={stop}>
               <Square size={12} fill="currentColor" strokeWidth={0} />

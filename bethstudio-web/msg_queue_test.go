@@ -328,3 +328,30 @@ func TestMQLimites(t *testing.T) {
 		t.Fatal("terminal desconhecido deveria recusar")
 	}
 }
+
+// O chat precisa saber se a mensagem saiu da fila porque foi mandada ou porque alguém a apagou.
+func TestMQVistaDizQualFoiMandada(t *testing.T) {
+	c, f := newMQ(t)
+	c.SetEnabled(true)
+	c.Report(rep(1, "running"))
+	v, _ := c.Add(1, "um")
+	id := v.Items[0].ID
+	v, _ = c.Add(1, "dois")
+	if v, _ = c.Delete(1, v.Items[1].ID); v.Sent != nil {
+		t.Fatalf("apagar não é mandar: %+v", v.Sent)
+	}
+	f.tick(c, 1, "ready")
+	f.tick(c, 1, "ready")
+	v = c.View(1)
+	if len(f.sent) != 1 || v.Sent == nil || v.Sent.ID != id || v.Sent.At != f.now.UnixMilli() {
+		t.Fatalf("mandadas %v, vista %+v", f.sent, v.Sent)
+	}
+}
+
+func TestMQComandoDeUmaPalavra(t *testing.T) {
+	for s, want := range map[string]bool{"/compact": true, " /compact\n": true, "/ponte:x": true, "/tmp/x": false, "/rename nome": false, "oi": false, "/": false} {
+		if mqOneWordCommand(s) != want {
+			t.Errorf("%q: esperava %v", s, want)
+		}
+	}
+}

@@ -159,9 +159,13 @@ export function applyPoll(prev: ChatModel, poll: ChatPoll): ChatModel {
   return { state: "ok", session, epoch: poll.epoch, rev: poll.rev, items, phase: poll.phase ?? "", hasOlder: poll.has_older, usage: poll.usage ?? null, queued, switched, agent };
 }
 
+/** Logo depois de um envio (15 s no máximo): a mensagem da pessoa entra na conversa sem esperar o ciclo comum. */
+export const JUST_SENT_POLL_MS = 250;
+
 /** Quando consultar de novo: rápido com o agente ocupado, devagar com ele pronto. */
-export function pollDelayMs(model: ChatModel, hidden: boolean): number {
+export function pollDelayMs(model: ChatModel, hidden: boolean, justSent = false): number {
   if (hidden) return 5000;
+  if (justSent) return JUST_SENT_POLL_MS;
   if (model.state !== "ok") return 3000;
   return model.phase === "busy" ? 700 : 2000;
 }
