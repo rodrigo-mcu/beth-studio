@@ -33,10 +33,11 @@ const apLinuxInteropScript = `; b=/proc/sys/fs/binfmt_misc; if [ -e $b/status ];
 type claudeLive struct {
 	SessionID string
 	Kind      string // interactive | bg
+	Print     bool   // claude -p / SDK: o Claude também o grava como "interactive"
 	Cwd       string
 	Profile   string // CLAUDE_CONFIG_DIR, se não é o padrão
-	Since     int64 // unix (s): quando esta sessão começou neste processo
-	Switched  bool  // o mesmo processo trocou de sessão (/clear, /resume)
+	Since     int64  // unix (s): quando esta sessão começou neste processo
+	Switched  bool   // o mesmo processo trocou de sessão (/clear, /resume)
 }
 
 // parseClaudeLive lê o arquivo de sessão do processo pid, criado em ticks (campo 22
@@ -46,10 +47,12 @@ func parseClaudeLive(pid int, ticks, js string) *claudeLive {
 		PID       flexInt `json:"pid"`
 		SessionID string  `json:"sessionId"`
 		Kind      string  `json:"kind"`
-		Cwd       string  `json:"cwd"`
-		ProcStart flexInt `json:"procStart"`
-		StartedAt flexInt `json:"startedAt"`
-		Since     flexInt `json:"sessionSince"` // só depois de uma troca no mesmo processo
+		// aqui o Claude grava o dele, não o herdado do ambiente (cli | sdk-cli)
+		Entrypoint string  `json:"entrypoint"`
+		Cwd        string  `json:"cwd"`
+		ProcStart  flexInt `json:"procStart"`
+		StartedAt  flexInt `json:"startedAt"`
+		Since      flexInt `json:"sessionSince"` // só depois de uma troca no mesmo processo
 	}
 	if json.Unmarshal([]byte(js), &r) != nil || int(r.PID) != pid || !agentSessionIDRe.MatchString(r.SessionID) {
 		return nil
@@ -61,7 +64,7 @@ func parseClaudeLive(pid int, ticks, js string) *claudeLive {
 	if !switched {
 		since = int64(r.StartedAt)
 	}
-	return &claudeLive{SessionID: r.SessionID, Kind: r.Kind, Cwd: r.Cwd, Since: since / 1000, Switched: switched}
+	return &claudeLive{SessionID: r.SessionID, Kind: r.Kind, Print: isSDKEntrypoint(r.Entrypoint), Cwd: r.Cwd, Since: since / 1000, Switched: switched}
 }
 
 // followPane: um terminal da lista do Studio.
@@ -124,7 +127,7 @@ func followClaudeSessions(dir, host string, linux map[string][]apNode, panes map
 		}
 		n := ns[0]
 		l := n.Live
-		if l == nil || l.Kind != "interactive" || l.Since <= 0 || n.Start < hostStart-followSlack {
+		if l == nil || l.Kind != "interactive" || l.Print || l.Since <= 0 || n.Start < hostStart-followSlack {
 			continue
 		}
 		file := agentRecordFile(dir, host, pane)

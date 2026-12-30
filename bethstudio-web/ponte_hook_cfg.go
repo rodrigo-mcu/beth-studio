@@ -26,7 +26,7 @@ var ponteHookEvents = []string{"SessionStart", "Stop"}
 // ponteHookCommand: barras normais e aspas, como os hooks que já existem.
 func ponteHookCommand(tool string, wsl bool) string {
 	if wsl {
-		return shSingleQuote(windowsPathToWSLMount(tool)) + " " + ponteHookMarker
+		return shSingleQuote(windowsPathToWSLMount(tool)) + " " + ponteHookMarker + " " + hookModeArg
 	}
 	return `"` + strings.ReplaceAll(tool, `\`, "/") + `" ` + ponteHookMarker
 }

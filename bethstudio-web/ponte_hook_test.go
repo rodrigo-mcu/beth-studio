@@ -53,7 +53,7 @@ func TestPonteHookCommandFormats(t *testing.T) {
 	if c := hookCmd(); c != `"C:/Users/Public/BethStudio/bethstudio-tool.exe" ponte-hook` {
 		t.Fatalf("windows: %s", c)
 	}
-	if c := ponteHookCommand(`C:\Users\Public\BethStudio\bethstudio-tool.exe`, true); c != `'/mnt/c/Users/Public/BethStudio/bethstudio-tool.exe' ponte-hook` {
+	if c := ponteHookCommand(`C:\Users\Public\BethStudio\bethstudio-tool.exe`, true); c != `'/mnt/c/Users/Public/BethStudio/bethstudio-tool.exe' ponte-hook --modo "$CLAUDE_CODE_SESSION_ATTENDED:$CLAUDE_CODE_ENTRYPOINT"` {
 		t.Fatalf("wsl: %s", c)
 	}
 }

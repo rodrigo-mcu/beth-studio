@@ -204,7 +204,7 @@ In the folder panel (**Mudanças**, Changes) and in a file diff, **Pedir revisã
 
 ### Agent chat and Claude's questions
 
-**Configurações > Chat do agente** (Agent chat). A Claude Code terminal can show the conversation as messages, over the terminal or beside it (**Ctrl+Shift+K**), in the **Balões** (Bubbles), **Fluido** (Fluid) or **Margem** (Margin) style. The chat only reads the conversation; what you send is typed into the terminal.
+**Configurações > Chat do agente** (Agent chat). A Claude Code terminal can show the conversation as messages, over the terminal or beside it (**Ctrl+Shift+K**), in the **Balões** (Bubbles), **Fluido** (Fluid), **Margem** (Margin) or **Limpo** (Clean) style; **Balões** is the default. **Limpo** (PC only) is a quiet page: a header with the conversation and its state (**Pronto**, **Trabalhando**, **Esperando você**), one line per agent action and, when the agent waits for an answer in the terminal, a card with **Abrir o terminal** (Open the terminal). The chat only reads the conversation; what you send is typed into the terminal.
 
 **Codex and OpenCode** (from 0.7.0). The same chat works for Codex and OpenCode, on Windows and WSL (not on macOS yet), on the PC and on the phone. Codex is matched by the conversation file its process keeps open, and OpenCode by the title it sets on the terminal. When the match is not certain (two agents in one terminal, tmux, two OpenCode conversations with the same title in one folder, or OpenCode data outside its default folder), the chat says so and shows no conversation. Permission requests stay in the terminal.
 
@@ -217,7 +217,7 @@ On the same page, **Perguntas do Claude em painel** (Claude's questions in a pan
 **Configurações > IA e voz > Claude Studio** (PC only) changes the API provider of a Claude Code that has its own folder, with the session open. Your usual Claude (`~/.claude`) is never changed. The folder is `~/.claude-silk` when it already exists, otherwise `~/.claude-studio`, separately on Windows and in each WSL distro.
 
 1. Choose **Windows** or the WSL distro at the top.
-2. Click **Adicionar provedor** (Add provider), pick one from the list (Silk, Malibu, OpenCheap, Compute Cheap, OpenCode Go, OpenCode Zen, DeepSeek, OpenRouter, Z.ai, Kimi) or another address, and paste the key. **Abrir site** (Open site) on a provider of the list opens its account page (balance, top-up and keys).
+2. Click **Adicionar provedor** (Add provider), pick one from the list (Silk, Malibu, OpenCheap, NanoGPT, Compute Cheap, OpenCode Go, OpenCode Zen, DeepSeek, OpenRouter, Z.ai, Kimi, SubQ) or another address, paste the key and click **Conectar** (Connect). With the Router on, the provider's model list then opens for you to tick. **Abrir site** (Open site) on a provider of the list opens its account page (balance, top-up and keys).
 3. Click **Usar** (Use), then **Testar e trocar** (Test and switch). Each model gets one short question first; if the test fails, nothing changes. **Voltar ao anterior** (Back to the previous one) undoes the last switch.
 4. Click **Instalar comando** (Install command) once. From then on, `claude-studio` in a terminal opens this Claude.
 
@@ -228,23 +228,29 @@ What to know:
 - Each card shows the balance, when the provider publishes one, and the requests and tokens of the last 30 days, with the last hour, the last minute and the busiest ones. They are counted from the conversations saved on this computer; errors, tests and deleted conversations do not count.
 - **Compactar ao chegar em (tokens)** (Compact when reaching), next to **Contexto do modelo** (Model context) in each provider: Claude Code summarizes the conversation by itself a little before that size. Empty keeps Claude's default; the minimum is 100,000 and the maximum is the model context. Compute Cheap comes with 800,000. Sessions already open keep the old size until you reopen them, and what you choose with `/autocompact` in Claude Code wins. With the Router, the smallest number among the providers of the starting model applies, unless the model has its own.
 - With Compute Cheap, images in the conversation are ignored, because its model only reads text, and Claude Code's tool search is off in the direct mode.
+- **NanoGPT** speaks Claude's format, shows the balance and gives the context size of each model. It is experimental: not yet tested with a real key.
+- **SubQ** (experimental: not yet tested with a real key) speaks OpenAI's Responses API, so it only works with the Router on, and Claude Code's web search does not work with it. Its Savant models have 4 million tokens of context; before switching with `/model` from a conversation larger than the next model accepts, use `/compact`. Its Snap models cannot be ticked. There is no balance on the card.
+- **OpenAI's format** (experimental: tested with fake servers, not yet with a real key): with **Outro endereço** (Another address), choose **OpenAI (Responses)** or **OpenAI (só Chat Completions)** in **Formato da API** (API format). It only works with the Router on, which translates requests and answers, and Claude Code's web search does not work with these providers.
+- The **Contas de IA** (AI accounts) card of the sidebar also shows each registered provider: balance, key state, who is answering and who is resting.
 - Keys stay in the encrypted vault. In WSL the key is also in a file only your user can read, inside the profile, because Claude needs it there.
 
 #### Beth Studio Router (optional)
 
 **Usar o Beth Studio Router**, off by default, puts a small program on this computer (Windows, Mac or Linux) between `claude-studio` and your providers:
 
-- `/model` lists the models of all your providers. A session that is already open shows a changed list the next time you open `/model`.
-- **Quem atende cada modelo** is a table: models in the rows, providers in the columns. **Atende** marks who serves; click **Usar** under another provider to change. It applies to the next request of every open session, with the conversation kept.
-- **Adicionar** appears under a provider that seems to have the same model. It shows both names before you confirm; then you can choose that provider for the model.
-- The page has tabs: **Modelos**, **Troca automática**, **Provedores**, **Sessões** and **Estatísticas**. The pencil in a model row edits its name, position in `/model`, providers and own switching rule.
+- `/model` lists the models you ticked. A session that is already open shows a changed list the next time you open `/model`.
+- The page has tabs: **Modelos** (Models), **Avisos e proteções** (Notices and protections), **Provedores**, **Sessões** and **Estatísticas**.
+- In **Modelos**, **Escolher modelos** (Choose models) lists everything your providers publish, one line per name. The same name (ignoring upper and lower case) in several providers is one model; a different name is another model. Search, filter by provider or **Sem censura** (uncensored); voice and image models stay hidden unless you ask for them.
+- **Modelos no /model** shows each ticked model with its queue of providers (1º, 2º, 3º) and the state of each. The first one that can, serves. Arrows change the order and a click puts a provider first, from the next request of every open session, with the conversation kept.
+- A provider that publishes the same name later enters at the end of the queue; one you took out does not come back by itself.
+- **Avançado** (Advanced) on a model edits its name, context, position in `/model`, providers and own switching rule. It is also where a name that looks like the same model in another provider can be added.
 - **Estatísticas** (also in **Ferramentas > Estatísticas do Router**) compares the providers of each model; see below.
 - **Sessões** says, for Windows and for WSL, if that side goes through the Router and when its last request was.
 - WSL needs one click on **Permitir no firewall** (administrator permission). Until then, WSL stays in the direct mode.
 
 The Studio starts this program, so after turning the PC on, open the Studio before using `claude-studio`. Turning the option off gives the profile back as it was.
 
-**When a provider stops answering**, the Router can go to the next one in that model's list by itself. It only uses providers you put in the list, and only before the answer starts. The options are for all models, and each model can have its own:
+**When a provider stops answering**, the Router can go to the next one in that model's list by itself. It only uses providers you put in the list, and only before the answer starts. The options are for all models, at the top of **Modelos** (the one for credit in view, the others under **Outras regras de troca**), and each model can have its own:
 
 | What happened | Default | Other choices |
 | --- | --- | --- |
@@ -258,7 +264,7 @@ The Studio starts this program, so after turning the PC on, open the Studio befo
 - With "ask", Claude shows a message saying that a choice is needed. Choose in the Studio and send the question again.
 - An error about the request itself (a conversation that is too long, an image the model does not accept) goes to Claude as it came: another provider is not tried.
 
-**A conversation that no longer fits.** When the Router is fairly sure that a request is larger than the provider accepts, it does not send it: it answers at once, and Claude Code summarizes the conversation and goes on by itself. In doubt, the request goes to the provider. It never switches provider because of this. To turn it off, set **Troca automática > Conversa grande demais** (Conversation too large) to **Desligado**; the default is **Compactar sem enviar** (Compact without sending).
+**A conversation that no longer fits.** When the Router is fairly sure that a request is larger than the provider accepts, it does not send it: it answers at once, and Claude Code summarizes the conversation and goes on by itself. In doubt, the request goes to the provider. It never switches provider because of this. To turn it off, set **Avisos e proteções > Conversa grande demais** (Conversation too large) to **Desligado**; the default is **Compactar sem enviar** (Compact without sending).
 
 **Compute Cheap and reasoning.** This server only reasons when asked in its own form. Beth Studio does that for you, with or without the Router. Without it, apply the provider again after updating; the model names in `/model` then end in `[1m]`. In a session where you had fixed the model with `/model`, choose it again from the list: the old name would have a window of 200 thousand tokens, and a longer conversation would be compacted.
 
@@ -267,7 +273,7 @@ The Studio starts this program, so after turning the PC on, open the Studio befo
 - Claude shows the reason. Write a message in that terminal and the agent continues; `/compact` also works.
 - Click the notice, or **Ir ao terminal** (Go to terminal) under **Últimos avisos** (Latest notices), to go there.
 - Waiting on purpose (`sleep`, waiting for a message) does not count. A subagent is counted separately.
-- In **Troca automática**, **Agente repetindo a mesma chamada** (Agent repeating the same call) can be **Avisar e pausar** (warn and pause, the default), **Só avisar** (only warn) or **Desligado** (off).
+- In **Avisos e proteções**, **Agente repetindo a mesma chamada** (Agent repeating the same call) can be **Avisar e pausar** (warn and pause, the default), **Só avisar** (only warn) or **Desligado** (off).
 
 **Comparing the providers.** In **Estatísticas**, choose **Hoje**, **7 dias** or **30 dias** (today, 7 or 30 days), a model and where the requests came from. Each model has one card:
 
@@ -288,8 +294,10 @@ The Studio starts this program, so after turning the PC on, open the Studio befo
 - **Novo grupo** (New group): give it a name and choose among the open agents. An agent is in one group only: adding it to another removes it from the first.
 - After a restart the agents of a group wait for you, even if **Configurações > Retomar sessões** (Settings > Resume sessions) is set to resume by itself; agents outside any group still follow that setting. Their terminals come back in place, without the conversation. You can also resume them one by one in the **Retomar** (Resume) band. **Abrir grupo** (Open group) resumes the closed agents, a few at a time, each in its own folder and in the same conversation, using the terminal that came back; if you already ran something in that terminal, it opens a new one. You can close the window meanwhile.
 - If an agent cannot be opened, the reason is next to it: the conversation no longer exists, the folder is gone, or the conversation is already open. No new conversation is started in its place. A very large conversation asks for **Abrir mesmo assim** (Open anyway).
+- **Adicionar agentes** (Add agents), on the group card and on the map, adds open agents with a search list. **Abrir um agente novo** (Open a new agent), in that list, opens a terminal with Claude already in the group: choose Windows or a WSL distro, the folder, an optional name and, if the PC has more than one, which Claude. If Claude does not start, a notice says why. The WSL path has not been tested on a real distro yet.
 - **Editar** (Edit): rename, say who coordinates whom (optional), remove an agent or delete the group. Terminals and conversations stay as they are.
 - **Abrir mapa** (Open map): the whole group on one screen. Each card shows what the agent is doing and its requests and tokens today. Gray lines show who coordinates whom (**Esconder quem coordena** hides them); blue lines carry the number of bridge messages in the last 7 days, and turn dashed red when a question got no answer.
+  - **Adicionar agentes** on the map puts them in a free place, without moving the cards you arranged.
   - Click an agent for its details and **Ir para o terminal** (Go to terminal). Click a message line to read the messages. Drag the cards to arrange them; **Organizar** (Arrange) puts them back.
   - Tokens are the new ones; what was re-read from the cache is on its own line. "Sem dados" (no data) means the conversation could not be read, for example because that WSL is off: the map never turns it on.
   - **Entrando…** (Joining): an agent that a member just opened through the bridge. It gets numbers once its conversation is registered.

@@ -38,6 +38,9 @@ var (
 	ponteHookRetry        = 3 * time.Second
 )
 
+// ponteHookPrintGen: marca, no arquivo da vez, o gancho de um `claude -p`.
+const ponteHookPrintGen = "-p"
+
 func ponteHookGenFile(sid string) string {
 	return filepath.Join(os.TempDir(), "beth-ponte-hook-"+sid+".gen")
 }
@@ -58,6 +61,14 @@ func ponteHookMain(args []string, in io.Reader, errOut io.Writer) int {
 	// assume a vez: os disparos anteriores desta sessão saem sozinhos
 	gen := randomToken()[:16]
 	genFile := ponteHookGenFile(sid)
+	if hookModeOf(args, sid) == hookPrint {
+		// `claude -p --resume` usa o id da conversa aberta: tomar a vez calaria o
+		// gancho dela, e a sessão parada não acordaria mais (hook_attended.go).
+		if cur, err := os.ReadFile(genFile); err == nil && !strings.HasSuffix(string(bytes.TrimSpace(cur)), ponteHookPrintGen) {
+			return 0
+		}
+		gen += ponteHookPrintGen
+	}
 	_ = os.WriteFile(genFile, []byte(gen), 0o600)
 	superseded := func() bool {
 		cur, err := os.ReadFile(genFile)

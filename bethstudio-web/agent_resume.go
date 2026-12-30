@@ -47,9 +47,9 @@ type agentRecord struct {
 	// Profile: a pasta do perfil (CLAUDE_CONFIG_DIR) quando não é ~/.claude (claude_profiles.go)
 	Profile string `json:"profile,omitempty"`
 	// Source: como a sessão começou (startup, resume, clear, compact); vazio = não se sabe
-	Source    string `json:"source,omitempty"`
-	At        int64  `json:"at"`             // unix: último SessionStart
-	Ended     int64  `json:"ended,omitempty"`
+	Source string `json:"source,omitempty"`
+	At     int64  `json:"at"` // unix: último SessionStart
+	Ended  int64  `json:"ended,omitempty"`
 
 	// só do Codex e do OpenCode (chat_agents.go), nunca gravados
 	distro string
@@ -104,6 +104,10 @@ func agentHookMain(args []string, in io.Reader) int {
 	if !agentSessionIDRe.MatchString(input.SessionID) {
 		return 0
 	}
+	mode := hookModeOf(args, input.SessionID)
+	if mode == hookPrint {
+		return 0 // claude -p / SDK (hook_attended.go): não é a conversa do terminal, nem no início nem no fim
+	}
 	// Sem WEZTERM_PANE (terminal WSL aberto por um host sem o patch 0205, ou
 	// fora do Studio): grava só pela pasta; o Studio casa pela pasta se der.
 	pane, err := strconv.Atoi(strings.TrimSpace(os.Getenv("WEZTERM_PANE")))
@@ -134,8 +138,18 @@ func agentHookMain(args []string, in io.Reader) int {
 	dir := filepath.Join(data, "agent-sessions")
 	_ = os.MkdirAll(dir, 0o755)
 	file := agentRecordFile(dir, host, pane)
+	loose := filepath.Join(dir, strings.TrimSuffix(filepath.Base(agentRecordFile(dir, host, 0)), "-0.json")+"-s-"+input.SessionID+".json")
+	if mode == hookBackground && pane >= 0 {
+		// `claude --bg` herda o WEZTERM_PANE de quem o abriu, mas não roda nesse
+		// terminal: não toma o lugar da conversa aberta ali.
+		cur, ok := readAgentRecord(file)
+		_, err := os.Stat(loose)
+		if err == nil || (ok && cur.Ended == 0 && cur.SessionID != input.SessionID) {
+			pane = -1
+		}
+	}
 	if pane < 0 {
-		file = filepath.Join(dir, strings.TrimSuffix(filepath.Base(agentRecordFile(dir, host, 0)), "-0.json")+"-s-"+input.SessionID+".json")
+		file = loose
 	}
 	now := time.Now().Unix()
 	rec := agentRecord{Agent: "claude", SessionID: input.SessionID, Pane: pane, Host: host, Cwd: input.Cwd, Side: side, Profile: claudeProfileOf(input.Transcript), At: now}
@@ -909,7 +923,7 @@ var agentHookEvents = []string{"SessionStart", "SessionEnd"}
 
 func agentHookCommand(tool string, wsl bool) string {
 	if wsl {
-		return shSingleQuote(windowsPathToWSLMount(tool)) + " " + agentHookMarker + " --lado wsl"
+		return shSingleQuote(windowsPathToWSLMount(tool)) + " " + agentHookMarker + " --lado wsl " + hookModeArg
 	}
 	return `"` + strings.ReplaceAll(tool, `\`, "/") + `" ` + agentHookMarker
 }

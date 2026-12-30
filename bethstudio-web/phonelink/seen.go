@@ -57,10 +57,12 @@ func (p *Proxy) LastSeen() time.Time {
 func (p *Proxy) markSeen() {
 	p.LastSeen() // carrega antes de sobrescrever
 	now := p.clock().UTC().Truncate(time.Second)
+	// grava com a trava: quem lê a hora nova já a encontra no arquivo, e uma gravação antiga não
+	// passa por cima de uma nova
 	p.seenMu.Lock()
+	defer p.seenMu.Unlock()
 	p.seen = now
 	path := p.seenPath()
-	p.seenMu.Unlock()
 	if path == "" {
 		return
 	}
