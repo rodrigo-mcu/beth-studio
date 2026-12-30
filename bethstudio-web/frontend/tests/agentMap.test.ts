@@ -178,3 +178,24 @@ test("barrinha de ações: abaixo do cartão, acima se não couber, dentro da vi
   assert.deepEqual(at(100, 0, 496, 590), { x: 248, y: 498 }); // cartão maior que a vista
   for (const [x, y] of [[900, 100], [100, 700], [-300, 100], [100, -200]]) assert.equal(at(x, y), null);
 });
+
+test("adicionar ao mapa: o novo fica perto, num lugar livre, e ninguém arrumado se mexe", () => {
+  // tudo arrastado para longe do lugar automático
+  const saved: m.Positions = { a: { x: -5000, y: -3000 }, b: { x: -4700, y: -3000 }, c: { x: -5000, y: -2800 } };
+  const pos = m.placeAll([ag("a"), ag("b"), ag("c"), ag("d"), ag("e")], saved);
+  for (const id of ["a", "b", "c"]) assert.deepEqual(pos[id], saved[id]);
+  assert.ok(!overlaps(pos));
+  for (const id of ["d", "e"]) assert.ok(Math.hypot(pos[id].x + 4850, pos[id].y + 2900) < 900, `${id} ficou longe: ${JSON.stringify(pos[id])}`);
+});
+
+test("adicionar ao mapa: a vista só muda se o novo estiver fora dela", () => {
+  const v = { x: 0, y: 0, k: 1 };
+  assert.equal(m.reveal(v, [{ x: 100, y: 100 }], 1000, 600), v);
+  assert.equal(m.reveal(v, [], 1000, 600), v);
+  const out = m.reveal(v, [{ x: 2000, y: 100 }], 1000, 600);
+  assert.equal(out.k, 1);
+  assert.equal(out.x + (2000 + m.NODE_W / 2) * out.k, 500);
+  // vários que não cabem juntos neste zoom: afasta até caberem
+  const far = m.reveal(v, [{ x: 0, y: 0 }, { x: 2000, y: 0 }], 1000, 600);
+  assert.ok(far.k < 1 && far.x >= 0 && far.x + (2000 + m.NODE_W) * far.k <= 1000);
+});

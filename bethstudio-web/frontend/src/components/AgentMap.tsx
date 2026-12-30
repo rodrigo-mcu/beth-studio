@@ -384,6 +384,7 @@ export function AgentMap({
   onGoToPane,
   hasChat,
   onKill,
+  renderAdd,
 }: {
   conn: Connection;
   group: { id: string; name: string };
@@ -399,6 +400,8 @@ export function AgentMap({
   /** o terminal tem a visão Chat */
   hasChat: (pane: number) => boolean;
   onKill: (pane: number) => void;
+  /** o seletor de "Adicionar agentes" (AgentGroups.tsx); added = entraram no grupo */
+  renderAdd: (cancel: () => void, added: () => void) => React.ReactNode;
 }) {
   const win = useWindowState();
   const [data, setData] = useState<am.AgentMapData | null>(null);
@@ -480,7 +483,7 @@ export function AgentMap({
     o.observe(el);
     if (viewEl.current) o.observe(viewEl.current);
     return () => o.disconnect();
-  }, [narrow, data === null]);
+  }, [narrow, data === null, agents.length > 0]);
 
   const fit = useCallback(() => {
     if (!size.w) return;
@@ -529,7 +532,7 @@ export function AgentMap({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [narrow, data === null]);
+  }, [narrow, data === null, agents.length > 0]);
 
   const stopDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => stopDrag.current?.(), []);
@@ -618,6 +621,52 @@ export function AgentMap({
   useEffect(() => {
     if (data && sel && !open) setSel(null);
   }, [data, sel, open]);
+
+  // "Adicionar agentes": o seletor por cima do mapa
+  const [adding, setAdding] = useState(false);
+  const addBtn = useRef<HTMLButtonElement>(null);
+  const addBox = useRef<HTMLDivElement>(null);
+  const wasAdding = useRef(false);
+  const before = useRef(new Set<string>()); // quem estava no mapa ao abrir o seletor
+  const [arriving, setArriving] = useState(false); // adicionados que ainda não apareceram
+  const openAdd = () => {
+    before.current = new Set(agents.map((a) => a.id));
+    setAdding(true);
+  };
+  useEffect(() => (adding ? esc.push(() => setAdding(false)) : undefined), [adding, esc]);
+  useEffect(() => {
+    if (adding) addBox.current?.focus(); // a busca toma o foco quando a lista chega
+    else if (wasAdding.current) addBtn.current?.focus();
+    wasAdding.current = adding;
+  }, [adding]);
+  const added = () => {
+    setAdding(false);
+    setArriving(true);
+    void load();
+  };
+  useEffect(() => {
+    if (!arriving) return;
+    const ids = Object.keys(base).filter((id) => !before.current.has(id));
+    if (!ids.length) return;
+    setArriving(false);
+    // com posições arrumadas à mão, o lugar dos novos também fica guardado: não muda depois
+    if (saved) {
+      setSaved(base);
+      am.savePositions(localStorage, group.id, base);
+    }
+    if (narrow) return void body.current?.querySelector(`button[data-node="${CSS.escape(ids[0])}"]`)?.scrollIntoView({ block: "nearest" });
+    const over = sel && window.innerWidth < 1200 ? SIDE : 0;
+    setView((v) => {
+      const to = am.reveal(v, ids.map((id) => base[id]), size.w - over, size.h - 60);
+      if (to !== v) userMoved.current = true;
+      return to;
+    });
+  }, [arriving, base, saved, narrow, sel, size, group.id]);
+  const addButton = (accent: boolean) => (
+    <button ref={addBtn} type="button" className={cn("am-btn", accent && "am-btn--acc")} aria-expanded={adding} onClick={openAdd}>
+      Adicionar agentes
+    </button>
+  );
 
   const actionsOf = (a: am.MapAgent) => am.cardActions(a, a.pane >= 0 && hasChat(a.pane));
   const actAndLoad: Act = (w, action, req) =>
@@ -719,17 +768,23 @@ export function AgentMap({
               Abrir grupo
             </button>
           )}
+          {agents.length > 0 && addButton(false)}
           <span className="am-note">{note}</span>
         </div>
       )}
-      {(err || (error && error.where !== picked)) && (
+      {(err || (error && error.where !== picked && error.where !== `${group.id}:add`)) && (
         <div role="alert" className="am-callout am-callout--err mx-4 mb-2">
           {err || error?.text}
         </div>
       )}
       <div ref={body} className="relative flex min-h-0 flex-1">
         {!data && !err && <p className="am-hint p-4">Abrindo o mapa…</p>}
-        {data && !agents.length && <p className="am-hint flex-1 p-4">Este grupo não tem agentes.</p>}
+        {data && !agents.length && (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4">
+            <p className="am-hint">Este grupo não tem agentes.</p>
+            {addButton(true)}
+          </div>
+        )}
         {data && agents.length > 0 && narrow && (
           <div className="am-list">
             <h3>Agentes</h3>
@@ -872,6 +927,14 @@ export function AgentMap({
             )}
             {link && <TalkSide key={am.linkKey(link)} conn={conn} data={data} link={link} nameOf={nameOf} onClose={closeSide} />}
           </aside>
+        )}
+        {adding && (
+          // sem role="dialog": o Esc e o Tab continuam com a janela do mapa (AgentGroups.tsx)
+          <div className="absolute inset-0 z-20 flex items-start justify-center bg-black/40 p-4">
+            <div ref={addBox} tabIndex={-1} data-tab-scope role="group" aria-label="Adicionar agentes" className="max-h-full w-[420px] max-w-full overflow-y-auto rounded-xl border border-border bg-bg-card p-4 text-[13px] shadow-xl">
+              {renderAdd(() => setAdding(false), added)}
+            </div>
+          </div>
         )}
       </div>
     </div>

@@ -295,7 +295,11 @@ export function placeAll(agents: Who[], saved: Positions | undefined): Positions
   if (!saved || !agents.some((a) => saved[a.id])) return auto;
   const pos: Positions = {};
   for (const a of agents) if (saved[a.id]) pos[a.id] = saved[a.id];
-  for (const a of agents) if (!pos[a.id]) pos[a.id] = settle(pos, a.id, auto[a.id]);
+  // quem chega fica junto dos outros, por mais longe que eles tenham sido arrastados
+  const old = Object.values(pos);
+  const near = (v: number, l: number[]) => Math.max(Math.min(...l), Math.min(Math.max(...l), v));
+  for (const a of agents)
+    if (!pos[a.id]) pos[a.id] = settle(pos, a.id, { x: near(auto[a.id].x, old.map((p) => p.x)), y: near(auto[a.id].y, old.map((p) => p.y)) });
   return pos;
 }
 
@@ -715,6 +719,21 @@ export function fitView(pos: Positions, geo: Geometry, width: number, height: nu
   const k = Math.max(FIT_ZOOM, Math.min(1.15, width / (x1 - x0), height / (y1 - y0)));
   // o que não cabe nem assim começa pelo alto; o resto aparece arrastando
   return { k, x: (width - (x1 - x0) * k) / 2 - x0 * k, y: Math.max(0, (height - (y1 - y0) * k) / 2) - y0 * k };
+}
+
+/**
+ * Deixa à vista os cartões que acabaram de entrar: a mesma vista se já aparecem inteiros; senão
+ * centraliza neles, sem mudar o zoom (só afasta quando nem assim cabem juntos).
+ */
+export function reveal(v: View, cards: Pt[], width: number, height: number): View {
+  if (!cards.length || width <= 0 || height <= 0) return v;
+  const x0 = Math.min(...cards.map((p) => p.x));
+  const x1 = Math.max(...cards.map((p) => p.x)) + NODE_W;
+  const y0 = Math.min(...cards.map((p) => p.y));
+  const y1 = Math.max(...cards.map((p) => p.y)) + NODE_H;
+  if (v.x + x0 * v.k >= 0 && v.x + x1 * v.k <= width && v.y + y0 * v.k >= 0 && v.y + y1 * v.k <= height) return v;
+  if ((x1 - x0) * v.k <= width && (y1 - y0) * v.k <= height) return { k: v.k, x: width / 2 - ((x0 + x1) / 2) * v.k, y: height / 2 - ((y0 + y1) / 2) * v.k };
+  return fitView(Object.fromEntries(cards.map((p, i) => [String(i), p])), { tree: [], links: [] }, width, height);
 }
 
 /** Zoom em torno de um ponto da tela. */

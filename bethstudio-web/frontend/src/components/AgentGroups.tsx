@@ -130,6 +130,7 @@ function AgentPicker({
   guestsOf,
   picked,
   onPick,
+  focusSearch,
 }: {
   conn: Connection;
   groups: AgentGroup[];
@@ -137,6 +138,8 @@ function AgentPicker({
   guestsOf?: AgentGroup;
   picked: number[];
   onPick: (panes: number[]) => void;
+  /** a busca aparece sempre, e já com o foco */
+  focusSearch?: boolean;
 }) {
   const [list, setList] = useState<OpenAgent[] | null>(null);
   const [err, setErr] = useState("");
@@ -170,8 +173,9 @@ function AgentPicker({
         <span className="font-semibold text-text-1">Escolha os agentes</span>
         {chosen > 0 && <span className="text-[12px] text-text-2">{chosen === 1 ? "1 escolhido" : `${chosen} escolhidos`}</span>}
       </div>
-      {free.length > 5 && (
+      {(focusSearch || free.length > 5) && (
         <input
+          autoFocus={focusSearch}
           className={cn(FIELD, "mb-1.5")}
           value={q}
           placeholder="Buscar agente por nome ou pasta"
@@ -215,6 +219,57 @@ function AgentPicker({
 }
 
 type Act = (where: string, action: GroupAction, body: GroupRequest) => Promise<boolean>;
+
+/** "Adicionar agentes", no cartão do grupo e no mapa dele (onCancel = o mapa, que abre por cima). */
+function AddAgents({
+  conn,
+  groups,
+  group,
+  act,
+  busy,
+  picked,
+  onPick,
+  onAdded,
+  onCancel,
+}: {
+  conn: Connection;
+  groups: AgentGroup[];
+  group: string;
+  act: Act;
+  busy: boolean;
+  picked: number[];
+  onPick: (panes: number[]) => void;
+  onAdded: () => void;
+  onCancel?: () => void;
+}) {
+  const { clearFail } = useContext(Screen);
+  useEffect(() => clearFail, [clearFail]); // o erro some com o seletor
+  const add = (
+    <SettingsBtn tone="accent" disabled={busy || !picked.length} onClick={() => void act(`${group}:add`, "adicionar", { group, panes: picked }).then((ok) => ok && onAdded())}>
+      Adicionar{picked.length ? ` (${picked.length})` : ""}
+    </SettingsBtn>
+  );
+  return (
+    <div className="space-y-2">
+      <AgentPicker conn={conn} groups={groups} group={group} picked={picked} onPick={onPick} focusSearch={!!onCancel} />
+      {onCancel ? (
+        <div className="flex justify-end gap-2">
+          <SettingsBtn onClick={onCancel}>Cancelar</SettingsBtn>
+          {add}
+        </div>
+      ) : (
+        add
+      )}
+      <ActionError where={`${group}:add`} />
+    </div>
+  );
+}
+
+/** A escolha recomeça vazia cada vez que o mapa abre o seletor. */
+function MapAddAgents(props: Omit<Parameters<typeof AddAgents>[0], "picked" | "onPick">) {
+  const [picked, setPicked] = useState<number[]>([]);
+  return <AddAgents {...props} picked={picked} onPick={setPicked} />;
+}
 
 function MemberRow({ group, m, act, busy, onGoToPane }: { group: AgentGroup; m: GroupMember; act: Act; busy: boolean; onGoToPane: (pane: number) => void }) {
   return (
@@ -496,23 +551,19 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane, onMap }: { conn
         </div>
       )}
       {panel === "add" && (
-        <div className="space-y-2">
-          <AgentPicker conn={conn} groups={groups} group={group.id} picked={picked} onPick={setPicked} />
-          <SettingsBtn
-            tone="accent"
-            disabled={busy || !picked.length}
-            onClick={() =>
-              void act(`${group.id}:add`, "adicionar", { group: group.id, panes: picked }).then((ok) => {
-                if (!ok) return;
-                setPicked([]);
-                setPanel("");
-              })
-            }
-          >
-            Adicionar{picked.length ? ` (${picked.length})` : ""}
-          </SettingsBtn>
-          <ActionError where={`${group.id}:add`} />
-        </div>
+        <AddAgents
+          conn={conn}
+          groups={groups}
+          group={group.id}
+          act={act}
+          busy={busy}
+          picked={picked}
+          onPick={setPicked}
+          onAdded={() => {
+            setPicked([]);
+            setPanel("");
+          }}
+        />
       )}
       {panel === "edit" && <GroupEditor conn={conn} group={group} groups={groups} act={act} busy={busy} />}
       <div className="mt-auto space-y-2">
@@ -651,7 +702,8 @@ export function AgentGroups({ conn, initialMap, onGoToPane, hasChat, onKill, onC
         else dialog.focus();
         return;
       }
-      const items = [...dialog.querySelectorAll<HTMLElement>("button, input, select, textarea, summary, [tabindex]")].filter(
+      const scope = dialog.querySelector<HTMLElement>("[data-tab-scope]") ?? dialog; // seletor aberto por cima
+      const items = [...scope.querySelectorAll<HTMLElement>("button, input, select, textarea, summary, [tabindex]")].filter(
         (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0,
       );
       const to = trapTab(items.length, items.indexOf(document.activeElement as HTMLElement), e.shiftKey);
@@ -669,6 +721,7 @@ export function AgentGroups({ conn, initialMap, onGoToPane, hasChat, onKill, onC
 
   if (shownMap)
     return (
+      <Screen.Provider value={screen}>
       <div ref={root} className="contents">
         <AgentMap
           key={shownMap.id}
@@ -683,8 +736,10 @@ export function AgentGroups({ conn, initialMap, onGoToPane, hasChat, onKill, onC
           onGoToPane={onGoToPane}
           hasChat={hasChat}
           onKill={onKill}
+          renderAdd={(cancel, added) => <MapAddAgents conn={conn} groups={list} group={shownMap.id} act={act} busy={busy} onCancel={cancel} onAdded={added} />}
         />
       </div>
+      </Screen.Provider>
     );
   return (
     <Screen.Provider value={screen}>
