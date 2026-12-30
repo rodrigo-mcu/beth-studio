@@ -81,7 +81,7 @@ test("restrições do navegador seguem as chaves; sem chaves, tudo ligado como a
   });
 });
 
-import { CaptureWatch } from "../src/lib/micTuning.ts";
+import { CaptureWatch, hasSound } from "../src/lib/micTuning.ts";
 
 test("CaptureWatch: zero exato por 2 s é captação morta (uma vez); qualquer sinal desarma", () => {
   const w = new CaptureWatch();
@@ -91,4 +91,12 @@ test("CaptureWatch: zero exato por 2 s é captação morta (uma vez); qualquer s
   const ok = new CaptureWatch();
   assert.equal(ok.feed(0.0004, 300), false);
   assert.equal(ok.feed(0, 5000), false, "já viu sinal: silêncio depois não é falha");
+});
+
+test("hasSound: um trecho falado basta; silêncio e chiado baixo não contam", () => {
+  const quiet = new Float32Array(5000).fill(0.001);
+  assert.equal(hasSound(quiet, 0.02), false);
+  assert.equal(hasSound(new Float32Array(0), 0.02), false);
+  quiet.fill(0.1, 3000, 4000);
+  assert.equal(hasSound(quiet, 0.02), true);
 });

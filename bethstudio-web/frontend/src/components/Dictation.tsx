@@ -24,6 +24,9 @@ import "@/chatInput.css";
 export const OPEN_SETTINGS = "bethstudio:open-settings";
 const openSettings = (section: SettingsSection) => window.dispatchEvent(new CustomEvent(OPEN_SETTINGS, { detail: { section } }));
 
+/** a seta de enviar durante a gravação */
+export const DICT_SEND = "Transcrever e enviar";
+
 export interface DictationCtl {
   on: boolean;
   recording: boolean;
@@ -31,6 +34,16 @@ export interface DictationCtl {
   /** clique no microfone: começa; gravando, transcreve */
   toggle: () => void;
   close: () => void;
+  /** a seta de enviar: gravando, termina, transcreve e envia; true = o ditado cuidou do pedido */
+  finish: () => boolean;
+  /** o texto deste ditado vai ser enviado quando ficar pronto */
+  sending: boolean;
+  /** o mesmo, lido na hora (o texto fica pronto fora do desenho da tela) */
+  willSend: () => boolean;
+  /** o texto ficou pronto: diz se é para enviar, uma vez só */
+  takeSend: () => boolean;
+  /** Esc com o envio marcado: desiste do ditado; o campo fica como está */
+  cancel: () => void;
   speak: MutableRefObject<Speak | null>;
   /** transcrevendo o que ficou para trás quando o campo saiu da tela */
   behind: boolean;
@@ -39,6 +52,12 @@ export interface DictationCtl {
 export function useDictation(key: string, onNote: (m: string) => void): DictationCtl {
   const [on, setOn] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [sending, setSending] = useState(false);
+  const armed = useRef(false);
+  const arm = (v: boolean) => {
+    armed.current = v;
+    setSending(v);
+  };
   const speak = useRef<Speak | null>(null);
   const left = useSyncExternalStore(subscribeParked, () => parkedOf(key)?.state);
   // a transcrição falhou com o campo fora da tela: a barra volta com o erro e o mesmo áudio
@@ -51,7 +70,25 @@ export function useDictation(key: string, onNote: (m: string) => void): Dictatio
     setRecording,
     speak,
     behind: left === "working" && !on,
-    close: () => setOn(false),
+    sending: on && sending,
+    willSend: () => armed.current,
+    takeSend: () => {
+      const v = armed.current;
+      arm(false);
+      return v;
+    },
+    finish: () => {
+      if (armed.current) return true; // já vai: nem envia de novo, nem manda o campo sem o ditado
+      if (speak.current?.phase !== "recording") return false;
+      arm(true);
+      speak.current.stop();
+      return true;
+    },
+    cancel: () => speak.current?.cancel(),
+    close: () => {
+      arm(false);
+      setOn(false);
+    },
     toggle: () => {
       if (on) {
         if (speak.current?.phase === "recording") speak.current.stop();
@@ -200,6 +237,11 @@ export function DictationBar({ conn, pane, label, field, ctl, onNote }: { conn: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
   useEffect(() => main.current?.focus(), [s.phase]);
+  // falhou: nada é enviado, e "Tentar novamente" só põe o texto no campo
+  useEffect(() => {
+    if (s.phase === "error") ctl.takeSend();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.phase]);
   const { phase, snap, paused } = s;
   const hint = levelHint(s.readout.hold);
   const stt = snap?.providers.find((p) => p.id === snap.settings.stt_provider);
@@ -276,7 +318,7 @@ export function DictationBar({ conn, pane, label, field, ctl, onNote }: { conn: 
               e o texto para <b>{llm.name}</b>
             </>
           ) : null}
-          , para ser transcrito. O texto entra no campo para você revisar antes de enviar.
+          , para ser transcrito. O texto entra no campo para você revisar; ele só é enviado sozinho se você clicar em Enviar durante a gravação.
         </p>
         <div className="bd-row bd-row--end">
           <button type="button" className="bd-btn" onClick={() => openSettings("ditado")}>
@@ -326,6 +368,7 @@ export function DictationBar({ conn, pane, label, field, ctl, onNote }: { conn: 
         <Loader2 size={14} className="shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
         <span className="bd-grow" role="status">
           {text}
+          {ctl.sending && "; envia ao terminar"}
         </span>
         {phase === "correcting" && (
           <button type="button" className="bd-btn" title="Usa o texto transcrito agora, sem esperar a correção" onClick={s.skip}>

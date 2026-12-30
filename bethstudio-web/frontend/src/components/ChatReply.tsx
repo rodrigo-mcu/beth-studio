@@ -5,7 +5,7 @@ import { CHAT_DICTATE, CHAT_INSERT, parseInsert, parseSpeakRequest } from "@/lib
 import type { Connection } from "@/lib/connection";
 import { composeReply, keepable, parseReply, plainQuote, planLine, planReply, quoteDraft, readReply, writeReply } from "@/lib/chatReply";
 import { ReplyEditor, type ReplyEditorHandle } from "@/lib/ReplyEditor";
-import { DictationBar, MicButton, useDictation } from "./Dictation";
+import { DICT_SEND, DictationBar, MicButton, useDictation } from "./Dictation";
 import { FloatingDialog } from "./settings/FloatingDialog";
 
 // "Responder" no chat do PC: o botão de cada mensagem do agente, a janela móvel e como a resposta enviada
@@ -105,6 +105,7 @@ export function ReplyDialog({
   const [d, setD] = useState(() => readReply(localStorage, storeKey) ?? { text: opened });
   const [problem, setProblem] = useState("");
   const [sending, setSending] = useState(false);
+  const [sendNow, setSendNow] = useState(false); // o ditado acabou de entrar no texto e é para enviar
   const now = useRef(d);
   now.current = d;
   const sent = useRef(false);
@@ -134,9 +135,13 @@ export function ReplyDialog({
   const dict = useDictation(`r:${storeKey}`, setProblem);
   const field = {
     key: `r:${storeKey}`,
-    insert: (msg: string, body: string, notice: string) => {
+    willSend: dict.willSend,
+    insert: (msg: string, body: string, notice: string, heard: boolean) => {
+      const go = dict.takeSend();
       if (notice) setD((v) => ({ ...v, notice }));
       editor.current?.dictate(body || msg);
+      if (go && heard) setSendNow(true);
+      else if (go) setProblem("Nenhum som foi captado, então o texto não foi enviado. Confira antes de enviar.");
     },
     whenGone: (_msg: string, body: string, notice: string) => {
       // a mesma resposta já foi aberta de novo: o texto entra nela
@@ -152,7 +157,7 @@ export function ReplyDialog({
       const x = (e as CustomEvent<{ key: string; body: string; notice: string }>).detail;
       if (x.key !== storeKey) return;
       e.preventDefault();
-      insertRef.current(x.body, x.body, x.notice);
+      insertRef.current(x.body, x.body, x.notice, true);
     };
     window.addEventListener(REPLY_DICTATED, f);
     return () => window.removeEventListener(REPLY_DICTATED, f);
@@ -211,9 +216,31 @@ export function ReplyDialog({
     onClose(false);
   };
 
+  useEffect(() => {
+    if (!sendNow) return;
+    setSendNow(false);
+    void send();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sendNow]);
+  /** Enviar e Ctrl+Enter: durante a gravação, terminam o ditado e enviam tudo junto. */
+  const submit = () => {
+    if (!dict.finish()) return void send();
+    editor.current?.focus();
+  };
+
   return createPortal(
     // os eventos do portal sobem pela árvore do React até o chat, que tem os seus atalhos
-    <div ref={box} onKeyDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+    <div
+      ref={box}
+      onKeyDownCapture={(e) => {
+        if (e.key !== "Escape" || !dict.sending) return;
+        e.preventDefault();
+        e.stopPropagation(); // desiste do ditado, sem fechar a janela
+        dict.cancel();
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
       <FloatingDialog
         title={`Responder ao ${agent}`}
         icon={<Reply size={15} aria-hidden className="text-accent-text" />}
@@ -225,7 +252,7 @@ export function ReplyDialog({
           return { x: r.left + (r.width - w) / 2, y: Math.max(r.top + 8, r.bottom - h - 24) };
         }}
       >
-        <ReplyEditor ref={editor} value={d.text} onChange={(text) => setD((v) => ({ ...v, text }))} onSend={() => void send()} />
+        <ReplyEditor ref={editor} value={d.text} onChange={(text) => setD((v) => ({ ...v, text }))} onSend={submit} />
         {dict.on && (
           <div className="bd-in-reply">
             <DictationBar conn={conn} pane={pane} label={`Resposta ao ${agent}`} field={field} ctl={dict} onNote={setProblem} />
@@ -244,7 +271,7 @@ export function ReplyDialog({
           <button type="button" className="rp-btn" onClick={close}>
             Cancelar
           </button>
-          <button type="button" className="rp-btn rp-btn--go" disabled={plan.mode === "empty" || sending} onClick={() => void send()}>
+          <button type="button" className="rp-btn rp-btn--go" title={dict.recording ? DICT_SEND : undefined} disabled={(plan.mode === "empty" && !dict.recording) || sending || dict.sending} onClick={submit}>
             Enviar <kbd>Ctrl+Enter</kbd>
           </button>
         </div>

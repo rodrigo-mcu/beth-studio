@@ -29,7 +29,7 @@ import { ClaudeStudioChip } from "./ClaudeStudioChip";
 import { contextLine, contextPercent, windowSize, type ChatUsage, type ContextWindow } from "@/lib/chatContext";
 import { contextParts } from "@/lib/chatClean";
 import { cn } from "@/lib/utils";
-import { DictationBar, MicButton, useDictation } from "./Dictation";
+import { DICT_SEND, DictationBar, MicButton, useDictation } from "./Dictation";
 import { SLASH_LIST_ID, SlashMenu, useSlash } from "./SlashMenu";
 
 // Campo de mensagem do chat: caixa arredondada que cresce até 8 linhas, anexar, microfone (o "Falar"),
@@ -41,6 +41,10 @@ import { SLASH_LIST_ID, SlashMenu, useSlash } from "./SlashMenu";
 const LINE = 21; // line-height do campo, em px
 const PAD = 20; // padding vertical somado
 const MAX_ROWS = 8;
+
+// terminais cujo ditado era para ser enviado, mas o chat saiu da tela antes: o texto espera no campo, com o aviso
+const unsent = new Set<number>();
+const UNSENT = "O ditado não foi enviado: você saiu desta conversa antes de ele ficar pronto. Confira e envie.";
 
 export interface ComposerHandle {
   setText: (t: string) => void;
@@ -213,13 +217,14 @@ export const ChatComposer = forwardRef<
   // libera as miniaturas ao sair do chat
   useEffect(() => () => chipsRef.current.forEach((c) => c.thumb && URL.revokeObjectURL(c.thumb)), []);
 
-  const insertText = (text: string) => {
+  const insertText = (text: string, focus = true) => {
     const ta = inputRef.current;
     const start = ta?.selectionStart ?? draftRef.current.length;
     const end = ta?.selectionEnd ?? start;
     const ins = insertAtSelection(draftRef.current, start, end, text);
     draftRef.current = ins.value;
     setDraft(ins.value);
+    if (!focus) return;
     window.setTimeout(() => {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(ins.cursor, ins.cursor);
@@ -228,11 +233,22 @@ export const ChatComposer = forwardRef<
 
   // ---- ditado aqui mesmo (Dictation) ----
   const dict = useDictation(`p:${pane}`, setNote);
+  const sendTo = useRef({ pane, session }); // a conversa onde a pessoa mandou enviar o ditado
   const field = {
     key: `p:${pane}`,
-    insert: (msg: string) => insertText(msg),
+    willSend: dict.willSend,
+    insert: (msg: string, _body: string, _notice: string, heard: boolean) => {
+      const go = dict.takeSend();
+      insertText(msg, !go); // enviando, não tira o foco de onde a pessoa estiver
+      if (!go) return;
+      const to = sendTo.current;
+      if (!heard) setNote("Nenhum som foi captado, então o texto não foi enviado. Confira antes de enviar.");
+      else if (to.pane !== pane || (to.session && to.session !== session)) setNote("A conversa deste terminal mudou durante a transcrição, então o texto não foi enviado. Confira antes de enviar.");
+      else send(true);
+    },
     // o chat saiu da tela: se ele já voltou, o campo novo pega; senão fica guardado para quando abrir
     whenGone: (msg: string) => {
+      if (dict.willSend()) unsent.add(pane);
       const offer = () => !window.dispatchEvent(new CustomEvent(CHAT_INSERT, { cancelable: true, detail: { pane, text: msg } }));
       deliverToChat(store, pane, msg, offer, Date.now());
     },
@@ -249,18 +265,19 @@ export const ChatComposer = forwardRef<
     return () => window.removeEventListener(CHAT_DICTATE, f);
   }, [pane, readOnly, dictationElsewhere]);
 
-  // texto ditado na janela "Falar", ou aqui antes de o chat sair da tela: entra no cursor para revisar, nunca é enviado
+  // texto ditado na janela "Falar", ou aqui antes de o chat sair da tela: entra no cursor para revisar, não é enviado
   useEffect(() => {
     const f = (e: Event) => {
       const d = parseInsert((e as CustomEvent).detail);
       if (!d || d.pane !== pane || dictationElsewhere?.current) return;
       e.preventDefault(); // diz a quem mandou que o texto ficou aqui
       insertText(d.text);
-      setNote("");
+      setNote(unsent.delete(pane) ? UNSENT : "");
     };
     window.addEventListener(CHAT_INSERT, f);
     const kept = takeDictated(store, pane); // ditado com este chat fechado
     if (kept) insertText(kept);
+    if (unsent.delete(pane) && kept) setNote(UNSENT);
     return () => window.removeEventListener(CHAT_INSERT, f);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pane, dictationElsewhere]);
@@ -359,12 +376,19 @@ export const ChatComposer = forwardRef<
     else setNote("");
     return null;
   };
-  const send = () => {
-    const text = draft.replace(/\s+$/u, "");
+  const send = (guard = false) => {
+    const text = draftRef.current.replace(/\s+$/u, "");
     if (!text.trim() || readOnly) return;
-    const why = deliver(text);
+    const why = deliver(text, guard);
     if (why) setNote(why, /terminal/.test(why));
     else clearAfterSend();
+  };
+
+  /** A seta e o Enter: durante a gravação, terminam o ditado e enviam tudo junto. */
+  const submit = () => {
+    if (readOnly || !dict.finish()) return send();
+    if (!dict.sending) sendTo.current = { pane, session };
+    inputRef.current?.focus(); // a seta fica desligada: o Esc continua valendo daqui
   };
 
   const pickSlash = (c: SlashItem) => {
@@ -384,6 +408,12 @@ export const ChatComposer = forwardRef<
   };
 
   const onKey = (e: RKeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Escape" && dict.sending) {
+      e.preventDefault();
+      e.stopPropagation();
+      dict.cancel();
+      return;
+    }
     if (slash.shown && !e.nativeEvent.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
       const n = slash.shown.length;
       const picked = slash.shown[slash.at] ?? null;
@@ -413,7 +443,7 @@ export const ChatComposer = forwardRef<
     const act = composerKeyAction({ ...e, isComposing: e.nativeEvent.isComposing });
     if (act === "send") {
       e.preventDefault();
-      send();
+      submit();
     } else if (act === "newline") {
       e.preventDefault();
       const ta = e.currentTarget;
@@ -610,18 +640,20 @@ export const ChatComposer = forwardRef<
             </span>
           )}
           {clean && compact}
-          {button === "stop" ? (
+          {button === "stop" && (
             <button type="button" className="bc-send bc-stop" disabled={readOnly} aria-label={`Parar o ${agent}`} title={`Interrompe o ${agent}, como o Esc no terminal${dict.on ? ". Não mexe no ditado" : ""}`} onClick={stop}>
               <Square size={12} fill="currentColor" strokeWidth={0} />
             </button>
-          ) : (
+          )}
+          {/* ditando com o agente ocupado, a seta fica ao lado do Parar */}
+          {(button !== "stop" || dict.recording || dict.sending) && (
             <button
               type="button"
               className="bc-send"
-              disabled={readOnly || !hasText}
-              aria-label={button === "queue" ? "Enfileirar" : "Enviar"}
-              title={button === "queue" ? `Agente ocupado: entra na fila (${enterTip})` : `Enviar (${enterTip})`}
-              onClick={send}
+              disabled={readOnly || dict.sending || (!hasText && !dict.recording)}
+              aria-label={dict.sending ? "Transcrevendo para enviar" : dict.recording ? DICT_SEND : button === "queue" ? "Enfileirar" : "Enviar"}
+              title={dict.sending ? "Transcrevendo: envia ao terminar (Esc cancela)" : dict.recording ? DICT_SEND : button === "queue" ? `Agente ocupado: entra na fila (${enterTip})` : `Enviar (${enterTip})`}
+              onClick={submit}
             >
               <ArrowUp size={16} strokeWidth={2.4} />
             </button>

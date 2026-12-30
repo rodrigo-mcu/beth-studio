@@ -135,3 +135,9 @@ export class CaptureWatch {
     return true;
   }
 }
+
+/** Algum trecho da gravação passa do nível de silêncio? (o mesmo cálculo e a mesma janela do medidor) */
+export function hasSound(samples: Float32Array, level: number, size = 1024): boolean {
+  for (let i = 0; i < samples.length; i += size) if (rmsOfFloat(samples.subarray(i, i + size)) >= level) return true;
+  return false;
+}

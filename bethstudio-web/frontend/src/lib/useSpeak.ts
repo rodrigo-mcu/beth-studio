@@ -4,8 +4,8 @@ import type { PaneInfo } from "@/lib/types";
 import { paneLabel } from "@/lib/panes";
 import { loadPref, savePref } from "@/lib/filePreview";
 import { MAX_RECORD_MS, composeMessage, isLongPaste, loadVoice, micErrorMessage, pasteAsFile, saveVoice, type VoiceSnapshot } from "@/lib/voice";
-import { SilenceWatch, audioConstraints, blobProblem, micLog, pickMimeType, resolveMic, type MicChoice, type MicDevice } from "@/lib/mic";
-import { DEFAULT_TUNING, MIC_TUNING_KEY, CaptureWatch, PeakHold, dbToGain, gainToDb, isMicTuning, normalizeTuning, peakOf, rmsOfFloat, type MicTuning } from "@/lib/micTuning";
+import { SILENCE_LEVEL, SilenceWatch, audioConstraints, blobProblem, micLog, pickMimeType, resolveMic, type MicChoice, type MicDevice } from "@/lib/mic";
+import { DEFAULT_TUNING, MIC_TUNING_KEY, CaptureWatch, PeakHold, dbToGain, gainToDb, isMicTuning, hasSound, normalizeTuning, peakOf, rmsOfFloat, type MicTuning } from "@/lib/micTuning";
 import { RecClock } from "@/lib/recClock";
 import { defaultMicLabel } from "@/lib/windowFrame";
 import { useMuteListening } from "@/components/Listen";
@@ -22,13 +22,26 @@ import { MIC_TAKEN, claimMic, micOwner, park, releaseMic, takeParked } from "@/l
 
 const loadHistory = () => loadPref<SpeakEntry[]>(SPEAK_HISTORY_KEY, [], isEntryList);
 
+/** Havia som na gravação? Pelo próprio áudio: a captação recomeçada grava sem medidor. Sem conseguir ler, vale que sim. */
+async function blobHasSound(blob: Blob, log: (m: string) => void): Promise<boolean> {
+  try {
+    const audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blob.arrayBuffer());
+    return hasSound(audio.getChannelData(0), SILENCE_LEVEL);
+  } catch (e) {
+    log(`não deu para conferir se havia som (${(e as Error).name})`);
+    return true;
+  }
+}
+
 export type Phase = "loading" | "idle" | "privacy" | "recording" | "transcribing" | "correcting" | "review" | "error";
 
 /** Ditado dentro de um campo: o texto pronto entra nele, sem a tela de revisão. */
 export interface SpeakField {
   /** de quem é o ditado, para achar de novo o que ficou para trás */
   key: string;
-  insert: (msg: string, body: string, notice: string) => void;
+  insert: (msg: string, body: string, notice: string, heard: boolean) => void;
+  /** o texto vai ser enviado sem revisão: confere se havia som, porque o provedor inventa texto no silêncio */
+  willSend?: () => boolean;
   /** o campo saiu da tela no meio: para onde vai o texto quando ele ficar pronto */
   whenGone: (msg: string, body: string, notice: string) => void;
 }
@@ -140,7 +153,7 @@ export function useSpeak({ conn, pane, info, onClose, onSent, target, record = t
   };
 
   const name = info ? paneLabel(info) : label || `terminal ${pane}`;
-  const send = (body: string, pOn: boolean, p: string, id = entryId.current) => {
+  const send = (body: string, pOn: boolean, p: string, id = entryId.current, heard = true) => {
     const msg = composeMessage(pOn, p, body);
     if (!msg.trim()) return;
     reportDiag({ kind: "ditado", pane, bytes: new TextEncoder().encode(msg).length });
@@ -157,7 +170,7 @@ export function useSpeak({ conn, pane, info, onClose, onSent, target, record = t
         f.whenGone(msg, composeMessage(false, "", body), notice);
         return;
       }
-      f.insert(msg, composeMessage(false, "", body), notice);
+      f.insert(msg, composeMessage(false, "", body), notice, heard);
       done("");
       return;
     }
@@ -209,6 +222,7 @@ export function useSpeak({ conn, pane, info, onClose, onSent, target, record = t
     const t0 = Date.now();
     setWorkMs(0);
     const clock = window.setInterval(() => setWorkMs(Date.now() - t0), 200);
+    const sound = propsRef.current.field?.willSend?.() ? blobHasSound(blob, log) : true;
     try {
       setPhase("transcribing");
       log(`envio: ${blob.size} bytes (${blob.type || "sem tipo"}), ${formatSeconds(audioMs)} de áudio, para ${s.settings.stt_provider}`);
@@ -273,7 +287,9 @@ export function useSpeak({ conn, pane, info, onClose, onSent, target, record = t
       const pOn = s.settings.prefix_enabled !== false;
       if (propsRef.current.field && !final.trim()) throw new VoiceError("Nenhuma fala reconhecida no áudio.", { kind: "empty" });
       if ((s.settings.send_direct || propsRef.current.field) && final.trim()) {
-        send(final, pOn, s.settings.prefix_text);
+        const heard = await sound;
+        if (closed.current) return;
+        send(final, pOn, s.settings.prefix_text, entryId.current, heard);
         return;
       }
       setPhase("review");
