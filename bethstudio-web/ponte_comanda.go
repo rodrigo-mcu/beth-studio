@@ -219,14 +219,29 @@ func ponteCmdCommand(tool string) (string, bool) {
 // nome na ponte.
 func ponteCmdLaunchLine(shell, tool, name string) string {
 	cmd, _ := ponteCmdCommand(tool)
+	return agentLaunchLine(shell, cmd, name)
+}
+
+var psQuoteRe = regexp.MustCompile(`['‘’‚‛]`)
+
+// psSingle: texto entre aspas simples no PowerShell, que aceita também as curvas como aspas.
+func psSingle(s string) string {
+	return "'" + psQuoteRe.ReplaceAllString(s, "$0$0") + "'"
+}
+
+// agentLaunchLine: ponteCmdLaunchLine com qualquer comando e qualquer nome de uma linha.
+func agentLaunchLine(shell, cmd, name string) string {
 	switch {
 	case shell == "pwsh" || shell == "powershell":
-		return "Remove-Item Env:CLAUDECODE,Env:CLAUDE_CODE_CHILD_SESSION,Env:CLAUDE_CODE_SESSION_ID -ErrorAction Ignore; $env:BETHSTUDIO_PONTE_NOME='" + name + "'; " + cmd
+		return "Remove-Item Env:CLAUDECODE,Env:CLAUDE_CODE_CHILD_SESSION,Env:CLAUDE_CODE_SESSION_ID -ErrorAction Ignore; $env:BETHSTUDIO_PONTE_NOME=" + psSingle(name) + "; " + cmd
 	case shell == "cmd":
+		if _, ok := nameArg("cmd", name); !ok {
+			name = ""
+		}
 		return "set CLAUDECODE=& set CLAUDE_CODE_CHILD_SESSION=& set CLAUDE_CODE_SESSION_ID=& set BETHSTUDIO_PONTE_NOME=" + name + "& " + cmd
 	default: // bash, zsh (WSL, Git Bash, Mac)
-		return "env -u CLAUDECODE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ID BETHSTUDIO_PONTE_NOME='" + name +
-			"' WSLENV=\"${WSLENV:+$WSLENV:}BETHSTUDIO_PONTE_NOME\" " + cmd
+		return "env -u CLAUDECODE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ID BETHSTUDIO_PONTE_NOME=" + shSingleQuote(name) +
+			" WSLENV=\"${WSLENV:+$WSLENV:}BETHSTUDIO_PONTE_NOME\" " + cmd
 	}
 }
 

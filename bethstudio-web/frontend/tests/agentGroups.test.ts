@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bridgeMark, canOpen, coordinatorChoices, fetchGroups, escStack, findAgents, groupAction, groupCounts, groupDrawing, groupSummary, groupTree, guestChoices, pollEvery, shortPath, stateHelp, stateTone, trapTab, type AgentGroup, type AgentState, type GroupMember } from "../src/lib/agentGroups.ts";
+import { bridgeMark, canOpen, coordinatorChoices, fetchGroups, escStack, findAgents, folderName, groupAction, groupCounts, groupDrawing, groupSummary, groupTree, guestChoices, nameInGroup, openNewAgent, pickedFolder, pollEvery, shortPath, stateHelp, stateTone, trapTab, type AgentGroup, type AgentState, type GroupMember, type NewPlace } from "../src/lib/agentGroups.ts";
 
 const m = (id: string, state: AgentState, coordinator?: string): GroupMember => ({ id, name: id.toUpperCase(), side: "windows", cwd: "C:\\x", state, coordinator, pane: -1 });
 const g = (...members: GroupMember[]): AgentGroup => ({ id: "g1", name: "G", members });
@@ -139,4 +139,32 @@ test("busca de agentes: nome ou pasta, sem acento, todas as palavras", () => {
   assert.deepEqual(names("REVISAO"), ["Revisão"]);
   assert.equal(names("  ").length, 3);
   assert.deepEqual(names("nada"), []);
+});
+
+const place = (id: string, side: NewPlace["side"], distro?: string): NewPlace => ({ id, label: id, side, distro, folder: "", folders: [], claudes: [{ id: "", label: "claude" }], claude: "" });
+
+test("agente novo: o nome vem da pasta, e o repetido é avisado", () => {
+  assert.deepEqual(["C:\\mcu\\Meu Projeto\\", "/home/u/ção", "/", ""].map(folderName), ["Meu Projeto", "ção", "", ""]);
+  const grp = { ...g(m("ana", "parado")), pending: [{ ...m("n1", "abrindo"), name: "Beto  Silva" }] };
+  assert.deepEqual([" ana ", "beto silva", "Caio", ""].map((n) => nameInGroup(grp, n)), [true, true, false, false]);
+  assert.equal(pollEvery([grp]), 1500); // ainda abrindo: pergunta logo
+});
+
+test("agente novo: a pasta escolhida no Windows vira a do lado certo", () => {
+  const win = place("windows", "windows");
+  const deb = place("wsl:Debian", "wsl", "Debian");
+  assert.equal(pickedFolder(win, "C:\\a b\\c"), "C:\\a b\\c");
+  assert.equal(pickedFolder(deb, "C:\\a b\\c"), "/mnt/c/a b/c");
+  assert.equal(pickedFolder(deb, "\\\\wsl.localhost\\Debian\\home\\u"), "/home/u");
+  assert.throws(() => pickedFolder(deb, "\\\\wsl.localhost\\Ubuntu\\home\\u"), /Ubuntu/);
+  assert.throws(() => pickedFolder(win, "\\\\wsl$\\Debian\\home"), /WSL/);
+});
+
+test("agente novo: o pedido e a recusa", async () => {
+  const sent: unknown[] = [];
+  const conn = (r: object) => ({ api: async (path: string, body?: unknown) => (sent.push([path, body]), r) }) as never;
+  const ask = { place: "windows", cwd: "C:\\x", name: "", claude: "" };
+  assert.equal((await openNewAgent(conn({ ok: true, pane: 0, id: "n1", name: "x" }), "g1", ask)).pane, 0);
+  assert.deepEqual(sent, [["/api/agent-groups/novo", { group: "g1", ...ask }]]);
+  await assert.rejects(openNewAgent(conn({ ok: false, error: "a pasta não existe: C:\\x" }), "g1", ask), /^Error: A pasta não existe/);
 });

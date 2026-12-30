@@ -75,7 +75,7 @@ type agentGroup struct {
 	// está ligado. São acompanhados pela conversa, como os membros, e podem ser de outro grupo.
 	Guests  []groupMember `json:"bridge_guests,omitempty"`
 	Members []groupMember `json:"members"`
-	// Pending: agentes abertos por um membro pela ponte cuja conversa ainda não é conhecida
+	// Pending: agentes abertos por um membro pela ponte, ou pela pessoa aqui, cuja conversa ainda não é conhecida
 	// (agent_groups_pending.go)
 	Pending []groupPending `json:"bridge_pending,omitempty"`
 	// Removed: conversas que a pessoa tirou do grupo; não voltam pelo nome
@@ -169,6 +169,8 @@ type groupStore struct {
 	// seen: conversa -> última vez vista aberta; toldBack: ver returnLog (agent_groups_return.go)
 	seen     map[string]int64
 	toldBack map[string]bool
+	lost     []groupLost      // agentes novos que não subiram (agent_groups_new.go)
+	opened   time.Time        // quando este Studio leu o cadastro
 	now      func() time.Time // nil = time.Now
 }
 
@@ -205,7 +207,7 @@ func (s *groupStore) Any() bool {
 }
 
 func openGroupStore(path string, logf func(string, ...any)) *groupStore {
-	s := &groupStore{path: path, d: agentGroupsData{Version: agentGroupsVersion}, settled: map[string]bool{}, logf: logf}
+	s := &groupStore{path: path, d: agentGroupsData{Version: agentGroupsVersion}, settled: map[string]bool{}, logf: logf, opened: time.Now()}
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -634,6 +636,8 @@ type groupFollowIn struct {
 	Given func(pane int, sid string) string
 	Place func(r agentRecord) (groupMember, bool)
 	Held  func(m groupMember, pane int) string
+	// Agent: o agente visto no terminal e quando os processos foram lidos (agent_groups_new.go)
+	Agent func(pane int) (string, time.Time)
 }
 
 // openIn: o terminal vivo em que a sessão está aberta, pelo registro.

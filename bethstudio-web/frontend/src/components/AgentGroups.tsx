@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Loader2, Lock, Network, Plus, X } from "lucide-react";
+import { ChevronRight, FolderOpen, Loader2, Lock, Network, Plus, X } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import {
   agentsText,
@@ -8,7 +8,9 @@ import {
   coordinatorChoices,
   escStack,
   findAgents,
+  folderName,
   fetchGroups,
+  fetchNewPlaces,
   fetchOpenAgents,
   groupAction,
   groupCounts,
@@ -16,6 +18,9 @@ import {
   groupsError,
   groupSummary,
   guestChoices,
+  nameInGroup,
+  openNewAgent,
+  pickedFolder,
   pollEvery,
   shortPath,
   stateHelp,
@@ -26,11 +31,14 @@ import {
   type GroupAction,
   type GroupMember,
   type GroupRequest,
+  type NewPlace,
   type OpenAgent,
   type StateTone,
 } from "@/lib/agentGroups";
+import { explorerStart } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { AgentMap } from "./AgentMap";
+import { LostAgents } from "./LostAgents";
 import { AppSheet, SettingsBtn, SettingsHint, SettingsSwitch } from "./settings/SettingsUI";
 
 const TONE: Record<StateTone, string> = {
@@ -164,7 +172,7 @@ function AgentPicker({
     );
   const free = guestsOf ? guestChoices(guestsOf, list) : list.filter((a) => !group || a.group !== group);
   if (!free.length)
-    return <SettingsHint className="!text-text-2">{list.length ? (guestsOf ? "Nenhum outro agente aberto para liberar." : "Todos os agentes abertos já estão neste grupo.") : "Nenhum Claude aberto agora. Abra os agentes nos terminais e volte aqui."}</SettingsHint>;
+    return <SettingsHint className="!text-text-2">{list.length ? (guestsOf ? "Nenhum outro agente aberto para liberar." : "Todos os agentes abertos já estão neste grupo.") : group ? "Nenhum Claude aberto agora para adicionar." : "Nenhum Claude aberto agora. Abra os agentes nos terminais e volte aqui."}</SettingsHint>;
   const shown = findAgents(free, q);
   const chosen = free.filter((a) => picked.includes(a.pane)).length;
   return (
@@ -219,6 +227,172 @@ function AgentPicker({
 }
 
 type Act = (where: string, action: GroupAction, body: GroupRequest) => Promise<boolean>;
+/** o terminal do agente novo abriu */
+type Opened = (pane: number, name: string) => void;
+
+/** "Abrir um agente novo": lado, pasta, nome e, se há mais de um, qual Claude. */
+function NewAgentForm({ conn, group, onOpened, onFail, onBack }: { conn: Connection; group: AgentGroup; onOpened: Opened; onFail: (text: string) => void; onBack: () => void }) {
+  const { clearFail } = useContext(Screen);
+  const [places, setPlaces] = useState<NewPlace[] | null>(null);
+  const [err, setErr] = useState("");
+  const [placeId, setPlaceId] = useState("");
+  const [cwd, setCwd] = useState("");
+  const [name, setName] = useState("");
+  const [claude, setClaude] = useState("");
+  const [opening, setOpening] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const folder = useRef<HTMLInputElement>(null);
+  const choose = (p?: NewPlace) => {
+    setPlaceId(p?.id ?? "");
+    setCwd(p?.folder ?? "");
+    setClaude(p?.claude ?? "");
+  };
+  useEffect(() => {
+    let live = true;
+    fetchNewPlaces(conn, group.id)
+      .then((r) => {
+        if (!live) return;
+        setPlaces(r.places);
+        choose(r.places.find((p) => p.id === r.place) ?? r.places[0]);
+      })
+      .catch((e: unknown) => live && setErr(groupsError(e)));
+    return () => {
+      live = false;
+    };
+  }, [conn, group.id]);
+  const place = places?.find((p) => p.id === placeId);
+  const auto = folderName(cwd);
+  const repeated = nameInGroup(group, name.trim() || auto);
+  const ready = !!place && !!cwd.trim() && !opening;
+  const browse = () => {
+    if (!place || picking) return;
+    setPicking(true);
+    clearFail();
+    const initial = explorerStart(cwd);
+    conn
+      .api<{ picked: boolean; path?: string }>("/api/pick-folder", initial ? { initial } : {})
+      .then((r) => r.picked && r.path && setCwd(pickedFolder(place, r.path)))
+      .catch((e: unknown) => onFail(groupsError(e)))
+      .finally(() => setPicking(false));
+  };
+  const open = () => {
+    if (!place || !ready) return;
+    setOpening(true);
+    clearFail();
+    // continua mesmo se a pessoa fechar o formulário: o terminal já foi pedido
+    openNewAgent(conn, group.id, { place: place.id, cwd: cwd.trim(), name: name.trim(), claude })
+      .then((r) => onOpened(r.pane, r.name))
+      .catch((e: unknown) => {
+        setOpening(false);
+        onFail(groupsError(e));
+        folder.current?.focus();
+      });
+  };
+  const label = "block font-semibold text-text-1";
+  return (
+    <form
+      className="space-y-2.5"
+      aria-label="Abrir um agente novo"
+      onSubmit={(e) => {
+        e.preventDefault();
+        open();
+      }}
+    >
+      <div className={label}>Abrir um agente novo</div>
+      {err && (
+        <div role="alert" className="text-status-err">
+          {err}
+        </div>
+      )}
+      {!places && !err && (
+        <div className="flex items-center gap-2 text-text-2">
+          <Loader2 size={13} className="animate-spin" /> Vendo onde dá para abrir…
+        </div>
+      )}
+      {place && places && (
+        <>
+          {places.length > 1 && (
+            <label className="block space-y-1">
+              <span className={label}>Onde</span>
+              <select className={FIELD} value={place.id} disabled={opening} onChange={(e) => choose(places.find((p) => p.id === e.target.value))}>
+                {places.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="space-y-1">
+            <label className={label} htmlFor="novo-agente-pasta">
+              Pasta
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="novo-agente-pasta"
+                ref={folder}
+                autoFocus
+                className={cn(FIELD, "min-w-0 flex-1")}
+                value={cwd}
+                maxLength={1024}
+                readOnly={opening} // desligado, perderia o foco
+                spellCheck={false}
+                placeholder={place.side === "windows" ? "C:\\…" : "/home/…"}
+                onChange={(e) => (clearFail(), setCwd(e.target.value))}
+              />
+              <SettingsBtn title="Escolher a pasta" disabled={picking || opening} onClick={browse}>
+                {picking ? <Loader2 size={13} className="animate-spin" /> : <FolderOpen size={13} />}
+                Procurar…
+              </SettingsBtn>
+            </div>
+            {place.folders.some((f) => f !== cwd) && (
+              <ul className="flex flex-wrap items-baseline gap-1 text-[12px] text-text-2" aria-label="Pastas do grupo e dos terminais abertos">
+                <li>Sugestões:</li>
+                {place.folders
+                  .filter((f) => f !== cwd)
+                  .map((f) => (
+                    <li key={f} className="max-w-full">
+                      <button type="button" title={f} disabled={opening} className="max-w-full truncate rounded-lg px-2 py-0.5 text-[12px] text-text-2 hover:bg-bg-hover hover:text-text-1" onClick={() => (clearFail(), setCwd(f))}>
+                        {shortPath(f)}
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </div>
+          <label className="block space-y-1">
+            <span className={label}>
+              Nome do agente <span className="font-normal text-text-2">(opcional)</span>
+            </span>
+            <input className={FIELD} value={name} maxLength={60} readOnly={opening} placeholder={auto} onChange={(e) => setName(e.target.value)} />
+            {repeated && <span className="block text-[12px] text-status-warn">Já há “{name.trim() || auto}” neste grupo. Dê outro nome para não confundir.</span>}
+          </label>
+          {place.claudes.length > 1 && (
+            <label className="block space-y-1">
+              <span className={label}>Qual Claude</span>
+              <select className={FIELD} value={claude} disabled={opening} onChange={(e) => setClaude(e.target.value)}>
+                {place.claudes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </>
+      )}
+      <ActionError where={`${group.id}:novo`} />
+      <div className="flex justify-end gap-2">
+        <SettingsBtn onClick={onBack}>Voltar</SettingsBtn>
+        {/* Enter em qualquer campo abre: um botão de enviar, com o visual dos outros */}
+        <button type="submit" className="bt-settings-btn bt-settings-btn--accent" disabled={!ready}>
+          {opening && <Loader2 size={13} className="animate-spin" />}
+          {opening ? "Abrindo…" : "Abrir"}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 /** "Adicionar agentes", no cartão do grupo e no mapa dele (onCancel = o mapa, que abre por cima). */
 function AddAgents({
@@ -230,6 +404,8 @@ function AddAgents({
   picked,
   onPick,
   onAdded,
+  onOpened,
+  onFail,
   onCancel,
 }: {
   conn: Connection;
@@ -240,17 +416,39 @@ function AddAgents({
   picked: number[];
   onPick: (panes: number[]) => void;
   onAdded: () => void;
+  onOpened: Opened;
+  onFail: (text: string) => void;
   onCancel?: () => void;
 }) {
   const { clearFail } = useContext(Screen);
   useEffect(() => clearFail, [clearFail]); // o erro some com o seletor
+  const [fresh, setFresh] = useState(false); // "Abrir um agente novo"
+  const freshBtn = useRef<HTMLSpanElement>(null);
+  const back = () => {
+    clearFail();
+    setFresh(false);
+  };
+  useEscLayer(fresh, back);
+  const wasFresh = useRef(false);
+  useEffect(() => {
+    if (!fresh && wasFresh.current) freshBtn.current?.querySelector("button")?.focus();
+    wasFresh.current = fresh;
+  }, [fresh]);
+  const own = groups.find((g) => g.id === group);
   const add = (
     <SettingsBtn tone="accent" disabled={busy || !picked.length} onClick={() => void act(`${group}:add`, "adicionar", { group, panes: picked }).then((ok) => ok && onAdded())}>
       Adicionar{picked.length ? ` (${picked.length})` : ""}
     </SettingsBtn>
   );
   return (
-    <div className="space-y-2">
+    <>
+    {fresh && own && <NewAgentForm conn={conn} group={own} onOpened={(pane, name) => (onOpened(pane, name), onAdded())} onFail={onFail} onBack={back} />}
+    <div className={cn("space-y-2", fresh && "hidden")}>
+      <span ref={freshBtn} className="block">
+        <SettingsBtn onClick={() => (clearFail(), setFresh(true))}>
+          <Plus size={13} /> Abrir um agente novo
+        </SettingsBtn>
+      </span>
       <AgentPicker conn={conn} groups={groups} group={group} picked={picked} onPick={onPick} focusSearch={!!onCancel} />
       {onCancel ? (
         <div className="flex justify-end gap-2">
@@ -262,6 +460,7 @@ function AddAgents({
       )}
       <ActionError where={`${group}:add`} />
     </div>
+    </>
   );
 }
 
@@ -475,13 +674,14 @@ function GroupEditor({ conn, group, groups, act, busy }: { conn: Connection; gro
   );
 }
 
-function GroupCard({ conn, group, groups, act, busy, onGoToPane, onMap }: { conn: Connection; group: AgentGroup; groups: AgentGroup[]; act: Act; busy: boolean; onGoToPane: (pane: number) => void; onMap: () => void }) {
+function GroupCard({ conn, group, groups, act, busy, onGoToPane, onMap, onOpened, onFail }: { conn: Connection; group: AgentGroup; groups: AgentGroup[]; act: Act; busy: boolean; onGoToPane: (pane: number) => void; onMap: () => void; onOpened: Opened; onFail: (text: string) => void }) {
   const s = groupSummary(group);
   const attention = s.opening || group.members.some((m) => m.state === "falhou");
   const [open, setOpen] = useState<boolean | null>(null); // null = decide sozinho
   const [panel, setPanel] = useState<"" | "add" | "edit">("");
   const [picked, setPicked] = useState<number[]>([]);
-  const shown = open ?? attention;
+  const shown = open ?? (attention || !!group.pending?.some((m) => m.state === "abrindo"));
+  const anyone = group.members.length + (group.pending?.length ?? 0) > 0;
   const { clearFail } = useContext(Screen);
   const toggle = (p: "add" | "edit") => {
     clearFail();
@@ -514,7 +714,7 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane, onMap }: { conn
         )}
       </div>
       <GroupShape group={group} />
-      {group.members.length > 0 && (
+      {anyone && (
         <div className="flex flex-wrap gap-x-3.5 gap-y-1.5">
           {groupCounts({ ...group, members: [...group.members, ...(group.pending ?? [])] }).map((c) => (
             <StateMark key={c.state} state={c.state} text={c.text} />
@@ -529,7 +729,7 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane, onMap }: { conn
           {s.callout}
         </div>
       )}
-      {group.members.length > 0 && (
+      {anyone && (
         <div>
           <button type="button" className="flex items-center gap-1 text-[12px] text-text-2 hover:text-text-1" aria-expanded={shown} onClick={() => setOpen(!shown)}>
             <ChevronRight size={12} className={cn("transition-transform", shown && "rotate-90")} /> Agentes
@@ -543,6 +743,7 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane, onMap }: { conn
                 <li key={m.id} className="flex flex-wrap items-center gap-x-2 py-1.5 text-[12px]" title={stateHelp(m.state)}>
                   <StateMark state={m.state} text={stateText(m.state)} />
                   <span className="min-w-0 truncate text-text-1">{m.name}</span>
+                  {m.state === "abrindo" && m.note && <span className="text-text-2">{m.note}</span>}
                   {group.members.some((x) => x.id === m.coordinator) && <span className="text-text-2">aberto por {group.members.find((x) => x.id === m.coordinator)!.name}</span>}
                 </li>
               ))}
@@ -563,13 +764,17 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane, onMap }: { conn
             setPicked([]);
             setPanel("");
           }}
+          onOpened={onOpened}
+          onFail={onFail}
         />
       )}
       {panel === "edit" && <GroupEditor conn={conn} group={group} groups={groups} act={act} busy={busy} />}
       <div className="mt-auto space-y-2">
         <ActionError where={group.id} />
+        {panel !== "add" && <ActionError where={`${group.id}:novo`} />}
+        <LostAgents list={group.lost} onGoToPane={onGoToPane} />
         <div className="flex flex-wrap gap-2">
-        {group.members.length > 0 && (
+        {anyone && (
           <span className="contents" data-map={group.id}>
             <SettingsBtn tone={s.closed ? "neutral" : "accent"} title="Os agentes em tela cheia: o que cada um está fazendo, o uso de hoje e as mensagens entre eles" onClick={onMap}>
               Abrir mapa
@@ -598,7 +803,7 @@ function GroupCard({ conn, group, groups, act, busy, onGoToPane, onMap }: { conn
  * "Grupos de agentes" (agent_groups.go). O Studio faz tudo no Go: fechar esta janela não
  * interrompe "Abrir grupo", e abrir de novo mostra o andamento.
  */
-export function AgentGroups({ conn, initialMap, onGoToPane, hasChat, onKill, onClose }: { conn: Connection; initialMap?: string; onGoToPane: (pane: number, view?: "chat" | "terminal") => void; hasChat: (pane: number) => boolean; onKill: (pane: number) => void; onClose: () => void }) {
+export function AgentGroups({ conn, initialMap, onGoToPane, hasChat, onKill, onOpened, onClose }: { conn: Connection; initialMap?: string; onGoToPane: (pane: number, view?: "chat" | "terminal") => void; hasChat: (pane: number) => boolean; onKill: (pane: number) => void; /** um agente novo abriu neste terminal: falta a aba dele */ onOpened: Opened; onClose: () => void }) {
   const [groups, setGroups] = useState<AgentGroup[] | null>(null);
   const [err, setErr] = useState(""); // falha ao ler os grupos
   const [fail, setFail] = useState<Failure>(null); // falha de uma ação
@@ -662,6 +867,11 @@ export function AgentGroups({ conn, initialMap, onGoToPane, hasChat, onKill, onC
     });
   const list = useMemo(() => groups ?? [], [groups]);
   const clearFail = useCallback(() => setFail(null), []);
+  const failNew = (group: string) => (text: string) => setFail({ where: `${group}:novo`, text });
+  const openedNew: Opened = (pane, name) => {
+    onOpened(pane, name);
+    void load();
+  };
   const screen = useMemo(() => ({ fail, clearFail, esc }), [fail, clearFail, esc]);
   const cancelNew = () => {
     setFail(null);
@@ -736,7 +946,7 @@ export function AgentGroups({ conn, initialMap, onGoToPane, hasChat, onKill, onC
           onGoToPane={onGoToPane}
           hasChat={hasChat}
           onKill={onKill}
-          renderAdd={(cancel, added) => <MapAddAgents conn={conn} groups={list} group={shownMap.id} act={act} busy={busy} onCancel={cancel} onAdded={added} />}
+          renderAdd={(cancel, added) => <MapAddAgents conn={conn} groups={list} group={shownMap.id} act={act} busy={busy} onCancel={cancel} onAdded={added} onOpened={openedNew} onFail={failNew(shownMap.id)} />}
         />
       </div>
       </Screen.Provider>
@@ -804,7 +1014,7 @@ export function AgentGroups({ conn, initialMap, onGoToPane, hasChat, onKill, onC
         {!form && (
           <div className="grid items-start gap-3.5 [grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr))]">
             {list.map((g) => (
-              <GroupCard key={g.id} conn={conn} group={g} groups={list} act={act} busy={busy} onGoToPane={onGoToPane} onMap={() => { setFail(null); setMapOf(g.id); }} />
+              <GroupCard key={g.id} conn={conn} group={g} groups={list} act={act} busy={busy} onGoToPane={onGoToPane} onMap={() => { setFail(null); setMapOf(g.id); }} onOpened={openedNew} onFail={failNew(g.id)} />
             ))}
           </div>
         )}

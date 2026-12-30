@@ -3,7 +3,7 @@
 // Desenho aprovado: docs/superpowers/specs/2026-12-29-grupos-de-agentes-maquete.html.
 
 import type { Connection } from "./connection";
-import { canOpen, type AgentState, type GroupMember } from "./agentGroups.ts";
+import { canOpen, type AgentState, type GroupMember, type LostAgent } from "./agentGroups.ts";
 
 export interface MapUsage {
   requests: number;
@@ -52,6 +52,8 @@ export interface AgentMapData {
   name: string;
   agents: MapAgent[];
   links: MapLink[];
+  /** agentes novos que não subiram */
+  lost?: LostAgent[];
   /** unix (s) do Studio */
   now: number;
   today?: MapUsage;

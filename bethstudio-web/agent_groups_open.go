@@ -734,6 +734,7 @@ func (h *hub) groupFollow(store *groupStore) {
 	}
 	dir := agentSessionsDir()
 	names := settings.paneNamesCopy()
+	agents, seen := h.paneAgentsNow()
 	_, err := store.Follow(groupFollowIn{
 		Host: host,
 		Recs: agentRecordsFor(dir, host),
@@ -745,6 +746,7 @@ func (h *hub) groupFollow(store *groupStore) {
 		Given: func(pane int, sid string) string { return groupNameGiven(names, host, pane, sid) },
 		Place: h.groupPlaceOf(host),
 		Held:  h.groupHeldBy,
+		Agent: func(pane int) (string, time.Time) { return agents[pane], seen },
 	})
 	if err != nil {
 		store.logf("GRUPO nao gravei a conversa nova: %s", oneLine(err.Error()))

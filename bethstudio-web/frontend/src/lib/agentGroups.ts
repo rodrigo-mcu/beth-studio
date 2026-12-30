@@ -1,6 +1,8 @@
 // "Grupos de agentes" (agent_groups_api.go). Testado em tests/agentGroups.test.ts.
 
 import type { Connection } from "./connection";
+import { cwdFromPickedFolder } from "./agents.ts";
+import { wslFromUNC } from "./folderBrowser.ts";
 import { limitError } from "./limitStopped.ts";
 
 export type AgentState = "fechado" | "abrindo" | "falhou" | "hibernado" | "trabalhando" | "esperando" | "parado" | "aberto" | "entrando";
@@ -26,12 +28,42 @@ export interface AgentGroup {
   id: string;
   name: string;
   members: GroupMember[];
-  /** abertos pela ponte por um membro, ainda sem conversa registrada */
+  /** abertos pela ponte por um membro, ou pela pessoa aqui, ainda sem conversa registrada */
   pending?: GroupMember[];
+  /** agentes novos que não subiram */
+  lost?: LostAgent[];
   /** "Ponte só dentro deste grupo" (ponte_grupos.go) */
   bridge_only?: boolean;
   /** quem de fora a pessoa liberou para falar com o grupo */
   guests?: GroupGuest[];
+}
+
+export interface LostAgent {
+  id: string;
+  text: string;
+  /** -1 = o terminal não existe mais */
+  pane: number;
+}
+
+/** Um lado em que dá para abrir um agente novo (agent_groups_new.go). */
+export interface NewPlace {
+  id: string;
+  label: string;
+  side: "windows" | "wsl" | "local";
+  distro?: string;
+  /** a pasta mais comum do grupo ("" = nenhuma) */
+  folder: string;
+  folders: string[];
+  claudes: { id: string; label: string }[];
+  /** o que a maioria do grupo usa */
+  claude: string;
+}
+
+export interface NewAgent {
+  place: string;
+  cwd: string;
+  name: string;
+  claude: string;
 }
 
 export interface GroupGuest {
@@ -83,6 +115,32 @@ export async function groupAction(conn: Api, action: GroupAction, body: GroupReq
   if (!r.ok) throw new Error(r.error || "Não deu certo.");
 }
 
+export const fetchNewPlaces = (conn: Api, group: string) => conn.api<{ places: NewPlace[]; place: string }>(`/api/agent-groups/novo?grupo=${encodeURIComponent(group)}`);
+
+/** Abre o terminal já com o lugar no grupo; o Claude sobe depois. */
+export async function openNewAgent(conn: Api, group: string, a: NewAgent): Promise<{ pane: number; id: string; name: string }> {
+  const r = await conn.api<Answer & { pane: number; id: string; name: string }>("/api/agent-groups/novo", { group, ...a });
+  if (!r.ok) throw new Error((r.error || "Não deu certo.").replace(/^./, (c) => c.toUpperCase()));
+  return r;
+}
+
+/** O nome que o agente novo recebe se a pessoa não der um: o da pasta. */
+export const folderName = (path: string) => path.split(/[\\/]+/).filter(Boolean).pop() ?? "";
+
+/** Já há alguém no grupo com este nome? */
+export function nameInGroup(g: Pick<AgentGroup, "members" | "pending">, name: string): boolean {
+  const key = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  return !!key(name) && [...g.members, ...(g.pending ?? [])].some((m) => key(m.name) === key(name));
+}
+
+/** Pasta escolhida no Windows, como o lado a escreve; erro = é de outro WSL. */
+export function pickedFolder(p: NewPlace, picked: string): string {
+  const unc = wslFromUNC(picked);
+  if (p.side === "wsl" && unc && unc.distro.toLowerCase() !== p.distro?.toLowerCase()) throw new Error(`Esta pasta é do WSL ${unc.distro}, não do ${p.distro}.`);
+  if (p.side === "windows" && unc) throw new Error("Esta pasta é do WSL. Em “Onde”, escolha o WSL.");
+  return cwdFromPickedFolder(picked, p.side === "wsl" ? "wsl.default" : p.side);
+}
+
 /** Agente que "Abrir grupo" vai abrir. */
 export const canOpen = (m: GroupMember) => m.state === "fechado" || m.state === "falhou";
 
@@ -106,7 +164,7 @@ export type StateTone = "ok" | "warn" | "err" | "busy" | "quiet" | "open" | "off
 const STATES: Record<AgentState, { one: string; many: string; tone: StateTone; help: string }> = {
   trabalhando: { one: "trabalhando", many: "trabalhando", tone: "ok", help: "O agente está respondendo ou usando ferramentas." },
   esperando: { one: "esperando você", many: "esperando você", tone: "warn", help: "O agente fez uma pergunta ou pediu permissão e espera sua resposta." },
-  abrindo: { one: "abrindo", many: "abrindo", tone: "busy", help: "O Studio está reabrindo o agente." },
+  abrindo: { one: "abrindo", many: "abrindo", tone: "busy", help: "O Studio está abrindo o agente." },
   entrando: { one: "entrando…", many: "entrando…", tone: "busy", help: "Outro agente do grupo acabou de abri-lo. Ele entra no grupo quando a conversa dele for registrada." },
   parado: { one: "parado", many: "parados", tone: "quiet", help: "Terminou o que fazia e está pronto para um pedido novo." },
   aberto: { one: "aberto", many: "abertos", tone: "open", help: "O terminal está aberto, mas ainda não dá para saber o que o agente está fazendo." },
@@ -269,7 +327,7 @@ export function trapTab(count: number, index: number, back: boolean): number | n
 }
 
 /** De quanto em quanto tempo a tela se atualiza (só enquanto está aberta). */
-export const pollEvery = (groups: AgentGroup[] | null) => (groups?.some((g) => g.members.some((m) => m.state === "abrindo")) ? 1500 : 5000);
+export const pollEvery = (groups: AgentGroup[] | null) => (groups?.some((g) => [...g.members, ...(g.pending ?? [])].some((m) => m.state === "abrindo")) ? 1500 : 5000);
 
 /** A busca da escolha de agentes: todas as palavras, no nome, na pasta ou no lado; sem acento. */
 export function findAgents<T extends { name: string; cwd: string; side: string; distro?: string }>(list: T[], q: string): T[] {

@@ -6,6 +6,7 @@ package main
 //	GET  /api/agent-groups[?abertos=1]   grupos com a situação de cada agente; abertos=1
 //	                                     traz também os agentes abertos, para escolher
 //	GET  /api/agent-groups/mapa...       o mapa em tela cheia (agent_map_api.go)
+//	GET, POST /api/agent-groups/novo     "Abrir um agente novo" (agent_groups_new.go)
 //	POST /api/agent-groups/criar         {name, panes}
 //	POST /api/agent-groups/renomear      {group, name}
 //	POST /api/agent-groups/apagar        {group}
@@ -18,6 +19,7 @@ package main
 //	POST /api/agent-groups/abrir         {group, members, force}
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -50,8 +52,11 @@ type groupView struct {
 	ID      string            `json:"id"`
 	Name    string            `json:"name"`
 	Members []groupMemberView `json:"members"`
-	// Pending: abertos pela ponte por um membro (o coordenador), ainda entrando no grupo
+	// Pending: abertos pela ponte por um membro (o coordenador), ou pela pessoa aqui, ainda
+	// entrando no grupo
 	Pending []groupMemberView `json:"pending,omitempty"`
+	// Lost: os que a pessoa abriu aqui e não subiram
+	Lost []groupLost `json:"lost,omitempty"`
 	// BridgeOnly: a ponte só funciona dentro do grupo; Guests: quem de fora foi liberado
 	BridgeOnly bool             `json:"bridge_only,omitempty"`
 	Guests     []groupGuestView `json:"guests,omitempty"`
@@ -69,8 +74,8 @@ type groupGuestView struct {
 }
 
 // pendingViews: os agentes abertos pela ponte que ainda não têm conversa registrada
-// (agent_groups_pending.go), sob quem os abriu.
-func pendingViews(g agentGroup, host string) []groupMemberView {
+// (agent_groups_pending.go), sob quem os abriu, e os que a pessoa abriu.
+func (h *hub) pendingViews(g agentGroup, host string) []groupMemberView {
 	var out []groupMemberView
 	for _, p := range g.Pending {
 		m := p.Member
@@ -81,9 +86,22 @@ func pendingViews(g agentGroup, host string) []groupMemberView {
 		if m.Host == host {
 			v.Pane = m.Pane
 		}
+		if p.Opener == "" {
+			v.State, v.Note = "abrindo", "Esperando o Claude abrir…"
+			if agents, _ := h.paneAgentsNow(); v.Pane < 0 {
+				v.Note = "Abrindo o terminal…"
+			} else if agents[v.Pane] == "claude" {
+				v.Note = "O Claude abriu. Se ele fez uma pergunta, responda no terminal."
+			}
+		}
 		out = append(out, v)
 	}
 	return out
+}
+
+// groupLost: ver groupStore.Lost.
+func (h *hub) groupLost(group string) []groupLost {
+	return agentGroups.Load().Lost(group, settings.hostID(), func(pane int) bool { return settings.liveHas([]int{pane}) })
 }
 
 // guestViews: os liberados de um grupo, como a tela mostra.
@@ -229,7 +247,7 @@ func (h *hub) groupsView(now time.Time, candidates bool) map[string]any {
 	out := []groupView{}
 	data := agentGroups.Load().Snapshot()
 	for _, g := range data.Groups {
-		v := groupView{ID: g.ID, Name: g.Name, Members: []groupMemberView{}, Pending: pendingViews(g, settings.hostID()), BridgeOnly: g.BridgeOnly, Guests: h.guestViews(g)}
+		v := groupView{ID: g.ID, Name: g.Name, Members: []groupMemberView{}, Pending: h.pendingViews(g, settings.hostID()), Lost: h.groupLost(g.ID), BridgeOnly: g.BridgeOnly, Guests: h.guestViews(g)}
 		for _, m := range g.Members {
 			v.Members = append(v.Members, h.groupMemberView(m, now))
 		}
@@ -261,6 +279,17 @@ func (s *server) serveAgentGroups(w http.ResponseWriter, r *http.Request, remote
 		s.serveAgentMap(w, r, store, action != "mapa")
 		return
 	}
+	if r.Method == http.MethodGet && action == "novo" {
+		data := store.Snapshot()
+		g := data.group(r.URL.Query().Get("grupo"))
+		if g == nil {
+			writeJSON(w, http.StatusGone, map[string]string{"error": errGroupGone.Error()})
+			return
+		}
+		places, best := groupNewPlaces(r.Context(), h.groupNewDeps(), *g, h.haveSpecs())
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "places": places, "place": best})
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -278,6 +307,9 @@ func (s *server) serveAgentGroups(w http.ResponseWriter, r *http.Request, remote
 		Coordinator string   `json:"coordinator"`
 		Force       bool     `json:"force"`
 		On          *bool    `json:"on"`
+		Place       string   `json:"place"` // "novo"
+		Cwd         string   `json:"cwd"`
+		Claude      string   `json:"claude"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&b) != nil {
 		http.Error(w, "pedido inválido", http.StatusBadRequest)
@@ -334,6 +366,11 @@ func (s *server) serveAgentGroups(w http.ResponseWriter, r *http.Request, remote
 		}
 	case "bloquear":
 		err = store.Disallow(b.Group, b.Member)
+	case "novo":
+		// fechar a janela no meio não deixa um terminal pela metade
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
+		defer cancel()
+		res["pane"], res["id"], res["name"], err = openNewAgent(ctx, store, h.groupNewDeps(), groupNewReq{b.Group, b.Place, b.Cwd, b.Name, b.Claude})
 	case "abrir":
 		h.groupFollow(store) // a conversa pode ter trocado há instantes
 		res["opening"], err = h.groups.Open(b.Group, b.Members, b.Force)

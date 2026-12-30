@@ -181,7 +181,7 @@ func (s *server) serveAgentMap(w http.ResponseWriter, r *http.Request, store *gr
 		}
 		agents = append(agents, amapAgentView{s.hub.groupMemberView(m, now), use})
 	}
-	for _, v := range pendingViews(*g, settings.hostID()) {
+	for _, v := range s.hub.pendingViews(*g, settings.hostID()) {
 		agents = append(agents, amapAgentView{v, amapMember{State: "entrando"}}) // sem conversa, sem números
 	}
 	res := map[string]any{"ok": true, "id": g.ID, "name": g.Name, "agents": agents, "now": now.Unix(),
@@ -191,5 +191,8 @@ func (s *server) serveAgentMap(w http.ResponseWriter, r *http.Request, store *gr
 		res["today"] = snap.Today
 	}
 	res["no_data"] = snap.NoData
+	if l := s.hub.groupLost(g.ID); len(l) > 0 {
+		res["lost"] = l
+	}
 	writeJSON(w, http.StatusOK, res)
 }

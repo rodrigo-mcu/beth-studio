@@ -528,6 +528,8 @@ export function App() {
     at: number;
     detach?: boolean;
     agentCmd?: string;
+    /** a aba nasce sem tomar o lugar da que está na tela (mapa do grupo) */
+    quiet?: boolean;
   } | null>(null);
   const [notifyPrefs, setNotifyPrefs] = useNotifyPrefs();
   const aiAccounts = useAiAccountsPref();
@@ -1868,8 +1870,11 @@ export function App() {
           .catch((e: Error) => setError(`Não foi possível abrir a janela nova: ${e.message}`));
       } else {
         const l = L.addTab(layout, pendingSpawn.name, pane);
-        commit(l);
-        focusPane(l.active, pane);
+        if (pendingSpawn.quiet && layout.active) commit({ ...l, active: layout.active });
+        else {
+          commit(l);
+          focusPane(l.active, pane);
+        }
       }
       if (agentCmd) {
         window.setTimeout(() => {
@@ -2643,6 +2648,7 @@ export function App() {
               goPane(pane);
             }}
             onKill={(pane) => setKillTarget({ pane, mode: "encerrar" })}
+            onOpened={(pane, name) => setPendingSpawn({ pane, name, at: Date.now(), quiet: true })}
             onClose={() => setGroupsOpen(false)}
           />
         </ToolBoundary>

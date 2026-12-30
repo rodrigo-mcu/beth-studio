@@ -331,7 +331,7 @@ func shortID(id string) string {
 // escrever com segurança (aí vale o /rename depois, ou nada).
 func nameArg(kind, name string) (string, bool) {
 	name = cleanSessionName(name)
-	if name == "" || strings.HasPrefix(name, "-") || strings.ContainsAny(name, "\"'`$\\%!^&|<>;(){}[]*?~\r\n\t") {
+	if name == "" || strings.HasPrefix(name, "-") || strings.ContainsAny(name, "\"'‘’‚‛“”„`$\\%!^&|<>;(){}[]*?~\r\n\t") {
 		return "", false
 	}
 	if kind == "cmd" {

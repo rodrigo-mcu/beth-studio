@@ -177,3 +177,27 @@ retomada possível (`groupHeldBy`) e fora de `removed_sessions`. `name_by_bridge
 por um agente, que não vale. A conversa antiga vai para `Prev`. `/register` de conversa desconhecida e
 `/send` releem os registros quando há grupo fechado: sem isso, quem voltou falava com quem é de fora
 por até 5 s.
+
+## Abrir um agente novo no grupo (pergunta 41, aprovada pelo Rodrigo em 2026-12-30)
+
+No seletor "Adicionar agentes" (mapa e cartão): onde (Windows ou a distro), pasta, nome opcional e,
+se há mais de um, qual Claude. Código: `agent_groups_new.go`; tela: `NewAgentForm` em
+`AgentGroups.tsx`. A interface pede `apiLevel` 5.
+
+- **Entra pelo terminal**, nunca por pasta ou nome: o lugar é um `bridge_pending` com `opener` vazio,
+  gravado antes de abrir o terminal e ligado ao número dele antes de digitar. Vale em qualquer grupo;
+  no de ponte fechada, o terminal já segue a regra do grupo. Ao virar membro mantém o id, e por isso
+  o cartão não sai do lugar.
+- **Prazo:** 2 min sem Claude no terminal (5 se os processos não estão sendo lidos, contados também
+  da abertura do Studio), ou 30 s com o terminal fechado: o lugar é desfeito e a tela diz por quê
+  (`lost`, só em memória, 15 min). Com o Claude vivo não há prazo: pode haver uma pergunta na tela.
+- **Aba:** a página cria a aba sem trocar a que está ativa. Se a página fechar antes, o terminal fica
+  em "Não organizados".
+- **Pasta e nome:** a pasta vai como argumento ao host, nunca no comando. O nome vai entre aspas na
+  variável `BETHSTUDIO_PONTE_NOME`; no `--name`, só se `nameArg` o aceita, porque um `claude.cmd`
+  passaria `&` ao cmd. A aspa curva (’) também fecha texto no PowerShell: `nameArg` a recusa.
+- **Qual Claude:** `claude`, o `claude-studio` (se o comando é o do Studio) e os perfis com login ou já
+  usados no grupo; o servidor só aceita o que ele mesmo achou. O WSL parado não é ligado para procurar.
+
+Teste isolado: o Studio de teste lê os processos do PC inteiro, e um Claude real no terminal de mesmo
+número parece ser o dele. Filtre por `WEZTERM_UNIX_SOCKET` na compilação de teste (`-overlay`).

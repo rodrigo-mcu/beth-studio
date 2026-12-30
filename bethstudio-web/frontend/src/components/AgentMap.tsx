@@ -5,6 +5,7 @@ import { canOpen, groupCounts, groupsError, resumeLabel, stateHelp, stateText, t
 import * as am from "@/lib/agentMap";
 import { isFrameless, isMacTitlebar, startDrag, useWindowState, winCommand } from "@/lib/windowFrame";
 import { cn } from "@/lib/utils";
+import { LostAgents } from "./LostAgents";
 import { TopResizeEdges, WindowControls } from "./WindowControls";
 import "@/agentMap.css";
 
@@ -96,7 +97,7 @@ function AgentSide({
   onClose: () => void;
 }) {
   const { use } = a;
-  const joining = a.state === "entrando"; // aberto pela ponte, ainda sem conversa registrada
+  const joining = use.state === "entrando"; // aberto pela ponte ou aqui, ainda sem conversa registrada
   const links = data.links.filter((l) => l.a === a.id || l.b === a.id);
   const role = [a.coordinator && `Coordenado por ${nameOf(a.coordinator)}`, leads && `Coordena ${leads}`].filter(Boolean).join(". ") || "Sem coordenador";
   const none = use.state === "ok" ? "contando…" : "sem dados";
@@ -219,7 +220,7 @@ function AgentSide({
         )}
       </div>
       {a.pane >= 0 ? (
-        !joining && (
+        a.state !== "entrando" && (
           <div className="am-sfoot">
             <button type="button" className="am-btn am-btn--danger ml-auto" onClick={() => onKill(a.pane)}>
               Fechar
@@ -772,9 +773,14 @@ export function AgentMap({
           <span className="am-note">{note}</span>
         </div>
       )}
-      {(err || (error && error.where !== picked && error.where !== `${group.id}:add`)) && (
+      {(err || (error && error.where !== picked && error.where !== `${group.id}:add` && !(adding && error.where === `${group.id}:novo`))) && (
         <div role="alert" className="am-callout am-callout--err mx-4 mb-2">
           {err || error?.text}
+        </div>
+      )}
+      {!!data?.lost?.length && (
+        <div className="mx-4 mb-2 space-y-2 empty:hidden">
+          <LostAgents list={data.lost} onGoToPane={(pane) => onGoToPane(pane, "terminal")} />
         </div>
       )}
       <div ref={body} className="relative flex min-h-0 flex-1">

@@ -397,5 +397,5 @@ um por vez.
   Não testados: os que ele marca como Responses (GPT, Grok, Muse, Subq), o Gemini, imagem e conversa longa.
 - Teste com `claude -p` no perfil: use `--settings '{"disableAllHooks":true}'`. Com `--strict-mcp-config` a ponte da
   sessão não entra, e o gancho `ponte-hook` espera até 90 s por ela.
-- Pergunta 41, aberta: abrir um agente novo pelo mapa do grupo (exige uma ação nova no Go; hoje só entram agentes já
-  abertos).
+- Pergunta 41 (abrir um agente novo pelo mapa do grupo): aprovada em 2026-12-30; está em
+  `2026-12-29-grupos-de-agentes-design.md`, seção "Abrir um agente novo no grupo".

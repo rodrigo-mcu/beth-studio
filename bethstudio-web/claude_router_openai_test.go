@@ -624,7 +624,7 @@ func TestClaudeOpenAIRecord(t *testing.T) {
 	if p, _ := cst.provider(id); p.Test == nil {
 		t.Error("perdeu o teste à toa")
 	}
-	if apiLevel != 4 {
+	if apiLevel != 5 {
 		t.Error(apiLevel)
 	}
 

@@ -14,6 +14,9 @@ package main
 //
 // Não há prazo que libere: o pendente dura até a conversa ser registrada ou o terminal fechar.
 // Se demora, quem abriu é avisado (pontePendingLate).
+//
+// O agente que a PESSOA abre no grupo usa o mesmo lugar guardado, em qualquer grupo e com prazo
+// (agent_groups_new.go).
 
 import (
 	"errors"
@@ -34,7 +37,7 @@ const (
 // groupPending: um lugar guardado no grupo.
 type groupPending struct {
 	ID     string `json:"id"`
-	Opener string `json:"opener"` // o membro que pediu
+	Opener string `json:"opener"` // o membro que pediu; "" = a pessoa (agent_groups_new.go)
 	At     int64  `json:"at"`     // unix ms, antes de o terminal abrir
 	// Member: o que já se sabe dele; falta a sessão. Pane -1 = o terminal ainda não abriu
 	Member groupMember `json:"member"`
@@ -119,6 +122,9 @@ func (s *groupStore) Bind(id string, m groupMember) error {
 				if p := &d.Groups[i].Pending[j]; p.ID == id {
 					m.Agent, m.Name = p.Member.Agent, p.Member.Name
 					p.Member = m
+					if p.Opener == "" { // o prazo conta do terminal aberto; ligar o WSL demora
+						p.At = s.clock().UnixMilli()
+					}
 					return nil
 				}
 			}
@@ -187,8 +193,18 @@ func (s *groupStore) settlePending(in groupFollowIn) {
 			continue
 		}
 		if s.pendingGoneAt(in, p, now) {
+			if p.Opener == "" {
+				s.lose(p.ID, "O terminal fechou antes de o Claude abrir.")
+				continue
+			}
 			s.logPane("GRUPO o terminal aberto pela ponte fechou sem registrar a conversa pane=%d", p.Member.Pane)
 			s.Release(p.ID)
+			continue
+		}
+		if p.Opener == "" {
+			if why := p.newLate(in, now, s.opened); why != "" {
+				s.lose(p.ID, why)
+			}
 			continue
 		}
 		if now.Sub(time.UnixMilli(p.At)) >= pontePendingLate {
@@ -232,7 +248,7 @@ func (s *groupStore) joinPending(in groupFollowIn, p groupPending, r agentRecord
 	if m.Cwd == "" {
 		m.Cwd = p.Member.Cwd
 	}
-	m.Name, m.NameByBridge = p.Member.Name, true // quem o escolheu foi o agente que abriu
+	m.Name, m.NameByBridge = p.Member.Name, p.Opener != "" // na ponte, quem o escolheu foi o agente que abriu
 	if p.Member.Host == in.Host {
 		m.rename(in, m.Pane)
 	}
@@ -250,14 +266,20 @@ func (s *groupStore) joinPending(in groupFollowIn, p groupPending, r agentRecord
 		if err := d.put(g.ID, []groupMember{m}); err != nil {
 			return err
 		}
-		if g.member(p.Opener) != nil { // quem abriu pode ter saído do grupo
+		if p.Opener == "" { // o cartão do mapa é o mesmo, no mesmo lugar
+			g.Members[len(g.Members)-1].ID = p.ID
+		} else if g.member(p.Opener) != nil { // quem abriu pode ter saído do grupo
 			g.Members[len(g.Members)-1].Coordinator = p.Opener
 		}
 		joined = true
 		return nil
 	})
 	if joined && err == nil {
-		s.logPane("GRUPO o agente aberto pela ponte entrou no grupo de quem o abriu pane=%d", m.Pane)
+		if p.Opener == "" {
+			s.logPane("GRUPO o agente novo entrou no grupo pane=%d", m.Pane)
+		} else {
+			s.logPane("GRUPO o agente aberto pela ponte entrou no grupo de quem o abriu pane=%d", m.Pane)
+		}
 	}
 	return err
 }

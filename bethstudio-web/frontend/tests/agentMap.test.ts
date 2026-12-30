@@ -199,3 +199,15 @@ test("adicionar ao mapa: a vista só muda se o novo estiver fora dela", () => {
   const far = m.reveal(v, [{ x: 0, y: 0 }, { x: 2000, y: 0 }], 1000, 600);
   assert.ok(far.k < 1 && far.x >= 0 && far.x + (2000 + m.NODE_W) * far.k <= 1000);
 });
+
+test("agente novo: entra num lugar livre, fica nele ao virar membro e não mexe nos outros", () => {
+  const saved = { a: { x: 0, y: 0 }, b: { x: -300, y: 260 } };
+  const novo = ag("n1", undefined, "abrindo", { state: "entrando" });
+  const during = m.placeAll([ag("a"), ag("b", "a"), novo], saved);
+  assert.deepEqual([during.a, during.b], [saved.a, saved.b]);
+  assert.ok(!overlaps(during));
+  assert.deepEqual(m.placeAll([ag("a"), ag("b", "a"), ag("n1")], saved), during);
+  assert.equal(m.doingText({ ...novo, note: "Esperando o Claude abrir…" }), "Esperando o Claude abrir…");
+  assert.equal(m.usageText(novo.use), "Uso: só depois de entrar");
+  assert.equal(m.counting({ agents: [novo] } as unknown as m.AgentMapData, "n1"), false);
+});
