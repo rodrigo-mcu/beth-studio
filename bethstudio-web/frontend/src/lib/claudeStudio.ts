@@ -259,6 +259,7 @@ export const PROVIDER_SITES: Record<string, string> = {
   silk: "https://platform.silkcompute.com/login",
   malibu: "https://malibu.tech/console/keys/",
   opencheap: "https://app.opencheap.si/",
+  "nano-gpt": "https://nano-gpt.com/api",
   "compute-cheap": "https://compute.cheap/app/credits",
   "opencode-go": "https://opencode.ai/console/go",
   "opencode-zen": "https://opencode.ai/console",

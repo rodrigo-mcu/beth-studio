@@ -415,6 +415,7 @@ func TestClaudeStudioClassify(t *testing.T) {
 func TestClaudeStudioBalanceText(t *testing.T) {
 	for _, c := range [][3]string{
 		{"opencheap", `{"balanceUsd":12.5,"currency":"USD"}`, "saldo US$ 12,50"},
+		{"nano-gpt", `{"usd_balance":"129.46956147","nano_balance":"26.71801147","nanoDepositAddress":"nano_1x"}`, "saldo US$ 129,47"},
 		{"kimi", `{"code":0,"data":{"available_balance":49.58894}}`, "saldo US$ 49,59"},
 		{"deepseek", `{"balance_infos":[{"currency":"CNY","total_balance":"110.00"}]}`, "saldo ¥ 110,00"},
 		{"openrouter", `{"data":{"limit_remaining":4.5}}`, "limite da chave: restam US$ 4,50"},

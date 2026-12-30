@@ -281,7 +281,11 @@ func cstFetchBalance(ctx context.Context, p cstProvider, key string, force bool)
 		}
 	}
 	for _, u := range urls {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		method := http.MethodGet
+		if v, post := strings.CutPrefix(u, "POST "); post {
+			method, u = http.MethodPost, v
+		}
+		req, err := http.NewRequestWithContext(ctx, method, u, nil)
 		if err != nil {
 			continue
 		}
@@ -371,7 +375,7 @@ func cstBalanceValue(catalog string, b []byte) *float64 {
 		if d, is := o["data"].(map[string]any); is {
 			o = d
 		}
-		for _, k := range []string{"limit_remaining", "balanceUsd", "balance_usd", "available_balance_usd", "available_balance", "balance"} {
+		for _, k := range []string{"limit_remaining", "balanceUsd", "balance_usd", "usd_balance", "available_balance_usd", "available_balance", "balance"} {
 			if v, has := o[k]; has && v != nil {
 				if add(fmt.Sprint(v), 1); ok {
 					break
@@ -451,7 +455,7 @@ func cstBalanceText(catalog string, b []byte) string {
 		o = d
 	}
 	cur, _ := o["currency"].(string)
-	for _, k := range []string{"balanceUsd", "balance_usd", "available_balance_usd", "available_balance", "balance"} {
+	for _, k := range []string{"balanceUsd", "balance_usd", "usd_balance", "available_balance_usd", "available_balance", "balance"} {
 		var v float64
 		switch x := o[k].(type) {
 		case float64:

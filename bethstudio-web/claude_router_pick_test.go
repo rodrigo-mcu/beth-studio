@@ -511,7 +511,7 @@ func TestClaudeRouterOpenCodeDetails(t *testing.T) {
 		t.Errorf("%d %s", len(x.Models), x.Err)
 	}
 	for _, c := range cstCatalog {
-		if c.details != "" && !strings.HasPrefix(c.ID, "opencode-") {
+		if c.details != "" && !strings.HasPrefix(c.ID, "opencode-") && c.ID != "nano-gpt" {
 			t.Error(c.ID)
 		}
 	}

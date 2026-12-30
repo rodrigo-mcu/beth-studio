@@ -171,3 +171,24 @@ func TestClaudeStudioUsageJSONHasNoNull(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 }
+
+// a NanoGPT só dá o saldo por POST
+func TestClaudeStudioBalancePost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("X-Api-Key") != cstFakeA {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		_, _ = w.Write([]byte(`{"usd_balance":"4.20"}`))
+	}))
+	defer srv.Close()
+	old := cstBalanceURLs
+	cstBalanceURLs = func(cstProvider) []string { return []string{"POST " + srv.URL} }
+	defer func() { cstBalanceURLs = old }()
+	p := cstProvider{ID: "pnano", Catalog: "nano-gpt"}
+	cstFetchBalance(context.Background(), p, cstFakeA, true)
+	b, _ := cstBalanceNow(p)
+	if b.Text != "saldo US$ 4,20" || b.value == nil || *b.value != 4.2 {
+		t.Errorf("%+v", b)
+	}
+}

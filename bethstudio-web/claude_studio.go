@@ -134,7 +134,7 @@ type cstCatalogItem struct {
 	Note        string   `json:"note,omitempty"`
 	Privacy     string   `json:"privacy,omitempty"`
 	cstModels
-	balance []string
+	balance []string // "POST https://…" quando o servidor não aceita GET
 	// noToolSearch: recusa os blocos "tool_reference" da busca de ferramentas do Claude Code
 	// (erro 400; Compute Cheap, visto em 29/12/2026)
 	noToolSearch bool
@@ -162,6 +162,11 @@ var cstCatalog = []cstCatalogItem{
 		Suggestions: []string{"deepseek-v4.1-flash-1214", "glm-5.4", "kimi-k3.1-pro", "claude-sonnet-5.6", "claude-opus-5.6", "claude-haiku-5.5"},
 		Privacy:     "A política deles pede para não mandar dados pessoais ou confidenciais. Parte dos pedidos vai a vendedores independentes.",
 		balance:     []string{"https://api.opencheap.si/v1/balance", "https://app.opencheap.si/api/v1/balance"}},
+	{ID: "nano-gpt", Name: "NanoGPT", BaseURL: "https://api.nano-gpt.com/api",
+		cstModels:   cstModels{Main: "arnict/deepseek-v4.1-flash-1214-uncensored", Context: 1048576},
+		Suggestions: []string{"arnict/deepseek-v4.1-flash-1214-uncensored", "deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.4-uncensored"},
+		Note:        "Pré-pago. Um modelo sem censura com \"deepseek/\" no começo do nome pode ir a rotas sem desconto de cache, que saem bem mais caras; o \"arnict/\" tem uma rota só.",
+		balance:     []string{"POST https://api.nano-gpt.com/api/check-balance"}, details: "https://api.nano-gpt.com/api/v1/models?detailed=true"},
 	{ID: "compute-cheap", Name: "Compute Cheap", BaseURL: "https://inference.compute.cheap/anthropic", KeyHint: "cck_…",
 		cstModels:   cstModels{Main: "deepseek-v4.1-flash-1214-uncensored", Context: 1048576, Compact: cstCompactCheap},
 		Suggestions: []string{"deepseek-v4.1-flash-1214-uncensored", "kimi-k3.1-pro", "glm-5.3"},
