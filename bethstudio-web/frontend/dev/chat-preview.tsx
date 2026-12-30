@@ -16,6 +16,7 @@ import { SPEAK_REQUEST } from "../src/lib/chatCompose.ts";
 import { ChatSection } from "../src/components/ChatSection.tsx";
 import { SettingsDialog } from "../src/components/SettingsDialog.tsx";
 import { ChatModeSwitch, useChatSplit } from "../src/components/ChatModeSwitch.tsx";
+import { mediaKind } from "../src/lib/chatImagePaths.ts";
 import type { ChatBlock, ChatBubble, ChatItem, ChatMode, ChatPoll, ChatSteps, ChatStyle } from "../src/lib/chat.ts";
 
 const q = new URLSearchParams(location.search);
@@ -180,6 +181,23 @@ if (q.get("talk") === "erp") {
   if (!live) items.push(A("e8", 10, day(0, 14, 53), [{ kind: "text", text: "Faltam 8 peças do M2989 e uma fonte.\n\n### O que falta\n\n| Produto | Pedido | Entregue | Falta | Previsão |\n| --- | --- | --- | --- | --- |\n| M2989 leitor facial | 50 | 42 | 8 | sexta, com a ordem 8812 |\n| M2912 módulo de relé | 10 | 10 | 0 | entregue |\n| Fonte 12 V 5 A | 10 | 9 | 1 | em estoque, separar |\n\n### Como consultar\n\nO comando mostra só o que está pendente:\n\n```sh\nmcu erp pedido 20353 --pendente --formato tabela\nmcu erp estoque M2989\n```\n\nNa tela, é a aba **Entregas** do pedido." }]));
 }
 // ?talk=limpo: raciocínio, ações, edição, erro, código longo, tabela e lista (conferir o estilo Limpo); ?long=1: série longa de ações
+// ?talk=arquivos: PDF, imagem, áudio e vídeo citados. &files_api=http://127.0.0.1:porta usa um programa de verdade no lugar das respostas inventadas
+const filesApi = q.get("files_api");
+if (q.get("talk") === "arquivos") {
+  const dir = q.get("dir") ?? "/mnt/kingston/tmp/p20388";
+  items.length = 0;
+  items.push(
+    U("m1", 1, day(0, 16, 20), "Gera a nota e o QR do Pix. O pedido está em C:/tmp/pedido-20388.pdf ![image](C:/tmp/bethstudio/clipboard-images/clipboard-1.png)"),
+    A("m2", 2, day(0, 16, 28), [{ kind: "text", text: `**A nota saiu** (NF-e nº 3, autorizada). Pague este Pix de R$ 18,86:
+
+- **QR do Pix:** \`${dir}/PIX-ETIQUETA-18-86.png\`
+- **DANFE:** \`${dir}/DANFE-NFE-3-PED-20388.pdf\`
+- **Recado do cliente:** [ouvir](${dir}/recado.mp3)
+- **Etiqueta:** \`${dir}/nao-existe.pdf\`
+
+O manual está em https://example.com/manual.pdf e o vídeo em \`C:\\Minha pasta\\montagem 1.mp4\`.` }]),
+  );
+}
 if (q.get("talk") === "limpo") {
   const live = q.get("busy") === "1";
   const edit = (path: string, from: string, to: string) => tool("Edit", path, { input: JSON.stringify({ file_path: path, old_string: from, new_string: to }), result: "ok" });
@@ -280,6 +298,17 @@ const conn = {
       if (f.includes("solto")) throw new Error("esta pasta não está num repositório git");
       return { path: f, root: "C:/mobi", rel: "x", status: "alterado", binary: false, patch: /commitado|cortado/.test(f) ? "" : "@@ -1 +1 @@\n-a\n+b", truncated: false };
     }
+    if (path === "/api/chat/files" || path === "/api/chat/files/open") {
+      calls.push({ path, body });
+      if (filesApi) {
+        const r = await fetch(filesApi + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const v = (await r.json()) as { error?: string };
+        if (!r.ok) throw new Error(v.error);
+        return v;
+      }
+      const asks = (body as { files?: { raw: string; tries: string[] }[] }).files ?? [];
+      return { files: asks.map((f) => (f.raw.includes("nao-existe") ? { raw: f.raw, state: "missing", error: "arquivo não encontrado" } : { raw: f.raw, state: "ok", path: f.tries[0], name: f.tries[0].split("\\").pop(), size: 1000, kind: mediaKind(f.raw) })) };
+    }
     if (path === "/api/chat/older" && olderLeft > 0) {
       olderLeft--;
       const old = Array.from({ length: 5 }, (_, i) => U(`old${olderLeft}-${i}`, -100 * (5 - olderLeft) + i, day(2, 9, i), `Mensagem antiga ${i + 1}`));
@@ -319,6 +348,11 @@ const conn = {
     return { panes: {} };
   },
   getBlob: async (u: string): Promise<{ blob: Blob; headers: Headers }> => {
+    if (filesApi) {
+      const r = await fetch(filesApi + u);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return { blob: await r.blob(), headers: r.headers };
+    }
     if (u.includes("nao-existe")) throw new Error("o arquivo não existe (ou já foi movido/apagado)");
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="160"><rect width="360" height="160" fill="#6b8fb5"/><text x="20" y="90" font-size="28" fill="#fff">captura de exemplo</text></svg>';
     return { blob: new Blob([svg], { type: "image/svg+xml" }), headers: new Headers() };
@@ -336,6 +370,7 @@ const conn = {
   lastScreenText: () => (q.get("band") === "1" ? "Do you want to proceed?\n❯ 1. Yes\n  2. No" : ""),
 } as never;
 
+const filePaths = q.get("talk") === "arquivos" ? { paneKind: "wsl", paneWsl: true, paneDistro: q.get("distro") ?? "Debian", paneCwd: "file://PC/home/ana/proj" } : undefined;
 const queueView = Number(q.get("queue") ?? 0) > 0 ? { key: "k", phase: "running", paused: false, items: Array.from({ length: Number(q.get("queue")) }, (_, i) => ({ id: `q${i}`, text: `na fila ${i}`, at: 1 })) } : undefined;
 const queueProp = queueView ? { view: queueView, onView: () => undefined, onOpen: () => undefined } : undefined;
 
@@ -395,7 +430,7 @@ function Demo() {
             ● Lendo ChatView.tsx…
           </div>
         )}
-        {mode === "chat" && <ChatView changes={changes} styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={1} title={q.get("title") ?? undefined} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={live} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
+        {mode === "chat" && <ChatView paths={filePaths} changes={changes} styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={1} title={q.get("title") ?? undefined} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={live} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
         {mode === "both" && (
           <>
             <div {...split.dividerProps} />

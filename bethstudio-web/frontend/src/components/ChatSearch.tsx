@@ -19,7 +19,7 @@ const TEXT_SEL = ".bc-utext, .bc-md, .bc-chip-arg";
 function textNodes(root: Element): Text[] {
   const out: Text[] = [];
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => ((n.parentElement?.closest(TEXT_SEL) && n.nodeValue?.trim()) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+    acceptNode: (n) => ((n.parentElement?.closest(TEXT_SEL) && !n.parentElement.closest("[data-bc-ui]") && n.nodeValue?.trim()) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
   });
   for (let n = w.nextNode(); n; n = w.nextNode()) out.push(n as Text);
   return out;

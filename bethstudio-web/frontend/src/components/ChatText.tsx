@@ -4,59 +4,71 @@ import { copyText } from "@/lib/clipboard";
 import { openExternal } from "@/lib/links";
 import { renderMarkdownSafe } from "@/lib/markdownSafe";
 import { decorateCode } from "@/lib/chatView";
-import { chatImagePath } from "@/lib/chatImagePaths";
+import { chatMediaPath, mediaKind } from "@/lib/chatImagePaths";
+import { mediaSlots, type MediaSlot } from "@/lib/chatMediaSlots";
 import type { PaneLinkCtx } from "@/lib/localFile";
 import { Kept } from "@/lib/chatKept";
 import { FOLD_LINES, foldLabel, mayFold, overflowsFold } from "@/lib/chatFold";
 import { TextCache } from "@/lib/chatMemory";
 import { KeepCtx, useKept } from "./ChatKeep";
+import { MediaSlots } from "./ChatMedia";
 import { SearchCtx } from "./ChatSearch";
 
 // Texto das mensagens do chat, comum a todos os estilos.
 
-/** O terminal da conversa, para achar as imagens que o agente cita. Ausente = caminho não vira clique. */
+/** O terminal da conversa, para achar as imagens, PDFs e mídias que o agente cita. Ausente = caminho não vira clique. */
 export const ImagePathCtx = createContext<PaneLinkCtx | null>(null);
 
 const rendered = new TextCache(6_000_000); // o markdown já convertido: voltar à aba não converte tudo de novo
+
+const NO_SLOTS: MediaSlot[] = [];
 
 // O clique num caminho de imagem ([data-bc-img]) é do ChatView, que tem o visualizador.
 export function Markdown({ text, conn }: { text: string; conn: Connection }) {
   const paths = useContext(ImagePathCtx);
   const html = useMemo(
-    () => rendered.get(text, paths ? JSON.stringify(paths) : "", () => decorateCode(renderMarkdownSafe(text, paths ? { imagePath: (raw) => chatImagePath(raw, paths) !== null } : {}))),
+    () => rendered.get(text, paths ? JSON.stringify(paths) : "", () => decorateCode(renderMarkdownSafe(text, paths ? { media: (raw) => (chatMediaPath(raw, paths) ? mediaKind(raw) : null) } : {}))),
     [text, paths],
   );
+  const inner = useMemo(() => ({ __html: html }), [html]);
+  const box = useRef<HTMLDivElement>(null);
+  const [slots, setSlots] = useState<MediaSlot[]>(NO_SLOTS);
+  useLayoutEffect(() => setSlots(box.current && html.includes("bc-slot") ? mediaSlots(box.current) : NO_SLOTS), [html]);
   return (
-    <div
-      className="md-view bc-md"
-      onClick={(e) => {
-        const t = e.target as Element;
-        const copy = t.closest?.("[data-bc-copy]");
-        if (copy) {
-          const code = copy.closest(".bc-code")?.querySelector("pre")?.textContent ?? "";
-          void copyText(code).then((ok) => {
-            copy.textContent = ok ? "Copiado" : "Falhou";
-            copy.setAttribute("data-state", ok ? "ok" : "fail"); // no Limpo o botão é um ícone: o texto só aparece agora
-            window.setTimeout(() => {
-              copy.textContent = "Copiar";
-              copy.removeAttribute("data-state");
-            }, 1400);
-          });
-          return;
-        }
-        if (t.closest?.("[data-local-href]")) {
-          e.preventDefault(); // o chat não abre arquivos do disco por link do agente
-          return;
-        }
-        const remote = t.closest?.(".md-remote-img");
-        if (remote) {
-          e.preventDefault();
-          const u = remote.getAttribute("data-href");
-          if (u) void openExternal(conn, u);
-        }
-      }}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    <>
+      <div
+        ref={box}
+        className="md-view bc-md"
+        onClick={(e) => {
+          const t = e.target as Element;
+          const copy = t.closest?.("[data-bc-copy]");
+          if (copy) {
+            const code = copy.closest(".bc-code")?.querySelector("pre")?.textContent ?? "";
+            void copyText(code).then((ok) => {
+              copy.textContent = ok ? "Copiado" : "Falhou";
+              copy.setAttribute("data-state", ok ? "ok" : "fail"); // no Limpo o botão é um ícone: o texto só aparece agora
+              window.setTimeout(() => {
+                copy.textContent = "Copiar";
+                copy.removeAttribute("data-state");
+              }, 1400);
+            });
+            return;
+          }
+          if (t.closest?.("[data-local-href]")) {
+            e.preventDefault(); // o chat não abre arquivos do disco por link do agente
+            return;
+          }
+          const remote = t.closest?.(".md-remote-img");
+          if (remote) {
+            e.preventDefault();
+            const u = remote.getAttribute("data-href");
+            if (u) void openExternal(conn, u);
+          }
+        }}
+        dangerouslySetInnerHTML={inner}
+      />
+      {slots.length > 0 && <MediaSlots slots={slots} />}
+    </>
   );
 }
 

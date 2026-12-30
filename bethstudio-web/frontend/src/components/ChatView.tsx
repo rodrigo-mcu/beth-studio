@@ -43,11 +43,13 @@ import { draftKey } from "@/lib/chatDraft";
 import { ChatImageViewer } from "./ChatImageViewer";
 import { extractUserImages, hideImageMarkdown, imageName, type ChatImage } from "@/lib/chatImages";
 import { chatImageTries, viewerList } from "@/lib/chatImagePaths";
+import { mediaBookOf, type MediaInfo } from "@/lib/chatMediaSlots";
 import { localFileURL, type PaneLinkCtx } from "@/lib/localFile";
 import { useChatWidth } from "@/lib/chatWidth";
 import { ActionRun, Thinking } from "./ChatActions";
 import { Enter, FluidCtx, TurnView, type FluidEnv } from "./ChatFluid";
 import { FilesCtx, type FilesEnv } from "./ChatFiles";
+import { MediaProvider, UserMedia } from "./ChatMedia";
 import { MarginRow, NoteButton, NoteText } from "./ChatMargin";
 import { CleanAsk, CleanCtx, CleanHeader, CleanWait } from "./ChatClean";
 import { ChatIndex } from "./ChatIndex";
@@ -189,6 +191,7 @@ function UserBody({ conn, id, text }: { conn: Connection; id: string; text: stri
           ))}
         </div>
       )}
+      <UserMedia text={text} />
     </>
   );
 }
@@ -754,22 +757,31 @@ export function ChatView({
     if (!root) return;
     const all: ChatImage[] = [];
     let idx = -1;
-    for (const el of root.querySelectorAll<HTMLElement>(".bc-md img, .bc-uimg, .bc-md [data-bc-img]")) {
+    for (const el of root.querySelectorAll<HTMLElement>(".bc-md img, .bc-uimg, .bc-shot img, .bc-md [data-bc-img]")) {
       if (el instanceof HTMLImageElement) {
         const path = el.dataset.bcPath || el.getAttribute("title") || undefined;
         if (el === target) idx = all.length;
         all.push({ src: el.currentSrc || el.src, path, name: path ? imageName(path) : el.alt || "imagem" });
         continue;
       }
-      const tries = imagePaths ? chatImageTries(decodeURIComponent(el.dataset.bcImg ?? ""), imagePaths) : [];
+      const raw = decodeURIComponent(el.dataset.bcImg ?? "");
+      const tries = imagePaths ? chatImageTries(raw, imagePaths) : [];
       if (tries.length === 0) continue; // a pasta do terminal mudou
       if (el === target) idx = all.length;
-      all.push({ tries, path: tries[0], name: imageName(tries[0]) });
+      const found = (imagePaths && mediaBookOf(conn, imagePaths)?.get(raw) as MediaInfo | undefined)?.path ?? tries[0]; // o mesmo da miniatura, para não repetir
+      all.push({ tries, path: found, name: imageName(found) });
     }
     if (idx >= 0) setViewer(viewerList(all, idx));
   };
   const onImgClick = (e: React.MouseEvent) => {
     const t = e.target as Element;
+    const shot = t.closest(".bc-shot");
+    if (shot) {
+      const img = shot.querySelector("img");
+      return img ? openImageAt(img) : undefined; // ainda carregando
+    }
+    const see = t.closest(".bc-md [data-bc-see]")?.closest(".bc-slot")?.previousElementSibling; // o caminho, logo antes do botão
+    if (see) return openImageAt(see);
     if (t instanceof HTMLImageElement && t.closest(".bc-md, .bc-uimg")) return openImageAt(t);
     const cited = t.closest(".bc-md [data-bc-img]");
     if (cited && window.getSelection()?.isCollapsed !== false) openImageAt(cited); // selecionar o caminho para copiar não abre
@@ -782,7 +794,7 @@ export function ChatView({
   };
   const onImgError = (e: React.SyntheticEvent) => {
     const t = e.target as Element;
-    if (!(t instanceof HTMLImageElement) || !t.closest(".bc-md, .bc-uimg")) return;
+    if (!(t instanceof HTMLImageElement) || !t.closest(".bc-md, .bc-uimg") || t.closest(".bc-shot")) return; // a miniatura do ChatMedia avisa sozinha
     const span = document.createElement("span");
     span.className = "bc-img-missing";
     span.textContent = "imagem não encontrada";
@@ -912,6 +924,7 @@ export function ChatView({
           <ReplyCtx.Provider value={replyEnv}>
           <ListenPane.Provider value={pane}>
           <ImagePathCtx.Provider value={imagePaths}>
+          <MediaProvider conn={conn} paths={imagePaths} rev={items.length}>
           <KeepCtx.Provider value={fluid ? keptChoices : null}>
           <AgentName.Provider value={agentName}>
           <CleanCtx.Provider value={cleanEnv}>
@@ -1030,6 +1043,7 @@ export function ChatView({
           </CleanCtx.Provider>
           </AgentName.Provider>
           </KeepCtx.Provider>
+          </MediaProvider>
           </ImagePathCtx.Provider>
           </ListenPane.Provider>
           </ReplyCtx.Provider>

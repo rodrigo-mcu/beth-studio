@@ -18,6 +18,7 @@ package main
 //	POST /api/chat/last {pane}     -> chatLast (última resposta, para a caixa de não lidos)
 //	POST /api/chat/menu {pane}     -> {menu} (a pergunta na tela, para "Ouvir"; null = nenhuma)
 //	POST /api/chat/listening {from} -> avisa as outras janelas: a leitura (ou a gravação) agora é em "from"
+//	POST /api/chat/files e /files/open -> PDF, imagem, áudio e vídeo citados na conversa: chat_files.go
 //	POST /api/chat/questions {pane} e /questions-enabled {on}: claude_questions_api.go
 //
 // A janela pede por número de terminal; nunca manda caminho. Conteúdo nunca vai para log.
@@ -766,6 +767,10 @@ func (s *server) serveChat(w http.ResponseWriter, r *http.Request, remoteKey str
 	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "use POST", http.StatusMethodNotAllowed)
+		return
+	}
+	if path == "/files" || path == "/files/open" { // chat_files.go
+		serveChatFiles(w, r, c.deps.paths.runningDistros)
 		return
 	}
 	var body struct {

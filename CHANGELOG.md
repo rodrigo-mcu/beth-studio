@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Agent chat: open the PDF, image, audio and video files a message names** (PC, the four styles). An **Abrir** button next to the path, and a thumbnail for images. Works with Windows, WSL and relative paths, Markdown links and web addresses, which only open with the click. A file that does not open says why. The new interface needs the new Studio program (`apiLevel` 6).
+
 ## [0.8.0] - 2026-12-30
 
 The Claude Studio gets easier to set up and to choose models in: you connect a provider with just its key and tick models by name, each with a queue of providers. The agent chat gains a fourth style, and the group map can add and open agents.
