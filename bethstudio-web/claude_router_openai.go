@@ -43,6 +43,9 @@ func (t rtrTarget) bridge() openaibridge.Options {
 	if t.api() == cstAPIChat {
 		o.API = openaibridge.Chat
 	}
+	if c := cstServerOf(t.P.BaseURL); c != nil {
+		o.Server = c.server
+	}
 	switch t.P.Reasons {
 	case "yes":
 		o.Reasoning = openaibridge.ReasoningOn
@@ -307,7 +310,11 @@ func cstProbeOpenAI(ctx context.Context, t rtrTarget, body []byte) (code, msg st
 	if err != nil {
 		return "rede", "Endereço inválido."
 	}
-	res, err := cstHTTP.Do(req)
+	client := *cstHTTP
+	if t.bridge().Server == openaibridge.ServerSubQ { // sempre raciocina e demora a começar
+		client.Timeout = 2 * time.Minute
+	}
+	res, err := client.Do(req)
 	if err != nil {
 		return "rede", cstNetErr(err)
 	}
@@ -316,7 +323,7 @@ func cstProbeOpenAI(ctx context.Context, t rtrTarget, body []byte) (code, msg st
 	says := cstProviderSays(b, t.Key)
 	switch {
 	case res.StatusCode >= 400:
-		bad = openaibridge.ConvertError(res.StatusCode, res.Header, b)
+		bad = c.ConvertError(res.StatusCode, res.Header, b)
 	case res.StatusCode >= 300:
 		return cstClassify(res.StatusCode, b, t.Model)
 	default:

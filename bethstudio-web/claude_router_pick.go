@@ -309,6 +309,21 @@ func rtrDetails(ctx context.Context, p cstProvider, ms []rtrListed) {
 	}
 }
 
+// rtrKnown completa a lista com o que só a documentação do provedor diz (cstCatalogItem.known).
+func rtrKnown(p cstProvider, ms []rtrListed) {
+	c := cstServerOf(p.BaseURL)
+	if c == nil {
+		return
+	}
+	for i := range ms {
+		for _, k := range c.known {
+			if strings.HasPrefix(strings.ToLower(ms[i].ID), k.ID) {
+				ms[i].Context, ms[i].Unfit = max(ms[i].Context, k.Context), firstStr(ms[i].Unfit, k.Unfit)
+			}
+		}
+	}
+}
+
 // Os tipos que conversam. "model" é o que a API da Anthropic põe em todos.
 var rtrTalks = map[string]bool{"": true, "model": true, "chat": true, "language": true, "llm": true, "text": true}
 

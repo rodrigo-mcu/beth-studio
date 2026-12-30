@@ -420,7 +420,7 @@ func rtrKeyOf(name string) (base string, free bool) {
 	return rtrDateRe.ReplaceAllString(n, ""), free
 }
 
-var rtrWords = map[string]string{"deepseek": "DeepSeek", "glm": "GLM", "gpt": "GPT", "minimax": "MiniMax", "hy4": "HY4", "uncensored": "sem censura", "unrestricted": "sem censura", "oss": "OSS"}
+var rtrWords = map[string]string{"deepseek": "DeepSeek", "glm": "GLM", "gpt": "GPT", "minimax": "MiniMax", "hy4": "HY4", "subq": "SubQ", "uncensored": "sem censura", "unrestricted": "sem censura", "oss": "OSS"}
 
 // rtrLabel: "deepseek-v4.1-flash-uncensored" -> "DeepSeek V4.1 Flash sem censura".
 func rtrLabel(model string) string {

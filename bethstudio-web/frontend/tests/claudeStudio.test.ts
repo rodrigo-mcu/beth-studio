@@ -48,6 +48,9 @@ test("Claude Studio: formulário e contexto do provedor no rodapé", () => {
   assert.equal(formFromCatalog({ id: "x", name: "X", base_url: "https://x", main: "m", context: 5 }).context, 5);
   const compact = { name: "X", base_url: "https://x", main: "m", compact: 800_000 };
   assert.equal(formFromCatalog({ ...compact, id: "x" }).compact, 800_000);
+  // um servidor que só fala a API da OpenAI já nasce assim; nos outros o campo nem existe
+  assert.equal(formFromCatalog({ id: "x", name: "X", base_url: "https://x", main: "m", api: "openai" }).api, "openai");
+  assert.equal("api" in formFromCatalog({ id: "x", name: "X", base_url: "https://x", main: "m" }), false);
   assert.equal(formFromProvider({ ...compact, id: "p", has_key: true, helper_sides: [] }).compact, 800_000);
   assert.equal(compactHint(), "o Claude decide");
   assert.equal(compactHint(800_000), "800.000, pelo provedor");

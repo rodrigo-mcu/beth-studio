@@ -26,6 +26,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"bethstudio-web/internal/openaibridge"
 )
 
 const (
@@ -133,6 +135,8 @@ type cstCatalogItem struct {
 	KeyHint     string   `json:"key_hint,omitempty"`
 	Note        string   `json:"note,omitempty"`
 	Privacy     string   `json:"privacy,omitempty"`
+	// API: como em cstProvider. Com um valor, este servidor só é atendido assim, e a tela não pergunta
+	API string `json:"api,omitempty"`
 	cstModels
 	balance []string // "POST https://…" quando o servidor não aceita GET
 	// noToolSearch: recusa os blocos "tool_reference" da busca de ferramentas do Claude Code
@@ -145,6 +149,10 @@ type cstCatalogItem struct {
 	header string
 	// details: a lista pública com o tipo e os limites de cada modelo, quando a outra não os traz
 	details string
+	// known: o que a lista de modelos não diz e a documentação diz. ID é o começo do nome.
+	known []rtrListed
+	// server: as regras próprias dele na API da OpenAI
+	server openaibridge.Server
 }
 
 var cstCatalog = []cstCatalogItem{
@@ -199,6 +207,22 @@ var cstCatalog = []cstCatalogItem{
 		cstModels:   cstModels{Main: "kimi-k3[1m]", Context: 1000000},
 		Suggestions: []string{"kimi-k3[1m]", "kimi-k3.1-pro"},
 		balance:     []string{"https://api.moonshot.ai/v1/users/me/balance"}},
+	// docs.subq.ai, 30/12/2026. Sem saldo: não há endereço documentado para isso
+	{ID: "subq", Name: "SubQ", BaseURL: "https://api.subq.ai", KeyHint: "sk-…", API: cstAPIResponses, server: openaibridge.ServerSubQ,
+		cstModels:   cstModels{Main: "subq-savant-1.5", Context: 4000000},
+		Suggestions: []string{"subq-savant-1.5", "subq-savant-1.4", "subq-savant-latest"},
+		Note:        "Contexto de 4 milhões de tokens. Pago por uso ou por plano. O modelo sempre raciocina antes de responder, então o primeiro texto pode demorar.",
+		known:       []rtrListed{{ID: "subq-savant", Context: 4000000}, {ID: "subq-snap", Unfit: rtrKinds["decision"]}}},
+}
+
+// cstServerOf: o item do catálogo que é deste servidor, também num provedor cadastrado à mão.
+func cstServerOf(base string) *cstCatalogItem {
+	for i := range cstCatalog {
+		if cstHost(cstCatalog[i].BaseURL) == cstHost(base) {
+			return &cstCatalog[i]
+		}
+	}
+	return nil
 }
 
 func cstHost(u string) string {
@@ -252,6 +276,9 @@ func cstClean(p *cstProvider) error {
 	p.BaseURL = u
 	if !containsStr([]string{"", cstAPIResponses, cstAPIChat}, p.API) {
 		return errors.New("tipo de API desconhecido")
+	}
+	if c := cstServerOf(p.BaseURL); c != nil && c.API != "" {
+		p.API, p.Reasons = c.API, ""
 	}
 	if !p.openai() {
 		p.Reasons = ""

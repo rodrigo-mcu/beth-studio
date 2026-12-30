@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -43,8 +44,6 @@ type rtrLive struct {
 	work  string
 	tool  string
 }
-
-var rtrQRe = regexp.MustCompile(`PERGUNTA-[A-Z0-9]+`)
 
 func newRtrLive(t *testing.T) *rtrLive {
 	if os.Getenv("BETHSTUDIO_TEST_CLAUDE") == "" {
@@ -867,5 +866,96 @@ func TestClaudeRouterLiveOpenAI(t *testing.T) {
 		}
 	}
 	l.dump()
+	cstMust(t, rtrTurnOff(ctx))
+}
+
+// TestClaudeRouterLiveSubQ: o Claude Code de verdade abre com a SubQ (claude_router_subq_test.go), lê um
+// texto e uma imagem, e nenhum pedido dele, nem os auxiliares, leva algo que ela recusaria.
+func TestClaudeRouterLiveSubQ(t *testing.T) {
+	l := newRtrLive(t)
+	rtrFakeProcess(t)
+	ponteToolPath = func() string { return l.tool }
+	oaiFast(t, &rtrPingEvery, time.Second)
+	ctx := context.Background()
+	a, f := l.server("A", cstFakeA), newSubqFake(t)
+	pickCatalog(t, "subq", f.URL, "")
+	f.think = 2500 * time.Millisecond
+	f.call = func(q string) []string {
+		var out []string
+		for _, n := range map[string][]string{"PERGUNTA-UM": {"x.txt", "y.txt"}, "PERGUNTA-DOIS": {"x.png"}}[q] {
+			out = append(out, fmt.Sprintf(`{"file_path":%q}`, filepath.Join(l.work, n)))
+		}
+		return out
+	}
+	l.open(`"ANTHROPIC_BASE_URL":"` + a.URL + `","ANTHROPIC_DEFAULT_MODEL":"modelo-a","ANTHROPIC_DEFAULT_SONNET_MODEL":"modelo-a","ANTHROPIC_DEFAULT_OPUS_MODEL":"modelo-a","ANTHROPIC_DEFAULT_HAIKU_MODEL":"modelo-a"`)
+	l.pty.Kill() // o Claude lê o contexto ao abrir
+	cstWrite(t, filepath.Join(l.work, "x.txt"), "CONTEUDO-X")
+	cstWrite(t, filepath.Join(l.work, "y.txt"), "CONTEUDO-Y")
+	png, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+	cstWrite(t, filepath.Join(l.work, "x.png"), string(png))
+	_, err := cstSave(cstProvider{Name: "SubQ", Catalog: "subq", BaseURL: f.URL, cstModels: cstModels{Main: "subq-savant-1.5", Context: 4_000_000}}, cstFakeB)
+	cstMust(t, err)
+	cstMust(t, rtrTurnOn(ctx))
+	if c, _ := rtrLoad(); c.model("subq-savant-1.5") == nil {
+		cstMust(t, rtrPickModels([]string{"subq-savant-1.5"}, nil))
+	}
+	cstMust(t, rtrSetStart("aqui", "subq-savant-1.5", "subq-savant-1.5"))
+	rtrSyncSides(ctx)
+	if b, _ := os.ReadFile(filepath.Join(l.prof, "settings.json")); !strings.Contains(string(b), `"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "4000000"`) {
+		t.Fatalf("o perfil: %s", b)
+	}
+	l.start()
+	work := func() (out string) { // o último pedido com ferramentas; os outros são auxiliares
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, b := range f.bodies {
+			if strings.Contains(b, `"name":"Read"`) {
+				out = b
+			}
+		}
+		return out
+	}
+	from := l.mark()
+	l.ask("UM", "S")
+	if s := work(); !strings.Contains(s, "CONTEUDO-X") || !strings.Contains(s, "CONTEUDO-Y") || !strings.Contains(s, "rt1.k1.RACIOCINIO") {
+		t.Errorf("a volta das ferramentas: %.2000s", s)
+	}
+	l.ask("DOIS", "S")
+	if s := work(); !strings.Contains(s, "data:image/png;base64,") {
+		t.Errorf("a imagem não foi: %.2000s", s)
+	}
+	l.ask("TRES", "S")
+	f.ok(t)
+	keys := map[string]bool{}
+	f.mu.Lock()
+	for _, b := range f.bodies {
+		var x struct {
+			Key       string `json:"prompt_cache_key"`
+			Reasoning struct{ Effort string }
+			Max       int `json:"max_output_tokens"`
+			Tools     []json.RawMessage
+		}
+		_ = json.Unmarshal([]byte(b), &x)
+		keys[x.Key] = true
+		t.Logf("%d bytes, esforço %q, saída %d, %d ferramentas", len(b), x.Reasoning.Effort, x.Max, len(x.Tools))
+	}
+	f.mu.Unlock()
+	if len(keys) != 1 || keys[""] {
+		t.Errorf("a chave do cache mudou na conversa: %v", keys)
+	}
+	if s := l.screen(from); strings.Contains(s, "APIError") || strings.Contains(s, "Retrying") {
+		t.Errorf("a pessoa viu um erro: %s", s[max(0, len(s)-800):])
+	}
+	at := l.mark()
+	l.keys("/context")
+	if !l.until(at, "/4m", 15*time.Second) {
+		s := l.screen(at)
+		t.Errorf("o Claude não supõe 4 milhões: %s", s[max(0, len(s)-1500):])
+	}
+	for _, why := range rtrLiveWhy(t) {
+		if why != "" && why != rtrWhyCancel {
+			t.Errorf("medida com falha: %s", why)
+		}
+	}
 	cstMust(t, rtrTurnOff(ctx))
 }

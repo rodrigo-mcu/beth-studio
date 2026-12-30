@@ -919,6 +919,7 @@ func rtrFetchModels(ctx context.Context, p cstProvider, key string) ([]rtrListed
 				out = append(out, m)
 			}
 		}
+		rtrKnown(p, out)
 		if err == nil && len(out) == 0 {
 			err = errors.New("a lista não tem nenhum modelo de texto")
 		}

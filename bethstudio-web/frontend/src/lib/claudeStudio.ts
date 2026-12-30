@@ -103,6 +103,8 @@ export interface CstProvider extends CstModels, CstApiFields {
 }
 
 export interface CstCatalogItem extends CstModels {
+  /** o único formato deste servidor; ausente = Claude (Anthropic) */
+  api?: CstApi;
   id: string;
   name: string;
   base_url: string;
@@ -267,6 +269,7 @@ export const PROVIDER_SITES: Record<string, string> = {
   openrouter: "https://openrouter.ai/settings/credits",
   zai: "https://z.ai/manage-apikey/apikey-list",
   kimi: "https://platform.kimi.ai/console/api-keys",
+  subq: "https://console.subq.ai/",
 };
 
 /**
@@ -295,8 +298,8 @@ export interface CstForm extends CstModels, CstApiFields {
 
 export function formFromCatalog(c: CstCatalogItem | undefined): CstForm {
   if (!c) return { id: "", catalog: "", name: "", base_url: "", main: "" };
-  const { main, opus, sonnet, haiku, fable, small, context, output, compact } = c;
-  return { id: "", catalog: c.id, name: c.name, base_url: c.base_url, main, opus, sonnet, haiku, fable, small, context, output, compact };
+  const { api, main, opus, sonnet, haiku, fable, small, context, output, compact } = c;
+  return { id: "", catalog: c.id, name: c.name, base_url: c.base_url, ...(api && { api }), main, opus, sonnet, haiku, fable, small, context, output, compact };
 }
 
 export function formFromProvider(p: CstProvider): CstForm {

@@ -90,6 +90,7 @@ func EstimateTokens(body []byte, o Options) int {
 		Reasoning2 json.RawMessage `json:"reasoning_content"`
 	}
 	var out struct {
+		System   json.RawMessage   `json:"instructions"`
 		Tools    []json.RawMessage `json:"tools"`
 		Input    []item            `json:"input"`
 		Messages []item            `json:"messages"`
@@ -106,7 +107,7 @@ func EstimateTokens(body []byte, o Options) int {
 		return n
 	}
 	used := func(c call) int { return textTokens([]byte(c.Arguments)) + len(c.Name)/3 }
-	n := tools(out.Tools) + textTokens(out.Text) + textTokens(out.Format)
+	n := textTokens(out.System) + tools(out.Tools) + textTokens(out.Text) + textTokens(out.Format)
 	for _, l := range [][]item{out.Input, out.Messages} {
 		for i := range l {
 			m := &l[i]

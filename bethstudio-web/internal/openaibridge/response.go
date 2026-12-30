@@ -523,6 +523,8 @@ func (m *machine) itemDone(out int, it *outItem) {
 		}
 		if it.Encrypted != "" && goodID.MatchString(it.ID) {
 			b.sig = signature{id: it.ID, parts: b.parts, enc: it.Encrypted}.encode(m.r.o.origin())
+		} else if m.r.o.Server == ServerSubQ && b.got > 0 && goodID.MatchString(it.ID) {
+			b.sig = signature{id: it.ID, parts: b.parts, enc: openReasoning}.encode(m.r.o.origin())
 		}
 		m.finish(b)
 	case "message":

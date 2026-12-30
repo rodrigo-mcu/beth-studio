@@ -187,6 +187,60 @@ e mostrá-lo na tela; `markOf`, que é por provedor, levar em conta o modelo; as
 (`openai()`, `cstNotDirect`, `directOpenAI`) olharem os modelos que o perfil usa; a lista de modelos aceitar
 os dois formatos no mesmo servidor; e o teto de saída e o `reasons` por modelo.
 
+## Servidores com regras próprias (SubQ, 30/12/2026)
+
+Um servidor pode falar a Responses e recusar parte dela. `Options.Server` diz qual é, decidido pelo endereço em
+`cstServerOf` (campo `server` do catálogo), e as regras ficam num arquivo do pacote (`subq.go`). Para os outros
+nada muda: o pacote de antes e o de agora deram os mesmos bytes em 59.564 pedidos sorteados.
+
+No catálogo, `API` fixa o formato (a tela não pergunta, e `cstClean` o põe também num cadastro à mão) e `known` traz
+o que a lista de modelos não diz: aqui, o contexto dos Savant e que os Snap não conversam.
+
+**SubQ usa a Responses, e não o Chat.** A documentação aceita as duas com o histórico inteiro no pedido, e as duas
+devolvem o raciocínio cifrado. A Responses ganha porque:
+
+- `store: false` é documentado; no Chat, o conteúdo fica até 60 dias.
+- Um erro no meio vem como `response.failed`, com o código. No Chat a conexão só fecha.
+- O raciocínio usa a assinatura que o pacote já tem. No Chat, `reasoning` cifrado apareceria como texto.
+- O item de raciocínio abre assim que o modelo começa a pensar.
+
+O Chat só ganha em `stop`, que já cortamos aqui. Imagem no resultado de ferramenta não é documentada em nenhuma.
+
+| Campo | O que vai à SubQ |
+|---|---|
+| `system` | `instructions`. Um aviso no meio da conversa vira texto da pessoa em `<system-reminder>` |
+| Esforço | `low`, `high` ou `max`. `medium` vira `high` e `xhigh` vira `max`, como eles dizem que rodam. Nunca `none`: raciocínio desligado, ou não pedido e sem esforço, vira `low` |
+| `reasoning.summary`, `include` | Não vão. O raciocínio cifrado vem sem pedir |
+| `max_output_tokens` | O do Claude; sem raciocínio pedido, mais 16.384, porque eles recomendam mais de 16 mil |
+| `prompt_cache_key` | Sempre, um resumo de `metadata.user_id`: igual na conversa toda |
+| `store` | `false` |
+| `tool_choice` | `auto` ou `none`. Ferramenta obrigatória vira um pedido em texto no fim |
+| `parallel_tool_calls`, `phase`, `configuration_update`, `additional_tools`, `allowed_tools` | Não vão. Ferramenta que entra ou sai muda `tools` |
+| `strict`, `text.format` | Vão, com `strict: false` |
+| Resultado de ferramenta | Só texto, logo depois das chamadas. Imagem e PDF vão na mensagem seguinte |
+| Imagem | PNG, JPEG e WebP dentro do pedido. GIF e endereço viram um aviso; PDF por endereço também |
+| Contagem | Não existe lá: vale a estimativa, sem gastar um pedido |
+
+`model_not_allowed` vem com 403, mas quer dizer que falta acesso ao modelo: o Router passa ao próximo da fila.
+
+**Contexto de 4 milhões.** `CLAUDE_CODE_MAX_CONTEXT_TOKENS` vale para o processo inteiro e todos os modelos que o
+Claude Code não conhece. Conferido no 2.1.358: sem ela, 1 milhão; com 4000000, ele resume perto de 4 milhões. O
+perfil continua levando o contexto do modelo de início:
+
+- Início na SubQ: 4 milhões. Um modelo de 1 milhão escolhido na mesma sessão cresce até a recusa, e o Claude resume
+  e segue (conferido).
+- Início em outro modelo: vale o contexto dele, e a SubQ resume antes da hora. Nada quebra.
+- **Fica como limite:** uma conversa que passou de 1 milhão na SubQ não cabe num modelo de 1 milhão, nem para ser
+  resumida: o Claude mostra "Prompt is too long" (conferido). Volte à SubQ e use `/compact` antes de trocar.
+- `modelSettings.<modelo>.autoCompactWindow` por modelo não resolveu nos testes sem tela, e é da pessoa.
+
+**Só a chave real diz:** se o histórico inteiro com `function_call_output` é aceito sem `previous_response_id` (uma
+frase da documentação sugere que não, mas o guia deles para o Codex usa a Responses, que manda assim); se
+`strict: false` e esquemas MCP grandes passam; se uma conversa perto de 4 milhões cabe nos 25 MiB por pedido e no
+limite de tokens por minuto; o texto do erro de contexto.
+
+Fonte: `https://docs.subq.ai/llms-full.txt`.
+
 ## O que se perde em relação à Anthropic
 
 - Busca na web e outras ferramentas que rodam na Anthropic.

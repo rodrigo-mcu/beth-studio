@@ -681,7 +681,7 @@ func (p *rtrProxy) send(r *http.Request, path string, t rtrTarget, body []byte, 
 			b = b[:len(b)-min(len(b), len(t.Key))]
 		}
 		if conv != nil { // a chave sai antes: o tradutor encurta o texto
-			return nil, rtrBridgeBad(openaibridge.ConvertError(res.StatusCode, res.Header, rtrHideKey(b, t.Key)), t)
+			return nil, rtrBridgeBad(conv.ConvertError(res.StatusCode, res.Header, rtrHideKey(b, t.Key)), t)
 		}
 		return nil, failed(res.StatusCode, b)
 	}

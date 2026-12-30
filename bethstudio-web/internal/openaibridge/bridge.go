@@ -46,7 +46,8 @@ type Options struct {
 	// quem o criou: outro o recusaria. Vai no pedido ao Claude só como resumo criptográfico.
 	Origin string
 
-	Official   bool // é a própria OpenAI: no Chat, usa max_completion_tokens e store:false
+	Official   bool   // é a própria OpenAI: no Chat, usa max_completion_tokens e store:false
+	Server     Server // só na Responses: um servidor com regras próprias (subq.go)
 	Reasoning  Reasoning
 	NoSummary  bool // não pede o resumo do raciocínio (a OpenAI pode exigir verificação da conta)
 	AppendTool bool // Responses: ferramenta adiada só entra quando o Claude a carrega (additional_tools)

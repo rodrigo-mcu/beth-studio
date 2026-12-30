@@ -647,6 +647,7 @@ function ProviderForm({
   const isNew = !start.id;
   // o formato se escolhe só no endereço próprio; quem já tem um definido continua podendo trocar
   const withApi = custom || !!start.api;
+  const fixedApi = !!item?.api; // o servidor só tem um formato: nada para escolher
   const openai = isOpenAI(f);
   const list = `cst-models-${start.id || start.catalog || "outro"}`;
   const model = (k: "main" | "opus" | "sonnet" | "haiku" | "fable" | "small", label: string, hint: string) => (
@@ -664,16 +665,18 @@ function ProviderForm({
   );
   const apiPick = withApi && (
     <>
-      <label className="block text-[11.5px] text-text-2">
-        Formato da API
-        <select className={field} value={f.api ?? ""} onChange={(e) => setF((cur) => setApi(cur, e.target.value as CstApi))}>
-          {API_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!fixedApi && (
+        <label className="block text-[11.5px] text-text-2">
+          Formato da API
+          <select className={field} value={f.api ?? ""} onChange={(e) => setF((cur) => setApi(cur, e.target.value as CstApi))}>
+            {API_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {openai && (
         <p className="rounded-md border border-status-warn/40 px-2 py-1.5 text-[11.5px] text-status-warn">
           Experimental: só funciona com o Beth Studio Router ligado, e a busca na web do Claude não funciona nele.
@@ -741,7 +744,7 @@ function ProviderForm({
           <label className="block text-[11.5px] text-text-2">
             Contexto (tokens)
             <input className={field} inputMode="numeric" value={f.context || ""} placeholder="o Claude decide" onChange={(e) => set({ context: parseTokens(e.target.value) })} />
-            {openai && <span className="block text-[11px] text-text-3">Convém preencher: a OpenAI não informa o tamanho.</span>}
+            {openai && !fixedApi && <span className="block text-[11px] text-text-3">Convém preencher: a OpenAI não informa o tamanho.</span>}
           </label>
           <label className="block text-[11.5px] text-text-2" title={COMPACT_TIP}>
             {COMPACT_LABEL}
@@ -751,7 +754,7 @@ function ProviderForm({
             Resposta máxima (tokens)
             <input className={field} inputMode="numeric" value={f.output || ""} placeholder="o Claude decide" onChange={(e) => set({ output: parseTokens(e.target.value) })} />
           </label>
-          {openai && (
+          {openai && !fixedApi && (
             <label className="block text-[11.5px] text-text-2">
               O modelo raciocina
               <select className={field} value={f.reasons ?? ""} onChange={(e) => set({ reasons: e.target.value as CstForm["reasons"] })}>

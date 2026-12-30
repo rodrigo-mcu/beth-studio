@@ -123,6 +123,7 @@ type converter struct {
 	user    bool // Responses: uma mensagem user está aberta
 	parts   [][]byte
 	pending []string // chamadas ainda sem resultado, em ordem
+	later   []piece  // SubQ: o que espera os resultados das ferramentas para entrar
 	turn    int      // a última mensagem da pessoa; o raciocínio do Chat só volta depois dela
 	effort  string
 	update  string // esforço que começa neste turno, ainda não escrito
@@ -157,7 +158,7 @@ func Convert(body []byte, o Options) (*Request, *Error) { return convert(body, o
 // ConvertCount traduz um pedido de POST /v1/messages/count_tokens para POST /v1/responses/input_tokens,
 // que só a Responses tem. No Chat, e onde esse endereço não existir, use EstimateTokens.
 func ConvertCount(body []byte, o Options) (*Request, *Error) {
-	if o.API != Responses {
+	if o.API != Responses || o.Server == ServerSubQ {
 		return nil, &Error{Kind: KindEndpoint, Status: 404, Type: "not_found_error", Message: "this provider has no token counting", NoRetry: true}
 	}
 	return convert(body, o, true)
@@ -180,6 +181,9 @@ func convert(body []byte, o Options, count bool) (*Request, *Error) {
 	}
 	c.version = gptVersion(c.model)
 	c.reasons = o.reasons(c.model)
+	if c.subq() {
+		c.version, c.reasons = 0, true
+	}
 	c.think = in.Thinking != nil && in.Thinking.Type != "disabled"
 	for _, s := range in.Stop {
 		if s != "" {
@@ -326,7 +330,10 @@ func (c *converter) settings() {
 		if chat && effort == "max" {
 			effort = "xhigh" // o maior que o Chat aceita
 		}
-		summary := c.think && !c.o.NoSummary && in.Thinking.Display == "summarized"
+		if c.subq() {
+			effort = subqEffort(effort, c.think)
+		}
+		summary := c.think && !c.o.NoSummary && !c.subq() && in.Thinking.Display == "summarized"
 		switch {
 		case chat && effort != "":
 			c.key("reasoning_effort")
@@ -351,7 +358,11 @@ func (c *converter) settings() {
 		return
 	}
 	if n := in.MaxTokens; n > 0 {
-		if c.reasons && !c.think {
+		switch {
+		case !c.reasons || c.think:
+		case c.subq():
+			n += subqRoom
+		default:
 			n += thinkRoom
 		}
 		n = max(n, minOutput)
@@ -389,12 +400,12 @@ func (c *converter) settings() {
 		c.b = append(c.b, "false"...)
 	}
 	if !chat {
-		if c.reasons {
+		if c.reasons && !c.subq() {
 			c.key("include")
 			c.b = append(c.b, `["reasoning.encrypted_content"]`...)
 		}
 		// só ajuda antes do gpt-5.6; dele em diante, separaria o cache de cada conversa
-		if in.Metadata.User != "" && c.version > 0 && c.version < 506 {
+		if in.Metadata.User != "" && (c.version > 0 && c.version < 506 || c.subq()) {
 			h := sha256.Sum256([]byte("beth-cache|" + in.Metadata.User))
 			c.key("prompt_cache_key")
 			c.b = appendString(c.b, hex.EncodeToString(h[:16]))
@@ -440,7 +451,7 @@ func (c *converter) format() {
 
 // appends: a ferramenta pode entrar no meio do input, sem mexer em tools e no cache.
 func (c *converter) appends() bool {
-	return c.o.API == Responses && (c.o.AppendTool || c.version >= 504)
+	return c.o.API == Responses && !c.subq() && (c.o.AppendTool || c.version >= 504)
 }
 
 func serverTool(typ string) *Error {
@@ -482,7 +493,7 @@ func (c *converter) declare(t inTool, late bool) bool {
 	same := bytes.Equal(x.last, def)
 	x.last, x.out = def, false
 	switch {
-	case t.Defer && !known && c.o.AppendTool && c.o.API == Responses:
+	case t.Defer && !known && c.o.AppendTool && c.appends():
 		x.wait = true
 	case same && !x.wait:
 	case late && c.appends():
@@ -569,7 +580,7 @@ func (c *converter) writeTools() *Error {
 	}
 	// allowed_tools tira a ferramenta sem mexer em tools, que é o começo do cache. Os servidores
 	// compatíveis com o Chat podem não conhecê-lo: neles, ela sai da lista.
-	keep := !chat || c.o.Official
+	keep := (!chat || c.o.Official) && !c.subq()
 	limited := false
 	var defs, names [][]byte
 	for _, x := range c.order {
@@ -605,6 +616,9 @@ func (c *converter) writeTools() *Error {
 		}
 		return nil
 	}
+	if c.subq() && (mode == "tool" || mode == "required") {
+		mode = "auto" // subqForce pede em texto
+	}
 	switch {
 	case mode == "tool":
 		if x := c.tools[ch.Name]; x != nil && !x.out && !x.wait { // na contagem pode faltar
@@ -630,7 +644,11 @@ func (c *converter) writeTools() *Error {
 		c.key("tool_choice")
 		c.b = appendString(c.b, mode)
 	}
-	if ch != nil && ch.OneAtime {
+	switch {
+	case ch == nil || !ch.OneAtime:
+	case c.subq():
+		c.drop("disable_parallel_tool_use")
+	default:
 		c.key("parallel_tool_calls")
 		c.b = append(c.b, "false"...)
 	}
@@ -744,42 +762,68 @@ func blocks(raw json.RawMessage) ([]inBlock, bool) {
 func (c *converter) writeMessages() *Error {
 	c.first = true
 	chat := c.o.API == Chat
+	sys, ok := blocks(c.in.System)
+	if !ok {
+		return badRequest("system: not valid")
+	}
+	if c.subq() {
+		c.instructions(c.systemTexts(sys))
+		sys = nil
+	}
 	if chat {
 		c.key("messages")
 	} else {
 		c.key("input")
 	}
 	c.b = append(c.b, '[')
-	sys, ok := blocks(c.in.System)
-	if !ok {
-		return badRequest("system: not valid")
-	}
 	c.system(sys, true)
 	for i, t := range c.turns {
 		switch t.role {
 		case "system":
 			c.system(t.l, false)
+			if len(c.pending) == 0 {
+				c.endLater()
+			}
 		case "assistant":
 			c.settle()
-			c.flushUser()
+			c.endUser()
 			c.assistant(t.l, i > c.turn)
 		case "user":
 			if t.effort != "" && c.updates() {
 				c.update = t.effort
 			}
+			if c.subq() {
+				t.l = resultsFirst(t.l)
+			}
 			for _, b := range t.l {
 				c.userBlock(b)
 			}
 			if !chat {
-				c.flushUser()
+				c.endUser()
 			}
 		}
 		c.flushLoaded()
 	}
 	c.settle()
-	c.flushUser()
+	if c.subq() {
+		c.subqForce()
+	}
+	c.endUser()
 	c.b = append(c.b, ']')
 	return nil
+}
+
+// endLater escreve o que esperava os resultados.
+func (c *converter) endLater() {
+	for _, p := range c.later {
+		c.part(p.v, p.kind)
+	}
+	c.later = nil
+}
+
+func (c *converter) endUser() {
+	c.endLater()
+	c.flushUser()
 }
 
 func (c *converter) item() {
@@ -792,30 +836,19 @@ func (c *converter) item() {
 // system: as instruções vão numa mensagem developer no começo do input, e não em instructions, que
 // do gpt-6.2 em diante a OpenAI põe depois da conversa e cobra sem cache.
 func (c *converter) system(l []inBlock, top bool) {
-	var texts []json.RawMessage
-	for _, b := range l {
-		switch b.Type {
-		case "text":
-		case "tool_addition", "tool_removal":
-			c.change(b)
-			continue
-		default:
-			c.drop("system " + b.Type)
-			continue
-		}
-		// a identificação do Claude Code só serve à Anthropic e muda a cada conversa
-		if !filled(b.Text) || bytes.HasPrefix(b.Text, []byte(`"x-anthropic-billing-header:`)) {
-			continue
-		}
-		texts = append(texts, b.Text)
-	}
+	texts := c.systemTexts(l)
 	if len(texts) == 0 {
 		return
 	}
-	if c.o.API == Chat {
+	if c.o.API == Chat || c.subq() {
 		if !top { // muitos servidores só aceitam system na primeira posição
 			for _, t := range texts {
-				c.part(joinText("<system-reminder>\n", t, "\n</system-reminder>"), "text")
+				v := joinText("<system-reminder>\n", t, "\n</system-reminder>")
+				if c.subq() {
+					c.later = append(c.later, piece{v, "text"})
+				} else {
+					c.part(v, "text")
+				}
 			}
 			return
 		}
@@ -837,6 +870,27 @@ func (c *converter) system(l []inBlock, top bool) {
 		c.b = append(c.b, '}')
 	}
 	c.b = append(c.b, "]}"...)
+}
+
+// systemTexts: os textos das instruções; as ferramentas que entram ou saem são anotadas.
+func (c *converter) systemTexts(l []inBlock) (texts []json.RawMessage) {
+	for _, b := range l {
+		switch b.Type {
+		case "text":
+		case "tool_addition", "tool_removal":
+			c.change(b)
+			continue
+		default:
+			c.drop("system " + b.Type)
+			continue
+		}
+		// a identificação do Claude Code só serve à Anthropic e muda a cada conversa
+		if !filled(b.Text) || bytes.HasPrefix(b.Text, []byte(`"x-anthropic-billing-header:`)) {
+			continue
+		}
+		texts = append(texts, b.Text)
+	}
+	return texts
 }
 
 func joinText(before string, raw json.RawMessage, after string) json.RawMessage {
@@ -950,7 +1004,11 @@ func (c *converter) userBlock(b inBlock) {
 	i := slices.Index(c.pending, id)
 	if i < 0 {
 		// resultado sem chamada (histórico cortado): a OpenAI recusaria o pedido inteiro
-		c.part(quoted("[result of an earlier tool call]"), "text")
+		ps = append([]piece{{quoted("[result of an earlier tool call]"), "text"}}, ps...)
+		if c.subq() {
+			c.later = append(c.later, ps...)
+			return
+		}
 		for _, p := range ps {
 			c.part(p.v, p.kind)
 		}
@@ -972,11 +1030,19 @@ func (c *converter) result(id string, ps []piece) {
 	if len(ps) == 0 {
 		texts = []json.RawMessage{quoted("(no output)")}
 	}
-	if c.o.API == Chat {
-		// tool só leva texto: a imagem vai na mensagem seguinte
-		if !plain {
-			texts = append(texts, quoted("(the image of this result is in the next message)"))
+	if !plain && (c.o.API == Chat || c.subq()) {
+		// o resultado só leva texto: a imagem vai na mensagem seguinte
+		texts = append(texts, quoted("(the image of this result is in the next message)"))
+	}
+	if c.subq() {
+		for _, p := range ps {
+			if p.kind != "text" {
+				c.later = append(c.later, p)
+			}
 		}
+		plain = true
+	}
+	if c.o.API == Chat {
 		c.item()
 		c.b = append(c.b, `{"role":"tool","tool_call_id":`...)
 		c.b = appendString(c.b, id)
@@ -1046,7 +1112,7 @@ func (c *converter) pieces(b inBlock) []piece {
 		_ = json.Unmarshal(b.Source, &s)
 		chat := c.o.API == Chat
 		inline := s.Type == "base64" && filled(s.Data)
-		if b.Type == "image" && (inline && imageTypes[s.Media] || s.Type == "url" && s.URL != "") {
+		if b.Type == "image" && c.inlineImage(s, inline) {
 			var v []byte
 			if chat {
 				v = append(v, `{"type":"image_url","image_url":{"url":`...)
@@ -1081,7 +1147,7 @@ func (c *converter) pieces(b inBlock) []piece {
 				v := appendString([]byte(`{"type":"input_file","filename":`), name)
 				v = c.dataURL(append(v, `,"file_data":`...), s, true)
 				return append(about, piece{append(v, '}'), "raw"})
-			case !chat && s.Type == "url" && s.URL != "":
+			case !chat && !c.subq() && s.Type == "url" && s.URL != "":
 				v := appendString([]byte(`{"type":"input_file","file_url":`), s.URL)
 				return append(about, piece{append(v, '}'), "raw"})
 			}
@@ -1230,6 +1296,10 @@ func (c *converter) assistant(l []inBlock, current bool) {
 			}
 			var t string
 			_ = json.Unmarshal(b.Thinking, &t)
+			if s.enc == openReasoning {
+				c.writeOpenReasoning(s, t)
+				continue
+			}
 			c.item()
 			c.b = append(c.b, `{"type":"reasoning","id":`...)
 			c.b = appendString(c.b, s.id)
