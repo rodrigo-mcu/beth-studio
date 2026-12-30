@@ -4,12 +4,15 @@ import type { Connection } from "@/lib/connection";
 import { cn } from "@/lib/utils";
 import {
   affectedText,
+  API_OPTIONS,
+  balanceText,
   COMPACT_LABEL,
   COMPACT_TIP,
   compactHint,
   defaultSide,
   formFromCatalog,
   formFromProvider,
+  isOpenAI,
   keyStatus,
   MODEL_TIP,
   openText,
@@ -20,6 +23,9 @@ import {
   providerOrder,
   providerSite,
   requestsText,
+  sentence,
+  setApi,
+  type CstApi,
   type CstCatalogItem,
   type CstForm,
   type CstProvider,
@@ -62,10 +68,17 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
   const [confirm, setConfirm] = useState<string | null>(null);
   const [fail, setFail] = useState<{ id: string; msg: string; code?: string } | null>(null);
   const [form, setForm] = useState<CstForm | null>(null);
+  // o cadastro abre com o cursor na chave (veio de "Trocar a chave")
+  const [keyFirst, setKeyFirst] = useState(false);
+  // muda a cada chave salva: o Router lê a lista de novo com ela
+  const [keySaved, setKeySaved] = useState(0);
   const [removing, setRemoving] = useState("");
   const [usage, setUsage] = useState<CstUsageView | "lendo" | "erro">("lendo");
   // com o Beth Studio Router ligado, quem escolhe o provedor é ele
   const [routed, setRouted] = useState(false);
+  // o provedor cuja lista de modelos a aba Modelos deve mostrar
+  const [goal, setGoal] = useState<{ provider: string; n: number } | null>(null);
+  const showModels = (provider: string) => setGoal((cur) => ({ provider, n: (cur?.n ?? 0) + 1 }));
 
   useEffect(() => {
     let alive = true;
@@ -198,6 +211,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
   const card = (p: CstProvider) => {
     const k = keyStatus(p, sideId);
     const cur = p.id === inUse?.id;
+    const openai = isOpenAI(p);
     const editing = form?.id === p.id;
     const model = (cur && side?.model) || p.main;
     const context = (cur && side?.context) || p.context;
@@ -220,12 +234,17 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
             {cur && <span className={cn(BADGE, "bg-accent/15 font-semibold text-accent")}>em uso</span>}
+            {openai && <span className={cn(BADGE, TONE.idle)}>API OpenAI</span>}
             <span className={cn(BADGE, TONE[k.tone])}>{k.text}</span>
           </div>
         </div>
         <dl className="mt-2 grid grid-cols-[76px_1fr] gap-x-2 gap-y-1 text-[11.5px]">
-          <dt className="text-text-2">Modelo</dt>
-          <dd className="break-all text-text-1">{model}</dd>
+          {model && (
+            <>
+              <dt className="text-text-2">Modelo</dt>
+              <dd className="break-all text-text-1">{model}</dd>
+            </>
+          )}
           {!!context && (
             <>
               <dt className="text-text-2">Contexto</dt>
@@ -235,7 +254,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
           {(p.balance || p.balance_note) && (
             <>
               <dt className="text-text-2">Saldo</dt>
-              <dd className={p.balance ? "text-text-1" : "text-text-3"}>{p.balance || p.balance_note}</dd>
+              <dd className={p.balance ? "text-text-1" : "text-text-3"}>{p.balance ? balanceText(p.balance) : p.balance_note}</dd>
             </>
           )}
           {used && typeof usage !== "string" && (
@@ -255,7 +274,8 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
         </dl>
         {p.test && !p.test.ok && k.tone !== "none" && <p className="mt-2 break-words text-[11.5px] text-status-err">{p.test.msg}</p>}
         {p.test && k.tone !== "none" && k.tone !== "idle" && <div className="mt-2 text-[10.5px] text-text-3">Testado {ageText(p.test.at, Math.floor(Date.now() / 1000))}</div>}
-        {cur && side?.stale && confirm !== p.id && (
+        {openai && !routed && <p className="mt-2 text-[11.5px] text-text-3">Só pelo Beth Studio Router: o claude-studio sozinho não fala a API da OpenAI.</p>}
+        {cur && !openai && side?.stale && confirm !== p.id && (
           <div className="mt-2 flex items-center gap-2 text-[11.5px] text-status-warn">
             <span className="flex-1">A configuração deste provedor mudou depois da troca; o Claude ainda usa a anterior.</span>
             <SettingsBtn disabled={!!busy || !ready} onClick={() => (setFail(null), setConfirm(p.id))}>
@@ -268,7 +288,7 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
         ) : (
           !editing && (
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {!cur && !routed && (
+              {!cur && !routed && !openai && (
                 <SettingsBtn
                   tone="accent"
                   disabled={!!busy || !ready || k.tone === "none"}
@@ -281,9 +301,14 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
               <SettingsBtn disabled={!!busy || !ready || k.tone === "none"} title="Uma pergunta curta a cada modelo" onClick={() => void test(p)}>
                 {busy === `test:${p.id}` ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : "Testar"}
               </SettingsBtn>
-              <SettingsBtn disabled={!!busy} onClick={() => (setRemoving(""), setConfirm(null), setForm(formFromProvider(p)))}>
+              <SettingsBtn disabled={!!busy} onClick={() => (setRemoving(""), setConfirm(null), setKeyFirst(false), setForm(formFromProvider(p)))}>
                 Editar
               </SettingsBtn>
+              {routed && (
+                <SettingsBtn title="Marcar quais modelos deste provedor aparecem no /model" onClick={() => showModels(p.id)}>
+                  Escolher modelos
+                </SettingsBtn>
+              )}
               {siteButton(p, "Abrir site")}
             </div>
           )
@@ -295,11 +320,17 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
               start={form}
               item={view.catalog.find((c) => c.id === p.catalog)}
               hasKey={p.has_key || p.helper_sides.length > 0}
+              keyFirst={keyFirst}
               busy={!!busy}
+              routed={routed}
               onCancel={() => setForm(null)}
               onSave={async (provider, key) => {
-                await call("save", { provider, key }, "save");
+                const v = await call("save", { provider, key }, "save");
                 setForm(null);
+                if (key) setKeySaved((n) => n + 1);
+                if (routed && key && !p.has_key) showModels(p.id);
+                const now = v?.providers.find((x) => x.id === p.id);
+                if (key && now?.main && ready) void test(now); // a chave nova vale?
               }}
             />
             {!cur && (
@@ -357,10 +388,10 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
         )}
       </div>
       {side && !ready && <SettingsHint className="text-status-warn">{side.error || `${side.label} está desligado agora. Ligue para trocar.`}</SettingsHint>}
-      {ready && !inUse && !routed && view.providers.length > 0 && <SettingsHint>Nenhum provedor em uso em {side?.label}. Clique em Usar num dos cartões.</SettingsHint>}
+      {ready && !inUse && !routed && view.providers.some((p) => !isOpenAI(p)) && <SettingsHint>Nenhum provedor em uso em {side?.label}. Clique em Usar num dos cartões.</SettingsHint>}
       {(err || view.error) && <SettingsHint className="text-status-err">{err || view.error}</SettingsHint>}
 
-      <div className="grid items-start gap-2 md:grid-cols-2" data-testid="cst-cards">
+      <div className="grid grid-cols-1 items-start gap-2 md:grid-cols-2" data-testid="cst-cards">
         {providerOrder(view.providers, inUse?.id).map(card)}
         {form && !form.id ? (
           <div className="rounded-md border border-border bg-bg-panel p-2.5 md:col-span-2">
@@ -390,12 +421,14 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
               item={view.catalog.find((c) => c.id === form.catalog)}
               hasKey={false}
               busy={!!busy}
+              routed={routed}
               onCancel={() => setForm(null)}
               onSave={async (provider, key) => {
                 const v = await call("save", { provider, key }, "save");
                 setForm(null);
                 const p = v?.providers.find((x) => x.id === v.id);
-                if (p?.has_key && ready) void test(p);
+                if (p && routed) showModels(p.id);
+                if (p?.has_key && p.main && ready) void test(p);
               }}
             />
           </div>
@@ -512,6 +545,16 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
       cards={cards}
       sessions={sessions}
       usage={usagePart}
+      goal={goal}
+      keySaved={keySaved}
+      onEdit={(id) => {
+        const p = view.providers.find((x) => x.id === id);
+        if (!p) return;
+        setRemoving("");
+        setConfirm(null);
+        setKeyFirst(true);
+        setForm(formFromProvider(p));
+      }}
     />
   );
 }
@@ -579,14 +622,19 @@ function ProviderForm({
   start,
   item,
   hasKey,
+  keyFirst,
   busy,
+  routed,
   onSave,
   onCancel,
 }: {
   start: CstForm;
   item?: CstCatalogItem;
   hasKey: boolean;
+  keyFirst?: boolean;
   busy: boolean;
+  /** com o Router ligado, os modelos se escolhem depois, na lista do provedor */
+  routed: boolean;
   onSave: (f: CstForm, key: string) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -596,6 +644,10 @@ function ProviderForm({
   const [err, setErr] = useState("");
   const set = (p: Partial<CstForm>) => setF((cur) => ({ ...cur, ...p }));
   const custom = !item;
+  const isNew = !start.id;
+  // o formato se escolhe só no endereço próprio; quem já tem um definido continua podendo trocar
+  const withApi = custom || !!start.api;
+  const openai = isOpenAI(f);
   const list = `cst-models-${start.id || start.catalog || "outro"}`;
   const model = (k: "main" | "opus" | "sonnet" | "haiku" | "fable" | "small", label: string, hint: string) => (
     <label className="block text-[11.5px] text-text-2">
@@ -605,13 +657,33 @@ function ProviderForm({
   );
   const url = (
     <label className="block text-[11.5px] text-text-2">
-      Endereço da API (formato do Claude)
-      <input className={field} spellCheck={false} value={f.base_url} placeholder="https://…" onChange={(e) => set({ base_url: e.target.value })} />
+      Endereço da API ({(API_OPTIONS.find((o) => o.value === (f.api ?? "")) ?? API_OPTIONS[0]).url})
+      <input className={field} spellCheck={false} value={f.base_url} placeholder={openai ? "https://api.openai.com/v1" : "https://…"} onChange={(e) => set({ base_url: e.target.value })} />
+      {openai && <span className="block text-[11px] text-text-3">Com ou sem /v1.</span>}
     </label>
+  );
+  const apiPick = withApi && (
+    <>
+      <label className="block text-[11.5px] text-text-2">
+        Formato da API
+        <select className={field} value={f.api ?? ""} onChange={(e) => setF((cur) => setApi(cur, e.target.value as CstApi))}>
+          {API_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {openai && (
+        <p className="rounded-md border border-status-warn/40 px-2 py-1.5 text-[11.5px] text-status-warn">
+          Experimental: só funciona com o Beth Studio Router ligado, e a busca na web do Claude não funciona nele.
+        </p>
+      )}
+    </>
   );
   const save = () => {
     setErr("");
-    onSave(f, key.trim()).catch((e: Error) => setErr(e.message));
+    onSave(f, key.trim()).catch((e: Error) => setErr(sentence(e.message)));
   };
   return (
     <div className="space-y-2">
@@ -628,21 +700,24 @@ function ProviderForm({
             Nome
             <input className={field} value={f.name} onChange={(e) => set({ name: e.target.value })} />
           </label>
+          {apiPick}
           {url}
         </>
       )}
+      {!custom && apiPick}
       <label className="block text-[11.5px] text-text-2">
         Chave
         <input
           className={field}
           type="password"
           autoComplete="off"
+          autoFocus={keyFirst}
           value={key}
           placeholder={hasKey ? "Guardada. Digite só para trocar" : (item?.key_hint ?? "Cole a chave")}
           onChange={(e) => setKey(e.target.value)}
         />
       </label>
-      {model("main", "Modelo", "nome do modelo no provedor")}
+      {!routed && model("main", "Modelo", "nome do modelo no provedor")}
       <button type="button" className="flex items-center gap-1 text-[12px] text-text-2 hover:text-text-1" aria-expanded={more} onClick={() => setMore(!more)}>
         {more ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Avançado
       </button>
@@ -657,6 +732,7 @@ function ProviderForm({
               {url}
             </>
           )}
+          {routed && model("main", "Modelo principal", "vazio: escolhido pela lista do provedor")}
           {model("opus", "Opus", "igual ao modelo principal")}
           {model("sonnet", "Sonnet", "igual ao modelo principal")}
           {model("haiku", "Haiku", "igual ao modelo principal")}
@@ -665,6 +741,7 @@ function ProviderForm({
           <label className="block text-[11.5px] text-text-2">
             Contexto (tokens)
             <input className={field} inputMode="numeric" value={f.context || ""} placeholder="o Claude decide" onChange={(e) => set({ context: parseTokens(e.target.value) })} />
+            {openai && <span className="block text-[11px] text-text-3">Convém preencher: a OpenAI não informa o tamanho.</span>}
           </label>
           <label className="block text-[11.5px] text-text-2" title={COMPACT_TIP}>
             {COMPACT_LABEL}
@@ -674,6 +751,16 @@ function ProviderForm({
             Resposta máxima (tokens)
             <input className={field} inputMode="numeric" value={f.output || ""} placeholder="o Claude decide" onChange={(e) => set({ output: parseTokens(e.target.value) })} />
           </label>
+          {openai && (
+            <label className="block text-[11.5px] text-text-2">
+              O modelo raciocina
+              <select className={field} value={f.reasons ?? ""} onChange={(e) => set({ reasons: e.target.value as CstForm["reasons"] })}>
+                <option value="">Automático</option>
+                <option value="yes">Sim</option>
+                <option value="no">Não</option>
+              </select>
+            </label>
+          )}
         </div>
       )}
       {err && (
@@ -682,11 +769,12 @@ function ProviderForm({
         </p>
       )}
       <div className="flex gap-1.5">
-        <SettingsBtn tone="accent" disabled={busy || !f.main || !f.base_url || !f.name} onClick={save}>
-          Salvar
+        <SettingsBtn tone="accent" disabled={busy || (!routed && !f.main) || !f.base_url || !f.name || (isNew && !key.trim())} title={isNew && !key.trim() ? "Cole a chave do provedor" : undefined} onClick={save}>
+          {!isNew ? "Salvar" : busy ? "Conectando…" : "Conectar"}
         </SettingsBtn>
         <SettingsBtn onClick={onCancel}>Cancelar</SettingsBtn>
       </div>
+      {isNew && routed && <p className="text-[11px] text-text-3">Depois de conectar, você marca os modelos na lista do provedor.</p>}
       <p className="text-[11px] text-text-3">A chave fica no cofre do Studio neste PC e não volta para esta tela.</p>
     </div>
   );

@@ -143,6 +143,8 @@ type cstCatalogItem struct {
 	fixedThinking bool
 	// header: "nome: valor" que este servidor precisa receber em todo pedido
 	header string
+	// details: a lista pública com o tipo e os limites de cada modelo, quando a outra não os traz
+	details string
 }
 
 var cstCatalog = []cstCatalogItem{
@@ -170,12 +172,13 @@ var cstCatalog = []cstCatalogItem{
 	{ID: "opencode-go", Name: "OpenCode Go", BaseURL: "https://opencode.ai/inference/go/anthropic",
 		cstModels:   cstModels{Main: "qwen3.8-max", Haiku: "qwen3.8-flash", Context: 1000000},
 		Suggestions: []string{"qwen3.8-max", "qwen4-max", "minimax-m3", "minimax-m4", "qwen3.8-flash", "claude-haiku-5-5"},
-		Note:        "Precisa da assinatura Go. Só alguns modelos dela falam o formato do Claude: os sugeridos aqui.",
-		balance:     []string{aaOpencodeURL}},
+		Note:        "Precisa da assinatura Go. A documentação diz que todos os modelos de texto atendem no formato do Claude; o Studio ainda não conferiu cada um.",
+		balance:     []string{aaOpencodeURL}, details: "https://opencode.ai/inference/go/v1/models"},
 	{ID: "opencode-zen", Name: "OpenCode Zen", BaseURL: "https://opencode.ai/inference/anthropic",
 		cstModels:   cstModels{Main: "claude-sonnet-5-6", Opus: "claude-opus-5-6", Haiku: "claude-haiku-5-5", Fable: "claude-fable-5-2", Context: 1000000},
 		Suggestions: []string{"claude-sonnet-5-6", "claude-opus-5-6", "claude-fable-5-2", "claude-haiku-5-5", "qwen3.8-flash"},
-		Note:        "Pago por uso. Os modelos gratuitos do Zen só funcionam dentro do OpenCode."},
+		Note:        "Pago por uso. Os modelos gratuitos do Zen só funcionam dentro do OpenCode.",
+		details:     "https://opencode.ai/inference/v1/models"},
 	{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com/anthropic", KeyHint: "sk-…",
 		cstModels:   cstModels{Main: "deepseek-flash[1m]", Haiku: "deepseek-flash", Context: 1000000},
 		Suggestions: []string{"deepseek-flash[1m]", "deepseek-flash", "deepseek-v4-pro"},
@@ -370,6 +373,8 @@ func cstKeyOK(k string) error {
 	return nil
 }
 
+var errCstOtherHost = errors.New("o endereço mudou de servidor: digite a chave desse servidor")
+
 // cstSave cria ou altera um provedor. key "" = manter a que existe.
 func cstSave(in cstProvider, key string) (string, error) {
 	key = strings.TrimSpace(key)
@@ -401,7 +406,7 @@ func cstSave(in cstProvider, key string) (string, error) {
 			}
 		}
 	}
-	newAPI := false
+	other := false // outra API ou outro servidor: a lista de modelos guardada não vale
 	err := cst.change(func(d *cstStoreData) error {
 		p := d.find(in.ID)
 		switch {
@@ -416,10 +421,11 @@ func cstSave(in cstProvider, key string) (string, error) {
 		case cstHost(p.BaseURL) != cstHost(in.BaseURL) && key == "":
 			// a chave de um servidor nunca vai para outro sem a pessoa digitá-la
 			if len(p.Helpers) > 0 || cstKey(p.ID) != "" {
-				return errors.New("o endereço mudou de servidor: digite a chave desse servidor")
+				return errCstOtherHost
 			}
 		}
-		newAPI = p.API != in.API
+		newAPI := p.API != in.API
+		other = newAPI || cstHost(p.BaseURL) != cstHost(in.BaseURL)
 		if same := p.sameModels(in.cstModels); p.BaseURL != in.BaseURL || !same || newAPI || p.Reasons != in.Reasons {
 			p.Test = nil
 			if !same {
@@ -440,7 +446,7 @@ func cstSave(in cstProvider, key string) (string, error) {
 		p.API, p.Reasons = in.API, in.Reasons
 		return nil
 	})
-	if err == nil && newAPI {
+	if err == nil && other {
 		rtrForgetList(in.ID) // o que o Router aprendeu dele cai pela marca (markOf)
 	}
 	return in.ID, err
@@ -741,10 +747,7 @@ func cstUndo(ctx context.Context, s cstSide) error {
 			return errors.New("o provedor anterior foi apagado do cadastro")
 		}
 	}
-	d, err := cst.load()
-	if err != nil {
-		return err
-	}
+	d, _ := cst.load() // ilegível: sem a conferência, volta assim mesmo
 	if d.directOpenAI(s.ID, pc) != nil {
 		return errCstOpenAI
 	}

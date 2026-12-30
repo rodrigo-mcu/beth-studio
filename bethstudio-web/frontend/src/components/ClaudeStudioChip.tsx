@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, ChevronDown, Loader2 } from "lucide-react";
 import type { Connection } from "@/lib/connection";
-import { MODEL_TIP, paneOptions } from "@/lib/claudeStudio";
+import { isOpenAI, MODEL_TIP, paneOptions } from "@/lib/claudeStudio";
 import { cstRefresh, openClaudeStudio, useCstPanes } from "@/lib/claudeStudioHook";
 import { GlassMenu, MenuItem, MenuRule } from "./GlassMenu";
 
@@ -50,7 +50,7 @@ export function ClaudeStudioChip({ conn, pane, readOnly, onMessage }: { conn: Co
             <MenuItem
               key={p.id}
               icon={<span className="w-3.5 shrink-0">{p.current && <Check size={14} />}</span>}
-              label={p.usable ? p.name : `${p.name} (sem chave)`}
+              label={p.usable ? p.name : `${p.name} (${isOpenAI(p) ? "só pelo Router" : "sem chave"})`}
               title={p.model}
               disabled={!p.usable || p.current}
               onClick={() => use(p.id, p.name)}

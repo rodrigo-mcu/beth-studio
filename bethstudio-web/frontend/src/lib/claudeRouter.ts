@@ -87,6 +87,8 @@ export interface RouterList {
   error?: string;
   no_key?: boolean;
   models: { id: string; name?: string; context?: number }[] | null;
+  /** nome do modelo -> por que ele ainda não funciona neste provedor */
+  unfit?: Record<string, string>;
 }
 
 export interface RouterView {

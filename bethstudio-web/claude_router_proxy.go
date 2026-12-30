@@ -677,8 +677,11 @@ func (p *rtrProxy) send(r *http.Request, path string, t rtrTarget, body []byte, 
 		if err != nil && r.Context().Err() != nil {
 			return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyCancel}, status: res.StatusCode, gone: true}
 		}
-		if conv != nil {
-			return nil, rtrBridgeBad(openaibridge.ConvertError(res.StatusCode, res.Header, b), t)
+		if len(b) == rtrMaxErr { // cortado: o fim pode ser um pedaço da chave
+			b = b[:len(b)-min(len(b), len(t.Key))]
+		}
+		if conv != nil { // a chave sai antes: o tradutor encurta o texto
+			return nil, rtrBridgeBad(openaibridge.ConvertError(res.StatusCode, res.Header, rtrHideKey(b, t.Key)), t)
 		}
 		return nil, failed(res.StatusCode, b)
 	}
@@ -686,7 +689,7 @@ func (p *rtrProxy) send(r *http.Request, path string, t rtrTarget, body []byte, 
 	a.chunks, a.err = rtrPump(res.Body, done)
 	var enough <-chan time.Time
 	if conv != nil {
-		if bad := a.translate(conv, t, done); bad != nil {
+		if bad := a.translate(conv, t, done, p.note); bad != nil {
 			quit()
 			if r.Context().Err() != nil {
 				return nil, &rtrBad{v: rtrVerdict{Why: rtrWhyCancel}, status: res.StatusCode, gone: true}
@@ -795,6 +798,9 @@ func (p *rtrProxy) relay(w http.ResponseWriter, r *http.Request, a *rtrAns, t rt
 		return &v
 	case !m.done:
 		row.Why = rtrWhyCut
+		if *a.err == errRtrSilent { // sem isto, a repetição voltaria a ele sem fim
+			return &rtrVerdict{Why: rtrWhyNet, Out: true, Account: true}
+		}
 	}
 	return nil
 }

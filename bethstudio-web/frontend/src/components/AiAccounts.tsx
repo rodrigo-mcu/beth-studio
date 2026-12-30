@@ -27,6 +27,7 @@ import {
   type Level,
 } from "@/lib/aiAccounts";
 import { ToolIcon } from "./ToolIcon";
+import { AiAccountsStudio } from "./AiAccountsStudio";
 
 /**
  * "Contas de IA" (opção em Configurações › Provedores de IA, desligada por padrão):
@@ -37,6 +38,7 @@ import { ToolIcon } from "./ToolIcon";
  * - passar o mouse: e-mail, perfil, plano, limites e renovação;
  * - clique: popover com um card por conta e o botão Atualizar; cada card tem
  *   "Remover da lista" (perfil: só oculta; conta guardada: apaga o token);
+ *   depois das ferramentas, os provedores do Claude Studio (AiAccountsStudio.tsx);
  * - perfis sem login nenhum ficam fora da lateral e recolhidos no rodapé do
  *   popover ("N perfis sem login").
  * Lê /api/ai-accounts a cada 5 min (parado com a janela escondida) e ao abrir
@@ -497,11 +499,21 @@ function AccountsPopover({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // "Atualizar" também relê os provedores do Claude Studio
+  const [reload, setReload] = useState(0);
+  // onClose muda a cada leitura; o foco só entra no card uma vez
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     const down = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+      if (ref.current && !ref.current.contains(e.target as Node)) close.current();
     };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const from = document.activeElement as HTMLElement | null;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      close.current();
+      from?.focus(); // quem usa o teclado volta para onde estava
+    };
     document.addEventListener("mousedown", down);
     document.addEventListener("keydown", esc);
     ref.current?.focus();
@@ -509,7 +521,7 @@ function AccountsPopover({
       document.removeEventListener("mousedown", down);
       document.removeEventListener("keydown", esc);
     };
-  }, [onClose]);
+  }, []);
   if (!s.v) return null;
   const W = Math.min(560, window.innerWidth - 24);
   const left = side === "right" ? Math.min(anchor.right + 8, window.innerWidth - W - 12) : anchor.left;
@@ -535,7 +547,10 @@ function AccountsPopover({
         <button
           type="button"
           className="flex items-center gap-1 rounded bg-bg-hover px-2 py-1 text-[12px] text-text-1 hover:bg-border disabled:opacity-60"
-          onClick={() => void s.load(true)}
+          onClick={() => {
+            setReload((n) => n + 1);
+            void s.load(true);
+          }}
           disabled={s.busy}
         >
           <RefreshCw size={12} className={cn(s.busy && "animate-spin motion-reduce:animate-none")} />
@@ -561,6 +576,7 @@ function AccountsPopover({
             </div>
           </section>
         ))}
+        <AiAccountsStudio conn={s.conn} reload={reload} onClose={onClose} />
         {noLogin.length > 0 && <NoLoginFooter accounts={noLogin} now={now} s={s} />}
       </div>
     </div>,

@@ -10,6 +10,7 @@ package main
 //	POST .../router/refresh                -> rtrView (lê de novo os modelos dos provedores)
 //	POST .../router/model {model, new}     -> rtrView
 //	POST .../router/remove {id}            -> rtrView
+//	POST .../router/pick {add, remove}     -> rtrView (as marcas da lista: add = nomes publicados, remove = ids)
 //	POST .../router/order {ids}            -> rtrView
 //	POST .../router/join | ignore {model, provider, name} -> rtrView (a sugestão "é o mesmo modelo?")
 //	POST .../router/auto {auto}            -> rtrView (as opções gerais da troca automática)
@@ -63,6 +64,8 @@ type rtrListView struct {
 	Error  string      `json:"error,omitempty"`
 	NoKey  bool        `json:"no_key,omitempty"`
 	Models []rtrListed `json:"models"`
+	// Unfit: nome -> por que ele não conversa
+	Unfit map[string]string `json:"unfit,omitempty"`
 }
 
 type rtrView struct {
@@ -119,6 +122,7 @@ func rtrState(ctx context.Context) (rtrView, error) {
 		}
 		v.Models = append(v.Models, x)
 	}
+	rtrSeen(v.Models)
 	v.Suggestions = s.suggestions()
 	for _, p := range s.provs {
 		l := s.lists[p.ID]
@@ -126,6 +130,14 @@ func rtrState(ctx context.Context) (rtrView, error) {
 		for _, n := range p.names() { // o digitado também vale
 			if _, ok := rtrHas(cstProvider{}, l, n); !ok {
 				x.Models = append([]rtrListed{{ID: rtrBare(n), Context: p.Context}}, x.Models...)
+			}
+		}
+		for _, m := range l.Models {
+			if m.Unfit != "" {
+				if x.Unfit == nil {
+					x.Unfit = map[string]string{}
+				}
+				x.Unfit[m.ID] = m.Unfit
 			}
 		}
 		v.Lists[p.ID] = x
@@ -165,8 +177,10 @@ func rtrDirectOnly() error {
 	return nil
 }
 
-// rtrProviderSaved: com o Router ligado, um provedor novo já mostra os modelos dele.
-func rtrProviderSaved(id string) {
+// rtrProviderSaved: com o Router ligado, o provedor salvo entra na fila dos modelos que ele tem, e a lista
+// dele é lida. Os modelos digitados não vão sozinhos para o /model: a pessoa marca na lista. ms = a lista,
+// se acabou de ser lida.
+func rtrProviderSaved(id string, ms []rtrListed) {
 	c, err := rtrLoad()
 	if err != nil || !c.On {
 		return
@@ -179,14 +193,36 @@ func rtrProviderSaved(id string) {
 	if p == nil {
 		return
 	}
-	_ = rtrChange(func(c *rtrCfg) error { rtrSeed(c, d.Providers, nil); return nil })
+	_ = rtrChange(func(c *rtrCfg) error { // nem na próxima vez que o Router for ligado
+		n := len(c.Seeded)
+		for _, name := range p.names() {
+			if mark := id + "|" + rtrBare(name); !containsStr(c.Seeded, mark) {
+				c.Seeded = append(c.Seeded, mark)
+			}
+		}
+		if len(c.Seeded) == n {
+			return errRtrSame
+		}
+		return nil
+	})
+	if ms != nil {
+		rtrNoteList(id, ms, nil, time.Now())
+	}
+	rtrAutoJoin(id)
+	key := firstStr(cstKey(id), rtrCopiedKey(id))
+	read := ms == nil && key != ""
+	if read {
+		rtrReading.Store(id, true)
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		key := firstStr(cstKey(id), rtrCopiedKey(id))
-		if key != "" {
-			ms, err := rtrFetchModels(ctx, *p, key)
-			rtrNoteList(id, ms, err, time.Now())
+		if read {
+			ok := rtrRead(ctx, *p, key)
+			rtrReading.Delete(id)
+			if ok {
+				rtrAutoJoin(id)
+			}
 		}
 		rtrSyncSides(ctx)
 	}()
@@ -284,6 +320,7 @@ func rtrSaveModel(in rtrModel, isNew bool) error {
 				return err
 			}
 			in.Name = rtrFreeName(c, in.Name)
+			c.forgive(&in, "")
 			c.Models = append(c.Models, in)
 			return nil
 		}
@@ -299,8 +336,32 @@ func rtrSaveModel(in rtrModel, isNew bool) error {
 				return errors.New("já existe um modelo com esse nome")
 			}
 		}
+		was := *m
 		in.ID = m.ID
 		*m = in
+		back := was.Hidden && !m.Hidden // marcado de novo
+		if back {
+			c.forgive(m, "")
+		}
+		for _, r := range was.Routes {
+			switch {
+			case m.has(r.Provider):
+			case rtrUnseen[m.ID+"|"+r.Provider]: // entrou sozinho depois que a tela foi lida
+				m.Routes = append(m.Routes, r)
+			default:
+				c.refuse(rtrSuggestion{m.ID, r.Provider, rtrOut})
+			}
+		}
+		for _, r := range m.Routes {
+			c.forgive(m, r.Provider)
+		}
+		if back {
+			s, err := rtrSnapOf(*c)
+			if err != nil {
+				return err
+			}
+			s.attach(c, m, nil)
+		}
 		if in.Hidden && len(c.visible()) == 0 {
 			return errors.New("deixe pelo menos um modelo no /model")
 		}
@@ -365,6 +426,8 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 	var body struct {
 		ID       string          `json:"id"`
 		IDs      []string        `json:"ids"`
+		Add      []string        `json:"add"`
+		Remove   []string        `json:"remove"`
 		Side     string          `json:"side"`
 		Main     string          `json:"main"`
 		Fast     string          `json:"fast"`
@@ -376,7 +439,7 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 		Loop     string          `json:"loop"`
 		Fit      string          `json:"fit"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body) != nil {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body) != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pedido inválido"})
 		return
 	}
@@ -418,6 +481,8 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 			break
 		}
 		err, sync = rtrSaveModel(m, body.New), true
+	case "/pick":
+		err, sync = rtrPickModels(body.Add, body.Remove), true
 	case "/remove":
 		sync = true
 		err = rtrChange(func(c *rtrCfg) error {
@@ -472,9 +537,7 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 			if path == "/join" {
 				return rtrJoin(c, g)
 			}
-			if len(c.Ignored) < 1000 {
-				c.Ignored = append(c.Ignored, g.key())
-			}
+			c.refuse(g)
 			return nil
 		})
 	case "/auto":

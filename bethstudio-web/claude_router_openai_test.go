@@ -835,3 +835,156 @@ func TestClaudeOpenAIWake(t *testing.T) {
 		t.Errorf("%+v", x)
 	}
 }
+
+func TestClaudeOpenAIKeyCutInError(t *testing.T) {
+	l := oaiLab(t, cstAPIResponses)
+	cstMust(t, rtrChange(func(c *rtrCfg) error { c.Models[0].Routes = c.Models[0].Routes[:1]; return nil }))
+	for _, pad := range []int{300 - len(cstFakeA) + 1, 295, rtrMaxErr - 8} {
+		l.a.set(rtrSays(400, strings.Repeat("x", pad)+cstFakeA+" recusada", "Content-Type", "text/plain"))
+		if _, out, _ := l.do("/v1/messages", oaiAsk); strings.Contains(out, cstFakeA[:7]) || !strings.Contains(out, "xxx") {
+			t.Errorf("%d: %.400s", pad, out)
+		}
+	}
+	l.api("", cstModels{Main: "gpt-6.1-sol"})
+	l.a.set(rtrSays(400, strings.Repeat("x", rtrMaxErr-8)+cstFakeA))
+	if _, out, _ := l.do("/v1/messages", oaiAsk); strings.Contains(out, cstFakeA[:7]) {
+		t.Errorf("%s", out[len(out)-60:])
+	}
+}
+
+// O cadastro ilegível não prende o perfil no Router, nem impede o Voltar.
+func TestClaudeRouterOffBadStore(t *testing.T) {
+	home, side := cstLab(t)
+	rtrFakeProcess(t)
+	ctx := context.Background()
+	up := newRtrUp(t)
+	file := filepath.Join(home, ".claude-studio", "settings.json")
+	cstWrite(t, file, `{"env":{"ANTHROPIC_BASE_URL":"`+up.URL+`","ANTHROPIC_AUTH_TOKEN":"`+cstFakeA+`","ANTHROPIC_DEFAULT_MODEL":"antes"}}`)
+	side = cstSides(ctx)[0]
+	an, err := cstSave(cstProvider{Name: "an", BaseURL: up.URL, cstModels: cstModels{Main: "m"}}, cstFakeB)
+	cstMust(t, err)
+	cstMust(t, cstUse(ctx, an, side, false))
+	up.set(rtrSays(200, `{"data":[]}`))
+	cstMust(t, rtrTurnOn(ctx))
+	files, _ := filepath.Glob(cstPath() + "*")
+	for _, f := range files {
+		cstMust(t, os.WriteFile(f, []byte("{lixo"), 0o600))
+	}
+	if _, err := cst.load(); err == nil {
+		t.Fatal("o cadastro devia estar ilegível")
+	}
+	cstMust(t, rtrTurnOff(ctx))
+	read := func() cstCfg {
+		b, _ := os.ReadFile(file)
+		c, err := cstReadCfg(b)
+		cstMust(t, err)
+		return c
+	}
+	if c := read(); c.router() || !strings.Contains(c.Helper, an) {
+		t.Fatalf("%+v", c)
+	}
+	cstMust(t, cstUndo(ctx, side))
+	if c := read(); c.Main != "antes" || c.InlineKey != cstFakeA {
+		t.Errorf("%+v", c)
+	}
+}
+
+// A chave escrita no perfil não deixa rastro do lado: com ele desligado e no Router, a API não muda.
+func TestClaudeOpenAINeverDirectInline(t *testing.T) {
+	home, side := cstLab(t)
+	rtrFakeProcess(t)
+	ctx := context.Background()
+	up := newRtrUp(t)
+	file := filepath.Join(home, ".claude-studio", "settings.json")
+	cstWrite(t, file, `{"env":{"ANTHROPIC_BASE_URL":"`+up.URL+`","ANTHROPIC_AUTH_TOKEN":"`+cstFakeA+`","ANTHROPIC_DEFAULT_MODEL":"m"}}`)
+	side = cstSides(ctx)[0]
+	id, _, err := cstReadSide(side)
+	cstMust(t, err)
+	up.set(rtrSays(200, `{"data":[]}`))
+	cstMust(t, rtrTurnOn(ctx))
+	old, run := cstSides, false
+	cstSides = func(ctx context.Context) []cstSide { s := old(ctx); s[0].Running = run; return s }
+	p, _ := cst.provider(id)
+	p.API = cstAPIResponses
+	if _, err := cstSave(p, ""); err == nil || !strings.Contains(err.Error(), "não consigo ver") {
+		t.Errorf("%v", err)
+	}
+	run = true
+	cstMust(t, rtrTurnOff(ctx))
+	b, _ := os.ReadFile(file)
+	if c, _ := cstReadCfg(b); c.router() || c.BaseURL != up.URL || c.InlineKey != cstFakeA {
+		t.Errorf("%s", b)
+	}
+	// desligado o lado, mas fora do Router e sem uso: pode mudar
+	run = false
+	b2, err := cstSave(cstProvider{Name: "B", BaseURL: up.URL, cstModels: cstModels{Main: "m"}}, cstFakeB)
+	cstMust(t, err)
+	q, _ := cst.provider(b2)
+	q.API = cstAPIResponses
+	_, err = cstSave(q, "")
+	cstMust(t, err)
+}
+
+// Mudo depois do nosso ping: descansa, e a repetição do Claude vai a outro. O cancelamento não conta.
+func TestClaudeOpenAISilentRests(t *testing.T) {
+	oaiFast(t, &rtrPingEvery, 30*time.Millisecond)
+	oaiFast(t, &rtrSilentMost, 250*time.Millisecond)
+	l := oaiLab(t, cstAPIResponses)
+	l.a.set(rtrSSE(oaiBegin, func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	ask := func(ctx context.Context) (string, error) {
+		res, err := http.DefaultClient.Do(l.req(ctx, "/v1/messages", oaiAsk, "X-Claude-Code-Session-Id", "s"))
+		if err != nil {
+			return "", err
+		}
+		defer res.Body.Close()
+		b, err := io.ReadAll(res.Body)
+		return string(b), err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Millisecond)
+	defer cancel()
+	if _, err := ask(ctx); err == nil {
+		t.Fatal("devia ter sido cancelado")
+	}
+	l.idle()
+	if row := l.rows(1)[0]; row.Why != rtrWhyCancel || len(l.mem().Rests) != 0 {
+		t.Fatalf("cancelamento: %+v %+v", row, l.mem().Rests)
+	}
+	if out, err := ask(context.Background()); err == nil || !strings.Contains(out, "ping") {
+		t.Fatalf("a queda virou fim normal: %q", out)
+	}
+	l.idle()
+	if row := l.rows(2)[1]; row.Why != rtrWhyCut || len(l.mem().Rests) != 1 || l.mem().Rests[0].Why != rtrWhyNet || l.mem().Rests[0].Provider != l.ida {
+		t.Fatalf("%+v %+v", row, l.mem().Rests)
+	}
+	n := l.a.n()
+	if out, err := ask(context.Background()); err != nil || !strings.Contains(out, "message_stop") || l.a.n() != n || l.b.n() != 1 {
+		t.Errorf("não trocou: a=%d b=%d %v %q", l.a.n()-n, l.b.n(), err, out)
+	}
+}
+
+func TestClaudeOpenAICatalogHeader(t *testing.T) {
+	l := oaiLab(t, cstAPIResponses)
+	was := cstCatalog
+	cstCatalog = append(append([]cstCatalogItem(nil), was...), cstCatalogItem{ID: "falso", BaseURL: l.a.URL, header: "x-obrigatorio: false"})
+	t.Cleanup(func() { cstCatalog = was })
+	if st, out, _ := l.do("/v1/messages", oaiAsk); st != 200 {
+		t.Fatal(out)
+	}
+	if r, _ := l.a.last(); r.Header.Get("X-Obrigatorio") != "false" || r.Header.Get("Authorization") != "Bearer "+cstFakeA {
+		t.Errorf("%v", r.Header)
+	}
+}
+
+func TestClaudeOpenAITranslatorPanic(t *testing.T) {
+	raw, done := make(chan []byte, 1), make(chan struct{})
+	defer close(done)
+	raw <- []byte("data: SEGREDO DA CONVERSA\n\n")
+	said := ""
+	end := io.EOF
+	out, last, _ := rtrTranslate(nil, raw, &end, cstFakeA, done, func(f string, a ...any) { said += fmt.Sprintf(f, a...) }) // sem tradutor: panic
+	for range out {
+	}
+	if *last != io.ErrUnexpectedEOF || !strings.Contains(said, "nil pointer") || !strings.Contains(said, "claude_router_openai.go") || strings.Contains(said, "SEGREDO") {
+		t.Errorf("%v %q", *last, said)
+	}
+}

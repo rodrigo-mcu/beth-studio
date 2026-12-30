@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { affectedText, compactHint, defaultSide, formFromCatalog, formFromProvider, keyStatus, paneOptions, openText, paceText, parseTokens, peakText, permissionModes, providerHost, providerOrder, providerSite, PROVIDER_SITES, requestsText, shortCount, tokensText, type CstSide } from "../src/lib/claudeStudio.ts";
+import { affectedText, API_OPTIONS, isOpenAI, setApi, compactHint, defaultSide, formFromCatalog, formFromProvider, keyStatus, paneOptions, openText, paceText, parseTokens, peakText, permissionModes, providerHost, providerOrder, providerSite, PROVIDER_SITES, requestsText, shortCount, tokensText, type CstSide } from "../src/lib/claudeStudio.ts";
 import { contextLine } from "../src/lib/chatContext.ts";
 
 const t = (ok: boolean, code: string) => ({ ok, code, msg: "", at: 1 });
@@ -102,4 +102,19 @@ test("Claude Studio: página do provedor só para o que é mesmo do catálogo", 
   }
   assert.equal(providerSite({ catalog: "deepseek", base_url: "https://outro.exemplo/anthropic" }, catalog), undefined);
   assert.equal(providerSite({ base_url: "https://api.deepseek.com/anthropic" }, catalog), undefined);
+});
+
+test("Claude Studio: formato da API no cadastro", () => {
+  const base = { name: "X", base_url: "https://api.openai.com/v1", main: "m", id: "p", has_key: true, helper_sides: [] };
+  assert.deepEqual(API_OPTIONS.map((o) => o.value), ["", "openai", "openai-chat"]);
+  assert.deepEqual([{}, { api: "" }, { api: "openai" }, { api: "openai-chat" }].map(isOpenAI), [false, false, true, true]);
+  // editar e salvar não perde o formato nem o raciocínio
+  const f = formFromProvider({ ...base, api: "openai-chat", reasons: "no" });
+  assert.deepEqual([f.api, f.reasons], ["openai-chat", "no"]);
+  assert.deepEqual([setApi(f, "openai").api, setApi(f, "openai").reasons], ["openai", "no"]);
+  const back = JSON.parse(JSON.stringify(setApi(f, "")));
+  assert.ok(!("api" in back) && !("reasons" in back));
+  // no seletor do terminal o provedor da OpenAI não pode ser escolhido
+  const v = { panes: { "1": { side: "windows", provider: "a", name: "A" } }, providers: [{ id: "a", name: "A", model: "m" }, { id: "o", name: "O", model: "m", api: "openai" as const }] };
+  assert.deepEqual(paneOptions(v, 1)?.options.map((p) => p.usable), [true, false]);
 });

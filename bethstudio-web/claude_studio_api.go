@@ -387,13 +387,21 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 	switch path {
 	case "/save":
 		b := body.Provider
-		id, err := cstSave(cstProvider{ID: b.ID, Name: b.Name, Catalog: b.Catalog, BaseURL: b.BaseURL, API: b.API, Reasons: b.Reasons, cstModels: b.cstModels}, body.Key)
+		in := cstProvider{ID: b.ID, Name: b.Name, Catalog: b.Catalog, BaseURL: b.BaseURL, API: b.API, Reasons: b.Reasons, cstModels: b.cstModels}
+		var list []rtrListed
+		if c, err := rtrLoad(); err == nil && c.On && strings.TrimSpace(in.Main) == "" { // com o Router, a lista do provedor escolhe
+			if in.Main, list, err = rtrFirstModel(ctx, in, body.Key); err != nil {
+				fail(err)
+				return
+			}
+		}
+		id, err := cstSave(in, body.Key)
 		if err != nil {
 			fail(err)
 			return
 		}
 		newID = id
-		rtrProviderSaved(id)
+		rtrProviderSaved(id, list)
 	case "/remove":
 		if err := cstRemove(ctx, body.ID, cstSides(ctx)); err != nil {
 			fail(err)

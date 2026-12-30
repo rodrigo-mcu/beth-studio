@@ -461,10 +461,7 @@ func rtrSideOff(ctx context.Context, s cstSide) error {
 			})
 			return errRtrNoCopy
 		}
-		d, err := cst.load()
-		if err != nil {
-			return err
-		}
+		d, _ := cst.load() // ilegível: sem a conferência, mas o perfil tem de sair do Router
 		if pc, err := cstReadCfg(prev); err == nil && d.directOpenAI(s.ID, pc) != nil {
 			prev, lost = []byte("{}"), errRtrNoDirect
 		}
@@ -828,7 +825,8 @@ func rtrTurnOff(ctx context.Context) error {
 
 var rtrCollecting sync.Mutex
 
-// rtrCollect lê o /v1/models de quem está no prazo; force = de todos.
+// rtrCollect lê o /v1/models de quem está no prazo; force = de todos. Quem foi lido entra na fila dos
+// modelos de nome idêntico.
 func rtrCollect(ctx context.Context, force bool) {
 	if !rtrCollecting.TryLock() {
 		return
@@ -840,20 +838,28 @@ func rtrCollect(ctx context.Context, force bool) {
 	}
 	now := time.Now()
 	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var read []string
 	for _, p := range s.provs {
 		l := s.lists[p.ID]
 		due := l.Tried == 0 || now.Sub(time.Unix(l.Tried, 0)) > rtrListEvery || l.Err != "" && now.Sub(time.Unix(l.Tried, 0)) > rtrListRetry
-		if s.keys[p.ID] == "" || !force && !due {
+		if _, busy := rtrReading.Load(p.ID); busy || s.keys[p.ID] == "" || !force && !due {
 			continue
 		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ms, err := rtrFetchModels(ctx, p, s.keys[p.ID])
-			rtrNoteList(p.ID, ms, err, time.Now())
+			if rtrRead(ctx, p, s.keys[p.ID]) {
+				mu.Lock()
+				read = append(read, p.ID)
+				mu.Unlock()
+			}
 		}()
 	}
 	wg.Wait()
+	if rtrAutoJoin(read...) {
+		rtrSyncSides(ctx)
+	}
 }
 
 // rtrNoteList guarda a lista; a falha não apaga a anterior.
@@ -874,7 +880,7 @@ func rtrNoteList(id string, ms []rtrListed, err error, now time.Time) {
 	}
 }
 
-// rtrForgetList: o provedor mudou de API, e a lista era da outra.
+// rtrForgetList: o provedor mudou de API ou de servidor, e a lista era do outro.
 func rtrForgetList(id string) {
 	rtrMu.Lock()
 	defer rtrMu.Unlock()
@@ -927,14 +933,17 @@ func rtrFetchModels(ctx context.Context, p cstProvider, key string) ([]rtrListed
 			}
 		}
 		if err == nil {
+			rtrDetails(ctx, p, ms)
 			return ms, nil
 		}
-		if last == nil {
+		if last == nil || errors.Is(err, errRtrKey) {
 			last = err
 		}
 	}
 	return nil, last
 }
+
+var errRtrKey = errors.New("o provedor recusou a chave")
 
 func rtrFetchList(ctx context.Context, u string, head func(http.Header)) ([]rtrListed, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
@@ -949,7 +958,7 @@ func rtrFetchList(ctx context.Context, u string, head func(http.Header)) ([]rtrL
 	defer res.Body.Close()
 	switch {
 	case res.StatusCode == 401 || res.StatusCode == 403:
-		return nil, false, errors.New("o provedor recusou a chave")
+		return nil, false, errRtrKey
 	case res.StatusCode == 404 || res.StatusCode == 405:
 		return nil, false, errors.New("o provedor não publica a lista de modelos")
 	case res.StatusCode != 200:
@@ -970,6 +979,10 @@ func rtrParseList(b []byte) ([]rtrListed, bool, error) {
 		C1      float64 `json:"context_length"`
 		C2      float64 `json:"context_window"`
 		C3      float64 `json:"max_input_tokens"`
+		// como vierem: um campo de outro feitio não pode derrubar a lista
+		Limit json.RawMessage `json:"limit"`
+		Type  json.RawMessage `json:"type"`
+		API   json.RawMessage `json:"api"`
 	}
 	var r struct {
 		Data []item `json:"data"`
@@ -986,12 +999,24 @@ func rtrParseList(b []byte) ([]rtrListed, bool, error) {
 			continue
 		}
 		seen[i.ID] = true
-		l := rtrListed{ID: i.ID, Context: int(max(i.C1, i.C2, i.C3))}
+		var lim struct {
+			Context float64 `json:"context"`
+			Input   float64 `json:"input"`
+			Output  float64 `json:"output"`
+		}
+		_ = json.Unmarshal(i.Limit, &lim)
+		if lim.Input > 0 && lim.Input < lim.Context { // a conversa cabe só na parte da entrada
+			lim.Context = lim.Input
+		}
+		l := rtrListed{ID: i.ID, Context: int(max(i.C1, i.C2, i.C3, lim.Context)), Output: int(lim.Output), Unfit: rtrUnfit(i.Type, i.API)}
 		if n := firstStr(i.Display, i.Name); n != i.ID && len(n) <= 120 {
 			l.Name = n
 		}
 		if l.Context < 1000 || l.Context > 20_000_000 {
 			l.Context = 0
+		}
+		if l.Output < 256 || l.Output > 20_000_000 {
+			l.Output = 0
 		}
 		out = append(out, l)
 	}

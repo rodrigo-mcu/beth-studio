@@ -66,7 +66,30 @@ export interface CstSide {
   options?: CstOptions;
 }
 
-export interface CstProvider extends CstModels {
+/** O formato que o endereço fala; ausente ou "" = Claude (Anthropic). */
+export type CstApi = "" | "openai" | "openai-chat";
+
+export interface CstApiFields {
+  api?: CstApi;
+  /** o modelo raciocina; só na OpenAI, ausente ou "" = automático */
+  reasons?: "" | "yes" | "no";
+}
+
+export const API_OPTIONS: { value: CstApi; label: string; url: string }[] = [
+  { value: "", label: "Claude (Anthropic)", url: "formato do Claude" },
+  { value: "openai", label: "OpenAI (Responses)", url: "Responses da OpenAI" },
+  { value: "openai-chat", label: "OpenAI (só Chat Completions)", url: "Chat Completions da OpenAI" },
+];
+
+/** API da OpenAI: só funciona pelo Beth Studio Router, nunca direto no perfil. */
+export const isOpenAI = (p: { api?: string }) => p.api === "openai" || p.api === "openai-chat";
+
+/** A troca de formato no cadastro; voltar ao Claude tira o que só vale na OpenAI. */
+export function setApi<T extends CstApiFields>(f: T, api: CstApi): T {
+  return api ? { ...f, api } : { ...f, api: undefined, reasons: undefined };
+}
+
+export interface CstProvider extends CstModels, CstApiFields {
   id: string;
   name: string;
   catalog?: string;
@@ -144,6 +167,7 @@ export interface CstPaneProvider {
   model: string;
   sides?: string[];
   no_key?: boolean;
+  api?: CstApi;
 }
 
 export interface CstPanesView {
@@ -224,6 +248,12 @@ export function providerHost(url: string): string {
   }
 }
 
+/** O erro que vem do Go começa em minúscula e sem ponto: aqui ele é uma frase inteira. */
+export const sentence = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) + (/[.!?…]$/.test(s) ? "" : ".") : s);
+
+/** O saldo ao lado do rótulo "Saldo", sem repetir a palavra. */
+export const balanceText = (balance: string) => balance.replace(/^saldo /, "");
+
 /** O painel de cada provedor do catálogo (saldo, recarga e chaves), conferido em 2026-12-29. */
 export const PROVIDER_SITES: Record<string, string> = {
   silk: "https://platform.silkcompute.com/login",
@@ -255,7 +285,7 @@ export function defaultSide(sides: CstSide[]): string {
   return best?.id ?? "";
 }
 
-export interface CstForm extends CstModels {
+export interface CstForm extends CstModels, CstApiFields {
   id: string;
   catalog: string;
   name: string;
@@ -269,8 +299,8 @@ export function formFromCatalog(c: CstCatalogItem | undefined): CstForm {
 }
 
 export function formFromProvider(p: CstProvider): CstForm {
-  const { id, name, base_url, main, opus, sonnet, haiku, fable, small, context, output, compact } = p;
-  return { id, catalog: p.catalog ?? "", name, base_url, main, opus, sonnet, haiku, fable, small, context, output, compact };
+  const { id, name, base_url, api, reasons, main, opus, sonnet, haiku, fable, small, context, output, compact } = p;
+  return { id, catalog: p.catalog ?? "", name, base_url, api, reasons, main, opus, sonnet, haiku, fable, small, context, output, compact };
 }
 
 /** "1.000.000" ou "1000000" -> número; vazio ou inválido -> undefined. */
@@ -284,7 +314,7 @@ export function paneOptions(view: CstPanesView | null, pane: number): { cur: Cst
   const cur = view?.panes[String(pane)];
   if (!view || !cur) return null;
   const count = Object.values(view.panes).filter((p) => p.side === cur.side).length;
-  const options = view.providers.map((p) => ({ ...p, usable: !p.no_key && (!p.sides?.length || p.sides.includes(cur.side)), current: p.id === cur.provider }));
+  const options = view.providers.map((p) => ({ ...p, usable: !p.no_key && !isOpenAI(p) && (!p.sides?.length || p.sides.includes(cur.side)), current: p.id === cur.provider }));
   return { cur, count, options };
 }
 

@@ -21,6 +21,9 @@ import {
   windowRenew,
   type AiAccount,
 } from "../src/lib/aiAccounts.ts";
+import { mergeBalance, studioBalance, studioCards } from "../src/lib/aiAccountsStudio.ts";
+import type { RouterView } from "../src/lib/claudeRouter.ts";
+import { sentence, type CstProvider, type CstView } from "../src/lib/claudeStudio.ts";
 
 const at = (y: number, mo: number, d: number, h: number, mi = 0) => Math.floor(new Date(y, mo - 1, d, h, mi).getTime() / 1000);
 const NOW = at(2026, 12, 15, 15, 0); // terça
@@ -219,4 +222,63 @@ test("Provedores: contas com consumo primeiro, depois as que não informam", () 
   assert.deepEqual(subscriptionOrder([cursor, goStudio, claude]).map((a) => a.tool), ["claude", "opencode", "cursor"]);
   // o OpenCode Go sem leitura fica antes das sem dados: é onde se cola a chave
   assert.deepEqual(subscriptionOrder([cursor, { ...goStudio, windows: undefined }]).map((a) => a.tool), ["opencode", "cursor"]);
+});
+
+// --- o grupo "Claude Studio" do card ---------------------------------------------------------
+
+const prov = (id: string, extra: Partial<CstProvider> = {}): CstProvider => ({ id, name: id.toUpperCase(), base_url: `https://${id}.exemplo/api`, main: "m", has_key: true, helper_sides: [], ...extra });
+const studio = (providers: CstProvider[], used?: string): CstView => ({
+  providers,
+  catalog: [],
+  sides: [{ id: "windows", label: "Windows", running: true, exists: true, profile: "~/p", terminals: [], command: "ours", provider: used }],
+});
+
+test("claude studio: sem API ou sem provedor, não há cartões", () => {
+  assert.deepEqual(studioCards(null, null, NOW), []);
+  assert.deepEqual(studioCards({} as CstView, null, NOW), []);
+  assert.deepEqual(studioCards(studio([]), null, NOW), []);
+});
+
+test("claude studio: o provedor em uso vem primeiro, com o lado", () => {
+  const cards = studioCards(studio([prov("a", { has_key: false }), prov("b")], "b"), null, NOW);
+  assert.deepEqual(cards.map((c) => c.p.id), ["b", "a"]);
+  assert.deepEqual(cards[0].usedIn, ["Windows"]);
+  assert.equal(cards[0].key.text, "não testada");
+  assert.equal(cards[1].key.text, "sem chave");
+  assert.deepEqual(cards[1].serving, []);
+});
+
+test("claude studio: com o Router, quem atende e quem descansa", () => {
+  const model = (id: string, now: string, extra = {}) => ({ id, name: id, routes: [], now, ...extra });
+  const router = {
+    on: true,
+    running: true,
+    models: [model("Opus", "b"), model("Sonnet", "b", { now_model: "Opus" }), model("Oculto", "b", { hidden: true })],
+    rests: [{ provider: "a", model: "glm", models: ["Opus"], why: "sem_credito", since: NOW, until: NOW + 3600 }],
+  } as unknown as RouterView;
+  const view = studio([prov("a"), prov("b")]);
+  const cards = studioCards(view, router, NOW);
+  assert.deepEqual(cards.map((c) => c.p.id), ["b", "a"]);
+  assert.deepEqual(cards[0].serving, ["Opus", "Sonnet (com Opus)"]);
+  assert.match(cards[1].resting[0], /^glm: sem crédito ou sem cota · nova tentativa às 16:00$/);
+  // Router desligado ou parado: ninguém "atendendo"
+  assert.deepEqual(studioCards(view, { ...router, on: false }, NOW).map((c) => [c.serving.length, c.resting.length]), [[0, 0], [0, 0]]);
+  assert.deepEqual(studioCards(view, { ...router, running: false }, NOW).flatMap((c) => c.serving), []);
+});
+
+test("claude studio: o erro do Go vira frase", () => {
+  assert.equal(sentence("o provedor recusou a chave"), "O provedor recusou a chave.");
+  assert.equal(sentence("Tudo certo?"), "Tudo certo?");
+  assert.equal(sentence(""), "");
+});
+
+test("claude studio: saldo, ou o motivo de não ter", () => {
+  assert.deepEqual(studioBalance(prov("a", { balance: "saldo US$ 3,00" }), "reading"), { text: "US$ 3,00", has: true });
+  assert.equal(studioBalance(prov("a", { balance_note: "o provedor recusou" }), "done").text, "o provedor recusou");
+  assert.equal(studioBalance(prov("a", { has_key: false }), "done").text, "sem chave, não dá para ler");
+  assert.equal(studioBalance(prov("a"), "reading").text, "lendo…");
+  assert.equal(studioBalance(prov("a"), "done").text, "o provedor não informa");
+  assert.equal(studioBalance(prov("a"), "failed").text, "não consegui ler agora");
+  const merged = mergeBalance(studio([prov("a"), prov("b")]), studio([prov("a", { balance: "x", name: "outro" })]));
+  assert.deepEqual(merged.providers.map((p) => [p.name, p.balance]), [["A", "x"], ["B", undefined]]);
 });

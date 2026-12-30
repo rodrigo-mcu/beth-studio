@@ -85,7 +85,8 @@ type rtrCfg struct {
 	Fit string `json:"fit,omitempty"`
 	// Seeded: "provedor|modelo" que já virou modelo lógico uma vez (apagado não volta).
 	Seeded []string `json:"seeded,omitempty"`
-	// Ignored: sugestões que a pessoa recusou.
+	// Ignored: "modelo|provedor|nome" que a pessoa recusou; nome "*" = tirou o provedor da fila
+	// (claude_router_pick.go).
 	Ignored []string `json:"ignored,omitempty"`
 }
 
@@ -94,6 +95,9 @@ type rtrListed struct {
 	ID      string `json:"id"`
 	Name    string `json:"name,omitempty"`
 	Context int    `json:"context,omitempty"`
+	Output  int    `json:"output,omitempty"`
+	// Unfit: por que ele não serve para conversar, pelo que a própria lista informa
+	Unfit string `json:"unfit,omitempty"`
 }
 
 // rtrList: a última lista boa de um provedor. Uma falha muda só Tried e Err.
@@ -142,6 +146,7 @@ func rtrLoad() (rtrCfg, error) {
 	return rtrLoadLocked()
 }
 
+// rtrChange altera e grava; com um erro de f (errRtrSame incluído), nada é gravado.
 func rtrChange(f func(*rtrCfg) error) error {
 	rtrMu.Lock()
 	defer rtrMu.Unlock()
@@ -374,6 +379,11 @@ func rtrSnapNow() (*rtrSnap, error) {
 	if err != nil {
 		return nil, err
 	}
+	return rtrSnapOf(c)
+}
+
+// rtrSnapOf: o retrato com esta configuração. Serve também dentro de rtrChange.
+func rtrSnapOf(c rtrCfg) (*rtrSnap, error) {
 	d, err := cst.load()
 	if err != nil {
 		return nil, err
@@ -447,6 +457,26 @@ func (s *rtrSnap) suggestions() []rtrSuggestion {
 		base string
 		free bool
 	}
+	type listed struct {
+		name string
+		k    k
+	}
+	all := map[string][]listed{}
+	for _, p := range s.provs {
+		if s.keys[p.ID] == "" {
+			continue
+		}
+		names := append([]string{}, p.names()...)
+		for _, l := range s.lists[p.ID].Models {
+			if l.Unfit == "" {
+				names = append(names, l.ID)
+			}
+		}
+		for _, n := range names {
+			b, f := rtrKeyOf(n)
+			all[p.ID] = append(all[p.ID], listed{n, k{b, f}})
+		}
+	}
 	models := s.cfg.visible()
 	for i, m := range models {
 		want := map[k]bool{}
@@ -457,19 +487,20 @@ func (s *rtrSnap) suggestions() []rtrSuggestion {
 			has[r.Provider] = true
 		}
 		for _, p := range s.provs {
-			if has[p.ID] || s.keys[p.ID] == "" {
+			if has[p.ID] {
 				continue
 			}
-			names := append([]string{}, p.names()...)
-			for _, l := range s.lists[p.ID].Models {
-				names = append(names, l.ID)
+			var names []string
+			for _, n := range all[p.ID] {
+				if want[n.k] {
+					names = append(names, n.name)
+				}
 			}
 			// o mesmo nome primeiro; um provedor pode publicar a versão com e sem data
 			sort.SliceStable(names, func(i, j int) bool { return rtrSame(names[i], m.ID) && !rtrSame(names[j], m.ID) })
 			for _, n := range names {
-				b, f := rtrKeyOf(n)
 				g := rtrSuggestion{m.ID, p.ID, rtrBare(n)}
-				if want[k{b, f}] && !containsStr(s.cfg.Ignored, g.key()) {
+				if !s.cfg.refused(g) {
 					if !rtrServes(models[:i], p.ID, n) { // o par inverso já foi perguntado
 						out = append(out, g)
 					}

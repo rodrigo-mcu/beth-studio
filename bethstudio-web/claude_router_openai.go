@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -80,6 +82,10 @@ func rtrOpenAIRequest(ctx context.Context, t rtrTarget, c *openaibridge.Request)
 	if err != nil {
 		return nil, errors.New("endereço inválido")
 	}
+	if h := cstHeadersFor("", t.P); h != "" {
+		n, v, _ := strings.Cut(h, ":")
+		req.Header.Set(strings.TrimSpace(n), strings.TrimSpace(v))
+	}
 	rtrOpenAIHeaders(req.Header, t.Key, c.Stream)
 	req.Header.Set("Content-Type", "application/json")
 	return req, nil
@@ -128,11 +134,11 @@ func rtrHideKey(b []byte, key string) []byte {
 
 // translate troca a resposta do provedor pela do formato do Claude, inclusive os cabeçalhos. Uma
 // resposta inteira é lida até o fim aqui.
-func (a *rtrAns) translate(c *openaibridge.Request, t rtrTarget, done <-chan struct{}) *rtrBad {
+func (a *rtrAns) translate(c *openaibridge.Request, t rtrTarget, done <-chan struct{}, note func(string, ...any)) *rtrBad {
 	a.res.StatusCode = http.StatusOK
 	if c.Stream {
 		a.res.Header = http.Header{"Content-Type": {"text/event-stream; charset=utf-8"}, "Cache-Control": {"no-cache"}}
-		a.chunks, a.err, a.bad = rtrTranslate(c.NewStream(), a.chunks, a.err, t.Key, done)
+		a.chunks, a.err, a.bad = rtrTranslate(c.NewStream(), a.chunks, a.err, t.Key, done, note)
 		return nil
 	}
 	a.res.Header = http.Header{"Content-Type": {"application/json"}}
@@ -160,14 +166,28 @@ func rtrCutBefore(t rtrTarget) *rtrBad {
 	return &rtrBad{v: rtrVerdict{Why: rtrWhyNet, Out: true, Account: true}, status: http.StatusBadGateway, own: t.P.Name + ": a conexão caiu antes da resposta.", retry: true}
 }
 
+// errRtrSilent: o provedor emudeceu no meio da resposta (rtrSilentMost).
+var errRtrSilent = errors.New("o provedor parou de mandar dados")
+
 // rtrTranslate passa os bytes do provedor pelo tradutor, na única goroutine que o usa. Um erro do
 // provedor sai como evento error e fica em bad, que só pode ser lido depois desse evento. last =
 // io.EOF quando a resposta chegou ao fim; ler só depois de out fechar.
-func rtrTranslate(s *openaibridge.Stream, raw <-chan []byte, rawErr *error, key string, done <-chan struct{}) (out <-chan []byte, last *error, bad **openaibridge.Error) {
+func rtrTranslate(s *openaibridge.Stream, raw <-chan []byte, rawErr *error, key string, done <-chan struct{}, note func(string, ...any)) (out <-chan []byte, last *error, bad **openaibridge.Error) {
 	ch := make(chan []byte)
 	last, bad = new(error), new(*openaibridge.Error)
 	go func() {
 		defer close(ch)
+		defer func() { // um defeito do tradutor derruba esta resposta, e não o Router
+			if x := recover(); x != nil {
+				*last = io.ErrUnexpectedEOF
+				what := fmt.Sprintf("%T", x) // o valor pode ter um pedaço da conversa
+				if e, ok := x.(runtime.Error); ok {
+					what = e.Error()
+				}
+				st := debug.Stack()
+				note("defeito no tradutor da API da OpenAI: %s em %s", what, strings.Join(strings.Fields(string(st[:min(len(st), 4<<10)])), " "))
+			}
+		}()
 		*last = io.ErrUnexpectedEOF
 		tick := time.NewTimer(rtrPingEvery)
 		defer tick.Stop()
@@ -198,7 +218,11 @@ func rtrTranslate(s *openaibridge.Stream, raw <-chan []byte, rawErr *error, key 
 			case <-done:
 				return
 			case <-tick.C:
-				if s.Done() || time.Since(heard) > rtrSilentMost || !emit(s.Ping()) {
+				if !s.Done() && time.Since(heard) > rtrSilentMost {
+					*last = errRtrSilent
+					return
+				}
+				if s.Done() || !emit(s.Ping()) {
 					return
 				}
 			case c, ok := <-raw:
@@ -376,9 +400,15 @@ func cstNotDirect(ctx context.Context, id string) error {
 	if p == nil {
 		return nil
 	}
+	c, err := rtrLoad()
+	if err != nil {
+		return err
+	}
 	for _, s := range cstSides(ctx) {
 		if s.usable() != nil { // não dá para ler: só importa se ele já foi usado ali
 			seen := containsStr(p.KeySides, s.ID) || p.Helpers[s.ID] != ""
+			// no Router, a cópia do modo direto pode ser deste: a chave escrita no perfil não deixa rastro aqui
+			seen = seen || c.Sides[s.ID] != nil && c.Sides[s.ID].Applied
 			for _, u := range d.Uses {
 				seen = seen || u.Side == s.ID && u.Provider == id
 			}
