@@ -136,7 +136,7 @@ type cstCatalogItem struct {
 	cstModels
 	balance []string // "POST https://…" quando o servidor não aceita GET
 	// noToolSearch: recusa os blocos "tool_reference" da busca de ferramentas do Claude Code
-	// (erro 400; Compute Cheap, visto em 29/12/2026)
+	// (erro 400; Compute Cheap, visto em 29/12/2026, e NanoGPT, em 30/12)
 	noToolSearch bool
 	// fixedThinking: não entende o raciocínio "adaptive" do Claude Code e responde sem raciocinar;
 	// só liga com "enabled" e budget_tokens (Compute Cheap, 29/12/2026: docs/features)
@@ -166,7 +166,7 @@ var cstCatalog = []cstCatalogItem{
 		cstModels:   cstModels{Main: "arnict/deepseek-v4.1-flash-1214-uncensored", Context: 1048576},
 		Suggestions: []string{"arnict/deepseek-v4.1-flash-1214-uncensored", "deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.4-uncensored"},
 		Note:        "Pré-pago. Um modelo sem censura com \"deepseek/\" no começo do nome pode ir a rotas sem desconto de cache, que saem bem mais caras; o \"arnict/\" tem uma rota só.",
-		balance:     []string{"POST https://api.nano-gpt.com/api/check-balance"}, details: "https://api.nano-gpt.com/api/v1/models?detailed=true"},
+		balance:     []string{"POST https://api.nano-gpt.com/api/check-balance"}, details: "https://api.nano-gpt.com/api/v1/models?detailed=true", noToolSearch: true},
 	{ID: "compute-cheap", Name: "Compute Cheap", BaseURL: "https://inference.compute.cheap/anthropic", KeyHint: "cck_…",
 		cstModels:   cstModels{Main: "deepseek-v4.1-flash-1214-uncensored", Context: 1048576, Compact: cstCompactCheap},
 		Suggestions: []string{"deepseek-v4.1-flash-1214-uncensored", "kimi-k3.1-pro", "glm-5.3"},
