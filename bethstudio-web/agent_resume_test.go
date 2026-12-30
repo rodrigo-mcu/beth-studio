@@ -152,7 +152,7 @@ func TestAgentHookEditKeepsOthers(t *testing.T) {
 	if strings.Contains(string(out2), "agent-hook") || !strings.Contains(string(out2), "ponte-hook") || !strings.Contains(string(out2), "echo meu") {
 		t.Fatalf("remove: %s", out2)
 	}
-	if got := agentHookCommand(`C:\Users\Public\BethStudio\bethstudio-tool.exe`, true); got != `'/mnt/c/Users/Public/BethStudio/bethstudio-tool.exe' agent-hook --lado wsl` {
+	if got := agentHookCommand(`C:\Users\Public\BethStudio\bethstudio-tool.exe`, true); got != `'/mnt/c/Users/Public/BethStudio/bethstudio-tool.exe' agent-hook --lado wsl --modo "$CLAUDE_CODE_SESSION_ATTENDED:$CLAUDE_CODE_ENTRYPOINT"` {
 		t.Fatal(got)
 	}
 }
