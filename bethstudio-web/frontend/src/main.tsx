@@ -70,6 +70,14 @@ function start() {
         </React.StrictMode>,
       );
     });
+  } else if (mode === "routerstats") {
+    void import("./components/RouterStatsWindowApp").then(({ RouterStatsWindowApp }) => {
+      root.render(
+        <React.StrictMode>
+          <RouterStatsWindowApp />
+        </React.StrictMode>,
+      );
+    });
   } else if (mode === "tasks") {
     void import("./components/TaskWindowApp").then(({ TaskWindowApp }) => {
       root.render(

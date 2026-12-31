@@ -4,6 +4,7 @@ package main
 //
 //	GET  .../router                        -> rtrView
 //	GET  .../router/stats?dias&model&side  -> rtrBoard (o painel; claude_router_board.go)
+//	GET  .../router/live                   -> rtrLiveView (quem atende agora; claude_router_live.go)
 //	POST .../router/on | off | retry       -> rtrView
 //	POST .../router/firewall               -> rtrView (pede a permissão de administrador)
 //	POST .../router/apply {side}           -> rtrView (volta a usar o Router num perfil mudado à mão)
@@ -409,6 +410,10 @@ func (s *server) serveClaudeRouter(w http.ResponseWriter, r *http.Request, path 
 			return
 		}
 		reply()
+		return
+	}
+	if path == "/live" && r.Method == http.MethodGet {
+		serveRtrLive(w, r)
 		return
 	}
 	if path == "/stats" && r.Method == http.MethodGet {

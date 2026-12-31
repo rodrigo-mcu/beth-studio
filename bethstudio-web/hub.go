@@ -26,6 +26,8 @@ type hub struct {
 	term *termRegistry
 	// janela separada de Configurações (settings_window.go)
 	settingsWin settingsWin
+	// janela separada das estatísticas do Router, pelo mesmo mecanismo
+	statsWin settingsWin
 	// supervisor do host (supervisor.go); nil nos modos --db, --sftp e --term
 	sup *supervisor
 	// restauracao de terminais depois de uma queda (restore*.go); nil sem supervisor

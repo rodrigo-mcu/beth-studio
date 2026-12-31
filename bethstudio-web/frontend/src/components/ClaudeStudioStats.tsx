@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import type { Connection } from "@/lib/connection";
 import { restShort, restsOf, type RouterModel, type RouterView } from "@/lib/claudeRouter";
@@ -9,9 +9,11 @@ import { SettingsBtn, SettingsHint } from "./settings/SettingsUI";
 
 // Configurações > Claude Studio > Estatísticas (claude_router_board.go). Um cartão por modelo: em
 // cima, a frase de quem foi melhor; embaixo, os provedores dele na mesma régua. Evolução, tokens,
-// falhas e trocas ficam recolhidos. Só pergunta ao Studio enquanto está na tela.
+// falhas e trocas ficam recolhidos. No topo, os pedidos em andamento e as últimas trocas. Só pergunta ao
+// Studio enquanto está na tela. A mesma tela abre sozinha em Ferramentas (RouterStatsPage.tsx).
 
 const EVERY = 15_000;
+const LIVE_EVERY = 4_000;
 type Names = { id: string; name: string }[];
 type NameOf = (id: string) => string;
 
@@ -21,6 +23,7 @@ export function ClaudeStudioStats({
   providers,
   onPick,
   onOpenModels,
+  onDetach,
 }: {
   conn: Connection;
   view: RouterView;
@@ -28,6 +31,8 @@ export function ClaudeStudioStats({
   /** passa o modelo para o provedor, como na tabela de Modelos */
   onPick: (model: RouterModel, provider: string) => void;
   onOpenModels: () => void;
+  /** abre esta tela em janela própria; sem ele, já está nela */
+  onDetach?: () => void;
 }) {
   const [days, setDays] = useState(1);
   const [model, setModel] = useState("");
@@ -61,14 +66,26 @@ export function ClaudeStudioStats({
     };
   }, [conn, path]);
 
+  const live = useLive(conn, view.on);
   const nameOf: NameOf = (id) => providers.find((p) => p.id === id)?.name ?? data?.providers[id] ?? "Provedor removido";
   const modelName: NameOf = (id) => data?.all_models.find((m) => m.id === id)?.name ?? view.models.find((m) => m.id === id)?.name ?? id;
   const shown = data?.models.filter((m) => m.asked || m.providers.length) ?? [];
   // o filtro escolhido continua na lista mesmo sem medidas no período novo
   const pick = (list: st.StatsView["all_models"], cur: string, name: string) => (cur && !list.some((x) => x.id === cur) ? [...list, { id: cur, name }] : list);
 
+  const detach = onDetach && (
+    <button type="button" className="bt-rst-link" onClick={onDetach}>
+      Abrir em janela própria
+    </button>
+  );
+
   return (
     <div className="bt-rst" data-testid="cst-stats">
+      {live ? (
+        <NowPanel live={live} providers={providers} nameOf={nameOf} modelName={modelName} detach={detach} />
+      ) : (
+        detach && <div className="bt-rst-bar">{detach}</div>
+      )}
       {data?.since && (
         <div className="bt-rst-bar">
           <span className="bt-term-grid-seg" role="group" aria-label="Período">
@@ -95,7 +112,7 @@ export function ClaudeStudioStats({
         <div className={cn("bt-rst-list", asked !== path && "bt-rst-list--old")} aria-busy={asked !== path}>
           {shown.length === 0 && <p className="bt-settings-panel bt-rst-empty">{st.emptyText(data, !!model || !!side)}</p>}
           {shown.map((m) => (
-            <ModelCard key={m.id} m={m} data={data} view={view} providers={providers} nameOf={nameOf} modelName={modelName} alone={shown.length === 1} onPick={onPick} />
+            <ModelCard key={m.id} m={m} data={data} view={view} live={live} providers={providers} nameOf={nameOf} modelName={modelName} alone={shown.length === 1} onPick={onPick} />
           ))}
           {shown.length > 0 && (
             <SettingsHint>
@@ -105,6 +122,97 @@ export function ClaudeStudioStats({
         </div>
       )}
     </div>
+  );
+}
+
+/** Quem atende agora: a leitura leve, só com o Router ligado e a página visível. */
+function useLive(conn: Connection, on: boolean): st.LiveView | null {
+  const [live, setLive] = useState<st.LiveView | null>(null);
+  useEffect(() => {
+    if (!on) return setLive(null);
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      clearTimeout(timer);
+      if (!document.hidden) {
+        try {
+          const v = await conn.api<st.LiveView>(st.LIVE_PATH);
+          if (alive) setLive(v);
+        } catch {
+          if (alive) setLive(null); // Studio anterior ou sem conexão: melhor nada do que um "agora" velho
+        }
+      }
+      if (alive) {
+        clearTimeout(timer);
+        timer = setTimeout(() => void read(), LIVE_EVERY);
+      }
+    };
+    const seen = () => {
+      if (!document.hidden) void read(); // voltou à tela: não espera a próxima volta
+    };
+    void read();
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, [conn, on]);
+  return live;
+}
+
+function NowPanel({ live, providers, nameOf, modelName, detach }: { live: st.LiveView; providers: Names; nameOf: NameOf; modelName: NameOf; detach?: ReactNode }) {
+  const groups = st.flightGroups(live.flights ?? []);
+  return (
+    <section className="bt-settings-panel bt-rst-card bt-rst-nowbox" aria-label="Agora">
+      <header>
+        <h3>Agora</h3>
+        {detach}
+      </header>
+      {!live.running && <p className="bt-rst-warn">O Router não está respondendo.</p>}
+      {live.running &&
+        (live.flights === null ? (
+          <p className="bt-rst-rest">
+            {live.active ? `${st.countText(live.active, "pedido", "pedidos")} em andamento. ` : ""}O Router em uso é de uma versão anterior e não diz quem atende cada pedido.
+          </p>
+        ) : groups.length === 0 ? (
+          <p className="bt-rst-rest">Nenhum pedido em andamento.</p>
+        ) : (
+          <ul>
+            {groups.map((g) => (
+              <li key={JSON.stringify([g.provider, g.model, g.other, g.from, g.why])}>
+                <span className="bt-rst-name">
+                  <i aria-hidden data-slot={st.colorSlot(g.provider, providers)} />
+                  {nameOf(g.provider)}
+                </span>
+                <span>
+                  {modelName(g.model)}
+                  {g.other && `, com ${modelName(g.other)} no lugar`}
+                  <span className="bt-rst-note">
+                    {" "}
+                    · {st.flightText(g, live.now)}
+                    {g.from && ` · veio de ${nameOf(g.from)}: ${st.switchWhy(g.why ?? "")}`}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ))}
+      {live.running && (
+        <div className="bt-rst-switches">
+          {live.switches.length === 0 && <p className="bt-rst-rest">Nenhuma troca de provedor nas últimas 24 horas.</p>}
+          {live.switches.slice(0, 3).map((s, i) => {
+            const x = st.switchLine(s, nameOf, modelName, live.now);
+            return (
+              <p key={JSON.stringify([s.model, s.from, s.to, s.why, s.other])}>
+                {i === 0 && "Última troca: "}
+                <b>{x.route}</b> <span className="bt-rst-note">{x.text}</span>
+              </p>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -126,6 +234,7 @@ function ModelCard({
   m,
   data,
   view,
+  live,
   providers,
   nameOf,
   modelName,
@@ -135,6 +244,7 @@ function ModelCard({
   m: st.StatModel;
   data: st.StatsView;
   view: RouterView;
+  live: st.LiveView | null;
   providers: Names;
   nameOf: NameOf;
   modelName: NameOf;
@@ -149,6 +259,7 @@ function ModelCard({
   const max = st.scales(rows);
   const says = st.verdict(m, nameOf);
   const moves = st.autoMoves(m);
+  const now = st.nowLine(m.id, live, nameOf, modelName);
   return (
     <section className="bt-settings-panel bt-rst-card" aria-labelledby={`${id}-t`}>
       <header>
@@ -158,6 +269,21 @@ function ModelCard({
           {m.instead > 0 && `, mais ${m.instead.toLocaleString("pt-BR")} no lugar de outro modelo`}
         </span>
       </header>
+      {now && (
+        <div className="bt-rst-live">
+          <p>
+            {now.label}{" "}
+            {now.who.map((id, i) => (
+              <Fragment key={id}>
+                {i > 0 && ", "}
+                <b>{nameOf(id)}</b>
+              </Fragment>
+            ))}
+            {now.text && <span className="bt-rst-note"> · {now.text}</span>}
+          </p>
+          {now.warn && <p className="bt-rst-warn">{now.warn}</p>}
+        </div>
+      )}
       <div className="bt-rst-verdict">
         {says.wins.map((w) => (
           <p key={w.id}>
@@ -192,7 +318,7 @@ function ModelCard({
         </thead>
         <tbody>
           {rows.map((r) => (
-            <Row key={r.id} r={r} m={m} max={max} slot={st.colorSlot(r.id, providers)} name={nameOf(r.id)} ranked={rows.length > 1} action={model && <Action r={r} model={model} view={view} name={nameOf(r.id)} onPick={onPick} />} />
+            <Row key={r.id} r={r} m={m} max={max} slot={st.colorSlot(r.id, providers)} name={nameOf(r.id)} ranked={rows.length > 1} action={model && <Action r={r} model={model} view={view} live={live} name={nameOf(r.id)} onPick={onPick} />} />
           ))}
         </tbody>
       </table>
@@ -205,9 +331,26 @@ function ModelCard({
   );
 }
 
-function Action({ r, model, view, name, onPick }: { r: st.StatRow; model: RouterModel; view: RouterView; name: string; onPick: (model: RouterModel, provider: string) => void }) {
+function Action({ r, model, view, live, name, onPick }: { r: st.StatRow; model: RouterModel; view: RouterView; live: st.LiveView | null; name: string; onPick: (model: RouterModel, provider: string) => void }) {
+  const busy = st.flightsAt(live, model.id, r.id);
+  // o próximo pedido vai para ele, mesmo em descanso quando não há outro
+  const plan = live?.running ? live.models.find((x) => x.id === model.id) : undefined;
+  const next = plan ? plan.provider === r.id && !plan.other : model.now === r.id && !model.now_model;
+  // os pedidos em andamento estão com outro: este só recebe as conversas que começarem agora
+  if (!busy && next && live?.flights?.some((f) => f.model === model.id)) return <span className="bt-rst-note">Conversas novas</span>;
+  if (!busy && !next) return <RowState r={r} model={model} view={view} name={name} onPick={onPick} />;
+  return (
+    <>
+      <span className="bt-rst-now">Atende agora</span>
+      {busy > 0 && <span className="bt-rst-sub">{busy.toLocaleString("pt-BR")} em andamento</span>}
+      {next ? plan?.rest && <span className="bt-rst-sub">{restShort(plan.rest)}</span> : <span className="bt-rst-sub"><RowState r={r} model={model} view={view} name={name} onPick={onPick} /></span>}
+    </>
+  );
+}
+
+/** O que impede este provedor de atender, ou o botão para passar o modelo a ele. */
+function RowState({ r, model, view, name, onPick }: { r: st.StatRow; model: RouterModel; view: RouterView; name: string; onPick: (model: RouterModel, provider: string) => void }) {
   if (!model.routes.some((x) => x.provider === r.id)) return <span className="bt-rst-note">Fora da lista</span>;
-  if (model.now === r.id && !model.now_model) return <span className="bt-rst-now">Atende agora</span>;
   if (view.lists[r.id]?.no_key) return <span className="bt-rst-note">Sem chave</span>;
   const rest = restsOf(view, model.id).find((x) => x.provider === r.id);
   if (rest) return <span className="bt-rst-note">{restShort(rest.why)}</span>;

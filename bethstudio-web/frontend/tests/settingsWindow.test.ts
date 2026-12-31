@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { askTypingFlush, loadSettingsWindow, onSettingsMessage, parseSettingsEvent, relayEvents, saveSettingsWindow, type SettingsChannel, type SettingsMessage } from "../src/lib/settingsWindow.ts";
+import { STATS_WINDOW_FAILED, STUDIO_WINDOW_MODES, askTypingFlush, loadSettingsWindow, onSettingsMessage, parseSettingsEvent, relayEvents, saveSettingsWindow, type SettingsChannel, type SettingsMessage } from "../src/lib/settingsWindow.ts";
 import { knownUIColors, savedUIColors, LIGHT, NAVY_DARK, VSCODE_DARK, deriveUI } from "../src/lib/uiTheme.ts";
 import { prefsProfile } from "../src/lib/uiPrefsSync.ts";
 
@@ -46,8 +46,9 @@ test("avisos do Studio sobre as Configurações", () => {
   assert.deepEqual(parseSettingsEvent("config:ponte-rede"), { kind: "box", section: "ponte-rede" });
   assert.deepEqual(parseSettingsEvent("config-janela:sobre"), { kind: "window", section: "sobre" });
   assert.deepEqual(parseSettingsEvent("config-janela-falhou:wsl"), { kind: "failed", section: "wsl" });
+  assert.deepEqual(parseSettingsEvent("config-abrir:claude-studio"), { kind: "open", section: "claude-studio" });
   assert.deepEqual(parseSettingsEvent("config-janela-fechou"), { kind: "closed" });
-  for (const w of ["parados", "pausa", "config", "config:", "config-janela:<b>"]) assert.equal(parseSettingsEvent(w), null);
+  for (const w of [STATS_WINDOW_FAILED, "parados", "pausa", "config", "config:", "config-janela:<b>"]) assert.equal(parseSettingsEvent(w), null);
 });
 
 test("eventos passam de uma janela à outra, sem eco e só os da lista", () => {
@@ -87,7 +88,7 @@ test("cores salvas da interface e perfil das preferências", () => {
   assert.deepEqual(savedUIColors({ ui_theme: { mode: "follow" }, default: { theme: "t" } }, byId), deriveUI(theme));
   assert.equal(savedUIColors({ ui_theme: { mode: "follow" } }, byId), VSCODE_DARK);
   assert.equal(savedUIColors({ ui_theme: { mode: "theme", theme_id: "sumiu" } }, byId), VSCODE_DARK);
-  assert.equal(prefsProfile("settings"), "main");
+  for (const mode of STUDIO_WINDOW_MODES) assert.equal(prefsProfile(mode), "main");
 });
 
 test("a janela não pisca ao abrir: nada de cor padrão antes de saber o tema salvo", () => {
@@ -113,4 +114,19 @@ test("a janela não pisca ao abrir: abertura no fundo do tema e conteúdo só de
   const app = fs.readFileSync("src/components/SettingsWindowApp.tsx", "utf8");
   assert.match(app, /if \(!shown\) return <div id="boot" \/>/);
   assert.doesNotMatch(app, /savedUIColors/);
+});
+
+test("Estatísticas do Router: Ferramentas abre a página própria, não as Configurações", () => {
+  const src = (p: string) => fs.readFileSync(p, "utf8").replaceAll("\r\n", "\n");
+  const app = src("src/App.tsx");
+  assert.match(app, /onRouterStats=\{\s*!readOnly && !isRemote\(\)\s*\? \(\) => \{\s*openRouterStats\(\);/);
+  assert.match(app, /action: "stats"/);
+  // a página, o título e o aviso são os mesmos nos dois lados
+  assert.match(src("../settings_window_windows.go"), /statsPageMode = "routerstats"/);
+  assert.match(src("src/main.tsx"), /mode === "routerstats"/);
+  assert.ok(src("../settings_window.go").includes(`"${STATS_WINDOW_FAILED}"`));
+  assert.match(src("public/boot-mode.js"), /"routerstats"\) document\.documentElement\.classList\.add\("boot-settings", "boot-stats"\)/);
+  // a aba continua, com a saída para a janela própria
+  assert.match(src("src/components/ClaudeStudioRouter.tsx"), /<ClaudeStudioStats [^\n]* onDetach=\{detachStats\}/);
+  assert.doesNotMatch(src("src/components/RouterStatsPage.tsx"), /SettingsDialog/);
 });

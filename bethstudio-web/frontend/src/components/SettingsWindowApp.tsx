@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PanelTopOpen, Settings } from "lucide-react";
 import { loadCatalog, useCatalog } from "@/lib/appearance";
 import { Connection } from "@/lib/connection";
@@ -9,8 +9,8 @@ import { settingsPage, type SettingsSection, type SettingsTarget } from "@/lib/s
 import { startSettingsRelay } from "@/lib/settingsRelay";
 import { parseSettingsEvent, saveSettingsWindow, settingsChannel, type SettingsMessage } from "@/lib/settingsWindow";
 import type { SettingsEvent } from "@/lib/types";
-import { setOriginalStyle } from "@/lib/uiStyle";
-import { applyUI, knownUIColors, type UIColors } from "@/lib/uiTheme";
+import { useNoFileDrop, useStudioLook } from "@/lib/studioWindow";
+import type { UIColors } from "@/lib/uiTheme";
 import { startDrag, useWindowState, winCommand } from "@/lib/windowFrame";
 import { SettingsDialog, type SidebarPrefs } from "./SettingsDialog";
 import { TooltipLayer } from "./TooltipLayer";
@@ -40,23 +40,7 @@ export function SettingsWindowApp() {
   const [asked, setAsked] = useState({ sec: firstSection, n: 0 });
   const section = useRef<SettingsSection>(firstSection);
 
-  // O conteúdo só aparece com o tema e o estilo salvos já aplicados: mostrado antes, ele trocava de
-  // cor e de estilo na frente do usuário (a janela piscava ao abrir). Sem resposta, aparece assim mesmo.
-  const colors = useMemo(() => knownUIColors(snap.settings, catalog.themes && catalog.themeById), [snap.settings, catalog]);
-  const [late, setLate] = useState(false);
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const t = window.setTimeout(() => setLate(true), 1500);
-    return () => window.clearTimeout(t);
-  }, []);
-  const look = snap.settings?.sidebar?.look;
-  useLayoutEffect(() => {
-    const c = preview ?? colors;
-    if (c) applyUI(c);
-    if (!c && !late) return;
-    setOriginalStyle(look !== "card");
-    setShown(true);
-  }, [preview, colors, look, late]);
+  const shown = useStudioLook(snap.settings, catalog, preview);
   useEffect(startSettingsRelay, []);
 
   // pediram outra seção com a janela aberta, ou enquanto ela abria
@@ -74,18 +58,7 @@ export function SettingsWindowApp() {
     return off;
   }, []);
 
-  // soltar um arquivo aqui não pode navegar a janela para ele
-  useEffect(() => {
-    const block = (e: DragEvent) => {
-      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
-    };
-    window.addEventListener("dragover", block);
-    window.addEventListener("drop", block);
-    return () => {
-      window.removeEventListener("dragover", block);
-      window.removeEventListener("drop", block);
-    };
-  }, []);
+  useNoFileDrop();
 
   useEffect(() => {
     if (!notice) return;

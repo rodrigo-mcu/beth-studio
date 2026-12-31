@@ -20,6 +20,7 @@ import (
 
 const (
 	settingsAppUserID       = "BethStudio.Settings"
+	statsAppUserID          = "BethStudio.RouterStats"
 	wmGetMinMaxInfo         = 0x0024
 	monitorDefaultToNearest = 2
 	swShowNormal            = 1
@@ -49,15 +50,19 @@ type monitorInfo struct {
 
 type minMaxInfo struct{ Reserved, MaxSize, MaxPosition, MinTrack, MaxTrack winPoint }
 
+// statsPageMode: a página das Estatísticas do Router (frontend/src/main.tsx).
+const statsPageMode = "routerstats"
+
 // --- no Studio ---------------------------------------------------------------
 
 type settingsWinProc struct {
-	cmd  *exec.Cmd
-	done chan struct{}
+	cmd   *exec.Cmd
+	title string
+	done  chan struct{}
 }
 
 func (p *settingsWinProc) hwnd() uintptr {
-	return processWindow("BethStudioWeb", settingsWindowTitle, uint32(p.cmd.Process.Pid))
+	return processWindow("BethStudioWeb", p.title, uint32(p.cmd.Process.Pid))
 }
 
 func (p *settingsWinProc) Focus() {
@@ -107,18 +112,22 @@ func launchSettingsWindow(s *server, section string, onExit func(failed bool)) (
 	if resolved, err := filepath.EvalSymlinks(self); err == nil {
 		self = resolved
 	}
+	title, page := settingsWindowTitle, "settings&sec="+url.QueryEscape(section)
+	if section == statsSection {
+		title, page = statsWindowTitle, statsPageMode
+	}
 	cmd := exec.Command(self, "--settings")
 	cmd.Dir = filepath.Dir(self)
 	cmd.Env = append(os.Environ(),
-		termEnvURL+"="+fmt.Sprintf("%s/?t=%s&mode=settings&sec=%s", s.origin, s.token, url.QueryEscape(section)))
+		termEnvURL+"="+fmt.Sprintf("%s/?t=%s&mode=%s", s.origin, s.token, page))
 	allowForeground()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: 0x08000000 | 0x00000008 | 0x00000200, // CREATE_NO_WINDOW | DETACHED | NEW_GROUP
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("não foi possível abrir a janela de Configurações: %w", err)
+		return nil, fmt.Errorf("não foi possível abrir a janela %s: %w", title, err)
 	}
-	p := &settingsWinProc{cmd: cmd, done: make(chan struct{})}
+	p := &settingsWinProc{cmd: cmd, title: title, done: make(chan struct{})}
 	started := time.Now()
 	go func() {
 		err := cmd.Wait()
@@ -126,7 +135,7 @@ func launchSettingsWindow(s *server, section string, onExit func(failed bool)) (
 		// saiu com erro logo ao abrir (ex.: o WebView2 recusou): a página volta para a caixa
 		onExit(err != nil && time.Since(started) < 20*time.Second)
 	}()
-	log.Printf("configurações: janela aberta (pid %d)", cmd.Process.Pid)
+	log.Printf("%s: janela aberta (pid %d)", title, cmd.Process.Pid)
 	return p, nil
 }
 
@@ -146,13 +155,17 @@ func runSettingsMode(devtools bool) {
 	defer logClose()
 	settings.load(dataDir())
 
-	windowTitle = settingsWindowTitle // webviewDataName fica o do Studio: o mesmo perfil, o mesmo Chromium
-	if p, err := windows.UTF16PtrFromString(settingsAppUserID); err == nil {
+	// webviewDataName fica o do Studio: o mesmo perfil, o mesmo Chromium
+	title, appID, path := settingsWindowTitle, settingsAppUserID, settingsPlaceFile()
+	if u, err := url.Parse(pageURL); err == nil && u.Query().Get("mode") == statsPageMode {
+		title, appID, path = statsWindowTitle, statsAppUserID, statsPlaceFile()
+	}
+	windowTitle = title
+	if p, err := windows.UTF16PtrFromString(appID); err == nil {
 		_, _, _ = procSetAppID.Call(uintptr(unsafe.Pointer(p)))
 	}
 	go exitWithParent()
 
-	path := settingsPlaceFile()
 	windowMinW, windowMinH = settingsWinMinW, settingsWinMinH
 	windowOpening = func(hwnd uintptr) {
 		if p, ok := loadWinPlace(path); ok {

@@ -27,19 +27,28 @@ export function saveSettingsWindow(st: () => Pick<Storage, "setItem" | "removeIt
   }
 }
 
-/** Esta página é a janela separada? */
+/** As páginas em janela própria que dividem o perfil do Studio: as Configurações e as Estatísticas do Router. */
+export const STUDIO_WINDOW_MODES = ["settings", "routerstats"];
+
+/** Esta página é uma delas? */
 export function isSettingsWindow(): boolean {
-  return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("mode") === "settings";
+  return typeof window !== "undefined" && STUDIO_WINDOW_MODES.includes(new URLSearchParams(window.location.search).get("mode") ?? "");
 }
 
-export type SettingsWindowEvent = { kind: "box" | "window" | "failed"; section: SettingsSection } | { kind: "closed" };
+/** Pede ao App as Estatísticas do Router fora das Configurações (janela própria ou caixa solta). */
+export const OPEN_ROUTER_STATS = "beth-open-router-stats";
+/** ui_open: a janela das Estatísticas não abriu. */
+export const STATS_WINDOW_FAILED = "estatisticas-janela-falhou";
+
+export type SettingsWindowEvent = { kind: "box" | "window" | "failed" | "open"; section: SettingsSection } | { kind: "closed" };
 
 /** ui_open sobre as Configurações; null = não é sobre elas. */
 export function parseSettingsEvent(what: string): SettingsWindowEvent | null {
   if (what === "config-janela-fechou") return { kind: "closed" };
-  const m = /^(config|config-janela|config-janela-falhou):([a-z-]+)$/.exec(what);
+  const m = /^(config|config-janela|config-janela-falhou|config-abrir):([a-z-]+)$/.exec(what);
   if (!m) return null;
-  return { kind: m[1] === "config" ? "box" : m[1] === "config-janela" ? "window" : "failed", section: m[2] as SettingsSection };
+  const kinds = { config: "box", "config-janela": "window", "config-janela-falhou": "failed", "config-abrir": "open" } as const;
+  return { kind: kinds[m[1] as keyof typeof kinds], section: m[2] as SettingsSection };
 }
 
 export type SettingsMessage =

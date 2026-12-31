@@ -46,22 +46,25 @@ type rtrInfo struct {
 	Exe    string `json:"exe"` // rtrExeMark: muda quando o programa é trocado
 	Since  int64  `json:"since"`
 	Active int64  `json:"active"`
-	WSL    string `json:"wsl,omitempty"` // o endereço na placa do WSL
-	WSLErr string `json:"wsl_err,omitempty"`
+	// Flights: cada pedido em andamento e quem o atende (claude_router_live.go); nil = versão anterior
+	Flights []rtrFlight `json:"flights"`
+	WSL     string      `json:"wsl,omitempty"` // o endereço na placa do WSL
+	WSLErr  string      `json:"wsl_err,omitempty"`
 }
 
 const rtrApp = "beth-studio-router"
 
 type rtrProxy struct {
-	snap   func() *rtrSnap
-	mem    *rtrMem
-	client *http.Client
-	record func(rtrRow)
-	logf   func(string, ...any) // router.log
-	info   func() rtrInfo
-	side   func(*http.Request) string // de que lado o pedido veio; nil = não sabe
-	quit   func()                     // encerra depois dos pedidos em andamento
-	active atomic.Int64
+	snap    func() *rtrSnap
+	mem     *rtrMem
+	client  *http.Client
+	record  func(rtrRow)
+	logf    func(string, ...any) // router.log
+	info    func() rtrInfo
+	side    func(*http.Request) string // de que lado o pedido veio; nil = não sabe
+	quit    func()                     // encerra depois dos pedidos em andamento
+	active  atomic.Int64
+	flights rtrFlights
 }
 
 func rtrClient() *http.Client {
@@ -117,7 +120,7 @@ func (p *rtrProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/beth/status" && r.Method == http.MethodGet:
 		i := p.info()
-		i.Active = p.active.Load()
+		i.Active, i.Flights = p.active.Load(), p.flights.list()
 		writeJSON(w, http.StatusOK, i)
 	case path == "/beth/encerrar" && r.Method == http.MethodPost && rtrLoopback(r):
 		w.WriteHeader(http.StatusNoContent)
@@ -343,6 +346,8 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 		}
 	}
 	prev, prevWhy := k.From, k.Why
+	flight := p.flights.begin()
+	defer p.flights.end(flight)
 	for n := 1; ; n++ {
 		t := *k.T
 		key := t.key()
@@ -360,6 +365,9 @@ func (p *rtrProxy) forward(w http.ResponseWriter, r *http.Request, s *rtrSnap, p
 		prev, prevWhy = "", ""
 		began := time.Now()
 		row.At = began.UnixMilli()
+		if row.Kind == "messages" { // a contagem de tokens não é uma resposta
+			p.flights.to(flight, base.At, &row)
+		}
 
 		more := false // há para onde ir se este falhar
 		if auto {

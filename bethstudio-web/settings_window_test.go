@@ -80,6 +80,41 @@ func TestSettingsWindowSingle(t *testing.T) {
 	}
 }
 
+// As Estatísticas do Router são outra janela: não tocam na de Configurações nem nos avisos dela.
+func TestStatsWindowSeparate(t *testing.T) {
+	procs := map[string]*fakeSettingsProc{}
+	exits := map[string]func(bool){}
+	prev := startSettingsWindow
+	startSettingsWindow = func(_ *server, section string, onExit func(bool)) (termProc, error) {
+		procs[section], exits[section] = &fakeSettingsProc{}, onExit
+		return procs[section], nil
+	}
+	t.Cleanup(func() { startSettingsWindow = prev })
+	s := &server{hub: newHub(false)}
+	c := s.hub.add()
+	settingsWinCall(s, http.MethodPost, `{"action":"open","section":"sobre"}`, "")
+	for range 2 {
+		if rec := settingsWinCall(s, http.MethodPost, `{"action":"stats"}`, ""); rec.Code != http.StatusOK {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	}
+	if len(procs) != 2 || procs[statsSection].focus != 1 || procs["sobre"].focus != 0 {
+		t.Fatalf("janelas: %+v", procs)
+	}
+	if b := settingsWinCall(s, http.MethodGet, "", "").Body.String(); !strings.Contains(b, `"sobre"`) {
+		t.Fatalf("a seção das Configurações mudou: %s", b)
+	}
+	exits[statsSection](false)
+	if got := drainUIOpen(c); got != "" {
+		t.Fatalf("aviso a mais: %q", got)
+	}
+	settingsWinCall(s, http.MethodPost, `{"action":"stats"}`, "")
+	exits[statsSection](true)
+	if got := drainUIOpen(c); !strings.Contains(got, "estatisticas-janela-falhou") || strings.Contains(got, "config-janela") {
+		t.Fatalf("aviso de falha: %q", got)
+	}
+}
+
 func TestSettingsWindowRequests(t *testing.T) {
 	prev := startSettingsWindow
 	startSettingsWindow = func(*server, string, func(bool)) (termProc, error) {
@@ -108,6 +143,10 @@ func TestSettingsWindowRequests(t *testing.T) {
 		{"POST", `{"action":"studio","what":"terminal:12"}`, "", 200, `"terminal:12"`},
 		{"POST", `{"action":"studio","what":"terminal:x"}`, "", 400, ""},
 		{"POST", `{"action":"studio","what":"config","section":"ponte-rede"}`, "", 200, `"config:ponte-rede"`},
+		{"POST", `{"action":"studio","what":"config-abrir","section":"claude-studio"}`, "", 200, `"config-abrir:claude-studio"`},
+		{"POST", `{"action":"studio","what":"config-abrir"}`, "", 400, ""},
+		{"POST", `{"action":"open","section":"@estatisticas"}`, "", 400, ""},
+		{"POST", `{"action":"stats"}`, "chave", 403, ""},
 	} {
 		rec := settingsWinCall(s, tc.method, tc.body, tc.remote)
 		got := drainUIOpen(c)
