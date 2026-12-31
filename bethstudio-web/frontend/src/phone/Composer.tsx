@@ -36,6 +36,8 @@ import { AGENT_NAMES, QUICK_KEYS, modelCommands, readsChat, type AgentKind } fro
 import { ACTION_LABEL, nativeVoiceStatus, webVoiceStatus, type VoiceAction, type VoiceStatus } from "./voiceStatus";
 import type { AgentCommand, AgentMenu } from "@/lib/agentMenu";
 import { MenuCard } from "./MenuCard";
+import { PermissionCard } from "./PermissionCard";
+import { permissionView } from "@/lib/permission";
 import { VoiceSheet } from "./VoiceSheet";
 import { EMPTY_WAVE, isThisTake, pushLevel, sheetView, withoutTitle, type SheetStage } from "./dictation";
 import { CommandSheet } from "./CommandSheet";
@@ -116,6 +118,8 @@ interface ComposerProps {
   pcInput?: PcInput | null;
   /** menu de escolha do agente na tela do PC (agent_menu.go): vira botões no lugar das teclas */
   menu?: AgentMenu | null;
+  /** a conversa (não a tela do terminal) está à vista */
+  chatView?: boolean;
 }
 
 /** Espera a caixa do PC sair do estado "rascunho" (depois de apagar). */
@@ -131,7 +135,7 @@ function waitPcCleared(get: () => PcInput | null | undefined, ms: number): Promi
   });
 }
 
-export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, cwd, seen, bubbles, fontSize, agentKind, pcInput, menu }: ComposerProps) {
+export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, cwd, seen, bubbles, fontSize, agentKind, pcInput, menu, chatView }: ComposerProps) {
   const [models, setModels] = useState(false);
   const [cmds, setCmds] = useState(false);
   const [draft, setDraftState] = useState<Draft>(() => drafts.get(paneId) ?? EMPTY);
@@ -634,6 +638,11 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, 
     if (readOnly || busy || uploading || savingRef.current) return false;
     const body = message() ?? "";
     if (!body && !ready.length) return false;
+    // o Enter da mensagem responderia ao pedido de permissão que está na tela
+    if (menu?.kind === "permission") {
+      setNote({ text: "O agente espera a resposta ao pedido de permissão. Responda primeiro; o texto continua aqui.", err: true });
+      return false;
+    }
     // Texto trazido da caixa do PC (Editar): apaga a de lá antes, para não duplicar.
     const pcNow = pcInputRef.current;
     if (draft.fromPc && pcNow?.kind === "draft") {
@@ -845,6 +854,9 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, 
 
   const hasText = draft.text.trim().length > 0 || attachments.length > 0;
   const menuShown = !!menu && !readOnly && phase === "idle";
+  const perm = readOnly ? null : permissionView(menu);
+  // permissão não reconhecida com segurança: no chat fica só o aviso com o atalho; as opções estão na tela do terminal
+  const menuCard = menuShown && !perm && (menu.kind !== "permission" || !chatView);
   const slash = agentKind === "claude";
   const pcOffer = phase === "idle" && !readOnly && !menu ? pcInputOffer(pcInput, draft.text) : null;
   const pcShown = pcOffer && JSON.stringify(pcOffer) !== pcDone ? pcOffer : null;
@@ -853,7 +865,8 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, 
 
   return (
     <div className="p-dock">
-      {menuShown && menu && <MenuCard conn={conn} paneId={paneId} menu={menu} fontSize={fontSize} onWrite={() => fieldRef.current?.focus()} />}
+      <PermissionCard conn={conn} paneId={paneId} menu={perm ? (menu ?? null) : null} fontSize={fontSize} />
+      {menuCard && <MenuCard conn={conn} paneId={paneId} menu={menu} fontSize={fontSize} onWrite={() => fieldRef.current?.focus()} />}
       {phase === "idle" && !hasText && !readOnly && !menuShown && (
         <div className={agentKind ? (slash ? "p-keys p-keys--model p-keys--slash" : "p-keys p-keys--model") : "p-keys"} role="toolbar" aria-label="Teclas rápidas">
           {slash && (

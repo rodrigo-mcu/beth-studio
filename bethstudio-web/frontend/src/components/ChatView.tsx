@@ -3,6 +3,8 @@ import { ArrowDown, ChevronRight, Download, Info, List, MessageSquareDashed, Mor
 import type { Connection } from "@/lib/connection";
 import { queueText, screenLooksLikePrompt, type QueuePaneView, type QueueView } from "@/lib/msgQueue";
 import { cn } from "@/lib/utils";
+import { PermissionAsk } from "./PermissionCard";
+import { usePaneMenu } from "@/lib/permission";
 import { ChatPending, lastSeq, sentJustNow, useChatPending } from "./ChatPending";
 import { agentLabel } from "@/shared/agentNames";
 import { useCstPanes } from "@/lib/claudeStudioHook";
@@ -683,6 +685,7 @@ export function ChatView({
       }
     : undefined;
   const band = needsTerminal(waiting, screenPrompt);
+  const paneMenu = usePaneMenu(conn, pane, band && !readOnly);
   const typing = phaseBusy && !band;
   const cleanEnv = useMemo(() => (clean ? { waiting: band } : null), [clean, band]);
   // no Fluido a ação em curso já pulsa na linha dela: os três pontos ficam para quando não há nenhuma
@@ -914,6 +917,18 @@ export function ChatView({
     </div>
   );
 
+  // pedido de permissão: o cartão com Permitir e Negar no lugar do aviso (PermissionCard.tsx)
+  const askView = (
+    <PermissionAsk
+      conn={conn}
+      pane={pane}
+      menu={paneMenu}
+      clean={clean}
+      onShowTerminal={onShowTerminal}
+      fallback={clean ? band && <CleanAsk asked={askedAction(items)} onShowTerminal={onShowTerminal} /> : bandView}
+    />
+  );
+
   const toolbar = model.state === "ok" && items.length > 0 && (
     <div className="bc-tbar">
       {flash && <span className="bc-flash" role="status">{flash}</span>}
@@ -945,7 +960,7 @@ export function ChatView({
 
   return (
     <div className={cn("bc-root", className)} data-own-wheel style={style} data-chat-pane={pane} data-chat-mode={mode} data-bubble={bubble} data-style={fluid ? "fluid" : undefined} data-layout={margin ? "margin" : clean ? "clean" : undefined} data-width={mode === "chat" ? width : "comfort"} onContextMenu={(e) => e.stopPropagation()} onKeyDown={onRootKey}>
-      {!margin && !clean && bandView}
+      {!margin && !clean && askView}
       {clean && (
         <CleanHeader title={title || `Conversa com ${agentName}`} agent={agentName} phase={band ? "waiting" : model.state !== "ok" ? null : phaseBusy ? "busy" : "ready"}>
           {toolbar}
@@ -1119,8 +1134,8 @@ export function ChatView({
           {announce}
         </div>
       </div>
-      {clean && band && <CleanAsk asked={askedAction(items)} onShowTerminal={onShowTerminal} />}
-      {margin && band && <div className="mg-bandrow">{bandView}</div>}
+      {clean && askView}
+      {margin && <div className="mg-bandrow">{askView}</div>}
       <ChatComposer
         ref={composer}
         conn={conn}
@@ -1140,6 +1155,7 @@ export function ChatView({
         mark={() => ({ session: modelRef.current.session, seq: lastSeq(modelRef.current) })}
         cwd={paths?.paneCwd}
         title={title}
+        permissionOpen={paneMenu?.kind === "permission"}
         onShowTerminal={onShowTerminal}
         dictationElsewhere={replyDictates}
         onViewImages={(images, start) => setViewer({ images, start })}

@@ -85,6 +85,8 @@ export const ChatComposer = forwardRef<
     pane: number;
     session: string;
     readOnly: boolean;
+    /** pedido de permissão na tela: o Enter da mensagem responderia a ele */
+    permissionOpen?: boolean;
     busy: boolean;
     agent: string;
     /** codex | opencode; "" = Claude */
@@ -112,7 +114,7 @@ export const ChatComposer = forwardRef<
     onSent: () => void;
     onViewImages?: (images: { src: string; name: string }[], start: number) => void;
   }
->(function ChatComposer({ conn, pane, session, readOnly, busy, agent, kind = "", fluid = false, plain = false, clean = false, usage, ctxWindow, providerWindow, queue, mark, cwd, title, onShowTerminal, dictationElsewhere, onSent, onViewImages }, ref) {
+>(function ChatComposer({ conn, pane, session, readOnly, permissionOpen = false, busy, agent, kind = "", fluid = false, plain = false, clean = false, usage, ctxWindow, providerWindow, queue, mark, cwd, title, onShowTerminal, dictationElsewhere, onSent, onViewImages }, ref) {
   const key = draftKey(session, pane);
   const keyRef = useRef(key);
   const [draft, setDraft] = useState(() => readDraft(store, key));
@@ -363,7 +365,7 @@ export const ChatComposer = forwardRef<
   const deliver = (text: string, guard = false): string | null => {
     if (readOnly) return "Este terminal está somente leitura.";
     const cmd = slashCommandOf(slash.all, text);
-    const asking = (guard || !!cmd) && screenLooksLikePrompt(conn.lastScreenText(pane));
+    const asking = permissionOpen || ((guard || !!cmd) && screenLooksLikePrompt(conn.lastScreenText(pane)));
     const direct = commandSkipsQueue({ command: !!cmd, waiting: queue?.count ?? 0, asking });
     const how = sendDecision({ text, readOnly, busy: (busy && !direct) || asking, queueOn });
     if (how === "none") return "A mensagem está vazia.";

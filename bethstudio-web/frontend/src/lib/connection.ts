@@ -657,6 +657,12 @@ export class Connection {
     return this.raw({ op: "menu_pick", pane_id: paneId, data: label });
   }
 
+  /** Responde ao pedido de permissão `id`. O PC confere que é ele que está na tela (agent_permission.go). */
+  menuAnswer(paneId: number, kind: "allow" | "deny" | "option", id: string, label = "") {
+    this.offsets.set(paneId, 0);
+    return this.raw({ op: "menu_pick", pane_id: paneId, kind, id, data: label });
+  }
+
   /** Só leva o cursor até a opção, sem confirmar (a de escrever a própria resposta). */
   menuMove(paneId: number, label: string) {
     this.offsets.set(paneId, 0);

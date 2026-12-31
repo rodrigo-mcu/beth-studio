@@ -68,7 +68,8 @@ export function MenuCard({ conn, paneId, menu, fontSize, onWrite }: Props) {
     if (busy) return;
     setErr(null);
     setWriting(false);
-    if (!conn.menuPick(paneId, label)) {
+    // pedido de permissão não reconhecido por completo: a escolha vai com o id dele
+    if (!(menu.id ? conn.menuAnswer(paneId, "option", menu.id, label) : conn.menuPick(paneId, label))) {
       setErr("Sem conexão com o PC.");
       return;
     }
@@ -96,7 +97,7 @@ export function MenuCard({ conn, paneId, menu, fontSize, onWrite }: Props) {
 
   const back = () => {
     setErr(null);
-    if (!conn.send(paneId, "\x1b")) setErr("Sem conexão com o PC.");
+    if (!(menu.id ? conn.menuAnswer(paneId, "deny", menu.id) : conn.send(paneId, "\x1b"))) setErr("Sem conexão com o PC.");
   };
 
   const head = menuHeading(menu);

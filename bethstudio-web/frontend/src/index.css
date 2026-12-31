@@ -3278,6 +3278,29 @@ button.bc-gone:hover { text-decoration: underline; }
 }
 .bc-band button { margin-left: auto; padding: 3px 12px; border-radius: 999px; background: rgb(var(--bt-accent)); color: white; font-size: 12.5px; }
 .bc-band button:hover { background: rgb(var(--bt-accent-hover)); }
+/* pedido de permissão do agente (PermissionCard.tsx), nas cores do aviso acima */
+.bc-perm { flex: none; }
+.bc-perm:not(.cl-ask) { margin: 10px 14px 0; padding: 10px 12px; border-radius: 14px; background: rgb(var(--bt-warn) / 0.14); border: 1px solid rgb(var(--bt-warn) / 0.55); font-size: 13px; }
+.mg-bandrow > .bc-perm { margin-block: 0; }
+.mg-bandrow:empty { display: none; }
+.bc-perm-head:not(.cl-ask-head) { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; }
+.bc-perm-head svg { flex: none; }
+.bc-perm-head span { min-width: 0; overflow-wrap: anywhere; }
+.bc-perm-tool { margin-top: 4px; font-size: 12px; color: rgb(var(--bt-text-2)); overflow-wrap: anywhere; }
+.bc-perm-body { max-height: min(32vh, 280px); margin: 6px 0 0; padding: 6px 10px; overflow: auto; border-radius: 8px; background: rgb(var(--bt-bg-body)); font-family: var(--bc-mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.bc-perm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.bc-perm-btn { padding: 4px 16px; border: 1px solid transparent; border-radius: 999px; background: rgb(var(--bt-accent)); color: white; font-size: 12.5px; }
+.bc-perm-btn:hover:not(:disabled) { background: rgb(var(--bt-accent-hover)); }
+.bc-perm .bc-perm-quiet { border: 1px solid rgb(var(--bt-border-strong)); background: transparent; color: rgb(var(--bt-text-1)); }
+.bc-perm .bc-perm-quiet:hover:not(:disabled) { background: rgb(var(--bt-bg-hover)); }
+.bc-perm-link { margin-left: auto; font-size: 12px; color: rgb(var(--bt-text-2)); }
+.bc-perm-link:hover { text-decoration: underline; }
+.bc-perm-others { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; }
+.bc-perm-others button { max-width: 100%; padding: 3px 10px; border: 1px solid rgb(var(--bt-border-strong)); border-radius: 8px; font-size: 12px; text-align: left; color: rgb(var(--bt-text-2)); overflow-wrap: anywhere; }
+.bc-perm-others button:hover:not(:disabled) { color: rgb(var(--bt-text-1)); background: rgb(var(--bt-bg-hover)); }
+.bc-perm button:disabled { opacity: 0.5; }
+.bc-perm-note { margin: 8px 0 0; font-size: 12px; color: rgb(var(--bt-text-2)); }
+.bc-perm-gone { flex: none; margin: 10px 14px 0; font-size: 12.5px; color: rgb(var(--bt-text-2)); }
 .bc-pill {
   position: absolute; left: 50%; bottom: 14px; z-index: 5; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px; padding: 5px 13px; border-radius: 999px;

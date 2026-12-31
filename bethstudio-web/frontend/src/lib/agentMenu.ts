@@ -21,6 +21,22 @@ export interface AgentMenu {
   more_above?: number;
   more_below?: number;
   hint?: string;
+  /** pedido de permissão (agent_permission.go) */
+  perm?: AgentPermission;
+  /** identifica ESTE pedido de permissão: a resposta tem de trazê-lo */
+  id?: string;
+  /** o pedido já recebeu uma resposta */
+  answered?: boolean;
+}
+
+export interface AgentPermission {
+  /** reconhecido com segurança: só assim há Permitir e Negar */
+  safe: boolean;
+  tool?: string;
+  body?: string[];
+  /** posição em options; deny -1 = negar é o Esc */
+  allow: number;
+  deny: number;
 }
 
 export interface AgentMenuEvent {
@@ -35,6 +51,9 @@ export interface MenuPickEvent {
   ok: boolean;
   label?: string;
   error?: string;
+  id?: string;
+  /** este pedido de permissão não aceita mais resposta */
+  done?: boolean;
 }
 
 export interface AgentCommand {
@@ -66,7 +85,7 @@ export function menuHeading(menu: AgentMenu): { title: string; sub?: string } {
 /** Chave para saber se o menu mudou (o celular limpa "escolhendo…" quando muda). */
 export function menuKey(menu: AgentMenu | null): string {
   if (!menu) return "";
-  return JSON.stringify([menu.title, menu.question ?? "", menu.selected, menu.options.map((o) => o.label)]);
+  return JSON.stringify([menu.title, menu.question ?? "", menu.selected, menu.options.map((o) => o.label), menu.id ?? ""]);
 }
 
 /** Quanto o cartão espera a resposta do PC antes de liberar os botões (a escolha no Go leva até ~6 s). */

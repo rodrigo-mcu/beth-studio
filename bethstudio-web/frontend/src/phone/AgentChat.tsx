@@ -18,6 +18,7 @@ import {
 } from "@/lib/phoneChat";
 import { loadPcInputPref, savePcInputPref, type PcInput } from "@/lib/pcInput";
 import type { AgentMenu } from "@/lib/agentMenu";
+import { permissionView } from "@/lib/permission";
 import { ChatBubbles } from "./ChatBubbles";
 import { Composer } from "./Composer";
 import { canSpeak, getReadingVoice } from "@/lib/deviceVoice";
@@ -288,7 +289,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
       {banner}
       {view === "chat" && (
         <div className="p-term-wrap">
-          <ChatBubbles conn={conn} pane={info.pane_id} waiting={false} onShowTerminal={switchView} textScale={prefs.chat / 100} cwd={info.cwd} onEdit={(id) => editSent.current?.(id)} onSeen={setSeen} onReply={readOnly ? undefined : (text) => sendReply.current?.(text) ?? null} />
+          <ChatBubbles conn={conn} pane={info.pane_id} waiting={false} asking={!readOnly && offset === 0 && !!permissionView(agentMenu)} onShowTerminal={switchView} textScale={prefs.chat / 100} cwd={info.cwd} onEdit={(id) => editSent.current?.(id)} onSeen={setSeen} onReply={readOnly ? undefined : (text) => sendReply.current?.(text) ?? null} />
         </div>
       )}
       <div className="p-term-wrap" hidden={view === "chat"}>
@@ -334,6 +335,7 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
         agentKind={agentKind}
         pcInput={pcPref && agentKind === "claude" ? pcInput : undefined}
         menu={offset === 0 ? agentMenu : null}
+        chatView={view === "chat"}
       />
     </>
   );

@@ -941,6 +941,37 @@ button:disabled {
   padding: 0 12px;
 }
 
+/* pedido de permissão (PermissionCard.tsx) */
+.p-perm__body {
+  margin: 6px 0 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.p-perm__other {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.p-perm__row {
+  display: flex;
+  gap: 10px;
+  margin: 10px 0 4px;
+}
+
+.p-perm__row .p-btn {
+  flex: 1;
+}
+
+.p-perm__row .p-btn:disabled {
+  opacity: 0.6;
+}
+
+.p-perm__deny {
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
 /* --- lista do botão "/" (CommandSheet.tsx) ------------------------------ */
 
 .p-cmds {

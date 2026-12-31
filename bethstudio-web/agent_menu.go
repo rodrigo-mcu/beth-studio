@@ -20,6 +20,8 @@ package main
 // "kind":"move" só leva o cursor, sem Enter (a opção de escrever a resposta: o texto vem do
 // campo do celular). "kind":"more_down"/"more_up" só rola a lista (setas além da última/primeira opção).
 // Resposta: {"ev":"menu_pick","pane_id":N,"ok":bool,"error":"…","label":"…"}.
+// Pedido de permissão só aceita resposta com o id dele ("kind":"allow"|"deny"|"option"):
+// agent_permission.go.
 
 import (
 	"encoding/json"
@@ -47,6 +49,12 @@ type agentMenu struct {
 	MoreAbove int               `json:"more_above,omitempty"`
 	MoreBelow int               `json:"more_below,omitempty"`
 	Hint      string            `json:"hint,omitempty"`
+	// pedido de permissão (agent_permission.go): o que será permitido, o id que a resposta
+	// tem de trazer e se ele já recebeu uma
+	Perm     *agentPerm `json:"perm,omitempty"`
+	ID       string     `json:"id,omitempty"`
+	Answered bool       `json:"answered,omitempty"`
+	sig      string
 }
 
 // agentMenuDetectors: um detector por agente (nome de agent_ident.go).
@@ -61,22 +69,24 @@ func detectAgentMenu(agent, sgr string) *agentMenu {
 	return nil
 }
 
-// agentMenuMsg: o evento para um terminal a partir do evento "screen" da ponte.
-// ok=false = não se aplica (histórico rolado, evento inválido).
-func agentMenuMsg(agent string, raw []byte) (msg []byte, ok bool) {
+// menuOfScreen: o menu de um evento "screen" da ponte. errMenuLive = histórico rolado.
+func menuOfScreen(agent string, raw []byte) (*agentMenu, error) {
 	var ev struct {
-		PaneID *int   `json:"pane_id"`
 		Text   string `json:"text"`
 		Offset int    `json:"offset"`
 	}
-	if json.Unmarshal(raw, &ev) != nil || ev.PaneID == nil || ev.Offset > 0 {
-		return nil, false
+	if raw == nil || json.Unmarshal(raw, &ev) != nil {
+		return nil, nil
 	}
-	b, err := json.Marshal(map[string]any{"ev": "agent_menu", "pane_id": *ev.PaneID, "menu": detectAgentMenu(agent, ev.Text)})
-	if err != nil {
-		return nil, false
+	if ev.Offset > 0 {
+		return nil, errMenuLive
 	}
-	return b, true
+	return detectAgentMenu(agent, ev.Text), nil
+}
+
+// sameScreen: é o mesmo evento guardado, não uma cópia igual.
+func sameScreen(a, b []byte) bool {
+	return len(a) == len(b) && len(a) > 0 && &a[0] == &b[0]
 }
 
 // sendAgentMenu: como sendClaudeInput, para o menu.
@@ -91,12 +101,22 @@ func (h *hub) sendAgentMenu(raw []byte, phones []*client) {
 	if agentMenuDetectors[agent] == nil {
 		return
 	}
-	msg, ok := agentMenuMsg(agent, raw)
-	if !ok {
+	m, err := menuOfScreen(agent, raw)
+	if err != nil {
 		return
 	}
 	var send []*client
 	h.mu.Lock()
+	if !sameScreen(h.screens[pane], raw) { // já chegou outra: ela traz o próprio menu
+		h.mu.Unlock()
+		return
+	}
+	h.issuePermLocked(pane, m)
+	msg, err := json.Marshal(map[string]any{"ev": "agent_menu", "pane_id": pane, "menu": m})
+	if err != nil {
+		h.mu.Unlock()
+		return
+	}
 	for _, c := range phones {
 		if !c.watch[pane] {
 			continue
@@ -136,6 +156,7 @@ type menuPicker struct {
 	menu  func() (*agentMenu, error) // o menu da última tela
 	keys  func(data string) error    // teclas para o terminal
 	sleep func(time.Duration)
+	once  bool // uma rodada de setas só (pedido de permissão)
 	// prazos
 	step, wait, poll time.Duration
 }
@@ -195,7 +216,7 @@ func (p menuPicker) moveTo(label string) error {
 		if at == m.Selected {
 			break
 		}
-		if round >= 3 {
+		if round >= 3 || (p.once && round >= 1) {
 			return errMenuStuck
 		}
 		delta, key := at-m.Selected, keyDown
@@ -255,46 +276,60 @@ var menuLocks sync.Map // pane -> *sync.Mutex
 
 // currentMenu: o menu da última tela guardada deste terminal.
 func (h *hub) currentMenu(pane int) (*agentMenu, error) {
-	h.mu.Lock()
-	raw := h.screens[pane]
-	agent := h.paneAgentMap[pane]
-	h.mu.Unlock()
-	var ev struct {
-		Text   string `json:"text"`
-		Offset int    `json:"offset"`
+	for {
+		h.mu.Lock()
+		raw := h.screens[pane]
+		agent := h.paneAgentMap[pane]
+		h.mu.Unlock()
+		m, err := menuOfScreen(agent, raw)
+		if raw == nil || err != nil {
+			return m, err
+		}
+		h.mu.Lock()
+		same := sameScreen(h.screens[pane], raw)
+		if same {
+			h.issuePermLocked(pane, m)
+		}
+		h.mu.Unlock()
+		if same {
+			return m, nil
+		}
 	}
-	if raw == nil || json.Unmarshal(raw, &ev) != nil {
-		return nil, nil
-	}
-	if ev.Offset > 0 {
-		return nil, errMenuLive
-	}
-	return detectAgentMenu(agent, ev.Text), nil
 }
 
-// menuPick: a operação do celular. keys manda teclas ao terminal (ponte).
-func (h *hub) menuPick(pane int, kind, label string, keys func(string) error) error {
+// menuPick: a operação do celular e do cartão de permissão. keys manda teclas ao terminal
+// (ponte). done = o pedido de permissão id não aceita mais resposta.
+func (h *hub) menuPick(pane int, kind, label, id string, keys func(string) error) (done bool, err error) {
 	mu, _ := menuLocks.LoadOrStore(pane, &sync.Mutex{})
 	lock := mu.(*sync.Mutex)
 	if !lock.TryLock() {
-		return errMenuBusy
+		return false, errMenuBusy
 	}
 	defer lock.Unlock()
 	p := menuPicker{
-		menu:  func() (*agentMenu, error) { return h.currentMenu(pane) },
+		menu: func() (*agentMenu, error) {
+			m, err := h.currentMenu(pane)
+			if m != nil && m.Kind == "permission" {
+				return nil, errPermNoID // sem o id não dá para saber se é o pedido que a pessoa leu
+			}
+			return m, err
+		},
 		keys:  keys,
 		sleep: time.Sleep,
 		step:  35 * time.Millisecond,
 		wait:  1500 * time.Millisecond,
 		poll:  50 * time.Millisecond,
 	}
+	if id != "" || kind == "allow" || kind == "deny" || kind == "option" {
+		return h.permPick(pane, kind, label, id, p)
+	}
 	switch kind {
 	case "more_down":
-		return p.scroll(true)
+		return false, p.scroll(true)
 	case "more_up":
-		return p.scroll(false)
+		return false, p.scroll(false)
 	case "move":
-		return p.moveTo(label)
+		return false, p.moveTo(label)
 	}
-	return p.pick(label)
+	return false, p.pick(label)
 }

@@ -53,6 +53,9 @@ type hub struct {
 	union    []int
 	// bgUnion: os panes de union que só aparecem como segundo plano
 	bgUnion []int
+	// pedidos de permissão em aberto e quantas telas chegaram, por terminal (agent_permission.go)
+	perms     map[int]*permEntry
+	screenSeq map[int]uint64
 	status   statusEvent
 	content  contentState
 	// agents: last {"ev":"agent",...,"waiting":true} per pane (patch 0175).
@@ -391,6 +394,7 @@ func (h *hub) clientsLocked() []*client {
 func (h *hub) bridgeGone() {
 	h.mu.Lock()
 	h.screens = map[int][]byte{}
+	h.perms = nil
 	waits := h.spawnWait
 	h.spawnWait = nil
 	h.spawnGivenUp = nil // as respostas viriam por aquela ponte
@@ -542,6 +546,8 @@ func (h *hub) fromBridge(line []byte) (ev bridgeEvent) {
 		if ev.PaneID != nil {
 			delete(h.offsets, *ev.PaneID)
 			delete(h.screens, *ev.PaneID)
+			delete(h.perms, *ev.PaneID)
+			delete(h.screenSeq, *ev.PaneID)
 			delete(h.agents, *ev.PaneID)
 			delete(h.content.cache, *ev.PaneID)
 			delete(h.paletteSent, *ev.PaneID)
@@ -571,6 +577,7 @@ func (h *hub) fromBridge(line []byte) (ev bridgeEvent) {
 		if watched {
 			h.screens[id] = msg
 		}
+		h.permScreenLocked(id, msg)
 		h.onScreenForContentLocked(id, msg)
 	default: // error and anything new: everyone sees it
 		targets = h.clientsLocked()
@@ -696,6 +703,7 @@ func (h *hub) syncWatch() {
 	for id := range h.screens {
 		if !set[id] {
 			delete(h.screens, id)
+			delete(h.perms, id)
 		}
 	}
 	req := h.watchRequestLocked()

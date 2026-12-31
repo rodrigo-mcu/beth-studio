@@ -290,6 +290,16 @@ const screens = new Set<(s: { text: string }) => void>();
   term = promptBox(dim ? dimmed(line) : line);
   screens.forEach((fn) => fn({ text: term }));
 };
+// ?perm=1: pedido de permissão do agente (PermissionCard.tsx)
+const permMenu = {
+  kind: "permission",
+  id: "exemplo",
+  title: "Bash command",
+  question: "Do you want to proceed?",
+  selected: 0,
+  options: [{ label: "Yes", num: 1 }, { label: "Yes, and don't ask again for npm test commands", num: 2 }, { label: "No", num: 3 }],
+  perm: { safe: true, tool: "Bash command", body: ["Roda os testes da interface", "cd frontend && npm test -- --reporter=dot", "echo pronto"], allow: 0, deny: 2 },
+};
 const conn = {
   api: async (path: string, body?: { pane?: number; epoch?: number; path?: string }): Promise<unknown> => {
     calls.push({ path, body });
@@ -331,6 +341,7 @@ const conn = {
       const asks = (body as { files?: { raw: string; tries: string[] }[] }).files ?? [];
       return { files: asks.map((f) => (f.raw.includes("nao-existe") ? { raw: f.raw, state: "missing", error: "arquivo não encontrado" } : { raw: f.raw, state: "ok", path: f.tries[0], name: f.tries[0].split("\\").pop(), size: 1000, kind: mediaKind(f.raw) })) };
     }
+    if (path === "/api/chat/menu") return { menu: q.get("perm") === "1" ? permMenu : null };
     if (path === "/api/chat/files/go") {
       const to = (body as unknown as { tries: string[] }).tries[0];
       if (/docs/.test(to)) throw new Error("arquivo não encontrado");
@@ -394,7 +405,10 @@ const conn = {
     if (voiceMode === "auth") throw Object.assign(new Error("falta a chave do provedor"), { kind: "auth" });
     return { text: voiceMode === "empty" ? "" : "este texto veio da minha voz", ms: 800, ttfb_ms: 300, provider: "Provedor de teste", model: "m", audio_sec: 2, bytes: blob.size, cost_usd: 0, cost_estimated: false };
   },
-  lastScreenText: () => (q.get("band") === "1" ? "Do you want to proceed?\n❯ 1. Yes\n  2. No" : term),
+  menuAnswer: () => true,
+  onMenuPick: () => () => undefined,
+  checkAlive: () => undefined,
+  lastScreenText: () => (q.get("band") === "1" || q.get("perm") === "1" ? "Do you want to proceed?\n❯ 1. Yes\n  2. No" : term),
   onScreen: (_p: number, fn: (s: { text: string }) => void) => {
     screens.add(fn);
     fn({ text: term });

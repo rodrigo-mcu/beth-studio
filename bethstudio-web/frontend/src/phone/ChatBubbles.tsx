@@ -184,6 +184,8 @@ interface Props {
   pane: number;
   /** o agente avisou que espera uma resposta (precisa do terminal) */
   waiting: boolean;
+  /** o pedido de permissão já está num cartão acima do campo (PermissionCard.tsx): sem o aviso */
+  asking?: boolean;
   onShowTerminal: () => void;
   /** tamanho do texto dos balões (1 = padrão), do A−/A+ do menu "Texto e tema" */
   textScale?: number;
@@ -197,7 +199,7 @@ interface Props {
   onReply?: (text: string) => string | null;
 }
 
-export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1, cwd, onEdit, onSeen, onReply }: Props) {
+export function ChatBubbles({ conn, pane, waiting, asking, onShowTerminal, textScale = 1, cwd, onEdit, onSeen, onReply }: Props) {
   const [model, setModel] = useState<ChatModel>(EMPTY_CHAT);
   const modelRef = useRef<ChatModel>(EMPTY_CHAT);
   const [shown, setShown] = useState(PAGE);
@@ -359,7 +361,7 @@ export function ChatBubbles({ conn, pane, waiting, onShowTerminal, textScale = 1
 
   return (
     <div className="pc-root" style={{ "--chat-scale": textScale } as CSSProperties}>
-      {needsTerminal(waiting, screenPrompt) && (
+      {!asking && needsTerminal(waiting, screenPrompt) && (
         <div role="status" className="pc-band">
           <TerminalSquare size={16} aria-hidden />
           <span>O agente espera uma resposta no terminal.</span>

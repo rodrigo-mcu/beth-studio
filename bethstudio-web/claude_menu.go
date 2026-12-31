@@ -35,7 +35,7 @@ var (
 	claudeMenuCheck   = regexp.MustCompile(`^\[.\]\s`)
 	claudeMenuColumns = regexp.MustCompile(`\s{2,}`)
 	claudeMenuRule    = regexp.MustCompile(`^\s*[─━═╌┄]{6,}`)
-	claudeMenuPerm    = regexp.MustCompile(`(?i)do you want to (?:proceed|make|create|run|allow|edit|apply)|would you like to`)
+	claudeMenuPerm    = regexp.MustCompile(`(?i)do you want to (?:proceed|make|create|run|allow|edit|apply|overwrite)|would you like to`)
 )
 
 // glifos de estado na frente da opção (✔ conectado, ✘ falhou, ⚠ falta entrar, ● ○ ☐ ☑ marcadores)
@@ -189,6 +189,7 @@ func claudeMenuDetect(sgr string) *agentMenu {
 	if claudeMenuPerm.MatchString(m.Question) || claudeMenuPerm.MatchString(m.Title) {
 		m.Kind = "permission"
 	}
+	claudePermission(m, lines, plain, top, sel) // agent_permission.go
 	return m
 }
 

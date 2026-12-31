@@ -128,7 +128,7 @@ async function open(paneId: number) {
     api: async () => ({ settings: { privacy_ack: true } }),
     upload: async () => ({ text: "![image](C:/x.png)" }),
     send: () => true, scroll() {}, lastScreenText: () => "",
-    onScreen: () => () => undefined, subscribe: () => () => undefined, on: () => () => undefined,
+    onScreen: () => () => undefined, subscribe: () => () => undefined, on: () => () => undefined, onMenuPick: () => () => undefined, getSnapshot: () => ({ socket: "open" }),
   };
   root.render(React.createElement(Composer, { conn, paneId, readOnly: false, bubbles: true }));
   unmount = () => {
