@@ -149,6 +149,8 @@ type cstCatalogItem struct {
 	header string
 	// details: a lista pública com o tipo e os limites de cada modelo, quando a outra não os traz
 	details string
+	// listPrefix: a lista de modelos põe isto antes do nome que a documentação manda usar
+	listPrefix string
 	// known: o que a lista de modelos não diz e a documentação diz. ID é o começo do nome.
 	known []rtrListed
 	// server: as regras próprias dele na API da OpenAI
@@ -222,6 +224,16 @@ var cstCatalog = []cstCatalogItem{
 		Note:         "Pré-pago. O \"deepseek-v4.1-flash-1214\" responde sem raciocinar; o que termina em \"-thinking\" raciocina antes, com o mesmo preço por token.",
 		Privacy:      "A política deles diz que não guardam o texto das conversas, mas os pedidos vão a outras empresas, que seguem as próprias regras e podem guardar. Não mande dados confidenciais.",
 		noToolSearch: true},
+	// coralbricks.ai: /docs.md, /docs/claude-code, /content/pricing.md, /privacy e /v1/models, 31/12/2026.
+	// A lista lida sem chave traz "coralbricks/" antes de cada nome; a documentação usa os nomes sem isso.
+	// Eles não dizem se aceitam a busca de ferramentas (fora por precaução) nem o raciocínio "adaptive":
+	// só "enabled" está documentado. fixedThinking só depois de um teste com chave
+	{ID: "coralbricks", Name: "Coral Bricks", BaseURL: "https://inference.coralbricks.ai", KeyHint: "cb_…",
+		cstModels:   cstModels{Main: "deepseek-v4.1-flash-value", Context: 1048576},
+		Suggestions: []string{"deepseek-v4.1-flash-value", "deepseek-v4.1-flash", "deepseek-v4.1-flash-fast", "deepseek-v4.1-flash-abliterated-value", "glm-5.4-value"},
+		Note:        "Pré-pago. O final do nome diz o preço e a velocidade: \"-value\" é o mais barato, mas pode esperar até 2 minutos ou recusar quando estão cheios; sem final é o padrão; \"-fast\" é o mais rápido e o mais caro. \"abliterated\" é sem censura.",
+		Privacy:     "Por padrão eles guardam as conversas por até 30 dias, e dizem que não treinam modelos com elas. Para não guardarem, o dono da conta liga Zero Data Retention no site deles.",
+		balance:     []string{"https://inference.coralbricks.ai/v1/quota"}, listPrefix: "coralbricks/", noToolSearch: true},
 }
 
 // cstServerOf: o item do catálogo que é deste servidor, também num provedor cadastrado à mão.

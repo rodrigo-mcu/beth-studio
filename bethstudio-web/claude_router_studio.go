@@ -934,6 +934,7 @@ func rtrFetchModels(ctx context.Context, p cstProvider, key string) ([]rtrListed
 			}
 		}
 		if err == nil {
+			ms = rtrTrimPrefix(p, ms)
 			rtrDetails(ctx, p, ms)
 			return ms, nil
 		}
@@ -942,6 +943,23 @@ func rtrFetchModels(ctx context.Context, p cstProvider, key string) ([]rtrListed
 		}
 	}
 	return nil, last
+}
+
+// rtrTrimPrefix deixa os nomes como a documentação do provedor manda usar (cstCatalogItem.listPrefix).
+func rtrTrimPrefix(p cstProvider, ms []rtrListed) []rtrListed {
+	c := cstServerOf(p.BaseURL)
+	if c == nil || c.listPrefix == "" {
+		return ms
+	}
+	out := []rtrListed{}
+	seen := map[string]bool{}
+	for _, m := range ms {
+		if m.ID = strings.TrimPrefix(m.ID, c.listPrefix); m.ID != "" && !seen[m.ID] {
+			seen[m.ID] = true
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 var errRtrKey = errors.New("o provedor recusou a chave")

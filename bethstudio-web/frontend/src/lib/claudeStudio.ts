@@ -271,6 +271,7 @@ export const PROVIDER_SITES: Record<string, string> = {
   kimi: "https://platform.kimi.ai/console/api-keys",
   subq: "https://console.subq.ai/",
   jatevo: "https://jatevo.ai/app/keys",
+  coralbricks: "https://www.coralbricks.ai/api-keys",
 };
 
 /**
