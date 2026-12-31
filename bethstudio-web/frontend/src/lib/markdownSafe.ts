@@ -19,6 +19,7 @@ import { isHttpUrl } from "./links.ts";
 import { IMAGE_FILE_EXT, localFileKind, localFileURL } from "./localFile.ts";
 import { resolveDocLink } from "./filePreview.ts";
 import { MEDIA_FILE_EXT, mediaUrlKind, type MediaKind } from "./chatImagePaths.ts";
+import { splitPaths, type PathFinder } from "./chatFilePaths.ts";
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -46,6 +47,11 @@ export interface MarkdownOpts {
    * ([data-bc-file] ou, para endereço http(s), [data-bc-url]) que o ChatMedia preenche com o botão Abrir.
    */
   media?: (raw: string) => MediaKind | null;
+  /**
+   * Chat do PC: qualquer outro caminho de arquivo ou pasta vira clicável ([data-bc-go]) e ganha o botão de
+   * copiar ([data-bc-cp]), que só aparece com o mouse ou o foco no caminho. O clique é do ChatView.
+   */
+  files?: PathFinder;
 }
 
 // Caminho de imagem solto no texto: sem espaço, a partir do começo da palavra.
@@ -82,6 +88,7 @@ function linkTarget(raw: string, href: string): string {
 function makeMarked(opts: MarkdownOpts): Marked {
   const local = (href: string) => (opts.filePath ? resolveDocLink(href, opts.filePath) : null);
   const media = opts.media;
+  const files = opts.files;
   const kindOf = media ?? (opts.imagePath && ((raw: string) => (opts.imagePath!(raw) ? ("image" as const) : null)));
   let inLink = false; // dentro de um link, quem manda é o link
   // codificado: sem aspas nem espaço, o nome do arquivo não sai do atributo
@@ -95,12 +102,17 @@ function makeMarked(opts: MarkdownOpts): Marked {
     }
     return kindOf(raw);
   };
+  const goAttrs = (path: string) => `data-bc-go="${encodeURIComponent(path)}" role="link" tabindex="0" title="Abrir ${escapeHtml(path).replace(/=/g, "&#61;")}"`;
+  // o ícone é do CSS: sem texto, copiar o bloco de código não leva nada a mais
+  const copyButton = (path: string) => `<button type="button" class="bc-pcopy" data-bc-cp="${encodeURIComponent(path)}" tabindex="-1" title="Copiar o caminho" aria-label="Copiar o caminho"></button>`;
+  const fileLink = (tag: string, cls: string, path: string, inner: string) => `<${tag} class="${cls ? `${cls} ` : ""}bc-path" ${goAttrs(path)}>${inner}</${tag}>${copyButton(path)}`;
+  const wholeFile = (raw: string) => (files && !inLink ? files.whole(raw) : null);
   /** O caminho como estava, clicável se for imagem, e o lugar do botão. */
   const cited = (tag: string, cls: string, raw: string, kind: MediaKind, inner: string, guess = false) => {
-    const css = [cls, kind === "image" ? "bc-path" : ""].filter(Boolean).join(" ");
-    const attrs = `${css ? ` class="${css}"` : ""} ${kind === "image" ? imageAttrs(raw) : `title="${escapeHtml(raw).replace(/=/g, "&#61;")}"`}`; // "=" codificado: o stripDangerous não mexe no nome
+    const css = [cls, kind === "image" || files ? "bc-path" : ""].filter(Boolean).join(" ");
+    const attrs = `${css ? ` class="${css}"` : ""} ${kind === "image" ? imageAttrs(raw) : files ? goAttrs(raw) : `title="${escapeHtml(raw).replace(/=/g, "&#61;")}"`}`; // "=" codificado: o stripDangerous não mexe no nome
     const slot = media ? `<span class="bc-slot" data-bc-file="${encodeURIComponent(raw)}" data-kind="${kind}"${guess ? " data-guess" : ""}></span>` : "";
-    return `<${tag}${attrs}>${inner}</${tag}>${slot}`;
+    return `<${tag}${attrs}>${inner}</${tag}>${slot}${files ? copyButton(raw) : ""}`;
   };
   const urlSlot = (url: string) => {
     if (!media || inLink || !isHttpUrl(url) || !mediaUrlKind(url)) return "";
@@ -118,14 +130,18 @@ function makeMarked(opts: MarkdownOpts): Marked {
     return two && (!one || two.index < one.index) ? { ...two, guess: true } : one;
   };
   // o marked pergunta a cada pedaço do parágrafo, sempre com o resto do mesmo texto: vale a resposta anterior
-  let last: { src: string; left: number } | null = null; // left: quanto faltava para o fim no achado; 0 = nada adiante
-  const nextLoose = (src: string): number | undefined => {
-    if (!last || (last.left > 0 && last.left > src.length) || !last.src.endsWith(src)) {
-      const hit = loose(src);
-      last = { src, left: hit ? src.length - hit.index : 0 };
-    }
-    return last.left > 0 ? src.length - last.left : undefined;
+  const ahead = (find: (src: string) => number | undefined) => {
+    let last: { src: string; left: number } | null = null; // left: quanto faltava para o fim no achado; 0 = nada adiante
+    return (src: string): number | undefined => {
+      if (!last || (last.left > 0 && last.left > src.length) || !last.src.endsWith(src)) {
+        const hit = find(src);
+        last = { src, left: hit === undefined ? 0 : src.length - hit };
+      }
+      return last.left > 0 ? src.length - last.left : undefined;
+    };
   };
+  const nextLoose = ahead((src) => loose(src)?.index);
+  const nextFile = files && ahead(files.next);
   return new Marked({
     gfm: true,
     extensions: kindOf
@@ -143,14 +159,39 @@ function makeMarked(opts: MarkdownOpts): Marked {
             },
             renderer: (token: Tokens.Generic) => cited("span", "", token.raw, openable(token.raw) ?? "image", escapeHtml(token.raw), !!token.guess),
           },
+          ...(files && nextFile
+            ? [
+                {
+                  name: "bcFile",
+                  level: "inline" as const,
+                  start: nextFile,
+                  tokenizer(this: { lexer: { state: { inLink: boolean } } }, src: string, tokens: Tokens.Generic[]) {
+                    if (this.lexer.state.inLink) return undefined;
+                    const hit = files.at(src.slice(0, 2048), tokens[tokens.length - 1]?.raw.slice(-1) ?? "");
+                    return hit ? { type: "bcFile", raw: hit.raw, path: hit.path } : undefined;
+                  },
+                  renderer: (token: Tokens.Generic) => (inLink ? escapeHtml(token.raw) : fileLink("span", "", token.path as string, escapeHtml(token.raw))),
+                },
+              ]
+            : []),
         ]
       : [],
     renderer: {
       codespan(token: Tokens.Codespan) {
         const kind = openable(token.text);
         if (kind) return cited("code", "", token.text, kind, escapeHtml(token.text));
+        const path = wholeFile(token.text);
+        if (path) return fileLink("code", "", path, escapeHtml(token.text));
         const slot = urlSlot(token.text.trim());
         return slot ? `<code>${escapeHtml(token.text)}</code>${slot}` : false; // false: o normal do marked
+      },
+      // bloco sem linguagem costuma ser saída de comando ou lista de arquivos; código de verdade fica como está
+      code(token: Tokens.Code) {
+        if (!files || !/^(?:te?xt|plain(?:text)?)?$/i.test((token.lang ?? "").trim())) return false;
+        const parts = splitPaths(token.text, files);
+        if (parts.every((p) => typeof p === "string")) return false;
+        const body = parts.map((p) => (typeof p === "string" ? escapeHtml(p) : fileLink("span", "", p.path, escapeHtml(p.raw)))).join("");
+        return `<pre><code>${body}\n</code></pre>\n`;
       },
       // HTML bruto dentro do .md (ex. <script>, <img onerror=...>) nunca é
       // interpretado como HTML: sai como texto visível, escapado.
@@ -173,6 +214,8 @@ function makeMarked(opts: MarkdownOpts): Marked {
         const target = kindOf ? linkTarget(token.raw, href) : "";
         const kind = openable(target);
         if (kind) return cited("span", "md-link-off", target, kind, inner);
+        const file = wholeFile(target);
+        if (file) return fileLink("span", "md-link-off", file, inner);
         return `<span class="md-link-off" title="${escapeHtml(href)}">${inner}</span>`;
       },
       image(token: Tokens.Image) {

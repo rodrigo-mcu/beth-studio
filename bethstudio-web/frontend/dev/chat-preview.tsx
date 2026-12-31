@@ -196,6 +196,19 @@ if (q.get("talk") === "arquivos") {
 - **Etiqueta:** \`${dir}/nao-existe.pdf\`
 
 O manual está em https://example.com/manual.pdf e o vídeo em \`C:\\Minha pasta\\montagem 1.mp4\`.` }]),
+    U("m3", 3, day(0, 16, 30), "E o código? Olha C:\\mobi\\src\\main.cpp e a pasta C:\\Minha pasta\\fotos e videos\\"),
+    A("m4", 4, day(0, 16, 31), [{ kind: "text", text: `Mudei \`bethstudio-web/chat_files.go:120\` e src/lib/chatFilePaths.ts:42, que fica em C:\\Program Files\\Beth\\conf.ini. A pasta é \`C:\\mobi\\src\\\`, e/ou https://example.com/a/b.html.
+
+| Arquivo | Pasta |
+| --- | --- |
+| \`docs/plano.md\` | C:\\mobi\\docs |
+
+O instalador é \`C:\\mobi\\Setup.exe\` e o [código](src/a.ts:3) está pronto. Uma linha comprida para o caminho cair bem no fim dela, à direita: \`frontend/src/components/ChatView.tsx\`
+
+\`\`\`
+src/a.ts:3: erro
+C:\\mobi\\b.go
+\`\`\`` }]),
   );
 }
 if (q.get("talk") === "limpo") {
@@ -317,6 +330,11 @@ const conn = {
       }
       const asks = (body as { files?: { raw: string; tries: string[] }[] }).files ?? [];
       return { files: asks.map((f) => (f.raw.includes("nao-existe") ? { raw: f.raw, state: "missing", error: "arquivo não encontrado" } : { raw: f.raw, state: "ok", path: f.tries[0], name: f.tries[0].split("\\").pop(), size: 1000, kind: mediaKind(f.raw) })) };
+    }
+    if (path === "/api/chat/files/go") {
+      const to = (body as unknown as { tries: string[] }).tries[0];
+      if (/docs/.test(to)) throw new Error("arquivo não encontrado");
+      return { path: to, action: /\.exe$/.test(to) ? "reveal" : /\.\w+$/.test(to) ? "preview" : "folder" };
     }
     if (path === "/api/chat/older" && olderLeft > 0) {
       olderLeft--;
@@ -444,7 +462,7 @@ function Demo() {
             ● Lendo ChatView.tsx…
           </div>
         )}
-        {mode === "chat" && <ChatView paths={filePaths} changes={changes} styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={1} title={q.get("title") ?? undefined} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={live} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
+        {mode === "chat" && <ChatView paths={filePaths} onOpenFile={(p) => calls.push({ path: "abriu", body: p })} onOpenFolder={(p) => calls.push({ path: "pasta", body: p })} changes={changes} styleOverride={styleParam} stepsOverride={stepsParam} conn={conn} pane={1} title={q.get("title") ?? undefined} mode="chat" waiting={false} readOnly={false} onShowTerminal={() => setMode("terminal")} queue={live} bubbleOverride={q.get("bubble") as ChatBubble | undefined} className="flex-1" />}
         {mode === "both" && (
           <>
             <div {...split.dividerProps} />

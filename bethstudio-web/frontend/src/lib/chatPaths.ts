@@ -24,7 +24,7 @@ const EXT = /\.[a-z0-9]{1,8}$/i;
 const ABS = /^(?:[a-z]:[\\/]|\\\\|~[\\/]|\/)/i;
 
 /** "a.ts:12", "a.ts:12:3" e "a.ts#L3" apontam para o arquivo. */
-const noLine = (s: string) => s.replace(/(?:#L\d+(?:-L?\d+)?|(?::\d+){1,2}(?:-\d+)?)$/i, "");
+export const noLine = (s: string) => s.replace(/(?:#L\d+(?:-L?\d+)?|(?::\d+){1,2}(?:-\d+)?)$/i, "");
 
 function asPath(raw: string): string | null {
   const p = noLine(raw.trim());

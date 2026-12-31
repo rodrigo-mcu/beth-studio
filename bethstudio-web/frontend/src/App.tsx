@@ -1376,6 +1376,10 @@ export function App() {
     setFilesNow((cur) => ({ ...cur, [activeTab.id]: open }));
     if (layout) commit(L.setTabFilesOpen(layout, activeTab.id, open));
   };
+  // Pasta citada no chat: o painel de arquivos mostra essa pasta enquanto o foco está no mesmo terminal.
+  const [citedFolder, setCitedFolder] = useState<{ pane: number; path: string } | null>(null);
+  const cited = citedFolder && citedFolder.pane === focusedPane ? citedFolder.path : null;
+  const filesFolder = () => cited ?? focusedFolder();
   // Só anima depois do 1º quadro — senão a abertura da janela “desliza”.
   const [sideAnim, setSideAnim] = useState(false);
   useEffect(() => {
@@ -2327,6 +2331,13 @@ export function App() {
                         setGitDiff(null);
                         setFilePreviewPath(path);
                       }}
+                      onOpenFolder={(path) => {
+                        setGitDiff(null);
+                        if (editorDocked) setFilePreviewPath(null); // o editor lateral ocupa o lugar do painel
+                        if (activeTab) focusPane(activeTab.id, pane);
+                        setCitedFolder({ pane, path });
+                        setFilesOpen(true);
+                      }}
                       onAgentFolder={readOnly ? undefined : (dest) => openAgentFolder(pane, dest)}
                     />
                   )
@@ -2412,19 +2423,23 @@ export function App() {
                   <div key={`files:${activeTab.id}`} className="bt-side-panel-slide h-full min-h-0">
                     <WorktreePanel
                       conn={conn}
-                      folder={focusedFolder()}
-                      folderLabel={focusedPane !== null ? shortCwd(paneById.get(focusedPane)?.cwd ?? "", 2) : ""}
-                      onClose={() => setFilesOpen(false)}
+                      folder={filesFolder()}
+                      folderLabel={cited === null && focusedPane !== null ? shortCwd(paneById.get(focusedPane)?.cwd ?? "", 2) : ""}
+                      onHome={cited === null ? undefined : () => setCitedFolder(null)}
+                      onClose={() => {
+                        setFilesOpen(false);
+                        setCitedFolder(null);
+                      }}
                       onOpenFile={(path) => {
                         setGitDiff(null);
                         setFilePreviewPath(path);
                       }}
                       onOpenDiff={(path) => {
                         setFilePreviewPath(null);
-                        setGitDiff({ path, folder: focusedFolder() });
+                        setGitDiff({ path, folder: filesFolder() });
                       }}
                       onShip={gitTasksOn && !readOnly ? (path) => setShipTarget({ path }) : undefined}
-                      agents={folderAgents(focusedFolder())}
+                      agents={folderAgents(filesFolder())}
                       readOnly={readOnly}
                     />
                   </div>

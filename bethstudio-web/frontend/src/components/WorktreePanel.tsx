@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight, Folder, FolderGit2, GitBranch, GitCompareArrows, GitPullRequestArrow, Loader2, PanelRightClose, RefreshCw, Search, X } from "lucide-react";
+import { ChevronRight, Folder, FolderGit2, GitBranch, GitCompareArrows, GitPullRequestArrow, Loader2, PanelRightClose, RefreshCw, Search, Undo2, X } from "lucide-react";
 import { FileKindIcon } from "./FileKindIcon";
 import type { Connection } from "@/lib/connection";
 import {
@@ -61,6 +61,7 @@ export function WorktreePanel({
   conn,
   folder,
   folderLabel,
+  onHome,
   onClose,
   onOpenFile,
   onOpenDiff,
@@ -72,6 +73,8 @@ export function WorktreePanel({
   /** pasta do terminal em foco, caminho que o Go abre; "" = a guia não tem pasta */
   folder: string;
   folderLabel: string;
+  /** a pasta mostrada não é a do terminal (veio de um clique no chat): volta para a dele */
+  onHome?: () => void;
   onClose: () => void;
   onOpenFile: (path: string) => void;
   /** clique em Mudanças: abre o diff vs HEAD */
@@ -178,6 +181,17 @@ export function WorktreePanel({
           </span>
           {folder && name !== shortName && <span className="block truncate text-[10px] leading-3 text-text-3">{name}</span>}
         </span>
+        {onHome && (
+          <button
+            type="button"
+            className="bt-worktree-btn flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg text-text-2 hover:bg-bg-hover hover:text-text-1"
+            title="Voltar à pasta do terminal"
+            aria-label="Voltar à pasta do terminal"
+            onClick={onHome}
+          >
+            <Undo2 size={13} />
+          </button>
+        )}
         <button
           type="button"
           className="bt-worktree-btn flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg text-text-2 hover:bg-bg-hover hover:text-text-1"

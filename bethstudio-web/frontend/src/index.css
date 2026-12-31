@@ -3004,7 +3004,19 @@ html.dark .bc-root { --bc-amber-bg: #4b3611; --bc-amber-fg: #fff4dc; --bc-amber-
 .bc-md li { margin: 0.15em 0; }
 .bc-md code { font-family: var(--bc-mono); font-size: 0.88em; padding: 0.1em 0.38em; border-radius: 6px; background: rgb(var(--bt-bg-hover) / 0.8); }
 /* caminho de imagem citado pelo agente: o texto é o mesmo, só responde ao mouse e ao teclado */
-.bc-md .bc-path { cursor: pointer; }
+.bc-md .bc-path, .bc-utext .bc-path { cursor: pointer; }
+.bc-utext .bc-path:hover { text-decoration: underline; text-underline-offset: 2px; }
+.bc-utext .bc-path:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; border-radius: 4px; }
+.bc-path[aria-busy] { opacity: 0.6; }
+/* copiar o caminho: fora do fluxo, logo depois dele, para o texto não ganhar espaço nem mudar de lugar */
+.bc-md, .bc-utext, .bc-md pre, .bc-md table { position: relative; }
+.bc-b .bc-pcopy, .bc-pcopy { position: absolute; z-index: 3; width: 24px; height: 22px; margin-top: -1px; padding: 0; border: 1px solid rgb(var(--bt-border-strong)); border-radius: 6px; background: rgb(var(--bt-bg-card)); color: rgb(var(--bt-text-1)); opacity: 0; pointer-events: none; cursor: pointer; user-select: none; }
+.bc-pcopy::before { content: ""; position: absolute; inset: 4px 5px; background: currentColor; -webkit-mask: var(--pc-icon) center / 12px no-repeat; mask: var(--pc-icon) center / 12px no-repeat; --pc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='13' height='13' rx='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E"); }
+.bc-pcopy[data-state="ok"]::before { --pc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
+:is(.bc-path:hover, .bc-path:focus-visible) + .bc-pcopy, :is(.bc-path:hover, .bc-path:focus-visible) + .bc-slot + .bc-pcopy, .bc-slot:hover + .bc-pcopy, .bc-pcopy:hover, .bc-pcopy[data-state] { opacity: 1; pointer-events: auto; }
+/* na tabela e no bloco de código, por cima do fim do caminho: fora dele criaria rolagem lateral */
+:is(td, th, pre) .bc-pcopy { margin-left: -25px; }
+.bc-pcopy:hover { background: rgb(var(--bt-bg-hover)); }
 .bc-md .bc-path:hover { color: rgb(var(--bt-accent-text)); text-decoration: underline; text-underline-offset: 2px; }
 .bc-md .bc-path:focus-visible { outline: 2px solid rgb(var(--bt-accent)); outline-offset: 1px; border-radius: 4px; }
 /* arquivo citado: o botão ao lado do caminho, o aviso quando não abre, e a miniatura no fim do parágrafo */
@@ -3196,7 +3208,7 @@ html:not(.dark) .bc-seg button[aria-checked="true"] { background: rgb(var(--bt-a
 .bc-tbar:hover, .bc-tbar:focus-within { opacity: 1; }
 .bc-tbar > button, .bc-menuwrap > button { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: rgb(var(--bt-text-2)); }
 .bc-tbar > button:hover, .bc-menuwrap > button:hover { background: rgb(var(--bt-bg-hover)); color: rgb(var(--bt-text-1)); }
-.bc-flash { padding: 0 8px; font-size: 11.5px; color: rgb(var(--bt-text-1)); }
+.bc-flash { padding: 0 8px; border-radius: 7px; background: rgb(var(--bt-bg-card)); font-size: 11.5px; color: rgb(var(--bt-text-1)); }
 .bc-menuwrap { position: relative; }
 .bc-menu { position: absolute; right: 0; top: calc(100% + 4px); min-width: 220px; padding: 4px; border-radius: 12px; background: rgb(var(--bt-bg-card)); border: 1px solid rgb(var(--bt-border-strong)); box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
 .bc-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border-radius: 8px; font-size: 13px; color: rgb(var(--bt-text-1)); text-align: left; }

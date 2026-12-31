@@ -173,3 +173,85 @@ func TestChatFilesSlow(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// O clique num caminho qualquer: cada tipo abre do seu jeito, e programa nunca é executado.
+func TestChatFileGo(t *testing.T) {
+	dir := t.TempDir()
+	put := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	sub := filepath.Join(dir, "minha pasta.txt") // pasta com nome de arquivo continua pasta
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var opened, revealed []string
+	wasOpen, wasReveal := launchLocalFileDefault, chatReveal
+	launchLocalFileDefault = func(p string) error { opened = append(opened, p); return nil }
+	chatReveal = func(p string) error { revealed = append(revealed, p); return nil }
+	defer func() { launchLocalFileDefault, chatReveal = wasOpen, wasReveal }()
+
+	h := newHub(false)
+	paths, _ := fakePaths(nil, nil)
+	h.chat = newChatCoord(chatDeps{records: func() []agentRecord { return nil }, paths: paths, now: time.Now, logf: func(string, ...any) {}})
+	srv := &server{hub: h}
+	post := func(ctype, remote string, tries ...string) (int, map[string]string) {
+		b, _ := json.Marshal(map[string]any{"tries": tries})
+		r := httptest.NewRequest(http.MethodPost, "/api/chat/files/go", strings.NewReader(string(b)))
+		r.Header.Set("Content-Type", ctype)
+		w := httptest.NewRecorder()
+		srv.serveChat(w, r, remote)
+		var out map[string]string
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	gone := filepath.Join(dir, "sumiu.go")
+	for _, c := range []struct{ path, action string }{
+		{sub, "folder"}, {put("a b.go", "x"), "preview"}, {put("a.ps1", "x"), "preview"}, {put("a.js", "x"), "preview"}, {put("vazio.md", ""), "preview"}, {put("a.png", "x"), "preview"},
+		{put("a.pdf", "%PDF-1.7"), "open"}, {put("a.docx", "PK"), "open"}, {put("a.ZIP", "PK"), "open"},
+		{put("a.exe", "MZ"), "reveal"}, {put("a.bat", "x"), "reveal"}, {put("a.lnk", "x"), "reveal"}, {put("a.pyw", "x"), "reveal"}, {put("a.chm", "x"), "reveal"}, {put("a.docx.vbs", "x"), "reveal"}, {put("a.settingcontent-ms", "x"), "reveal"}, {put("a.docm", "x"), "reveal"}, {put("semtipo", "x"), "reveal"},
+	} {
+		opened, revealed = nil, nil
+		code, out := post("application/json", "", gone, c.path)
+		if code != 200 || out["action"] != c.action || out["path"] != c.path {
+			t.Errorf("%s: %d %v, esperava %s", c.path, code, out, c.action)
+		}
+		if (len(opened) == 1) != (c.action == "open") || (len(revealed) == 1) != (c.action == "reveal") {
+			t.Errorf("%s: abriu %q, mostrou %q", c.path, opened, revealed)
+		}
+	}
+	opened, revealed = nil, nil
+	bad := []string{gone, put("falso.pdf", "MZ programa"), filepath.Join(dir, "..", "x.txt"), "x.txt", "http://site/x.txt", ""}
+	if runtime.GOOS == "windows" {
+		put("ads.txt", "x")
+		bad = append(bad, `\\servidor\p\a.txt`, `\\servidor\p`, `\\?\C:\Windows`, `\\.\COM1`, filepath.Join(dir, "ads.txt")+":a.txt", filepath.Join(dir, "nul"), filepath.Join(dir, "COM1.txt"), `C:\con\a.txt`, `\\wsl.localhost\Parada\home`)
+	}
+	for _, p := range bad {
+		if code, out := post("application/json", "", p); code != 404 || out["error"] == "" {
+			t.Errorf("%q: %d %v", p, code, out)
+		}
+	}
+	if code, _ := post("application/json", ""); code != 404 {
+		t.Error("sem candidato:", code)
+	}
+	if code, _ := post("text/plain", "", sub); code != 400 {
+		t.Error("formulário de outra página:", code)
+	}
+	if code, _ := post("application/json", "chave", sub); code != 403 {
+		t.Error("Studio remoto:", code)
+	}
+	if len(opened)+len(revealed) != 0 {
+		t.Errorf("abriu %q, mostrou %q", opened, revealed)
+	}
+}
+
+func TestChatDeviceName(t *testing.T) {
+	for p, want := range map[string]bool{`C:\x\con`: true, `C:\x\COM3.txt`: true, `C:\aux\a.md`: true, `C:\x\nul .txt`: true, `C:\x\console.log`: false, `C:\x\com.txt`: false, `C:\x\auxiliar\a.md`: false, `C:\x\COM10.txt`: false} {
+		if chatDeviceName.MatchString(p) != want {
+			t.Error(p, !want)
+		}
+	}
+}
