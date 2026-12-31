@@ -1,9 +1,9 @@
 // Mensagens enviadas pelo chat do PC que ainda não estão na conversa: aparecem na hora, com o estado.
-// Quem entrega, confirma e casa com a conversa é shared/outbox.ts (a mesma regra do celular); aqui ficam a
+// Quem entrega, confirma e casa com a conversa é lib/outbox.ts (a mesma regra do celular); aqui ficam a
 // lista do PC, os rótulos e o que a fila do Studio mandou. Testado em tests/chatOutbox.test.ts.
 import type { ChatModel } from "./chat.ts";
 import type { QueueItem, QueuePaneView } from "./msgQueue.ts";
-import { msgKey, Outbox, type OutDraft, type OutMsg, type Settled } from "../shared/outbox.ts";
+import { msgKey, Outbox, type OutDraft, type OutMsg, type Settled } from "./outbox.ts";
 
 export const chatOutbox = new Outbox({ key: "bethstudio.chatOutbox" });
 

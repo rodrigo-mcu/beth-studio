@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chatDraft, otherQueued, pendingLabel, pendingOf, sentFromQueue } from "../src/lib/chatOutbox.ts";
 import { JUST_SENT_POLL_MS, pollDelayMs, EMPTY_CHAT, type ChatItem } from "../src/lib/chat.ts";
-import { isLate, LATE_MS, Outbox, settle, SLASH_MS, wireText, type OutMsg } from "../src/shared/outbox.ts";
+import { isLate, LATE_MS, Outbox, settle, SLASH_MS, wireText, type OutMsg } from "../src/lib/outbox.ts";
 
 // Textos inventados.
 const T0 = 1_800_000_000_000;

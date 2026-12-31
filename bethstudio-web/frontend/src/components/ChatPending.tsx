@@ -4,12 +4,12 @@ import { fmtTime } from "@/lib/chatView";
 import { AFTER_SEND_FOR_MS, chatDraft, chatOutbox, otherQueued, pendingLabel, pendingOf, sentFromQueue, type PendingLabel } from "@/lib/chatOutbox";
 import type { Connection } from "@/lib/connection";
 import type { QueueItem, QueuePaneView, QueueView } from "@/lib/msgQueue";
-import { isLate, settle, wireText, type OutMsg } from "@/shared/outbox";
+import { isLate, settle, wireText, type OutMsg } from "@/lib/outbox";
 import { MarginRow } from "./ChatMargin";
 import "@/chatInput.css";
 
 // O fim da conversa: o que a pessoa já mandou e ainda não está nela, com o estado de cada mensagem, e a fila do
-// Studio. A regra (estados, casar com a conversa) está em lib/chatOutbox.ts e shared/outbox.ts.
+// Studio. A regra (estados, casar com a conversa) está em lib/chatOutbox.ts e lib/outbox.ts.
 
 /** Seq da última mensagem na tela; -1 = nenhuma. */
 export const lastSeq = (m: ChatModel) => (m.items.length ? m.items[m.items.length - 1].seq : -1);

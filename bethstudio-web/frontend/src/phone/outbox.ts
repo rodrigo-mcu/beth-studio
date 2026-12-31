@@ -1,7 +1,7 @@
 // Envios do celular. A regra (estados, confirmação do PC, casar com a conversa) é a mesma do chat do PC:
-// shared/outbox.ts.
-import { Outbox } from "../shared/outbox.ts";
+// lib/outbox.ts.
+import { Outbox } from "../lib/outbox.ts";
 
-export * from "../shared/outbox.ts";
+export * from "../lib/outbox.ts";
 
 export const outbox = new Outbox();

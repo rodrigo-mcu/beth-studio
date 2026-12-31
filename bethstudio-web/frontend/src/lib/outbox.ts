@@ -5,8 +5,8 @@
 // mesmo id: por isso repetir é seguro. PC antigo, sem a rota (404): vai pelo WebSocket, como
 // antes, e aí "enviada" não é confirmação. O texto nunca vai a log.
 
-import type { Connection } from "../lib/connection";
-import { chatEnterDelayMs, isSlashCommand, type ChatItem, type ChatQueued } from "../lib/chat.ts";
+import type { Connection } from "./connection";
+import { chatEnterDelayMs, isSlashCommand, type ChatItem, type ChatQueued } from "./chat.ts";
 import { runWithRetry } from "../phone/retry.ts";
 
 export const OUTBOX_KEY = "bethphone.outbox";

@@ -461,7 +461,7 @@ sugestões ("sim pra todas"). Em 2026-12-29 o trabalho ainda não estava no `mai
 
 Pedido do Rodrigo, por voz. Vale para o chat do PC, nos quatro estilos.
 
-- **Envio** (`shared/outbox.ts`, o mesmo do celular; lista do PC em `lib/chatOutbox.ts`; desenho em
+- **Envio** (`lib/outbox.ts`, o mesmo do celular; lista do PC em `lib/chatOutbox.ts`; desenho em
   `ChatPending.tsx`). Entrega por `POST /api/phone/message`, que não digita duas vezes o mesmo id. O provisório
   é conferido no mesmo desenho em que a mensagem gravada chega; casa pelo texto sem espaços e sem marca de
   imagem, só com mensagem mais nova que a última da tela no envio, uma para uma.
