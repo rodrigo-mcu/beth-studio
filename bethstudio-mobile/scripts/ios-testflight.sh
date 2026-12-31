@@ -12,7 +12,8 @@
 #   bethstudio-mobile/scripts/ios-testflight.sh --upload     # build + upload to TestFlight
 #   bethstudio-mobile/scripts/ios-testflight.sh --upload-only <file.ipa>
 # Env: BUILD_NUMBER (default: unix minutes, always growing), OUT_DIR,
-#      SIGN_KEYCHAIN (default ~/Library/Keychains/mcu-build.keychain-db).
+#      SIGN_KEYCHAIN (default ~/Library/Keychains/mcu-build.keychain-db),
+#      DERIVED_DATA (default: Xcode's own folder; set it when the internal disk is full).
 set -euo pipefail
 export PATH="/opt/homebrew/bin:/opt/homebrew/opt/npm/bin:$HOME/.gem/bin:$PATH"
 
@@ -85,11 +86,13 @@ if [[ -f "$sign_kc" ]]; then
   security unlock-keychain -p "" "$sign_kc" 2>/dev/null || true
   kcflags=(OTHER_CODE_SIGN_FLAGS="--keychain $sign_kc")
 fi
+ddflags=()
+[[ -z "${DERIVED_DATA:-}" ]] || ddflags=(-derivedDataPath "$DERIVED_DATA")
 arch="$out/BethStudio.xcarchive"
 rm -rf "$arch"
 echo "==> archive (Release, generic iOS)"
 xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' \
-  -archivePath "$arch" -allowProvisioningUpdates "${auth[@]}" \
+  -archivePath "$arch" ${ddflags[@]+"${ddflags[@]}"} -allowProvisioningUpdates "${auth[@]}" \
   CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
   "${kcflags[@]}" archive 2>&1 | mask >"$out/archive.log"
 [[ "${PIPESTATUS[0]}" -eq 0 && -d "$arch" ]] || { grep -E "error:|BUILD FAILED" "$out/archive.log" | head -30; echo "archive failed: $out/archive.log" >&2; exit 1; }
