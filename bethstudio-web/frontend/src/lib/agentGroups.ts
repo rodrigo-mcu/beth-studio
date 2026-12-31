@@ -179,7 +179,7 @@ export const stateText = (s: AgentState) => STATES[s]?.one ?? s;
 export const stateTone = (s: AgentState): StateTone => STATES[s]?.tone ?? "quiet";
 
 /** "2 trabalhando", "1 fechado"… só os que existem, na ordem de importância. */
-export function groupCounts(g: AgentGroup): { state: AgentState; text: string }[] {
+export function groupCounts(g: { id?: string; name?: string; members: { state: AgentState }[] }): { state: AgentState; text: string }[] {
   return (Object.keys(STATES) as AgentState[]).flatMap((state) => {
     const n = g.members.filter((m) => m.state === state).length;
     return n ? [{ state, text: `${n} ${n === 1 ? STATES[state].one : STATES[state].many}` }] : [];

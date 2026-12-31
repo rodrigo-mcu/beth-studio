@@ -32,6 +32,7 @@ func (h *hub) runAgentProcs(ctx context.Context) {
 		case <-t.C:
 		}
 		if nodes, err := apDarwinNodes(); err == nil {
+			noteMacCPU(nodes, time.Now()) // Painel do celular (phone_panel.go)
 			h.publishPaneAgents(paneAgents(nodes, nil))
 			// CPU e memória de cada terminal (pane_usage.go): no Mac, a árvore do agente
 			h.feedPaneUsage([]paneSide{{Side: "mac", Nodes: nodes, At: paneAtEnv}}, time.Now())

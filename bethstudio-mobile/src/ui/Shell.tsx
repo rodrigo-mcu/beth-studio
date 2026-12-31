@@ -65,7 +65,7 @@ interface ShellProps {
   onSubscription?: () => void;
   /**
    * Lista nativa (2026-12-13): o que a página abre primeiro ("pane=12",
-   * "launch" ou "grid", vai no # da URL). Sem isso, a página abre na lista
+   * "launch", "grid" ou "painel", vai no # da URL). Sem isso, a página abre na lista
    * dela, como antes.
    */
   start?: string;

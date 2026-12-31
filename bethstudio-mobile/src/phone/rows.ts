@@ -82,9 +82,10 @@ export function terminalHref(id: number): string {
   return `/terminal/${id}`;
 }
 
-/** O que a rota /terminal/[id] abre na página: #pane=<id>, #launch ("Abrir agente") ou #grid. null = rota inválida. */
+/** O que a rota /terminal/[id] abre na página: #pane=<id>, #launch ("Abrir agente"), #grid ou #painel. null = rota inválida. */
 export function startFragment(id: string): string | null {
   if (id === "novo") return "launch";
   if (id === "grade") return "grid";
+  if (id === "painel") return "painel";
   return /^\d{1,9}$/.test(id) ? `pane=${Number(id)}` : null;
 }

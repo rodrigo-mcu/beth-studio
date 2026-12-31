@@ -199,6 +199,9 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 		}
 	}
 	noteWSLMeter(running, now) // medidor do WSL na barra lateral (wsl_meter.go)
+	if werr == nil {
+		noteWSLVMCPU(win, now) // Painel do celular (phone_panel.go)
+	}
 	// etiquetas: um mapa só para os dois lados (os ids de terminal são do host)
 	h.mu.Lock()
 	list := h.lastList

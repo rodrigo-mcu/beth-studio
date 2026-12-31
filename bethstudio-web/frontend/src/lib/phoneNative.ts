@@ -146,10 +146,11 @@ export function resetCapsForTest(): void {
 //
 // O app passa a ter a lista de terminais em tela nativa (bethstudio-mobile/src/phone). Ao tocar num
 // terminal, abre esta página já nele: a URL leva #pane=<id> (ou #launch para "Abrir agente", #grid
-// para a grade) e o app injeta window.__bethAppList = true. Aí:
+// para a grade, #painel para o Painel) e o app injeta window.__bethAppList = true. Aí:
 //  - a página abre direto aquele terminal (sem mostrar a lista dela antes);
 //  - o Voltar do terminal aberto assim manda {beth:"list"}: o app volta para a lista nativa.
-// Só vale dentro do app (window.ReactNativeWebView): no navegador, o # é ignorado e nada muda.
+// Só vale dentro do app (window.ReactNativeWebView): no navegador, o # é ignorado e nada muda (menos o
+// #painel, que abre o Painel também lá).
 
 export interface NativeListWindow extends NativeMenuWindow {
   __bethAppList?: unknown;
@@ -159,9 +160,11 @@ export interface AppStart {
   pane: number | null;
   launch: boolean;
   grid: boolean;
+  /** o Painel ("#painel"): vale também no navegador */
+  panel: boolean;
 }
 
-const NO_START: AppStart = { pane: null, launch: false, grid: false };
+const NO_START: AppStart = { pane: null, launch: false, grid: false, panel: false };
 
 /** O app tem a lista nativa (o Voltar da página volta para ela). */
 export function nativeList(w?: NativeListWindow | null): boolean {
@@ -169,15 +172,16 @@ export function nativeList(w?: NativeListWindow | null): boolean {
   return !!x?.ReactNativeWebView && typeof x.ReactNativeWebView.postMessage === "function" && x.__bethAppList === true;
 }
 
-/** O que a página abre primeiro, pelo # que o app pôs na URL. Fora do app: nada. */
+/** O que a página abre primeiro, pelo # que o app pôs na URL. Fora do app, só o #painel. */
 export function appStart(hash: string, w?: NativeListWindow | null): AppStart {
   const x = win(w) as NativeListWindow | null;
-  if (!x?.ReactNativeWebView) return NO_START;
   const h = hash.replace(/^#/, "");
+  if (h === "painel") return { ...NO_START, panel: true };
+  if (!x?.ReactNativeWebView) return NO_START;
   const m = /^pane=(\d{1,9})$/.exec(h);
-  if (m) return { pane: Number(m[1]), launch: false, grid: false };
-  if (h === "launch") return { pane: null, launch: true, grid: false };
-  if (h === "grid") return { pane: null, launch: false, grid: true };
+  if (m) return { ...NO_START, pane: Number(m[1]) };
+  if (h === "launch") return { ...NO_START, launch: true };
+  if (h === "grid") return { ...NO_START, grid: true };
   return NO_START;
 }
 

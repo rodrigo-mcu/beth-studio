@@ -87,6 +87,7 @@ describe("navegação da lista para a tela do terminal", () => {
     expect(startFragment("12")).toBe("pane=12");
     expect(startFragment("novo")).toBe("launch");
     expect(startFragment("grade")).toBe("grid");
+    expect(startFragment("painel")).toBe("painel");
     expect(startFragment("")).toBeNull();
     expect(startFragment("12;alert(1)")).toBeNull();
     expect(startFragment("../x")).toBeNull();

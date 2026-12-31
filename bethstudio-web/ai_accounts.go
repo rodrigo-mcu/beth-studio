@@ -1020,6 +1020,14 @@ type aaHome struct {
 func aaHomeOverride() string { return strings.TrimSpace(os.Getenv("BETHSTUDIO_AI_ACCOUNTS_HOME")) }
 
 func aaHomes(now time.Time) []aaHome {
+	if runtime.GOOS != "windows" || aaHomeOverride() != "" {
+		return aaHomesIn(nil)
+	}
+	return aaHomesIn(limitsRunningDistros(now))
+}
+
+// aaHomesIn: a home deste sistema e as das distros dadas, que já estão ligadas.
+func aaHomesIn(distros []string) []aaHome {
 	where := map[string]string{"windows": "Windows", "darwin": "Mac"}[runtime.GOOS]
 	if where == "" {
 		where = "Linux"
@@ -1032,7 +1040,7 @@ func aaHomes(now time.Time) []aaHome {
 		out = append(out, aaHome{h, where, true})
 	}
 	if runtime.GOOS == "windows" {
-		for _, d := range limitsRunningDistros(now) {
+		for _, d := range distros {
 			if !safeDistroName(d) {
 				continue
 			}
@@ -1051,6 +1059,10 @@ var aaStoredClaude = caSidebarAccounts
 var aaToolOrder = map[string]int{"claude": 0, "codex": 1, "cursor": 2, "grok": 3, "gemini": 4, "opencode": 5}
 
 func collectAIAccounts(homes []aaHome, tapDir string, now time.Time, force bool) aaResp {
+	return collectAIAccountsWith(homes, tapDir, now, force, aaStoredClaude)
+}
+
+func collectAIAccountsWith(homes []aaHome, tapDir string, now time.Time, force bool, storedClaude func(bool) []aaAccount) aaResp {
 	taps := map[string]ulEntry{}
 	for _, e := range claudeTapEntries(tapDir, now.Unix()) {
 		if e.Account != "" {
@@ -1059,7 +1071,7 @@ func collectAIAccounts(homes []aaHome, tapDir string, now time.Time, force bool)
 	}
 	r := aaResp{Now: now.Unix()}
 	hidden := aaHiddenSet()
-	r.Accounts = append(r.Accounts, aaMergeStored(aaDropHidden(aaClaudeAccounts(homes, taps, now, force), hidden), aaStoredClaude(force))...)
+	r.Accounts = append(r.Accounts, aaMergeStored(aaDropHidden(aaClaudeAccounts(homes, taps, now, force), hidden), storedClaude(force))...)
 	r.Accounts = append(r.Accounts, aaDropHidden(aaCodexAccounts(homes, now), hidden)...)
 	idx := map[string]int{}
 	for _, h := range homes {
@@ -1270,6 +1282,7 @@ func aaInvalidate() {
 	aaState.mu.Lock()
 	aaState.at = time.Time{}
 	aaState.mu.Unlock()
+	panelForget() // o Painel do celular (phone_panel.go)
 }
 
 // aaFindCached: a conta pelo id na última resposta.

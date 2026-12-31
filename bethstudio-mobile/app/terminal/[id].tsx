@@ -11,7 +11,7 @@ import { C } from "@/ui/theme";
 
 // Tela de um terminal aberta pela lista nativa (fase 1): a página do celular
 // em WebView, já no terminal (/terminal/12 -> #pane=12). /terminal/novo abre
-// "Abrir agente" e /terminal/grade, a grade. O Voltar da página, o gesto de
+// "Abrir agente", /terminal/grade, a grade e /terminal/painel, o Painel. O Voltar da página, o gesto de
 // voltar do iPhone e o Voltar do Android voltam para a lista nativa, que
 // ficou montada por baixo (com a fila de voz andando).
 
