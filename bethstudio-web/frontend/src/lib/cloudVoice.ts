@@ -15,26 +15,6 @@ let audio: HTMLAudioElement | null = null;
 let url = "";
 const player = () => (audio ??= new Audio());
 
-/** 0,1 s de silêncio em WAV: libera o <audio> dentro do toque. */
-function silence(): Blob {
-  const n = 800;
-  const b = new DataView(new ArrayBuffer(44 + n * 2));
-  const str = (at: number, s: string) => [...s].forEach((c, i) => b.setUint8(at + i, c.charCodeAt(0)));
-  str(0, "RIFF");
-  b.setUint32(4, 36 + n * 2, true);
-  str(8, "WAVEfmt ");
-  b.setUint32(16, 16, true);
-  b.setUint16(20, 1, true);
-  b.setUint16(22, 1, true);
-  b.setUint32(24, 8000, true);
-  b.setUint32(28, 16000, true);
-  b.setUint16(32, 2, true);
-  b.setUint16(34, 16, true);
-  str(36, "data");
-  b.setUint32(40, n * 2, true);
-  return new Blob([b.buffer as ArrayBuffer], { type: "audio/wav" });
-}
-
 function load(blob: Blob): HTMLAudioElement {
   const a = player();
   if (url) URL.revokeObjectURL(url);
@@ -43,13 +23,15 @@ function load(blob: Blob): HTMLAudioElement {
   return a;
 }
 
-let unlocked = false;
+/**
+ * Dentro de um toque: libera o <audio> para tocar sozinho depois. Só load(), sem tocar nada: o
+ * WebKit tira a trava no load() feito num toque, e tocar (mesmo silêncio) pararia o áudio dos
+ * outros apps do iPhone.
+ */
 export function unlockAudio() {
-  if (unlocked) return;
-  unlocked = true;
-  load(silence())
-    .play()
-    .catch(() => (unlocked = false));
+  const a = player();
+  // já tocando: está liberado, e load() recomeçaria o áudio
+  if (a.paused) a.load();
 }
 
 // Áudio já pago fica guardado nesta visita: continuar, repetir e mudar a velocidade não gastam de novo.

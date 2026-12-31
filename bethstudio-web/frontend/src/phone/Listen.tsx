@@ -5,9 +5,10 @@ import { applyPoll, EMPTY_CHAT, pollDelayMs, stateMessage, type ChatModel, type 
 import type { Connection } from "@/lib/connection";
 import { phoneChatRoute } from "@/lib/phoneChat";
 import { detailText, nextRate, rateLabel } from "@/lib/speaker";
+import { autoStep, type Seen } from "@/lib/autoRead";
 import { afterLastAction, answerChunks, lastReply, menuChunks, menuSignature, speechChunks } from "@/lib/speakText";
-import { setCloudFetcher } from "@/lib/cloudVoice";
-import { loadAuto, PROBLEM_TEXT, readAloud, saveAuto, saveRate, speaker, syncReadingVoice, unlockVoice } from "@/lib/deviceVoice";
+import { setCloudFetcher, unlockAudio } from "@/lib/cloudVoice";
+import { loadAuto, PROBLEM_TEXT, readAloud, saveAuto, saveRate, speaker, syncReadingVoice, unlockQuietly, unlockVoice } from "@/lib/deviceVoice";
 
 // "Ouvir": a resposta do agente na voz do aparelho. O texto vem da conversa gravada (a mesma do
 // chat, phone_chat.go), não da tela do terminal. Nada da conversa vai a log.
@@ -83,20 +84,26 @@ export function useListen(conn: Connection, pane: number, menu: AgentMenu | null
     saveAuto(on);
   };
 
-  // página recarregada com a leitura automática ligada: o primeiro toque em qualquer lugar libera a voz
+  // página recarregada com a leitura automática ligada: o primeiro toque em qualquer lugar libera a voz,
+  // sem som: quem só abriu a página não perde a música de outro app
   useEffect(() => {
     if (!auto) return;
-    window.addEventListener("pointerup", unlockVoice, { once: true });
-    return () => window.removeEventListener("pointerup", unlockVoice);
+    window.addEventListener("pointerup", unlockQuietly, { once: true });
+    return () => window.removeEventListener("pointerup", unlockQuietly);
   }, [auto]);
 
   // o que já foi lido, ou já estava na tela quando a leitura automática começou
-  const seen = useRef<{ reply: string; menu: string } | null>(null);
+  const seen = useRef<Seen | null>(null);
   useEffect(() => {
     if (!auto) return;
     seen.current = null;
     let stop = false;
     let timer = 0;
+    let away = false;
+    const onHide = () => {
+      if (document.visibilityState === "hidden") away = true;
+    };
+    document.addEventListener("visibilitychange", onHide);
     const tick = async () => {
       const hidden = document.visibilityState === "hidden";
       if (!hidden) {
@@ -107,15 +114,13 @@ export function useListen(conn: Connection, pane: number, menu: AgentMenu | null
             const reply = lastReply(m.items);
             const id = reply ? `${m.session}:${reply.id}` : "";
             const ask = menuSignature(menuRef.current);
-            const busy = m.phase === "busy";
-            if (!seen.current) seen.current = { reply: id, menu: ask };
-            else if (!busy || (ask && ask !== seen.current.menu)) {
-              const chunks: string[] = [];
-              if (reply && id !== seen.current.reply) chunks.push(...speechChunks(reply.text));
-              if (menuRef.current && ask !== seen.current.menu) chunks.push(...menuChunks(menuRef.current));
-              seen.current = { reply: id, menu: ask };
-              readAloud("reply", chunks, true);
-            } else if (!ask) seen.current.menu = "";
+            const step = autoStep(seen.current, { reply: id, menu: ask }, m.phase === "busy", away);
+            away = false;
+            seen.current = step.seen;
+            const chunks: string[] = [];
+            if (reply && step.reply) chunks.push(...speechChunks(reply.text));
+            if (menuRef.current && step.menu) chunks.push(...menuChunks(menuRef.current));
+            if (chunks.length) readAloud("reply", chunks, true);
           }
         } catch {
           /* sem rede agora: o próximo ciclo tenta de novo */
@@ -126,6 +131,7 @@ export function useListen(conn: Connection, pane: number, menu: AgentMenu | null
     void tick();
     return () => {
       stop = true;
+      document.removeEventListener("visibilitychange", onHide);
       window.clearTimeout(timer);
     };
   }, [auto, poll]);
@@ -180,7 +186,15 @@ export function ListenBar({ note, onClose }: { note: string | null; onClose: () 
   const next = nextRate(s.rate);
   return (
     <div className="p-listen" role="group" aria-label="Leitura da resposta">
-      <button type="button" className="p-listen__main" onClick={() => (playing ? speaker.pause() : speaker.resume())}>
+      <button
+        type="button"
+        className="p-listen__main"
+        onClick={() => {
+          if (playing) return speaker.pause();
+          unlockAudio(); // dentro do toque: o áudio do serviço só chega depois
+          speaker.resume();
+        }}
+      >
         {playing ? <Pause size={18} aria-hidden /> : <Play size={18} aria-hidden />}
         {playing ? "Pausar" : "Continuar"}
       </button>

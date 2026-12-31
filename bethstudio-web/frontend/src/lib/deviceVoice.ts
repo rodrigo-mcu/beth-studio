@@ -1,5 +1,6 @@
 import { chunksFor, parseReadingVoice, pickOf, SAMPLE_TEXT, type ReadingChoice, type ReadingVoice } from "@/lib/readingVoice";
 import { cloudEngine, unlockAudio, type CloudPick } from "@/lib/cloudVoice";
+import { micMode } from "@/lib/phoneNative";
 import { parseRate, Speaker, type VoiceEngine, type VoiceProblem } from "@/lib/speaker";
 
 // A voz do próprio aparelho (speechSynthesis): sem custo e sem mandar o texto para fora.
@@ -63,8 +64,11 @@ const device: VoiceEngine = {
       fn();
     };
     // sem começar em 5 s: o aparelho ignorou o pedido, sem erro nenhum
-    const timer = window.setTimeout(() => finish(() => on.fail("failed")), START_MS);
-    u.onstart = () => window.clearTimeout(timer);
+    const timer = window.setTimeout(() => finish(() => on.fail(needsTap ? "blocked" : "failed")), START_MS);
+    u.onstart = () => {
+      needsTap = false;
+      window.clearTimeout(timer);
+    };
     u.onend = () => finish(on.end);
     u.onerror = (e) => finish(() => on.fail(e.error === "not-allowed" ? "blocked" : "failed"));
     current = { u, drop: () => finish(() => undefined) };
@@ -178,11 +182,26 @@ export const loadAuto = () => read(AUTO_KEY) === "1";
 export const saveAuto = (on: boolean) => write(AUTO_KEY, on ? "1" : "0");
 
 let unlocked = false;
-/** Dentro de um toque: o iPhone só deixa a página falar depois de um pedido feito num toque. */
+/** a voz do aparelho ainda não foi liberada por um toque: se ela não falar, o motivo é esse */
+let needsTap = false;
+
+/**
+ * Um toque qualquer na página, sem pedido de leitura: libera só o que não faz som. A voz do aparelho
+ * só se libera falando, e no iPhone falar (mesmo sem volume) para a música ou o vídeo de outro app;
+ * no navegador, a primeira leitura automática pode pedir um toque em Continuar.
+ */
+export function unlockQuietly() {
+  unlockAudio();
+  needsTap = !unlocked && micMode() === "web";
+}
+
+/** Dentro de um toque que pede leitura: o iPhone só deixa a página falar depois de um pedido feito num toque. */
 export function unlockVoice() {
   unlockAudio();
+  needsTap = false;
   const s = synth();
-  if (unlocked || !s) return;
+  // dentro do app não há essa trava (mediaPlaybackRequiresUserAction={false} no WebView dele)
+  if (unlocked || !s || micMode() !== "web") return;
   unlocked = true;
   const u = new SpeechSynthesisUtterance(" ");
   u.volume = 0;
