@@ -213,6 +213,15 @@ var cstCatalog = []cstCatalogItem{
 		Suggestions: []string{"subq-savant-1.5", "subq-savant-1.4", "subq-savant-latest"},
 		Note:        "Contexto de 4 milhões de tokens. Pago por uso ou por plano. O modelo sempre raciocina antes de responder, então o primeiro texto pode demorar.",
 		known:       []rtrListed{{ID: "subq-savant", Context: 4000000}, {ID: "subq-snap", Unfit: rtrKinds["decision"]}}},
+	// jatevo.ai/app/start (aba Claude Code), /v1/models, /privacy e /terms, 30/12/2026. Sem saldo: nenhum
+	// endereço documentado, e /v1/balance, /v1/credits e /v1/usage dão 404. Eles não dizem se aceitam a
+	// busca de ferramentas: fica fora por precaução, até um teste com chave
+	{ID: "jatevo", Name: "Jatevo", BaseURL: "https://jatevo.ai",
+		cstModels:    cstModels{Main: "deepseek-v4.1-flash-1214", Context: 1048576},
+		Suggestions:  []string{"deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214-thinking"},
+		Note:         "Pré-pago. O \"deepseek-v4.1-flash-1214\" responde sem raciocinar; o que termina em \"-thinking\" raciocina antes, com o mesmo preço por token.",
+		Privacy:      "A política deles diz que não guardam o texto das conversas, mas os pedidos vão a outras empresas, que seguem as próprias regras e podem guardar. Não mande dados confidenciais.",
+		noToolSearch: true},
 }
 
 // cstServerOf: o item do catálogo que é deste servidor, também num provedor cadastrado à mão.
