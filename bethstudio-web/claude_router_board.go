@@ -193,12 +193,16 @@ func (s *rtrStore) tail(path string, f *rtrStoreFile) {
 
 func rtrU32(n int64) uint32 { return uint32(min(max(n, 0), math.MaxUint32)) }
 
-func rtrCellOf(r *rtrRow, id func(string) uint16) rtrCell {
-	asked := r.Logical
-	if asked == "" {
-		asked = strings.ToLower(r.Asked)
+// rtrAskedOf: o modelo pedido: o id de rtrModel, ou o nome solto em minúsculas.
+func rtrAskedOf(r *rtrRow) string {
+	if r.Logical != "" {
+		return r.Logical
 	}
-	c := rtrCell{at: r.At, asked: id(asked), provider: id(r.Provider), side: id(r.Side), why: id(r.Why),
+	return strings.ToLower(r.Asked)
+}
+
+func rtrCellOf(r *rtrRow, id func(string) uint16) rtrCell {
+	c := rtrCell{at: r.At, asked: id(rtrAskedOf(r)), provider: id(r.Provider), side: id(r.Side), why: id(r.Why),
 		in: rtrU32(r.In), read: rtrU32(r.CacheR), write: rtrU32(r.CacheW), sent: rtrU32(r.Out)}
 	c.model = c.asked
 	if r.Other != "" {

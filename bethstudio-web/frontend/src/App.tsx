@@ -49,12 +49,13 @@ import { OPEN_CLAUDE_STUDIO } from "@/lib/claudeStudioHook";
 import type { SettingsSection } from "@/lib/settingsSection";
 import { startSettingsRelay } from "@/lib/settingsRelay";
 import { chooseCstTab } from "@/lib/claudeRouter";
-import { loadSettingsWindow, onSettingsMessage, parseSettingsEvent, saveSettingsWindow, settingsChannel, type SettingsMessage } from "@/lib/settingsWindow";
+import { OPEN_ROUTER_STATS, STATS_WINDOW_FAILED, loadSettingsWindow, onSettingsMessage, parseSettingsEvent, saveSettingsWindow, settingsChannel, type SettingsMessage } from "@/lib/settingsWindow";
 import { TaskManager } from "@/components/TaskManager";
 import { IdleTerminals } from "@/components/IdleTerminals";
 import { LimitStoppedDialog } from "@/components/LimitStoppedDialog";
 import { PonteMensagens } from "@/components/PonteMensagens";
 import { ToolsMenu } from "@/components/ToolsMenu";
+import { RouterStatsDialog } from "@/components/RouterStatsPage";
 import { AgentGroups } from "@/components/AgentGroups";
 import { SessionSearch } from "@/components/SessionSearch";
 import { ToolBoundary } from "@/components/ToolBoundary";
@@ -500,6 +501,29 @@ export function App() {
     if (canDetachSettings && loadSettingsWindow(() => localStorage)) openSettingsWindow(sec);
     else openSettingsBox(sec);
   };
+  // Estatísticas do Router fora das Configurações: janela própria no Windows; sem ela, caixa solta.
+  const [routerStats, setRouterStats] = useState(false);
+  const openRouterStats = () => {
+    const box = () => {
+      setUIPreview(null);
+      setGeneral(false); // a caixa das Configurações ficaria na frente
+      setRouterStats(true);
+    };
+    if (!canDetachSettings) return box();
+    conn
+      .api("/api/settings/window", { action: "stats" })
+      .then(() => setRouterStats(false))
+      .catch(box);
+  };
+  useEffect(() => {
+    if (isRemote()) return;
+    window.addEventListener(OPEN_ROUTER_STATS, openRouterStats);
+    const off = conn.onUiOpen((what) => what === STATS_WINDOW_FAILED && setRouterStats(true));
+    return () => {
+      window.removeEventListener(OPEN_ROUTER_STATS, openRouterStats);
+      off();
+    };
+  }, []);
   const openSettingsRef = useRef(openSettings);
   openSettingsRef.current = openSettings;
   // o ditado dentro do chat pede as configurações de voz por evento
@@ -514,6 +538,7 @@ export function App() {
     const offOpen = conn.onUiOpen((what) => {
       const e = parseSettingsEvent(what);
       if (e?.kind === "box") openSettingsBox(e.section);
+      else if (e?.kind === "open") openSettingsRef.current(e.section);
       else if (e?.kind === "failed") settingsWindowFailed(e.section, "A janela separada não abriu; as Configurações continuam aqui");
       if (e?.kind === "closed" || e?.kind === "failed") setUIPreview(null);
     });
@@ -2633,8 +2658,7 @@ export function App() {
           onRouterStats={
             !readOnly && !isRemote()
               ? () => {
-                  chooseCstTab("estatisticas");
-                  openSettings("claude-studio");
+                  openRouterStats();
                 }
               : undefined
           }
@@ -2644,6 +2668,20 @@ export function App() {
             if (byKey) toolsButton.current?.focus();
           }}
         />
+      )}
+      {routerStats && !readOnly && !isRemote() && (
+        <ToolBoundary name="Estatísticas do Router" onClose={() => setRouterStats(false)}>
+          <RouterStatsDialog
+            conn={conn}
+            onMessage={setNotice}
+            onOpenModels={() => {
+              setRouterStats(false);
+              chooseCstTab("modelos");
+              openSettings("claude-studio");
+            }}
+            onClose={() => setRouterStats(false)}
+          />
+        </ToolBoundary>
       )}
       {bridgeMsgs && !readOnly && !isRemote() && <PonteMensagens conn={conn} onClose={() => setBridgeMsgs(false)} />}
       {limitOpen && !readOnly && !isRemote() && (

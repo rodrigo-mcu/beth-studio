@@ -2298,6 +2298,48 @@ html.dark .bt-rst {
 .bt-rst-list--old {
   opacity: 0.55;
 }
+/* Agora: os pedidos em andamento e as últimas trocas; e a linha "Atende agora" de cada cartão. */
+.bt-rst-nowbox {
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+.bt-rst-nowbox li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 14px;
+  padding-block: 2px;
+  font-size: 13px;
+}
+.bt-rst-switches {
+  margin-top: 6px;
+}
+.bt-rst-switches b,
+.bt-rst-live b {
+  font-weight: 600;
+}
+.bt-rst-live {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+/* Fora das Configurações: janela própria (RouterStatsWindowApp.tsx) ou caixa solta. */
+.bt-rst-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+.bt-rst-page > * {
+  max-width: 1500px;
+}
+.bt-rst-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1040px, 96vw);
+  height: 86vh;
+  overflow: hidden;
+}
 html .bt-settings-panel.bt-rst-card.bt-rst-card,
 html .bt-settings-panel.bt-rst-empty.bt-rst-empty {
   min-width: 0;

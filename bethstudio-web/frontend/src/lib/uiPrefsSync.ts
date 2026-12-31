@@ -30,7 +30,7 @@ export interface PrefsStorage {
 
 /** O perfil (arquivo) desta janela: main, db, editor, sftp, tasks, term. */
 export function prefsProfile(mode: string | null): string {
-  if (mode === "settings") return "main"; // a janela de Configurações usa o localStorage do Studio
+  if (mode === "settings" || mode === "routerstats") return "main"; // estas janelas usam o localStorage do Studio
   return mode && /^[a-z]{1,12}$/.test(mode) ? mode : "main";
 }
 

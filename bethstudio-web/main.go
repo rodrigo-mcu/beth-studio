@@ -350,6 +350,7 @@ func main() {
 	closeMark()
 	stopTray()
 	hub.settingsWin.close()
+	hub.statsWin.close()
 	hub.term.CloseAll() // só as janelas destacadas; os terminais seguem no host
 	cancel()
 	br.stop()

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Router statistics: who is serving now.** **Agora**, at the top, lists the requests in progress (provider, model, since when) and the latest provider switches of the last 24 hours, with the reason. Each model says which provider serves it, even when there is only one or it has a problem. Refreshes by itself. Needs the new `bethstudio-web.exe`; the provider of each request in progress also needs the new `bethstudio-tool.exe` (the Router).
 - **Agent chat: Claude's suggestion in the message field.** The next message Claude Code suggests in gray in the terminal now shows in gray in the chat field too. **Tab**, the right arrow or **Usar** puts it in the field; nothing is sent until you press Enter.
 - **Agent chat: finish the dictation and send it in one click.** While you dictate, the send arrow (or Enter in the field; **Enviar** or Ctrl+Enter in **Responder**) stops the recording, transcribes and sends the text with what was already written. With the agent working, only the arrow shows while you dictate, and it does not interrupt the agent; the stop button comes back when the dictation ends or is canceled. Esc in the field cancels only the dictation. If the transcription fails or comes back empty, if the recording has no sound, if you press Esc, or if you leave the chat before it is ready, nothing is sent. **Transcrever** still only puts the text in the field.
 - **Agent chat: open the PDF, image, audio and video files a message names** (PC, the four styles). An **Abrir** button next to the path, and a thumbnail for images. Works with Windows, WSL and relative paths, Markdown links and web addresses, which only open with the click. A file that does not open says why. The new interface needs the new Studio program (`apiLevel` 6).
@@ -16,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Ferramentas > Estatísticas do Router** opens the statistics on their own page, without the settings menu: a separate window on Windows, a floating dialog elsewhere. The **Estatísticas** tab of the Claude Studio stays, with **Abrir em janela própria**.
 - Dictation in the chat: **Transcrever** has a check mark instead of the square, which was the same as the button that stops the agent. That button's tip now says which agent it interrupts. The other buttons that finish a recording to transcribe it have the same check mark: the **Falar** window, the phone page (**Parar** in the full-screen recorder, **Responder** and the microphone button while the app records) and the recording bar of the phone app.
 
 ### Fixed

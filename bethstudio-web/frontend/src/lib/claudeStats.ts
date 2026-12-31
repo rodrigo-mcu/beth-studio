@@ -1,6 +1,6 @@
 // Painel de estatísticas do Beth Studio Router (claude_router_board.go): os dados, os textos e as
 // contas do desenho. Testado em tests/claudeStats.test.ts.
-import { failText, type RouterModel } from "./claudeRouter.ts";
+import { failText, restText, type RouterModel } from "./claudeRouter.ts";
 import { formatTokens } from "./chatContext.ts";
 import { ageText } from "./usageLimits.ts";
 
@@ -85,6 +85,139 @@ export function statsPath(days: number, model: string, side: string): string {
 }
 
 type NameOf = (id: string) => string;
+
+// --- quem atende agora (claude_router_live.go) --------------------------------------------------
+
+export const LIVE_PATH = "/api/claude-studio/router/live";
+
+/** Um pedido em andamento. at em ms. */
+export interface LiveFlight {
+  at: number;
+  provider: string;
+  model: string;
+  /** o modelo que responde no lugar do pedido */
+  other?: string;
+  side?: string;
+  /** neste pedido a conversa saiu deste provedor, por este motivo */
+  from?: string;
+  why?: string;
+}
+
+/** Para onde vai o próximo pedido de uma conversa nova. */
+export interface LiveModel {
+  id: string;
+  /** "" = ninguém pode receber */
+  provider: string;
+  other?: string;
+  /** ele está em descanso por este motivo, até until (s) */
+  rest?: string;
+  until?: number;
+  /** recebe mesmo em descanso: não há outro livre, ou a pessoa pediu para não trocar */
+  only?: boolean;
+  ask?: boolean;
+  stop?: boolean;
+  last?: { provider: string; at: number };
+}
+
+export interface LiveSwitch {
+  model: string;
+  from: string;
+  to: string;
+  why: string;
+  other?: string;
+  n: number;
+  at: number;
+}
+
+export interface LiveView {
+  on: boolean;
+  running: boolean;
+  now: number;
+  active: number;
+  /** null = o Router em uso é de uma versão que não diz quem atende cada pedido */
+  flights: LiveFlight[] | null;
+  models: LiveModel[];
+  switches: LiveSwitch[];
+}
+
+export interface FlightGroup {
+  provider: string;
+  model: string;
+  other?: string;
+  from?: string;
+  why?: string;
+  n: number;
+  /** o mais antigo, em s */
+  since: number;
+}
+
+/** Os pedidos em andamento iguais numa linha só, os maiores grupos primeiro. */
+export function flightGroups(flights: LiveFlight[]): FlightGroup[] {
+  const by = new Map<string, FlightGroup>();
+  for (const f of flights) {
+    const k = JSON.stringify([f.provider, f.model, f.other, f.from, f.why]);
+    const g = by.get(k);
+    const since = Math.floor(f.at / 1000);
+    if (g) {
+      g.n++;
+      g.since = Math.min(g.since, since);
+    } else by.set(k, { provider: f.provider, model: f.model, other: f.other, from: f.from, why: f.why, n: 1, since });
+  }
+  return [...by.values()].sort((a, b) => b.n - a.n || a.since - b.since);
+}
+
+/** Por que a conversa mudou de provedor. */
+export const switchWhy = (why: string) => (why === "voltou" ? "o preferido voltou a funcionar" : why === "escolha" ? "a ordem de prioridade mudou" : failText(why));
+
+/** "há 40 s" · "2 pedidos, o mais antigo há 40 s" */
+export function flightText(g: Pick<FlightGroup, "n" | "since">, now: number): string {
+  const age = ageText(g.since, now);
+  return g.n === 1 ? `1 pedido, começou ${age}` : `${num(g.n)} pedidos, o mais antigo começou ${age}`;
+}
+
+/** Quantos pedidos de um modelo estão com este provedor agora. */
+export const flightsAt = (v: LiveView | null, model: string, provider: string) => (v?.flights ?? []).filter((f) => f.model === model && f.provider === provider).length;
+
+export interface NowLine {
+  label: string;
+  /** os provedores, o que tem mais pedidos primeiro */
+  who: string[];
+  text: string;
+  /** o que merece atenção: em descanso, esperando escolha */
+  warn: string;
+}
+
+/** A frase do cartão de um modelo: quem atende agora. null = não dá para dizer. */
+export function nowLine(id: string, v: LiveView | null, nameOf: NameOf, modelName: NameOf): NowLine | null {
+  if (!v?.on || !v.running) return null;
+  const groups = flightGroups((v.flights ?? []).filter((f) => f.model === id).map((f) => ({ ...f, from: undefined, why: undefined })));
+  const m = v.models.find((x) => x.id === id);
+  if (!m && !groups.length) return null;
+  const instead = (other?: string) => (other ? ` com ${modelName(other)} no lugar` : "");
+  let warn = "";
+  if (m?.provider && m.rest) {
+    const why = m.ask ? "O Router espera você escolher quem continua." : m.stop ? "Você pediu para não trocar neste caso." : m.only ? "Continua recebendo os pedidos porque nenhum outro provedor pode atender agora." : "";
+    warn = `${nameOf(m.provider)} ${restText({ why: m.rest, until: m.until ?? 0 }, v.now)}.${why ? ` ${why}` : ""}`;
+  }
+  if (groups.length) {
+    const who = [...new Set(groups.map((g) => g.provider))];
+    const n = groups.reduce((t, g) => t + g.n, 0);
+    const parts = [`${countText(n, "pedido", "pedidos")} em andamento${groups.length === 1 ? instead(groups[0].other) : ""}`];
+    if (m?.provider && !who.includes(m.provider)) parts.push(`conversas novas vão para ${nameOf(m.provider)}${instead(m.other)}`);
+    return { label: "Atendendo agora:", who, text: parts.join(" · "), warn };
+  }
+  if (!m!.provider) return { label: "Ninguém atende agora", who: [], text: "", warn: "Falta a chave ou o provedor está desligado neste modelo." };
+  const last = m!.last && `última resposta ${m!.last.provider === m!.provider ? "" : `de ${nameOf(m!.last.provider)} `}${ageText(m!.last.at, v.now)}`;
+  return { label: "Atende agora:", who: [m!.provider], text: [instead(m!.other).trim(), v.flights && "nenhum pedido em andamento", last].filter(Boolean).join(" · "), warn };
+}
+
+/** "OpenCheap → Compute Cheap", "DeepSeek Flash, há 5 min: limite atingido (3 vezes)" */
+export function switchLine(s: LiveSwitch, nameOf: NameOf, modelName: NameOf, now: number): { route: string; text: string } {
+  return {
+    route: s.from === s.to ? nameOf(s.to) : `${nameOf(s.from)} → ${nameOf(s.to)}`,
+    text: `${modelName(s.model)}${s.other ? `, com ${modelName(s.other)} no lugar` : ""}, ${ageText(s.at, now)}: ${switchWhy(s.why)}${s.n > 1 ? ` (${num(s.n)} vezes em 24 h)` : ""}`,
+  };
+}
 
 const num = (n: number, d = 0) => n.toLocaleString("pt-BR", { maximumFractionDigits: d });
 /** "1,4 s", "12 s" */

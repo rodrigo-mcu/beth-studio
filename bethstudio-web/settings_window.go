@@ -12,9 +12,15 @@ package main
 //	GET  /api/settings/window -> {open, section}
 //	POST /api/settings/window {"action":"open","section":"aparencia"}   abre, ou traz a que existe
 //	POST /api/settings/window {"action":"studio","what":"parados"}      a janela pede algo ao Studio
+//	POST /api/settings/window {"action":"stats"}                        abre, ou traz, as Estatísticas do Router
+//
+// As Estatísticas do Router (Ferramentas) usam o mesmo mecanismo numa segunda janela: outro título,
+// outra página (mode=routerstats), outra posição lembrada.
 //
 // Avisos para as páginas (ui_open): "config:<seção>" abre a caixa no Studio; "config-janela:<seção>"
-// troca a seção da janela; "config-janela-fechou"; "config-janela-falhou:<seção>".
+// troca a seção da janela; "config-janela-fechou"; "config-janela-falhou:<seção>";
+// "config-abrir:<seção>" abre as Configurações onde a pessoa as usa (caixa ou janela);
+// "estatisticas-janela-falhou".
 
 import (
 	"encoding/json"
@@ -31,6 +37,9 @@ const (
 	settingsWinH        = 820
 	settingsWinMinW     = 720
 	settingsWinMinH     = 480
+	statsWindowTitle    = "Estatísticas do Router"
+	// statsSection: no lugar da seção, pede a janela das Estatísticas
+	statsSection = "@estatisticas"
 )
 
 var settingsSectionRe = regexp.MustCompile(`^[a-z][a-z-]{0,30}$`)
@@ -62,7 +71,9 @@ func (w *settingsWin) open(s *server, section string) error {
 	if p := w.proc; p != nil {
 		w.mu.Unlock()
 		p.Focus()
-		s.hub.broadcast(map[string]any{"ev": "ui_open", "what": "config-janela:" + section})
+		if section != statsSection {
+			s.hub.broadcast(map[string]any{"ev": "ui_open", "what": "config-janela:" + section})
+		}
 		return nil
 	}
 	defer w.mu.Unlock()
@@ -79,6 +90,12 @@ func (w *settingsWin) exited(s *server, failed bool) {
 	w.proc = nil
 	section := w.section
 	w.mu.Unlock()
+	if section == statsSection {
+		if failed {
+			s.hub.broadcast(map[string]any{"ev": "ui_open", "what": "estatisticas-janela-falhou"})
+		}
+		return
+	}
 	what := "config-janela-fechou"
 	if failed {
 		what = "config-janela-falhou:" + section
@@ -130,9 +147,14 @@ func (s *server) serveSettingsWindow(w http.ResponseWriter, r *http.Request, rem
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+	case "stats":
+		if err := s.hub.statsWin.open(s, statsSection); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
 	case "studio":
 		what := req.What
-		if what == "config" {
+		if what == "config" || what == "config-abrir" {
 			if !settingsSectionRe.MatchString(req.Section) {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "seção inválida"})
 				return
@@ -163,6 +185,7 @@ type winPlace struct {
 }
 
 func settingsPlaceFile() string { return filepath.Join(dataDir(), "settings-window.json") }
+func statsPlaceFile() string    { return filepath.Join(dataDir(), "router-stats-window.json") }
 
 func loadWinPlace(path string) (winPlace, bool) {
 	var p winPlace

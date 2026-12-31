@@ -18,7 +18,7 @@ import {
 } from "@/lib/claudeRouter";
 import { listState } from "@/lib/claudeModels";
 import { sentence } from "@/lib/claudeStudio";
-import { isSettingsWindow } from "@/lib/settingsWindow";
+import { OPEN_ROUTER_STATS, isSettingsWindow } from "@/lib/settingsWindow";
 import { ageText } from "@/lib/usageLimits";
 import { winCommand } from "@/lib/windowFrame";
 import { ClaudeRouterModels, type PickGoal } from "./ClaudeRouterModels";
@@ -70,7 +70,7 @@ export function ClaudeStudioRouter({
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [picked, setPicked] = useState(loadTab);
-  // Ferramentas > Estatísticas do Router muda a aba com a página já aberta, aqui ou na outra janela
+  // "Ordem de prioridade", nas Estatísticas em janela própria, muda a aba com esta página já aberta
   useEffect(() => {
     const go = (e: StorageEvent) => e.key === TAB_KEY && setPicked(loadTab());
     window.addEventListener("storage", go);
@@ -163,6 +163,11 @@ export function ClaudeStudioRouter({
       await new Promise((r) => window.setTimeout(r, 80));
     }
     await conn.api("/api/settings/window", { action: "studio", what: `terminal:${pane}` }).catch((e: Error) => setErr(e.message));
+  };
+  const detachStats = () => {
+    if (!isSettingsWindow()) return void window.dispatchEvent(new Event(OPEN_ROUTER_STATS));
+    winCommand("allow-front");
+    conn.api("/api/settings/window", { action: "stats" }).catch((e: Error) => setErr(sentence(e.message)));
   };
   const tabs = CST_TABS.filter((t) => on || !t.router);
   const tab = tabs.find((t) => t.id === picked)?.id ?? tabs[0].id;
@@ -373,7 +378,7 @@ export function ClaudeStudioRouter({
 
         {tab === "estatisticas" && (
           <>
-            {view?.supported && <ClaudeStudioStats conn={conn} view={view} providers={providers} onPick={(m, p) => void save(pickRoute(m, p)).then((ok) => ok && onMessage(`${m.name}: ${nameOf(p)} atende a partir do próximo pedido`))} onOpenModels={() => pick("modelos")} />}
+            {view?.supported && <ClaudeStudioStats conn={conn} view={view} providers={providers} onPick={(m, p) => void save(pickRoute(m, p)).then((ok) => ok && onMessage(`${m.name}: ${nameOf(p)} atende a partir do próximo pedido`))} onOpenModels={() => pick("modelos")} onDetach={detachStats} />}
             {usage}
           </>
         )}

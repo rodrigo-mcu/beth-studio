@@ -93,3 +93,42 @@ test("Estatísticas: os avisos de amostra do Go têm frase, e nada é lido fora 
   assert.match(read("../src/components/ClaudeStudioRouter.tsx"), /tab === "estatisticas" && \([\s\S]{0,60}<ClaudeStudioStats|estatisticas[\s\S]{0,120}<ClaudeStudioStats/);
   assert.equal(read("../src/components/ClaudeStudioStats.tsx").match(/\/api\//), null);
 });
+
+const live = (o: Partial<st.LiveView> = {}): st.LiveView => ({ on: true, running: true, now: 1000, active: 0, flights: [], models: [{ id: "m", provider: "a" }], switches: [], ...o });
+const fl = (provider: string, o: Partial<st.LiveFlight> = {}): st.LiveFlight => ({ at: 990_000, provider, model: "m", ...o });
+
+test("Atende agora: diz o provedor mesmo com um só, em descanso ou parado", () => {
+  assert.deepEqual(st.nowLine("m", live(), up, up), { label: "Atende agora:", who: ["a"], text: "nenhum pedido em andamento", warn: "" });
+  assert.equal(st.nowLine("m", live({ flights: null }), up, up)!.text, ""); // Router anterior: não sabe, não afirma
+  const rest = live({ models: [{ id: "m", provider: "a", rest: "servidor", until: 1060, only: true, last: { provider: "a", at: 940 } }], flights: [fl("a")] });
+  const x = st.nowLine("m", rest, up, up)!;
+  assert.deepEqual([x.label, x.who, x.text], ["Atendendo agora:", ["a"], "1 pedido em andamento"]);
+  assert.match(x.warn, /^A com problema · nova tentativa .+\. Continua recebendo os pedidos porque nenhum outro/);
+  assert.equal(st.nowLine("m", { ...rest, flights: [] }, up, up)!.text, "nenhum pedido em andamento · última resposta há 60 s");
+  assert.match(st.nowLine("m", live({ models: [{ id: "m", provider: "" }] }), up, up)!.label, /Ninguém/);
+});
+
+test("Atende agora: conversas em provedores diferentes, outro modelo no lugar e quando não dá para dizer", () => {
+  const two = live({ flights: [fl("b"), fl("a"), fl("b", { from: "a", why: "limite" })] });
+  assert.deepEqual(st.nowLine("m", two, up, up)!.who, ["b", "a"]);
+  assert.equal(st.nowLine("m", live({ flights: [fl("b")] }), up, up)!.text, "1 pedido em andamento · conversas novas vão para A");
+  assert.equal(st.nowLine("m", live({ flights: [fl("b", { other: "x" })], models: [{ id: "m", provider: "b", other: "x" }] }), up, up)!.text, "1 pedido em andamento com X no lugar");
+  assert.equal(st.nowLine("m", live({ models: [{ id: "m", provider: "b", other: "x", last: { provider: "a", at: 940 } }] }), up, up)!.text, "com X no lugar · nenhum pedido em andamento · última resposta de A há 60 s");
+  for (const v of [null, live({ on: false }), live({ running: false }), live({ models: [] })]) assert.equal(st.nowLine("m", v, up, up), null);
+  assert.equal(st.flightsAt(two, "m", "b"), 2);
+  assert.equal(st.flightsAt(live({ flights: null }), "m", "b"), 0);
+});
+
+test("Agora: pedidos iguais juntos e a última troca com origem, destino, hora e motivo", () => {
+  const g = st.flightGroups([fl("a"), fl("b"), fl("b", { at: 900_000 })]);
+  assert.deepEqual(g.map((x) => [x.provider, x.n]), [["b", 2], ["a", 1]]);
+  assert.equal(st.flightText(g[0], 1000), "2 pedidos, o mais antigo começou há 2 min");
+  assert.equal(st.flightText(g[1], 1000), "1 pedido, começou há 10 s");
+  const s: st.LiveSwitch = { model: "m", from: "a", to: "b", why: "sem_credito", n: 1, at: 990 };
+  assert.deepEqual(st.switchLine(s, up, up, 1000), { route: "A → B", text: "M, há 10 s: sem crédito" });
+  assert.equal(st.switchLine({ ...s, to: "a", other: "x", why: "limite", n: 3 }, up, up, 1000).text, "M, com X no lugar, há 10 s: limite atingido (3 vezes em 24 h)");
+  assert.equal(st.switchLine({ ...s, to: "a", why: "voltou" }, up, up, 1000).route, "A");
+  assert.match(st.switchWhy("escolha"), /prioridade mudou/);
+  const go = read("../../claude_router_auto.go");
+  for (const w of ["voltou", "escolha"]) assert.ok(go.includes(`= "${w}"`));
+});
