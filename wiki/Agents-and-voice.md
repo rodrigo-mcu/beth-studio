@@ -285,6 +285,12 @@ The Studio starts this program, so after turning the PC on, open the Studio befo
 - **Evolução, tokens e trocas** (Evolution, tokens and switches) opens the charts, the tokens, the reasons of the failures and the automatic switches. **Ver em tabela** shows the same numbers as a table.
 - With more than one WSL distribution using the Router, the origin is only "WSL": they share one network. Measurements made before this version have no origin.
 
+**Usage and spending of a provider (OpenCheap).** Click the provider's name (it has a small chart icon) in **Estatísticas**, **Provedores** or **Contas de IA**. The panel shows spending, tokens and requests by day, model and key, and the balance.
+
+- For the real numbers of the account, click **Criar a chave no site** (Create the key on the site), go to **API keys › Agents**, create a key with the **read** scope and paste it in the panel. It starts with `kl_rs_`; the key you use for the models (`kl_live_`) does not work there. **Testar e guardar** (Test and save) only saves a key that works.
+- Their days are in UTC, so **Hoje (UTC)** may start in the evening of the day before for you.
+- Without the key, the panel shows only what the Router measured on this PC, marked **Medido aqui** (Measured here), with no money values.
+
 ### Searching the sessions
 
 **Ferramentas > Buscar nas sessões** (Tools > Search the sessions; Claude Code only, PC only) finds a text in the Claude Code sessions of your terminals, on Windows and in WSL, and takes you to the terminal. You choose where to look (conversation, memory, instructions, saved state) and whether to include ended sessions. Each result says if the session is active, hibernated, stopped or ended. On Windows, a stopped or ended session can be erased: it goes to a trash folder first, and **Desfazer** (Undo) brings it back.

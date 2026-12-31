@@ -7,6 +7,7 @@ import { chooseCstTab, statusText, type RouterView } from "@/lib/claudeRouter";
 import { providerHost, type CstView, type KeyTone } from "@/lib/claudeStudio";
 import { openClaudeStudio } from "@/lib/claudeStudioHook";
 import { ageText } from "@/lib/usageLimits";
+import { SpendHost, SpendName } from "./ProviderSpend";
 import { ToolIcon } from "./ToolIcon";
 import { AccountIcon } from "./AiAccounts";
 
@@ -81,9 +82,11 @@ export function AiAccountsStudio({ conn, reload, onClose }: { conn: Connection; 
         <div className={cn("mb-1.5 text-[11px]", status.tone === "bad" ? "text-status-err" : "text-text-3")}>Beth Studio Router: {status.text}</div>
       )}
       <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}>
-        {cards.map((c) => (
-          <ProviderCard key={c.p.id} c={c} balance={balance} now={now} />
-        ))}
+        <SpendHost conn={conn} providers={view?.providers ?? []}>
+          {cards.map((c) => (
+            <ProviderCard key={c.p.id} c={c} balance={balance} now={now} />
+          ))}
+        </SpendHost>
       </div>
     </section>
   );
@@ -105,7 +108,9 @@ function ProviderCard({ c: { p, key, usedIn, serving, resting, stopped }, balanc
         )}
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold text-text-1" title={p.name}>
-            {p.name}
+            <SpendName id={p.id} icon>
+              {p.name}
+            </SpendName>
           </div>
           <div className="truncate text-[11px] text-text-3" title={p.base_url}>
             {providerHost(p.base_url)}

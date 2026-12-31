@@ -39,6 +39,7 @@ import { openExternal } from "@/lib/links";
 import { ageText } from "@/lib/usageLimits";
 import { AccountIcon } from "./AiAccounts";
 import { ClaudeStudioRouter } from "./ClaudeStudioRouter";
+import { SpendHost, SpendName } from "./ProviderSpend";
 import { SettingsBtn, SettingsGroup, SettingsHint, SettingsRow, SettingsSectionLabel, SettingsSwitch } from "./settings/SettingsUI";
 
 // Configurações > Claude Studio (claude_studio_api.go): um cartão por provedor, no
@@ -226,7 +227,9 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
           <ProviderIcon p={p} />
           <div className="min-w-0 flex-1">
             <div className="truncate text-[13px] font-semibold text-text-1" title={p.name}>
-              {p.name}
+              <SpendName id={p.id} icon>
+                {p.name}
+              </SpendName>
             </div>
             <div className="truncate text-[11px] text-text-3" title={p.base_url}>
               {providerHost(p.base_url)}
@@ -534,28 +537,30 @@ export function ClaudeStudioSection({ conn, onMessage }: { conn: Connection; onM
   );
 
   return (
-    <ClaudeStudioRouter
-      conn={conn}
-      providers={view.providers}
-      onMessage={onMessage}
-      onChange={(on, reload) => {
-        setRouted(on);
-        if (reload) conn.api<CstView>("/api/claude-studio").then(setView, report);
-      }}
-      cards={cards}
-      sessions={sessions}
-      usage={usagePart}
-      goal={goal}
-      keySaved={keySaved}
-      onEdit={(id) => {
-        const p = view.providers.find((x) => x.id === id);
-        if (!p) return;
-        setRemoving("");
-        setConfirm(null);
-        setKeyFirst(true);
-        setForm(formFromProvider(p));
-      }}
-    />
+    <SpendHost conn={conn} providers={view.providers}>
+      <ClaudeStudioRouter
+        conn={conn}
+        providers={view.providers}
+        onMessage={onMessage}
+        onChange={(on, reload) => {
+          setRouted(on);
+          if (reload) conn.api<CstView>("/api/claude-studio").then(setView, report);
+        }}
+        cards={cards}
+        sessions={sessions}
+        usage={usagePart}
+        goal={goal}
+        keySaved={keySaved}
+        onEdit={(id) => {
+          const p = view.providers.find((x) => x.id === id);
+          if (!p) return;
+          setRemoving("");
+          setConfirm(null);
+          setKeyFirst(true);
+          setForm(formFromProvider(p));
+        }}
+      />
+    </SpendHost>
   );
 }
 
@@ -585,7 +590,11 @@ function UsageTable({ usage, providers }: { usage: CstUsageView; providers: CstP
             const u = usage.providers[p.id];
             return (
               <tr key={p.id}>
-                <th scope="row">{p.name}</th>
+                <th scope="row">
+                  <SpendName id={p.id} icon>
+                    {p.name}
+                  </SpendName>
+                </th>
                 <td>{n(u.today.requests)}</td>
                 <td>{n(u.total.requests)}</td>
                 <td>{n(u.last_hour)}</td>

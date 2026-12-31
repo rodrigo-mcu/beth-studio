@@ -66,6 +66,10 @@ What it writes is in `claude-studio-router` inside the Beth Studio data folder (
 
 No key and no conversation text is written to these files. The conversation itself is read in memory to do the routing, and to notice a call repeated in a loop or a request too large to send.
 
+### The usage panel of a provider
+
+Only for OpenCheap, and only if you save a management key: while the panel is open, the Studio asks `app.opencheap.si` for the usage and balance of your account. The key stays in the Studio's vault, is sent to no other address and never returns to the page. The Studio only reads; prefer a key with the **read** scope, because one that also writes could change the account if it leaked.
+
 ### Agent groups and agent chat
 
 Both stay on the computer. A group is saved in `agent-groups.json`, with no conversation content; the group map reads the conversations Claude Code recorded on this PC, only while it is open. The chat of Codex and OpenCode only reads their files. On the phone, the chat travels like the rest of remote access. **Ponte só dentro deste grupo** separates subjects; it is not a barrier against a malicious program running as you.

@@ -155,6 +155,8 @@ type cstCatalogItem struct {
 	known []rtrListed
 	// server: as regras próprias dele na API da OpenAI
 	server openaibridge.Server
+	// panel: a API em que ele publica o uso da conta (claude_studio_spend.go); nil = não publica
+	panel *cstPanel
 }
 
 var cstCatalog = []cstCatalogItem{
@@ -171,7 +173,9 @@ var cstCatalog = []cstCatalogItem{
 		cstModels:   cstModels{Main: "deepseek-v4.1-flash-1214", Context: 1048576},
 		Suggestions: []string{"deepseek-v4.1-flash-1214", "glm-5.4", "kimi-k3.1-pro", "claude-sonnet-5.6", "claude-opus-5.6", "claude-haiku-5.5"},
 		Privacy:     "A política deles pede para não mandar dados pessoais ou confidenciais. Parte dos pedidos vai a vendedores independentes.",
-		balance:     []string{"https://app.opencheap.si/v1/balance", "https://app.opencheap.si/api/v1/balance"}},
+		balance:     []string{"https://app.opencheap.si/v1/balance", "https://app.opencheap.si/api/v1/balance"},
+		panel: &cstPanel{api: "https://app.opencheap.si/api/v1", site: "https://opencheap.si/overview", keysURL: "https://opencheap.si/keys", keyWhere: "API keys › Agents",
+			keyStart: "kl_rs_", modelKey: "kl_live_"}},
 	{ID: "nano-gpt", Name: "NanoGPT", BaseURL: "https://api.nano-gpt.com/api",
 		cstModels:   cstModels{Main: "arnict/deepseek-v4.1-flash-1214-uncensored", Context: 1048576},
 		Suggestions: []string{"arnict/deepseek-v4.1-flash-1214-uncensored", "deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.4-uncensored"},
@@ -476,6 +480,12 @@ func cstSave(in cstProvider, key string) (string, error) {
 			if len(p.Helpers) > 0 || cstKey(p.ID) != "" {
 				return errCstOtherHost
 			}
+		}
+		if cstHost(p.BaseURL) != cstHost(in.BaseURL) { // a do painel era do servidor antigo
+			if err := cstPanelForget(p.ID); err != nil {
+				return err
+			}
+			cstSpendForget(p.ID)
 		}
 		newAPI := p.API != in.API
 		other = newAPI || cstHost(p.BaseURL) != cstHost(in.BaseURL)
@@ -865,6 +875,10 @@ func cstRemove(ctx context.Context, id string, sides []cstSide) error {
 		return err
 	}
 	return cst.change(func(d *cstStoreData) error {
+		if err := cstPanelForget(id); err != nil {
+			return err
+		}
+		cstSpendForget(id)
 		for i := range d.Providers {
 			if d.Providers[i].ID == id {
 				d.Providers = append(d.Providers[:i], d.Providers[i+1:]...)

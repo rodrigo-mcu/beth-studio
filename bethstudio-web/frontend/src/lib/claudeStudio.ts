@@ -100,6 +100,8 @@ export interface CstProvider extends CstModels, CstApiFields {
   balance?: string;
   /** por que não há saldo para mostrar */
   balance_note?: string;
+  /** publica o uso da conta: o nome abre o painel (ProviderSpend.tsx) */
+  panel?: boolean;
 }
 
 export interface CstCatalogItem extends CstModels {

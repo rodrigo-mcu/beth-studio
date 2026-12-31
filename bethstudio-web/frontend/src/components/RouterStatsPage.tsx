@@ -6,6 +6,7 @@ import { sentence } from "@/lib/claudeStudio";
 import { CST_CHANGED, cstRefresh } from "@/lib/claudeStudioHook";
 import type { Connection } from "@/lib/connection";
 import { ClaudeStudioStats } from "./ClaudeStudioStats";
+import { SpendHost } from "./ProviderSpend";
 import { FloatingDialog } from "./settings/FloatingDialog";
 import { SettingsHint } from "./settings/SettingsUI";
 
@@ -14,7 +15,7 @@ const EVERY = 10_000;
 /** As Estatísticas do Router sem o resto das Configurações: em janela própria ou na caixa abaixo. */
 export function RouterStatsPage({ conn, onMessage, onOpenModels }: { conn: Connection; onMessage: (m: string) => void; onOpenModels: () => void }) {
   const [view, setView] = useState<RouterView | null>(null);
-  const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
+  const [providers, setProviders] = useState<{ id: string; name: string; panel?: boolean }[]>([]);
   const [err, setErr] = useState("");
   // a resposta de uma leitura começada antes de uma troca não desfaz a troca na tela
   const turn = useRef(0);
@@ -84,7 +85,11 @@ export function RouterStatsPage({ conn, onMessage, onOpenModels }: { conn: Conne
       )}
       {!view && !err && <SettingsHint>Lendo as medidas…</SettingsHint>}
       {view && !view.supported && <SettingsHint>O Beth Studio Router não existe neste sistema.</SettingsHint>}
-      {view?.supported && <ClaudeStudioStats conn={conn} view={view} providers={providers} onPick={(m, p) => void onPick(m, p)} onOpenModels={onOpenModels} />}
+      {view?.supported && (
+        <SpendHost conn={conn} providers={providers}>
+          <ClaudeStudioStats conn={conn} view={view} providers={providers} onPick={(m, p) => void onPick(m, p)} onOpenModels={onOpenModels} />
+        </SpendHost>
+      )}
     </div>
   );
 }

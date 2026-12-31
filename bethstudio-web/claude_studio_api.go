@@ -14,6 +14,7 @@ package main
 //	POST /api/claude-studio/open {side}             -> {pane_id}
 //	POST /api/claude-studio/balance {}              -> cstView
 //	GET  /api/claude-studio/usage                   -> cstUsageView
+//	     /api/claude-studio/spend, /spend-key       -> claude_studio_spend.go
 //	     /api/claude-studio/router...               -> claude_router_api.go
 //
 // Nenhuma resposta leva chave, nem o apiKeyHelper do perfil (que pode ter uma dentro).
@@ -63,6 +64,7 @@ type cstProviderView struct {
 	Test     *cstTest `json:"test,omitempty"`
 	Balance  string   `json:"balance,omitempty"`
 	NoBal    string   `json:"balance_note,omitempty"`
+	Panel    bool     `json:"panel,omitempty"` // tem painel de uso (claude_studio_spend.go)
 	cstModels
 }
 
@@ -78,7 +80,7 @@ type cstView struct {
 func cstProviderViews(d cstStoreData) []cstProviderView {
 	out := []cstProviderView{}
 	for _, p := range d.Providers {
-		v := cstProviderView{ID: p.ID, Name: p.Name, Catalog: p.Catalog, BaseURL: p.BaseURL, API: p.API, Reasons: p.Reasons, HasKey: cstKey(p.ID) != "", KeySides: []string{}, Test: p.Test, cstModels: p.cstModels}
+		v := cstProviderView{ID: p.ID, Name: p.Name, Catalog: p.Catalog, BaseURL: p.BaseURL, API: p.API, Reasons: p.Reasons, HasKey: cstKey(p.ID) != "", KeySides: []string{}, Test: p.Test, cstModels: p.cstModels, Panel: cstPanelOf(p) != nil}
 		for s := range p.Helpers {
 			v.KeySides = append(v.KeySides, s)
 		}
@@ -311,13 +313,22 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 		s.serveClaudeRouter(w, r, strings.TrimPrefix(path, "/router"))
 		return
 	}
-	if path == "" || path == "/" || path == "/panes" || path == "/usage" {
+	if path == "" || path == "/" || path == "/panes" || path == "/usage" || path == "/spend" {
 		if r.Method != http.MethodGet {
 			http.Error(w, "use GET", http.StatusMethodNotAllowed)
 			return
 		}
 		if path == "/panes" {
 			writeJSON(w, http.StatusOK, s.hub.cstPanes(r.Context()))
+			return
+		}
+		if path == "/spend" {
+			v, err := cstSpendOf(r.Context(), r.URL.Query().Get("id"), cstSpendDays(r.URL.Query().Get("dias")))
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, v)
 			return
 		}
 		if path == "/usage" {
@@ -461,6 +472,20 @@ func (s *server) serveClaudeStudio(w http.ResponseWriter, r *http.Request, remot
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"pane_id": pane})
+		return
+	case "/spend-key":
+		warn, err := cstSpendSetKey(ctx, body.ID, body.Key)
+		if err != nil {
+			fail(err)
+			return
+		}
+		v, err := cstSpendOf(ctx, body.ID, cstSpendDays(r.URL.Query().Get("dias")))
+		if err != nil {
+			fail(err)
+			return
+		}
+		v.Warn = warn
+		writeJSON(w, http.StatusOK, v)
 		return
 	case "/balance":
 		d, err := cst.load()

@@ -5,6 +5,7 @@ import { restShort, restsOf, type RouterModel, type RouterView } from "@/lib/cla
 import * as st from "@/lib/claudeStats";
 import { limitError } from "@/lib/limitStopped";
 import { cn } from "@/lib/utils";
+import { SpendName } from "./ProviderSpend";
 import { SettingsBtn, SettingsHint } from "./settings/SettingsUI";
 
 // Configurações > Claude Studio > Estatísticas (claude_router_board.go). Um cartão por modelo: em
@@ -183,7 +184,7 @@ function NowPanel({ live, providers, nameOf, modelName, detach }: { live: st.Liv
               <li key={JSON.stringify([g.provider, g.model, g.other, g.from, g.why])}>
                 <span className="bt-rst-name">
                   <i aria-hidden data-slot={st.colorSlot(g.provider, providers)} />
-                  {nameOf(g.provider)}
+                  <SpendName id={g.provider}>{nameOf(g.provider)}</SpendName>
                 </span>
                 <span>
                   {modelName(g.model)}
@@ -276,7 +277,9 @@ function ModelCard({
             {now.who.map((id, i) => (
               <Fragment key={id}>
                 {i > 0 && ", "}
-                <b>{nameOf(id)}</b>
+                <b>
+                  <SpendName id={id}>{nameOf(id)}</SpendName>
+                </b>
               </Fragment>
             ))}
             {now.text && <span className="bt-rst-note"> · {now.text}</span>}
@@ -369,7 +372,9 @@ function Row({ r, m, max, slot, name, ranked, action }: { r: st.StatRow; m: st.S
       <th scope="row">
         <span className="bt-rst-name">
           <i aria-hidden data-slot={slot} />
-          {name}
+          <SpendName id={r.id} icon>
+            {name}
+          </SpendName>
         </span>
         <span className="bt-rst-sub">
           {[r.rank > 0 && ranked && `${r.rank}º da lista`, r.off && "desligado neste modelo", !!p?.requests && st.countText(p.requests, "envio", "envios")].filter(Boolean).join(" · ")}
