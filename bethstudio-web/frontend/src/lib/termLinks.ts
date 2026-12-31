@@ -128,7 +128,7 @@ export function parseOsc8Spans(row: string): RowSpan[] {
 }
 
 
-const FILE_EXT_SET = new Set<string>(
+export const FILE_EXT_SET = new Set<string>(
   [
     ...TEXT_FILE_EXT,
     ...IMAGE_FILE_EXT,

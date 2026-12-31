@@ -140,6 +140,8 @@ interface Props {
   overlay?: ReactNode;
   /** clique num caminho de arquivo local (OSC 8 ou solto) na saída do terminal: abre o painel de preview */
   onOpenFile?: (path: string) => void;
+  /** clique numa pasta citada no chat: mostra no painel de arquivos do Studio */
+  onOpenFolder?: (path: string) => void;
   /** true quando a troca foi encaminhada para abrir um agente em outra aba. */
   onAgentFolder?: (dest: string) => boolean;
   /** fila de mensagens ao agente (msg_queue.go): ausente = desligada ou terminal sem agente */
@@ -364,6 +366,7 @@ export function TerminalView({
   aloneInHost = false,
   overlay,
   onOpenFile,
+  onOpenFolder,
   onAgentFolder,
   msgQueue,
   chat,
@@ -2062,6 +2065,8 @@ Arraste para outra aba ou para a borda de outro terminal`
             agent={chat.agent} session={chat.session} title={usage?.agent?.title}
             changes={chat.changes}
             paths={paneCtxRef.current}
+            onOpenFile={onOpenFile}
+            onOpenFolder={onOpenFolder}
             shortcuts={settings?.shortcuts}
             readOnly={readOnly}
             queue={msgQueue && !readOnly ? { view: msgQueue.view, onView: msgQueue.onView, onOpen: () => queueFocusRef.current() } : undefined}
@@ -2089,6 +2094,8 @@ Arraste para outra aba ou para a borda de outro terminal`
             agent={chat.agent} session={chat.session} title={usage?.agent?.title}
             changes={chat.changes}
             paths={paneCtxRef.current}
+            onOpenFile={onOpenFile}
+            onOpenFolder={onOpenFolder}
             shortcuts={settings?.shortcuts}
             readOnly={readOnly}
             queue={msgQueue && !readOnly ? { view: msgQueue.view, onView: msgQueue.onView, onOpen: () => queueFocusRef.current() } : undefined}

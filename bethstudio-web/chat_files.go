@@ -1,9 +1,10 @@
 package main
 
-// chat_files.go — PDF, imagem, áudio e vídeo que a conversa do chat do PC cita.
+// chat_files.go — arquivos e pastas que a conversa do chat do PC cita.
 //
 //	POST /api/chat/files      {files:[{raw, tries:[caminho…]}]} -> {files:[{raw, state, path, name, size, kind, error}]}
 //	POST /api/chat/files/open {path}                            -> abre no programa padrão (PDF, áudio e vídeo)
+//	POST /api/chat/files/go   {tries:[caminho…]}                -> {action, path}: o clique num caminho qualquer (chatFileGo)
 //
 // A página resolve o caminho pela pasta e pela distro do terminal (chatImagePaths.ts) e manda os
 // candidatos em ordem. O texto é saída de agente, não é confiável: aqui o tipo tem de estar na lista,
@@ -69,22 +70,27 @@ func chatFilePath(raw string, running func() []string) (path, kind string, err e
 	if kind = chatMediaKind(path); kind == "" {
 		return "", "", errChatFileType
 	}
-	switch {
-	case filepath.Separator == '/':
-	case chatDrivePath.MatchString(path):
-	default:
-		distro := wslDistroFromUNC(path)
-		if distro == "" || strings.Contains(path, ":") {
-			return "", "", errChatFileNetwork
-		}
-		for _, d := range running() {
-			if strings.EqualFold(d, distro) {
-				return path, kind, nil
-			}
-		}
-		return "", "", errChatFileWSL // abrir o caminho ligaria a distro
+	if err = chatFilePlace(path, running); err != nil {
+		return "", "", err
 	}
 	return path, kind, nil
+}
+
+// chatFilePlace: o caminho (já limpo) é de uma unidade ou de um WSL ligado? Não toca no disco.
+func chatFilePlace(path string, running func() []string) error {
+	if filepath.Separator == '/' || chatDrivePath.MatchString(path) {
+		return nil
+	}
+	distro := wslDistroFromUNC(path)
+	if distro == "" || strings.Contains(path, ":") {
+		return errChatFileNetwork
+	}
+	for _, d := range running() {
+		if strings.EqualFold(d, distro) {
+			return nil
+		}
+	}
+	return errChatFileWSL // abrir o caminho ligaria a distro
 }
 
 // chatMediaContent: o começo do arquivo é mesmo desse tipo?
@@ -228,6 +234,7 @@ func serveChatFiles(w http.ResponseWriter, r *http.Request, running func() []str
 	}
 	var body struct {
 		Files []chatFileAsk `json:"files"`
+		Tries []string      `json:"tries"`
 		Path  string        `json:"path"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, chatFileBodyBytes)).Decode(&body) != nil || len(body.Files) > chatFilesMax {
@@ -237,6 +244,10 @@ func serveChatFiles(w http.ResponseWriter, r *http.Request, running func() []str
 	running = sync.OnceValue(running)
 	if strings.HasSuffix(r.URL.Path, "/files") {
 		writeJSON(w, http.StatusOK, map[string]any{"files": chatFilesLook(body.Files, running)})
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/go") {
+		serveChatFileGo(w, body.Tries, running)
 		return
 	}
 	// abrir: confere tudo de novo, o arquivo pode ter mudado desde que o botão apareceu
@@ -254,4 +265,127 @@ func serveChatFiles(w http.ResponseWriter, r *http.Request, running func() []str
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"path": f.Path})
+}
+
+// ---- o clique num caminho qualquer ----
+
+// Só estes vão ao programa padrão do PC, além de PDF, áudio e vídeo. É lista do que pode, não do que é
+// proibido: sempre há mais uma extensão que o Windows executa (.pyw, .chm, .settingcontent-ms…).
+var chatOpenExt = func() map[string]bool {
+	m := map[string]bool{}
+	for _, e := range strings.Fields("doc docx xls xlsx ppt pptx odt ods odp rtf zip rar 7z tar gz bz2 xz tgz stl step stp dxf dwg cdr psd ai eps heic tif tiff") {
+		m["."+e] = true
+	}
+	return m
+}()
+
+// "CON", "COM3.txt": nome de dispositivo, em qualquer pasta. Abrir mexeria no aparelho.
+var chatDeviceName = regexp.MustCompile(`(?i)\\(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³])[ .]*(?:\.[^\\]*)?(?:\\|$)`)
+
+var chatReveal = func(path string) error { return revealInExplorer(path, true) }
+
+// chatFileGo: o primeiro candidato que existe e o que fazer com ele:
+//
+//	folder  — a página mostra no painel de arquivos do Studio
+//	preview — a página abre no visualizador (texto, código e imagem: nada executa)
+//	open    — programa padrão (PDF, áudio e vídeo conferidos pelo conteúdo, e chatOpenExt)
+//	reveal  — o resto, inclusive programa, script e atalho: só mostra na pasta
+func chatFileGo(tries []string, running func() []string) (action, path string, err error) {
+	why := errChatFileMissing
+	for _, try := range tries[:min(len(tries), chatFileTriesMax)] {
+		p, err := chatGoStat(try, running)
+		if err == nil {
+			return p.action, p.path, nil
+		}
+		if why == errChatFileMissing {
+			why = err
+		}
+	}
+	return "", "", why
+}
+
+type chatGoHit struct{ action, path string }
+
+func chatGoStat(raw string, running func() []string) (hit chatGoHit, err error) {
+	if len(raw) > 2048 || strings.ContainsAny(raw, "\x00\r\n") {
+		return hit, errChatFileMissing
+	}
+	path, err := validateLocalPath(raw)
+	if err != nil {
+		return hit, err
+	}
+	if err := chatFilePlace(path, running); err != nil {
+		return hit, err
+	}
+	if filepath.Separator == '\\' && chatDeviceName.MatchString(path) {
+		return hit, errChatFileMissing
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		if alt := wslUNCAlternative(path); alt != "" {
+			if st2, err2 := os.Stat(alt); err2 == nil {
+				path, st, err = alt, st2, nil
+			}
+		}
+	}
+	switch {
+	case os.IsPermission(err):
+		return hit, errors.New(friendlyFileError(err))
+	case err != nil:
+		return hit, errChatFileMissing
+	case st.IsDir():
+		return chatGoHit{"folder", path}, nil
+	case !st.Mode().IsRegular():
+		return hit, errChatFileMissing
+	}
+	if _, category := localFileCategory(path); category != "" {
+		return chatGoHit{"preview", path}, nil
+	}
+	if kind := chatMediaKind(path); kind != "" {
+		real, _, err := chatFileCheck(path, kind)
+		return chatGoHit{"open", real}, err
+	}
+	if chatOpenExt[strings.ToLower(filepath.Ext(path))] {
+		return chatGoHit{"open", path}, nil
+	}
+	return chatGoHit{"reveal", path}, nil
+}
+
+func serveChatFileGo(w http.ResponseWriter, tries []string, running func() []string) {
+	type answer struct {
+		action, path string
+		err          error
+	}
+	late := time.After(chatFileWait)
+	ch := make(chan answer, 1)
+	a := answer{err: errChatFileSlow}
+	select {
+	case chatFileSlots <- struct{}{}:
+		go func() {
+			defer func() { <-chatFileSlots }()
+			action, path, err := chatFileGo(tries, running)
+			ch <- answer{action, path, err}
+		}()
+		select {
+		case a = <-ch:
+		case <-late: // quem abre é este lado: a resposta atrasada não abre nada
+		}
+	case <-late:
+	}
+	if a.err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": a.err.Error()})
+		return
+	}
+	var err error
+	switch a.action {
+	case "open":
+		err = launchLocalFileDefault(a.path)
+	case "reveal":
+		err = chatReveal(a.path)
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "não foi possível abrir: confira se há um programa para este tipo de arquivo"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"action": a.action, "path": a.path})
 }

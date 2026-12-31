@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Connection } from "@/lib/connection";
 import { copyText } from "@/lib/clipboard";
 import { openExternal } from "@/lib/links";
 import { renderMarkdownSafe } from "@/lib/markdownSafe";
 import { decorateCode } from "@/lib/chatView";
 import { chatMediaPath, mediaKind } from "@/lib/chatImagePaths";
+import { pathFinder, splitPaths } from "@/lib/chatFilePaths";
 import { mediaSlots, type MediaSlot } from "@/lib/chatMediaSlots";
 import type { PaneLinkCtx } from "@/lib/localFile";
 import { Kept } from "@/lib/chatKept";
@@ -16,7 +17,7 @@ import { SearchCtx } from "./ChatSearch";
 
 // Texto das mensagens do chat, comum a todos os estilos.
 
-/** O terminal da conversa, para achar as imagens, PDFs e mídias que o agente cita. Ausente = caminho não vira clique. */
+/** O terminal da conversa, para achar os arquivos e pastas que o agente cita. Ausente = caminho não vira clique. */
 export const ImagePathCtx = createContext<PaneLinkCtx | null>(null);
 
 const rendered = new TextCache(6_000_000); // o markdown já convertido: voltar à aba não converte tudo de novo
@@ -27,7 +28,7 @@ const NO_SLOTS: MediaSlot[] = [];
 export function Markdown({ text, conn }: { text: string; conn: Connection }) {
   const paths = useContext(ImagePathCtx);
   const html = useMemo(
-    () => rendered.get(text, paths ? JSON.stringify(paths) : "", () => decorateCode(renderMarkdownSafe(text, paths ? { media: (raw) => (chatMediaPath(raw, paths) ? mediaKind(raw) : null) } : {}))),
+    () => rendered.get(text, paths ? JSON.stringify(paths) : "", () => decorateCode(renderMarkdownSafe(text, paths ? { media: (raw) => (chatMediaPath(raw, paths) ? mediaKind(raw) : null), files: pathFinder(paths) } : {}))),
     [text, paths],
   );
   const inner = useMemo(() => ({ __html: html }), [html]);
@@ -68,6 +69,28 @@ export function Markdown({ text, conn }: { text: string; conn: Connection }) {
         dangerouslySetInnerHTML={inner}
       />
       {slots.length > 0 && <MediaSlots slots={slots} />}
+    </>
+  );
+}
+
+/** Texto puro (a mensagem da pessoa) com os caminhos clicáveis, como no Markdown. */
+export function PathText({ text }: { text: string }) {
+  const paths = useContext(ImagePathCtx);
+  const parts = useMemo(() => (paths ? splitPaths(text, pathFinder(paths)) : [text]), [text, paths]);
+  return (
+    <>
+      {parts.map((p, i) =>
+        typeof p === "string" ? (
+          p
+        ) : (
+          <Fragment key={i}>
+            <span className="bc-path" data-bc-go={encodeURIComponent(p.path)} role="link" tabIndex={0} title={`Abrir ${p.path}`}>
+              {p.raw}
+            </span>
+            <button type="button" className="bc-pcopy" data-bc-cp={encodeURIComponent(p.path)} tabIndex={-1} title="Copiar o caminho" aria-label="Copiar o caminho" />
+          </Fragment>
+        ),
+      )}
     </>
   );
 }

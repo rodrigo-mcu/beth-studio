@@ -6,6 +6,7 @@ import type { Connection } from "@/lib/connection";
 import { composeReply, keepable, parseReply, plainQuote, planLine, planReply, quoteDraft, readReply, writeReply } from "@/lib/chatReply";
 import { ReplyEditor, type ReplyEditorHandle } from "@/lib/ReplyEditor";
 import { DICT_SEND, DictationBar, MicButton, useDictation } from "./Dictation";
+import { PathText } from "./ChatText";
 import { FloatingDialog } from "./settings/FloatingDialog";
 
 // "Responder" no chat do PC: o botão de cada mensagem do agente, a janela móvel e como a resposta enviada
@@ -58,7 +59,12 @@ export function ReplyButton({ id, text, ts, className }: { id: string; text: str
 /** Mensagem da pessoa; a que saiu do Responder mostra a citação discreta em cima de cada resposta. */
 export function UserText({ text }: { text: string }) {
   const r = useMemo(() => parseReply(text), [text]);
-  if (!r) return <div className="bc-utext">{text}</div>;
+  if (!r)
+    return (
+      <div className="bc-utext">
+        <PathText text={text} />
+      </div>
+    );
   return (
     <>
       {r.parts.map((p, i) => (
@@ -70,7 +76,9 @@ export function UserText({ text }: { text: string }) {
           ) : (
             i === 0 && <div className="bc-rq">{r.when ? `Resposta à mensagem das ${r.when}` : "Resposta à mensagem do agente"}</div>
           )}
-          <div className="bc-utext">{p.text}</div>
+          <div className="bc-utext">
+            <PathText text={p.text} />
+          </div>
         </div>
       ))}
     </>

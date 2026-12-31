@@ -43,6 +43,8 @@ import { draftKey } from "@/lib/chatDraft";
 import { ChatImageViewer } from "./ChatImageViewer";
 import { extractUserImages, hideImageMarkdown, imageName, type ChatImage } from "@/lib/chatImages";
 import { chatImageTries, viewerList } from "@/lib/chatImagePaths";
+import { fileTries } from "@/lib/chatFilePaths";
+import { copyText } from "@/lib/clipboard";
 import { mediaBookOf, type MediaInfo } from "@/lib/chatMediaSlots";
 import { localFileURL, type PaneLinkCtx } from "@/lib/localFile";
 import { useChatWidth } from "@/lib/chatWidth";
@@ -293,6 +295,8 @@ export function ChatView({
   queue,
   changes,
   paths,
+  onOpenFile,
+  onOpenFolder,
   shortcuts,
   bubbleOverride,
   styleOverride,
@@ -317,8 +321,12 @@ export function ChatView({
   queue?: { view: QueuePaneView | undefined; onView: (v: QueueView) => void; onOpen: () => void };
   /** o painel Mudanças do Studio (estilo Fluido); ausente = a edição abre na própria conversa */
   changes?: ChatChanges;
-  /** sistema e pasta do terminal: caminho de imagem citado pelo agente abre no visualizador */
+  /** sistema e pasta do terminal: caminho de arquivo ou pasta citado na conversa abre com o clique */
   paths?: PaneLinkCtx;
+  /** o visualizador e editor de arquivos do Studio, o mesmo do clique no terminal */
+  onOpenFile?: (path: string) => void;
+  /** o painel de arquivos do Studio, nesta pasta */
+  onOpenFolder?: (path: string) => void;
   /** combinações escolhidas em Configurações > Atalhos */
   shortcuts?: Record<string, string>;
   /** só a página de conferência visual: força a cor dos balões */
@@ -773,8 +781,42 @@ export function ChatView({
     }
     if (idx >= 0) setViewer(viewerList(all, idx));
   };
+  // caminho citado: só agora alguém olha o disco. O Go acha o arquivo, confere e diz como abrir (chat_files.go)
+  const going = useRef(false);
+  const openCited = async (el: Element) => {
+    const path = decodeURIComponent(el.getAttribute("data-bc-go") ?? "");
+    const tries = imagePaths ? fileTries(path, imagePaths) : [];
+    if (going.current) return;
+    if (tries.length === 0) return say("Não sei em que pasta fica este caminho"); // a pasta do terminal mudou
+    going.current = true;
+    el.setAttribute("aria-busy", "true");
+    const slow = window.setTimeout(() => say("Procurando o arquivo…"), 600); // o WSL às vezes demora
+    try {
+      const r = await conn.api<{ action: "preview" | "folder" | "open" | "reveal"; path: string }>("/api/chat/files/go", { tries });
+      if (r.action === "preview") onOpenFile?.(r.path);
+      else if (r.action === "folder") onOpenFolder?.(r.path);
+      else if (r.action === "reveal") say("Não abro este tipo por clique. Mostrei na pasta.");
+    } catch (e) {
+      say(`${imageName(path)}: ${(e as Error).message || "não foi possível abrir"}`);
+    } finally {
+      window.clearTimeout(slow);
+      going.current = false;
+      el.removeAttribute("aria-busy");
+    }
+  };
+  const copyCited = (button: Element) => {
+    void copyText(decodeURIComponent(button.getAttribute("data-bc-cp") ?? "")).then((ok) => {
+      if (!ok) return say("Não foi possível copiar o caminho");
+      button.setAttribute("data-state", "ok");
+      window.setTimeout(() => button.removeAttribute("data-state"), 1400);
+    });
+  };
   const onImgClick = (e: React.MouseEvent) => {
     const t = e.target as Element;
+    const copy = t.closest("[data-bc-cp]");
+    if (copy) return copyCited(copy);
+    const file = t.closest("[data-bc-go]");
+    if (file) return window.getSelection()?.isCollapsed === false ? undefined : void openCited(file); // selecionar o caminho não abre
     const shot = t.closest(".bc-shot");
     if (shot) {
       const img = shot.querySelector("img");
@@ -788,9 +830,19 @@ export function ChatView({
   };
   const onImgKey = (e: React.KeyboardEvent) => {
     const t = e.target as Element;
-    if (e.key !== "Enter" || e.repeat || viewer || !t.matches(".bc-md [data-bc-img]")) return;
+    if (e.repeat || viewer || !t.matches(".bc-md [data-bc-img], [data-bc-go]")) return;
+    // Ctrl+C com o foco no caminho e nada selecionado: copia o caminho
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && window.getSelection()?.isCollapsed !== false) {
+      const next = t.nextElementSibling;
+      const button = next?.matches(".bc-slot") ? next.nextElementSibling : next;
+      if (!button?.matches("[data-bc-cp]")) return;
+      e.preventDefault();
+      return copyCited(button);
+    }
+    if (e.key !== "Enter") return;
     e.preventDefault();
-    openImageAt(t);
+    if (t.matches("[data-bc-go]")) void openCited(t);
+    else openImageAt(t);
   };
   const onImgError = (e: React.SyntheticEvent) => {
     const t = e.target as Element;

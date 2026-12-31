@@ -31,13 +31,16 @@ export function mediaUrlKind(url: string): MediaKind | null {
   }
 }
 
-const WSL_UNC = /^\\\\wsl(?:\$|\.localhost)\\[^\\/]+\\/i;
+export const WSL_UNC = /^\\\\wsl(?:\$|\.localhost)\\[^\\/]+\\/i;
 // "cp a.png b.png" entre crases é comando, não um caminho com espaço
-const COMMAND = /^(?:cat|cd|chafa|code|convert|cp|curl|del|explorer|feh|file|git|go|ls|magick|move|mv|node|npm|open|pnpm|python3?|rm|start|wget|xdg-open)\s/i;
-const INNER_ARG = /(?:^|\s)-|\.(?:png|jpe?g|gif|webp|bmp|svg|pdf|mp[34]|m4[av]|aac|wav|ogg|opus|flac|mov|webm|mkv|avi|exe|cmd|bat|sh|ps1|py|m?js|ts)["']?\s|\s(?:[a-z]:[\\/]|~[\\/]|\/)/i;
+export const COMMAND = /^(?:cat|cd|chafa|code|convert|cp|curl|del|explorer|feh|file|git|go|ls|magick|move|mv|node|npm|open|pnpm|python3?|rm|start|wget|xdg-open)\s/i;
+export const INNER_ARG = /(?:^|\s)-|\.(?:png|jpe?g|gif|webp|bmp|svg|pdf|mp[34]|m4[av]|aac|wav|ogg|opus|flac|mov|webm|mkv|avi|exe|cmd|bat|sh|ps1|py|m?js|ts)["']?\s|\s(?:[a-z]:[\\/]|~[\\/]|\/)/i;
 
+function safePlace(p: string | null): p is string {
+  return !!p && !p.includes("..") && !p.includes("/") && (/^(?:[A-Za-z]:|~)\\/.test(p) || WSL_UNC.test(p));
+}
 function safe(p: string | null, is: (p: string) => boolean): p is string {
-  return !!p && !p.includes("..") && !p.includes("/") && (/^(?:[A-Za-z]:|~)\\/.test(p) || WSL_UNC.test(p)) && /[^\\]\.[a-z0-9]+$/i.test(p) && is(p);
+  return safePlace(p) && /[^\\]\.[a-z0-9]+$/i.test(p) && is(p);
 }
 
 /** A pasta do usuário no Linux, vista na pasta do terminal ("/home/ana/x" -> "/home/ana"). */
@@ -60,8 +63,15 @@ export function chatMediaPath(raw: string, ctx: PaneLinkCtx): string | null {
 }
 
 function resolve(raw: string, ctx: PaneLinkCtx, is: (p: string) => boolean): string | null {
+  if (!is(raw.trim())) return null;
+  const p = resolveAny(raw, ctx);
+  return safe(p, is) ? p : null;
+}
+
+/** Qualquer arquivo ou pasta: o caminho completo, ou null (de rede, com ".." ou sem saber onde fica). Não diz se existe. */
+export function resolveAny(raw: string, ctx: PaneLinkCtx): string | null {
   const t = raw.trim();
-  if (!t || t.length > 1024 || /[*?"<>|{}\x00-\x1f]/.test(t) || !is(t)) return null;
+  if (!t || t.length > 1024 || /[*?"<>|{}\x00-\x1f]/.test(t)) return null;
   if (/\s/.test(t) && (COMMAND.test(t) || INNER_ARG.test(t))) return null;
   const p = stripFileScheme(t);
   if (/^[\\/]{2}/.test(p) && !WSL_UNC.test(p)) return null;
@@ -69,17 +79,19 @@ function resolve(raw: string, ctx: PaneLinkCtx, is: (p: string) => boolean): str
     const home = linuxHome(ctx);
     const distro = paneWslDistro(ctx);
     const full = home && distro ? wslUncPath(distro, home + p.slice(1).replace(/\\/g, "/")) : null;
-    return safe(full, is) ? full : null;
+    return safePlace(full) ? full : null;
   }
   const r = resolveLinkPath(windowsDriveInPosixForm(p) ?? p, ctx);
-  return safe(r, is) ? r : null;
+  return safePlace(r) ? r : null;
 }
 
 /** O caminho e, se for relativo, o mesmo visto das pastas de cima, como no clique do terminal. */
 export function chatMediaTries(raw: string, ctx: PaneLinkCtx): string[] {
   const p = chatMediaPath(raw, ctx);
-  return p ? [p, ...upPaths(raw, p, ctx).filter((u) => safe(u, isMedia))] : [];
+  return p ? withUp(raw, p, ctx).filter((u) => safe(u, isMedia)) : [];
 }
+
+export const withUp = (raw: string, p: string, ctx: PaneLinkCtx): string[] => [p, ...upPaths(raw, p, ctx).filter(safePlace)];
 
 export function chatImageTries(raw: string, ctx: PaneLinkCtx): string[] {
   return chatMediaTries(raw, ctx).filter(isImage);
