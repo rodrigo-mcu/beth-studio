@@ -258,3 +258,42 @@ func TestPhoneGridEndpointsNeedLogin(t *testing.T) {
 		}
 	}
 }
+
+// O React Native do iOS soma o cookie guardado no sistema ao que o app manda no
+// WebSocket: os dois chegam na mesma linha, separados por vírgula. A lista nativa
+// do app ficava em "Sem conexão com o PC" enquanto a página conectava.
+func TestPhoneCookieSentTwiceByIOS(t *testing.T) {
+	tok := withPhoneSession(t)
+	n := phoneCookie + "="
+	good := []string{
+		n + tok,
+		n + tok + "," + n + tok,
+		n + tok + ", " + n + tok,
+		n + "sessao-antiga," + n + tok,
+		n + tok + "," + n + "sessao-antiga",
+		n + "sessao-antiga; outro=x," + n + tok,
+		"outro=x," + n + tok,
+	}
+	for _, h := range good {
+		r := httptest.NewRequest(http.MethodGet, "/ws", nil)
+		r.Header.Set("Cookie", h)
+		if _, ok := phone.authenticate(r); !ok {
+			t.Errorf("recusou um cookie que vale: %q", strings.ReplaceAll(h, tok, "TOK"))
+		}
+	}
+	for _, h := range []string{"", n, n + "errado," + n + "errado", "x" + n + tok, "outro=" + tok} {
+		r := httptest.NewRequest(http.MethodGet, "/ws", nil)
+		r.Header.Set("Cookie", h)
+		if _, ok := phone.authenticate(r); ok {
+			t.Errorf("aceitou %q", strings.ReplaceAll(h, tok, "TOK"))
+		}
+	}
+	// a renovação devolve só a sessão que vale, nunca a linha emendada
+	r := httptest.NewRequest(http.MethodGet, "/api/phone/me", nil)
+	r.Header.Set("Cookie", n+"sessao-antiga,"+n+tok)
+	rec := httptest.NewRecorder()
+	(&server{hub: newHub(false)}).servePhonePublic(rec, r)
+	if got := rec.Result().Cookies(); rec.Code != http.StatusOK || len(got) != 1 || got[0].Value != tok {
+		t.Fatalf("me com dois cookies: %d, renovou %d cookies", rec.Code, len(got))
+	}
+}

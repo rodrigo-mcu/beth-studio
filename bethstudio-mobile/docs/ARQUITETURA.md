@@ -302,3 +302,14 @@ gravação em trechos (gravador falso), cliente HTTP (login, cookie, 401,
 tradução de erros), texto dos cartões e scripts injetados (executados num
 navegador falso). **Nada disso substitui testar num aparelho** (veja
 `PUBLICACAO.md`).
+
+## Cookie duplicado no WebSocket do iOS (2026-12-31)
+
+O `RCTWebSocketModule` do React Native monta o pedido com os cookies do
+`NSHTTPCookieStorage` e depois **soma** os cabeçalhos do app (`addValue`). Se o
+sistema já guarda `bethstudio_phone`, o PC recebe
+`bethstudio_phone=A,bethstudio_phone=B`. O PC lia isso como uma sessão só e
+recusava: a lista nativa ficava em "Sem conexão com o PC", enquanto a grade (a
+página, com a conexão dela) funcionava. `phoneTokens`
+(`bethstudio-web/phone_auth.go`) confere cada sessão do pedido. Recusa no `/ws`
+do celular sai no `events.log`: `WS recusado tipo=celular motivo=...`.

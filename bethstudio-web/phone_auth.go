@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -201,13 +202,49 @@ func phoneClientIP(r *http.Request) string {
 	return host
 }
 
+// phoneCookieMax limita quantas sessões de um mesmo pedido são conferidas.
+const phoneCookieMax = 6
+
+// phoneTokens lê as sessões do pedido. O normal é uma; o React Native do iOS
+// soma o cookie guardado no sistema ao que o app manda no WebSocket, e chega
+// "bethstudio_phone=A,bethstudio_phone=B" (vírgula, não ponto e vírgula), que
+// r.Cookie leria como uma sessão só. Nenhuma sessão nossa tem vírgula.
+func phoneTokens(r *http.Request) []string {
+	var out []string
+	for _, line := range r.Header.Values("Cookie") {
+		for _, part := range strings.FieldsFunc(line, func(c rune) bool { return c == ';' || c == ',' }) {
+			v, ok := strings.CutPrefix(strings.TrimSpace(part), phoneCookie+"=")
+			v = strings.Trim(v, `"`)
+			if !ok || v == "" || slices.Contains(out, v) {
+				continue
+			}
+			if out = append(out, v); len(out) == phoneCookieMax {
+				return out
+			}
+		}
+	}
+	return out
+}
+
 // authenticate confere o cookie, registra o uso e devolve o id do aparelho.
 func (a *phoneAuth) authenticate(r *http.Request) (string, bool) {
-	c, err := r.Cookie(phoneCookie)
-	if err != nil || c.Value == "" {
-		return "", false
+	ip := phoneClientIP(r)
+	for _, tok := range phoneTokens(r) {
+		if id, ok := a.session(tok, ip); ok {
+			return id, true
+		}
 	}
-	return a.session(c.Value, phoneClientIP(r))
+	return "", false
+}
+
+// validToken devolve a sessão do pedido que vale (para renovar o cookie).
+func (a *phoneAuth) validToken(r *http.Request) (string, bool) {
+	for _, tok := range phoneTokens(r) {
+		if a.valid(tok) {
+			return tok, true
+		}
+	}
+	return "", false
 }
 
 func (a *phoneAuth) authorized(r *http.Request) bool {

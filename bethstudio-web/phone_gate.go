@@ -108,6 +108,7 @@ func (s *server) servePhonePublic(w http.ResponseWriter, r *http.Request) {
 	// Pedido que muda algo, ou o WebSocket, só da própria página.
 	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || r.URL.Path == "/ws" {
 		if !remoteOriginOK(r) {
+			notePhoneWSRefused(r, "origem")
 			http.Error(w, "origem inválida", http.StatusForbidden)
 			return
 		}
@@ -122,8 +123,8 @@ func (s *server) servePhonePublic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/phone/logout" && r.Method == http.MethodPost {
-		if c, err := r.Cookie(phoneCookie); err == nil {
-			phone.logout(c.Value)
+		for _, tok := range phoneTokens(r) {
+			phone.logout(tok)
 		}
 		setPhoneCookie(w, "", -1)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -143,6 +144,7 @@ func (s *server) servePhonePublic(w http.ResponseWriter, r *http.Request) {
 	}
 	device, authed := phone.authenticate(r)
 	if !authed {
+		notePhoneWSRefused(r, "sessao")
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/ws" {
 			http.Error(w, "login", http.StatusUnauthorized)
 			return
@@ -217,8 +219,8 @@ func (s *server) servePhoneAuthed(w http.ResponseWriter, r *http.Request, device
 		s.serveWSWith(w, r, func(c *client) { c.phone = true; c.device = device })
 	case r.URL.Path == "/api/phone/me":
 		// renova o cookie: a validade (90 dias) conta do último uso
-		if c, err := r.Cookie(phoneCookie); err == nil {
-			setPhoneCookie(w, c.Value, phoneCookieMaxAge)
+		if tok, ok := phone.validToken(r); ok {
+			setPhoneCookie(w, tok, phoneCookieMaxAge)
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	case r.URL.Path == "/api/phone/hogs/kill" && r.Method == http.MethodPost:
@@ -521,4 +523,13 @@ func (s *server) servePhoneTOTP(w http.ResponseWriter, r *http.Request) {
 	}
 	remoteLog("celular: código do autenticador %s no PC", map[bool]string{true: "ligado", false: "desligado"}[req.On])
 	writeJSON(w, http.StatusOK, phoneSetupView())
+}
+
+// notePhoneWSRefused: o celular tenta de novo sozinho e só mostra "Sem conexão";
+// o motivo fica no events.log, sem a sessão.
+func notePhoneWSRefused(r *http.Request, why string) {
+	if r.URL.Path != "/ws" {
+		return
+	}
+	actions.add("ws!celular"+why, fmt.Sprintf("WS recusado tipo=celular motivo=%s sessoes_no_pedido=%d", why, len(phoneTokens(r))), 0)
 }
