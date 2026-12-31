@@ -46,6 +46,16 @@ export const METRICS: { id: SpendMetric; label: string }[] = [
   { id: "requests", label: "Pedidos" },
 ];
 
+/**
+ * A chave dentro do que foi colado: o OpenCheap copia um bloco para o agente ("set up https://…
+ * My OpenCheap agent key: kl_rs_… MCP server: …"), e não só ela. Sem chave no texto, ele volta igual,
+ * para o Studio dizer o que falta.
+ */
+export function keyIn(text: string, start: string): string {
+  const at = start ? text.search(new RegExp(`(?<![A-Za-z0-9_-])${start}[A-Za-z0-9]`)) : -1;
+  return at < 0 ? text.trim() : (/^[A-Za-z0-9_-]+/.exec(text.slice(at))?.[0] ?? text.trim());
+}
+
 export const spendPath = (id: string, days: number) => `/api/claude-studio/spend?${new URLSearchParams({ id, dias: String(days) })}`;
 export const spendKeyPath = (days: number) => `/api/claude-studio/spend-key?dias=${days}`;
 

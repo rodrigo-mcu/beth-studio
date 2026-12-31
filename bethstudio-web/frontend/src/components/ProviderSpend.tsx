@@ -263,14 +263,23 @@ function KeyCard({ view, name, onSave, create }: { view: sp.SpendView; name: str
           className="bt-spend-key"
           onSubmit={(e) => {
             e.preventDefault();
-            if (key.trim() && !busy) save(key);
+            if (key.trim() && !busy) save(sp.keyIn(key, view.key_start));
           }}
         >
           <p>
-            Opcional. No site, em <b>{view.key_where}</b>, crie uma chave só de leitura (<b>read</b>) e cole aqui. Ela começa com <b>{view.key_start}</b> e não é a chave dos modelos.
+            Opcional. No site, em <b>{view.key_where}</b>, crie uma chave só de leitura (<b>read</b>) e cole aqui; pode colar o texto inteiro que o site copia. Ela começa com <b>{view.key_start}</b> e não é a chave dos modelos.
           </p>
           <div>
-            <input className="bt-field" type="password" autoComplete="off" spellCheck={false} aria-label="Chave de gerenciamento" placeholder={`${view.key_start}…`} value={key} onChange={(e) => setKey(e.target.value)} />
+            <input className="bt-field" type="password" autoComplete="off" spellCheck={false} aria-label="Chave de gerenciamento" placeholder={`${view.key_start}…`} value={key} onChange={(e) => setKey(e.target.value)}
+              onPaste={(e) => {
+                // antes de o campo juntar as linhas: colado inteiro, o texto do site vira só a chave
+                const text = e.clipboardData.getData("text");
+                const k = sp.keyIn(text, view.key_start);
+                if (k === text.trim()) return;
+                e.preventDefault();
+                setKey(k);
+              }}
+            />
             <button type="submit" className="bt-settings-btn bt-settings-btn--accent" disabled={busy || !key.trim()}>
               {busy ? "Testando…" : "Testar e guardar"}
             </button>

@@ -48,3 +48,14 @@ test("Uso do provedor: o nome abre o painel em todo lugar, e a chave não fica n
   assert.match(ui, /type="password"/);
   assert.doesNotMatch(ui, /localStorage|sessionStorage|console\./);
 });
+
+test("Uso do provedor: o texto inteiro que o site copia vira só a chave", () => {
+  const key = "kl_rs_falsa0000chave1111";
+  const block = `set up https://opencheap.si/SKILL.md\nMy OpenCheap agent key: ${key}\nMCP server: https://opencheap.si/api/v1/mcp`;
+  for (const t of [key, `  ${key}\n`, block, block.replace(/\n/g, "\r\n"), `"${key}"`, `Bearer ${key}`]) assert.equal(sp.keyIn(t, "kl_rs_"), key);
+  for (const t of ["kl_live_falsa", "kl_rs_", "qualquer coisa", "xkl_rs_falsa"]) assert.equal(sp.keyIn(t, "kl_rs_"), t);
+  assert.equal(sp.keyIn(" abc ", ""), "abc");
+  const ui = read("../src/components/ProviderSpend.tsx");
+  assert.match(ui, /onPaste=/);
+  assert.match(ui, /save\(sp\.keyIn\(key, view\.key_start\)\)/);
+});
