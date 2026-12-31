@@ -26,6 +26,7 @@ import { speaker } from "@/lib/deviceVoice";
 import { PhoneRecorder } from "./recorder";
 import { prepareImage } from "./image";
 import { pastedImages } from "./imageFit";
+import { PASTE_WAIT_MS, PASTE_WAITING, pastePlace, pasteProblem, readPaste, type PasteClipboard } from "./clipPaste";
 import { runWithRetry } from "./retry";
 import { outbox } from "./outbox";
 import { OutLine } from "./OutStatus";
@@ -148,6 +149,10 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, 
   const recRef = useRef<PhoneRecorder | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
+  /** a pessoa já pôs o cursor no campo */
+  const fieldUsed = useRef(false);
+  /** último toque em Colar */
+  const pasteTurn = useRef(0);
   const savingRef = useRef(false);
   const draftRef = useRef(draft);
   draftRef.current = draft;
@@ -312,34 +317,39 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, 
     }
   };
 
-  /** Botão Colar: o toque longo do celular nem sempre aparece no campo. Texto entra onde está o cursor; imagem vira anexo. */
+  /**
+   * Botão Colar: o toque longo do celular nem sempre aparece no campo. Texto entra onde está o cursor; imagem
+   * vira anexo; o que não deu para colar diz o motivo (clipPaste.ts).
+   */
   const pasteFromClipboard = async () => {
     if (readOnly || busy) return;
+    const turn = ++pasteTurn.current;
+    // Primeira coisa do toque: o iPhone só deixa ler aqui.
+    const reading = readPaste(navigator.clipboard as PasteClipboard | undefined);
     setNote(null);
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        const el = fieldRef.current;
-        const cur = draftRef.current;
-        const a = el?.selectionStart ?? cur.text.length;
-        const b = el?.selectionEnd ?? a;
-        const next = cur.text.slice(0, a) + text + cur.text.slice(b);
-        setDraft({ text: next, voice: cur.voice, raw: cur.raw });
-        const pos = a + text.length;
-        window.setTimeout(() => el?.setSelectionRange(pos, pos), 0);
-        return;
-      }
-      const items = await navigator.clipboard.read();
-      const imgs: File[] = [];
-      for (const it of items) {
-        const type = it.types.find((t) => t.startsWith("image/"));
-        if (type) imgs.push(new File([await it.getType(type)], "colado", { type }));
-      }
-      if (imgs.length) addImages(imgs);
-      else setNote({ text: "A área de transferência está vazia." });
-    } catch {
-      setNote({ text: "Não consegui ler a área de transferência. Permita o acesso ou toque e segure no campo para colar.", err: true });
+    const slow = window.setTimeout(() => {
+      if (turn === pasteTurn.current) setNote({ text: PASTE_WAITING });
+    }, PASTE_WAIT_MS);
+    const r = await reading;
+    window.clearTimeout(slow);
+    // Outro toque em Colar veio depois: quem responde é ele.
+    if (turn !== pasteTurn.current) return;
+    setNote(null);
+    if (r.kind === "images") return addImages(r.files);
+    if (r.kind !== "text") {
+      const place = pastePlace(navigator, !!(window as { ReactNativeWebView?: unknown }).ReactNativeWebView);
+      setNote({ text: pasteProblem(r.kind, place), err: r.kind !== "empty" });
+      return;
     }
+    const el = fieldRef.current;
+    const cur = draftRef.current;
+    // Campo em que ninguém tocou ainda (rascunho que voltou): o cursor dele está no começo; cola no fim.
+    const used = el && fieldUsed.current;
+    const a = used ? el.selectionStart : cur.text.length;
+    const b = used ? el.selectionEnd : a;
+    setDraft({ ...cur, text: cur.text.slice(0, a) + r.text + cur.text.slice(b) });
+    const pos = a + r.text.length;
+    window.setTimeout(() => el?.setSelectionRange(pos, pos), 0);
   };
 
   const removeAttachment = (id: number) => {
@@ -1103,6 +1113,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, 
             placeholder={readOnly ? "O PC está em somente leitura" : mic === "none" ? "Escreva aqui" : "Escreva ou toque no microfone"}
             aria-label="Mensagem para o terminal"
             enterKeyHint="enter"
+            onFocus={() => (fieldUsed.current = true)}
             onPaste={(e) => {
               // Print/imagem colada: vira anexo, como o botão de imagem.
               const imgs = pastedImages(e.clipboardData);
