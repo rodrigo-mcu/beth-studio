@@ -155,19 +155,20 @@ const record = async () => {
   await until(() => $('.bd-bar[data-phase="recording"]') && arrow()?.title === "Transcrever e enviar", "gravando");
 };
 
-test("agente ocupado e campo vazio: a seta fica ao lado do Parar, envia uma vez só e não interrompe o agente", async () => {
+test("agente ocupado e campo vazio: a seta fica no lugar do Parar, envia uma vez só e não interrompe o agente", async () => {
   const r = rig();
   open(r);
   await until(() => $(".bc-stop"), "Parar");
   assert.equal(arrow(), null);
   await record();
-  assert.ok($(".bc-stop"));
+  assert.equal($(".bc-stop"), null);
   assert.equal(arrow().disabled, false);
   arrow().click();
   arrow().click();
   await until(() => r.calls() === 1, "transcrição");
   await until(() => $(".bd-bar")!.textContent!.includes("envia ao terminar"), "aviso");
   assert.equal(arrow().disabled, true);
+  assert.equal($(".bc-stop"), null);
   key(area(), "Enter");
   assert.deepEqual(r.queued, []);
   r.answer("oi do ditado");
@@ -175,6 +176,7 @@ test("agente ocupado e campo vazio: a seta fica ao lado do Parar, envia uma vez 
   await until(() => !$(".bd-bar"), "barra fechada");
   assert.deepEqual(r.queued, ["oi do ditado"]);
   assert.deepEqual(r.keys, []);
+  await until(() => $(".bc-stop") && !arrow(), "o Parar de volta");
   assert.equal(area().value, "");
   assert.equal(r.calls(), 1);
 });
@@ -276,6 +278,30 @@ test("Esc e Cancelar durante a transcrição desfazem o envio", async () => {
   }
 });
 
+test("Esc gravando cancela só o ditado: o agente não é interrompido e o Parar volta", async () => {
+  const r = rig();
+  open(r);
+  await record();
+  key(area(), "Escape");
+  await until(() => !$(".bd-bar") && $(".bc-stop"), "Parar de volta");
+  await wait(30);
+  assert.deepEqual(r.keys, []);
+  assert.deepEqual(r.queued, []);
+  assert.equal(r.calls(), 0);
+});
+
+test("Transcrever com o agente ocupado: sem Parar até o texto entrar; no erro ele volta", async () => {
+  const r = rig();
+  open(r);
+  await record();
+  $(".bd-btn--rec")!.click();
+  await until(() => r.calls() === 1, "transcrição");
+  assert.equal($(".bc-stop"), null);
+  assert.equal(arrow().disabled, true);
+  r.answer(new Error("sem rede"));
+  await until(() => $('.bd-bar[data-phase="error"]') && $(".bc-stop"), "Parar no erro");
+});
+
 test("saiu do chat no meio: nada é enviado, e o texto espera no campo do mesmo terminal, com o aviso", async () => {
   const r = rig();
   const { pane } = open(r);
@@ -327,6 +353,11 @@ test("Responder: Enviar durante a gravação manda a resposta com o ditado; Esc 
     await until(() => $('.bd-bar[data-phase="recording"]') && !go().disabled, "gravando");
     assert.equal(go().title, "Transcrever e enviar");
   };
+  await rec();
+  key($(".rp-area")!, "Escape");
+  await until(() => !$(".bd-bar"), "cancelado gravando");
+  assert.equal(closed, 0);
+  await wait(20);
   await rec();
   go().click();
   await until(() => r.calls() === 1 && go().disabled, "transcrição");

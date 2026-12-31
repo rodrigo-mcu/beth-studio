@@ -6,7 +6,7 @@ import { audioInputs, micLabel, resolveMic, type MicChoice } from "@/lib/mic";
 import { formatLevelDb, levelHint } from "@/lib/micTuning";
 import type { SettingsSection } from "@/lib/settingsSection";
 import { MIC_TAKEN, micOwner, parkedOf, subscribeParked } from "@/lib/speakSession";
-import { useSpeak, type Speak, type SpeakField } from "@/lib/useSpeak";
+import { useSpeak, type Phase, type Speak, type SpeakField } from "@/lib/useSpeak";
 import { formatDuration, loadVoice, saveVoice } from "@/lib/voice";
 import { errorRecovery, formatSeconds } from "@/lib/voicePipeline";
 import { defaultMicLabel } from "@/lib/windowFrame";
@@ -30,7 +30,9 @@ export const DICT_SEND = "Transcrever e enviar";
 export interface DictationCtl {
   on: boolean;
   recording: boolean;
-  setRecording: (v: boolean) => void;
+  /** do microfone abrindo ao texto pronto; o aviso de privacidade e o erro, que esperam a pessoa, não contam */
+  active: boolean;
+  setPhase: (p: Phase) => void;
   /** clique no microfone: começa; gravando, transcreve */
   toggle: () => void;
   close: () => void;
@@ -42,7 +44,7 @@ export interface DictationCtl {
   willSend: () => boolean;
   /** o texto ficou pronto: diz se é para enviar, uma vez só */
   takeSend: () => boolean;
-  /** Esc com o envio marcado: desiste do ditado; o campo fica como está */
+  /** Esc no campo: desiste do ditado; o campo fica como está */
   cancel: () => void;
   speak: MutableRefObject<Speak | null>;
   /** transcrevendo o que ficou para trás quando o campo saiu da tela */
@@ -51,7 +53,7 @@ export interface DictationCtl {
 
 export function useDictation(key: string, onNote: (m: string) => void): DictationCtl {
   const [on, setOn] = useState(false);
-  const [recording, setRecording] = useState(false);
+  const [phase, setPhase] = useState<Phase>("loading");
   const [sending, setSending] = useState(false);
   const armed = useRef(false);
   const arm = (v: boolean) => {
@@ -66,8 +68,9 @@ export function useDictation(key: string, onNote: (m: string) => void): Dictatio
   }, [left]);
   return {
     on,
-    recording: on && recording,
-    setRecording,
+    recording: on && phase === "recording",
+    active: on && phase !== "privacy" && phase !== "error",
+    setPhase,
     speak,
     behind: left === "working" && !on,
     sending: on && sending,
@@ -87,6 +90,7 @@ export function useDictation(key: string, onNote: (m: string) => void): Dictatio
     cancel: () => speak.current?.cancel(),
     close: () => {
       arm(false);
+      setPhase("loading");
       setOn(false);
     },
     toggle: () => {
@@ -231,11 +235,10 @@ export function DictationBar({ conn, pane, label, field, ctl, onNote }: { conn: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
-  const live = s.phase === "recording";
   useEffect(() => {
-    ctl.setRecording(live);
+    ctl.setPhase(s.phase);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live]);
+  }, [s.phase]);
   useEffect(() => main.current?.focus(), [s.phase]);
   // falhou: nada é enviado, e "Tentar novamente" só põe o texto no campo
   useEffect(() => {

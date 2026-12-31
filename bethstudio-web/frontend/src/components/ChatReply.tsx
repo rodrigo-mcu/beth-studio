@@ -233,7 +233,7 @@ export function ReplyDialog({
     <div
       ref={box}
       onKeyDownCapture={(e) => {
-        if (e.key !== "Escape" || !dict.sending) return;
+        if (e.key !== "Escape" || !dict.active) return;
         e.preventDefault();
         e.stopPropagation(); // desiste do ditado, sem fechar a janela
         dict.cancel();

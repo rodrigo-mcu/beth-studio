@@ -408,7 +408,7 @@ export const ChatComposer = forwardRef<
   };
 
   const onKey = (e: RKeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Escape" && dict.sending) {
+    if (e.key === "Escape" && dict.active && (dict.sending || !slash.shown)) {
       e.preventDefault();
       e.stopPropagation();
       dict.cancel();
@@ -640,13 +640,13 @@ export const ChatComposer = forwardRef<
             </span>
           )}
           {clean && compact}
-          {button === "stop" && (
+          {/* ditando, só a seta: o Parar volta quando o ditado termina ou é cancelado */}
+          {button === "stop" && !dict.active && (
             <button type="button" className="bc-send bc-stop" disabled={readOnly} aria-label={`Parar o ${agent}`} title={`Interrompe o ${agent}, como o Esc no terminal${dict.on ? ". Não mexe no ditado" : ""}`} onClick={stop}>
               <Square size={12} fill="currentColor" strokeWidth={0} />
             </button>
           )}
-          {/* ditando com o agente ocupado, a seta fica ao lado do Parar */}
-          {(button !== "stop" || dict.recording || dict.sending) && (
+          {(button !== "stop" || dict.active) && (
             <button
               type="button"
               className="bc-send"
