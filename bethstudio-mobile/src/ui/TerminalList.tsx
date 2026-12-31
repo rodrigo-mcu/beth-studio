@@ -321,6 +321,16 @@ export function TerminalList({ host, onChangeServer, onSubscription }: Props) {
           <ScrollView>
             <MenuItem
               s={s}
+              label="Painel"
+              icon="speedometer-outline"
+              color={c.muted}
+              onPress={() => {
+                setMenu(false);
+                open("/terminal/painel");
+              }}
+            />
+            <MenuItem
+              s={s}
               label={`Áudios e textos${waitingTakes.length ? ` (${waitingTakes.length}${failedTakes ? `, ${failedTakes} com falha` : ""})` : ""}`}
               icon="pulse"
               color={c.muted}

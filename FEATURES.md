@@ -1642,6 +1642,24 @@ ends the shell together with everything it started (patch 0203).
   installed app the screen shows the timer only; the next app version adds the
   waveform, cancel from the page and hides its red bar while the screen is
   open.
+- 🟢 **Celular: Painel** (2026-12-31) — asked by Rodrigo. The ⋮ menu of the
+  phone page (list, grid and, inside the app, an open terminal) has **Painel**,
+  read-only, with four tabs. **Agentes**: who is waiting for you, working,
+  stopped or hibernated; tap one to open its terminal. **Grupos**: the agent
+  groups with each member's state and coordinator; tap a member with an open
+  terminal. **Contas**: the quota windows of every AI account, when each one
+  renews, when it was read and why a reading failed, plus the balance of the
+  Claude Studio providers ("Sem saldo informado" when the provider gives
+  none). **PC**: CPU, RAM, disk and, on Windows, WSL2 memory and CPU. Only the
+  open tab asks the PC, and only while the page is visible. Agents, groups and
+  WSL2 come from what the Studio already read; accounts and balances use the
+  Studio's last reading and ask for a new one at most every 10 minutes, without
+  starting any program (accounts stored in the Studio are only re-read on the
+  PC). Routes: `GET /api/phone/painel/{agentes,grupos,contas,pc}`, phone session
+  required, no keys, folders or commands in the answer. `#painel` in the page
+  address opens it directly. The native app list also has **Painel** in its ⋮
+  menu (`/terminal/painel`), from the next app build on. Needs the new
+  `bethstudio-web.exe` (API level 9); not yet tried on a real phone.
 - 🟢 **Celular: responder às perguntas do Claude pelos botões** (2026-12-24) —
   the option buttons on the phone now cover the whole question flow. The full
   question is shown, multiple choice has check boxes and its **Next** /

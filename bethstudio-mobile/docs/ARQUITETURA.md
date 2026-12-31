@@ -46,7 +46,7 @@ antiga.
 
 ```
 app/index.tsx           decide: Setup (sem domínio e senha/sessão), Paywall ou a lista nativa
-app/terminal/[id].tsx   tela de um terminal aberta pela lista: Shell já no terminal (#pane=<id>; novo = Abrir agente, grade)
+app/terminal/[id].tsx   tela de um terminal aberta pela lista: Shell já no terminal (#pane=<id>; novo = Abrir agente, grade, painel)
 src/ui/TerminalList.tsx lista nativa de terminais e agentes (fase 1)
 src/phone/              sessão, WebSocket da lista, estado, linhas, preferências (lógica pura, testada)
 src/shared/             CÓPIA de bethstudio-web/frontend/src/shared (npm run sync:shared; não edite aqui)
@@ -210,8 +210,9 @@ A tela inicial (conectado) é a lista nativa (`src/ui/TerminalList.tsx`), com o
 mesmo visual e as mesmas regras da lista da página: agentes esperando no
 topo com o tempo, etiqueta do agente, nome da aba dado no Studio, tipo e
 pasta, aberto por último primeiro, busca, tipos, puxar para atualizar, e o
-menu ⋮ (Áudios e textos, Atualizar a lista, Tamanho do texto, Tema, Trocar
-servidor ou senha). A grade e "Abrir agente" abrem a página.
+menu ⋮ (Painel, Áudios e textos, Atualizar a lista, Tamanho do texto, Tema, Trocar
+servidor ou senha). A grade, "Abrir agente" e o Painel (`/terminal/painel` →
+`#painel`) abrem a página.
 
 - **Rede.** `src/phone/listClient.ts` abre o mesmo WebSocket da página
   (`wss://<domínio>/ws`, `Origin` e `Cookie` no cabeçalho) e pede só

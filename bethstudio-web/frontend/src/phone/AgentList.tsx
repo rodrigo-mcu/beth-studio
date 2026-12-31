@@ -12,7 +12,7 @@ import { setAlertPref, useAlertPref } from "./alertPref";
 import { PaneGrid } from "./PaneGrid";
 import { LaunchScreen } from "./LaunchScreen";
 import { AgentChip } from "./AgentChip";
-import { NativeMenuItems, QueueBadge, queueLabel, useNativeMenu } from "./nativeMenu";
+import { NativeMenuItems, PanelMenuItem, QueueBadge, queueLabel, useNativeMenu } from "./nativeMenu";
 import { byRecent, filterPanes, kindChips, kindText, KIND_LABELS, waitedFor, type KindFilter, type Recent } from "./text";
 
 // Busca e filtro sobrevivem a abrir um terminal e voltar.
@@ -212,7 +212,8 @@ export function AgentList({ conn, panes, agents, recent, nameOf, online, gone, b
         <>
           <div className="p-scrim" onClick={() => setMenu(false)} />
           <div className="p-menu" role="dialog" aria-label="Opções">
-            {app.on && <NativeMenuItems queue={app.queue} onDone={() => setMenu(false)} />}
+            <PanelMenuItem onDone={() => setMenu(false)} />
+            {app.on && <NativeMenuItems queue={app.queue} panel={false} onDone={() => setMenu(false)} />}
             {/* a lista se atualiza sozinha pelo PC; o botão fica aqui para quando a pessoa quiser */}
             <button
               type="button"

@@ -95,7 +95,12 @@ func ponteDestFor(d ponteDestDeps, sid string) (ponteDestView, bool) {
 // ponteDestPhase: a fase do terminal como a ponte que comanda agentes a lê
 // (ponteCmdPhase), com o início dela.
 func (h *hub) ponteDestPhase(pane int) (string, int64) {
-	hook, hookOK := agentFaseList()[strconv.Itoa(pane)]
+	return h.ponteDestPhaseIn(agentFaseList(), pane)
+}
+
+// ponteDestPhaseIn: a mesma fase, com os ganchos já lidos (vários terminais de uma vez).
+func (h *hub) ponteDestPhaseIn(hooks map[string]agentFaseReport, pane int) (string, int64) {
+	hook, hookOK := hooks[strconv.Itoa(pane)]
 	if h.msgq != nil {
 		if p, at, ok := h.msgq.PhaseSince(pane, 10*time.Second); ok && p != "" && p != "unknown" {
 			since := at.UnixMilli()

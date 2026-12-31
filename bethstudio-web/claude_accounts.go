@@ -1057,6 +1057,14 @@ func caSidebarAccounts(force bool) []aaAccount {
 		ids[i] = a.ID
 	}
 	caKickUsage(ids, force)
+	return caStoredCards()
+}
+
+// caStoredCards: as contas guardadas com o uso já lido. Não dispara leitura.
+func caStoredCards() []aaAccount {
+	caStore.mu.Lock()
+	list := caLoad()
+	caStore.mu.Unlock()
 	var out []aaAccount
 	for _, m := range list {
 		a := aaAccount{Tool: "claude", ID: "claude/studio/" + m.ID, Profile: m.Nick, Where: "guardada no Studio", Label: m.Nick, Stored: true, StoredID: m.ID}
@@ -1075,8 +1083,10 @@ func caSidebarAccounts(force bool) []aaAccount {
 			}
 		}
 		if u == nil {
-			if why == "" {
+			if why == "" && pending {
 				why = "lendo o uso…"
+			} else if why == "" {
+				why = "ainda sem leitura; abra Provedores de IA no PC"
 			}
 			a.NoData = why
 		} else if why != "" {

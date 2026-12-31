@@ -3220,3 +3220,231 @@ button:disabled {
   background: color-mix(in srgb, var(--rec) 80%, #000);
   color: #fff;
 }
+
+/* --- Painel (Panel.tsx) -------------------------------------------------- */
+
+.p-tabs {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+
+.p-tabs button {
+  min-height: 48px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 3px solid transparent;
+}
+
+.p-tabs button[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--brand);
+}
+
+.p-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+
+h2.p-group {
+  margin: 0;
+}
+
+.p-block {
+  display: block;
+}
+
+.p-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.p-state {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.p-state--ok {
+  background: var(--ok);
+}
+
+.p-state--warn {
+  background: var(--wait);
+}
+
+.p-state--err {
+  background: var(--rec);
+}
+
+.p-state--busy {
+  background: var(--brand);
+}
+
+.p-state--off,
+.p-state--open {
+  background: none;
+  border: 2px solid var(--faint);
+}
+
+.p-item__when--quiet {
+  color: var(--muted);
+}
+
+.p-item--still:active {
+  background: none;
+}
+
+.p-go {
+  flex-shrink: 0;
+  color: var(--faint);
+}
+
+.p-box {
+  margin: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.p-box .p-item:active {
+  background: var(--surface-2);
+}
+
+.p-box .p-item--still:active {
+  background: none;
+}
+
+.p-box--pad {
+  padding: 0 14px 12px;
+}
+
+.p-box__title {
+  margin: 0;
+  padding: 12px 14px 0;
+  font-size: 17px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.p-box__title--long {
+  font-size: 16px;
+}
+
+.p-box__sub {
+  margin: 0;
+  padding: 2px 14px 6px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.p-box--pad .p-box__title,
+.p-box--pad .p-box__sub {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.p-box__alert {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--rec);
+  overflow-wrap: anywhere;
+}
+
+.p-box__foot {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.p-meter {
+  margin-top: 10px;
+}
+
+.p-meter__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.p-meter__bar {
+  height: 8px;
+  margin: 5px 0 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.p-meter__fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--ok);
+}
+
+.p-meter__fill--warn {
+  background: var(--wait);
+}
+
+.p-meter__fill--err {
+  background: var(--rec);
+}
+
+.p-meter__detail {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.p-more {
+  margin: 0 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.p-more summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.p-more p {
+  margin: 0;
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+
+.p-balance {
+  padding: 12px 0 0;
+}
+
+.p-balance + .p-balance {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.p-balance__name {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.p-balance__value {
+  font-size: 17px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.p-balance__value--none {
+  font-weight: 500;
+  color: var(--muted);
+}

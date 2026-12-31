@@ -117,14 +117,14 @@ test("fila do app: só números válidos, e só com o menu do app", () => {
 
 test("lista nativa: o # da URL só vale dentro do app", () => {
   // navegador comum: nada muda, mesmo com # na URL
-  assert.deepEqual(appStart("#pane=12", {}), { pane: null, launch: false, grid: false });
+  assert.deepEqual(appStart("#pane=12", {}), { pane: null, launch: false, grid: false, panel: false });
   const { w } = appWindow();
-  assert.deepEqual(appStart("#pane=12", w), { pane: 12, launch: false, grid: false });
-  assert.deepEqual(appStart("#launch", w), { pane: null, launch: true, grid: false });
-  assert.deepEqual(appStart("#grid", w), { pane: null, launch: false, grid: true });
-  assert.deepEqual(appStart("#pane=abc", w), { pane: null, launch: false, grid: false });
-  assert.deepEqual(appStart("#pair=xyz", w), { pane: null, launch: false, grid: false });
-  assert.deepEqual(appStart("", w), { pane: null, launch: false, grid: false });
+  assert.deepEqual(appStart("#pane=12", w), { pane: 12, launch: false, grid: false, panel: false });
+  assert.deepEqual(appStart("#launch", w), { pane: null, launch: true, grid: false, panel: false });
+  assert.deepEqual(appStart("#grid", w), { pane: null, launch: false, grid: true, panel: false });
+  assert.deepEqual(appStart("#pane=abc", w), { pane: null, launch: false, grid: false, panel: false });
+  assert.deepEqual(appStart("#pair=xyz", w), { pane: null, launch: false, grid: false, panel: false });
+  assert.deepEqual(appStart("", w), { pane: null, launch: false, grid: false, panel: false });
 });
 
 test("lista nativa: Voltar manda {beth:list} só para o app que tem a lista", () => {

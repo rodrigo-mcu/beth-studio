@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import { ArrowLeftRight, AudioLines } from "lucide-react";
+import { useContext, useEffect, useState } from "react";
+import { ArrowLeftRight, AudioLines, Gauge } from "lucide-react";
 import { nativeMenu, nativeQueue, NATIVE_QUEUE_EVENT, openNativeServer, openNativeTakes, type NativeQueue } from "@/lib/phoneNative";
+import { PanelContext } from "./Panel";
 
 // Itens do app nativo dentro dos menus da página (uma tarja só: lib/phoneNative.ts). No navegador
 // comum e no app antigo, nada aparece.
@@ -39,11 +40,33 @@ export function queueLabel(base: string, queue: NativeQueue): string {
   return `${base}, ${n}${queue.failed > 0 ? ", com falha" : ""}`;
 }
 
-/** Áudios e textos + Trocar servidor ou senha, ações do app. */
-export function NativeMenuItems({ queue, onDone }: { queue: NativeQueue; onDone: () => void }) {
+/** O Painel, no menu ⋮. */
+export function PanelMenuItem({ onDone }: { onDone: () => void }) {
+  const open = useContext(PanelContext);
+  if (!open) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        onDone();
+        open();
+      }}
+    >
+      Painel
+      <Gauge size={18} />
+    </button>
+  );
+}
+
+/**
+ * Áudios e textos + Trocar servidor ou senha, ações do app. Leva junto o Painel, porque no app o
+ * terminal volta direto para a lista nativa; panel=false no menu que já o tem.
+ */
+export function NativeMenuItems({ queue, onDone, panel = true }: { queue: NativeQueue; onDone: () => void; panel?: boolean }) {
   const detail = queue.failed > 0 ? `${queue.waiting}, ${queue.failed} com falha` : queue.ready > 0 ? `${queue.waiting}, ${queue.ready} pronto${queue.ready > 1 ? "s" : ""}` : queue.waiting > 0 ? String(queue.waiting) : "";
   return (
     <>
+      {panel && <PanelMenuItem onDone={onDone} />}
       <button
         type="button"
         onClick={() => {

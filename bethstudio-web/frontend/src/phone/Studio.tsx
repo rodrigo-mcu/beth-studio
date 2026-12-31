@@ -11,6 +11,8 @@ import { prefetchIds, rememberScreen } from "./screenCache";
 import { MemAlert } from "./MemAlert";
 import { WslDownAlert } from "./WslDownAlert";
 import { appStart, backToNativeList } from "@/lib/phoneNative";
+import { leavingFor, panelIsBase, paneWasPushed, placeOf } from "@/lib/phonePanel";
+import { Panel, PanelContext } from "./Panel";
 
 const RECENT_KEY = "bethphone.recent";
 
@@ -29,10 +31,16 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
   if (!connRef.current) connRef.current = new Connection();
   const conn = connRef.current;
   const snap = useSyncExternalStore(conn.subscribe, conn.getSnapshot);
-  // Dentro do app com a lista nativa: a URL diz o que abrir (#pane=, #launch, #grid). No navegador,
-  // nada. O # fica na URL: recarregar (puxar a página, voltar da falha de rede) abre o mesmo terminal.
-  const [start] = useState(() => appStart(window.location.hash));
+  // Dentro do app com a lista nativa: a URL diz o que abrir (#pane=, #launch, #grid, #painel). No
+  // navegador, só o #painel. O # fica na URL: recarregar (puxar a página, voltar da falha de rede) abre o mesmo terminal.
+  const [start] = useState(() => {
+    const s = appStart(window.location.hash);
+    // a entrada pode guardar a tela de antes de recarregar: vale a que abre agora
+    window.history.replaceState(s.panel ? { panel: true, base: true } : null, "");
+    return s;
+  });
   const [paneId, setPaneId] = useState<number | null>(start.pane);
+  const [panel, setPanel] = useState(start.panel);
   const [pcDown, setPcDown] = useState(false);
   const [recent, setRecent] = useState<Recent>(loadRecent);
   const [storedNames, setStoredNames] = useState<Record<string, string>>({});
@@ -93,7 +101,10 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
       // voltou de um arquivo aberto na conversa (Files.tsx): o terminal continua aberto
-      if ((e.state as { file?: boolean } | null)?.file !== false) setPaneId(null);
+      if ((e.state as { file?: boolean } | null)?.file === false) return;
+      const at = placeOf(e.state);
+      setPanel(at.panel);
+      setPaneId(at.pane);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -110,12 +121,26 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
       /* sem storage */
     }
     window.history.pushState({ pane: id }, "");
+    setPanel(false);
     setPaneId(id);
+  };
+  const openPanel = () => {
+    window.history.replaceState(leavingFor(window.history.state, paneId), "");
+    window.history.pushState({ panel: true }, "");
+    setPaneId(null);
+    setPanel(true);
+  };
+  const closePanel = () => {
+    if (!panelIsBase(window.history.state)) return window.history.back();
+    if (backToNativeList()) return;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    setPanel(false);
   };
   const back = () => {
     // aberto pela lista nativa do app: volta para ela
-    if (start.pane != null && paneId === start.pane && backToNativeList()) return;
-    if (window.history.state?.pane != null) window.history.back();
+    const pushed = paneWasPushed(window.history.state);
+    if (!pushed && start.pane != null && paneId === start.pane && backToNativeList()) return;
+    if (pushed) window.history.back();
     else setPaneId(null);
   };
 
@@ -177,45 +202,49 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
   );
 
   return (
-    <div className="p-app">
-      <div className="p-col">
-        {paneId != null && info ? (
-          <AgentChat
-            key={info.pane_id}
-            conn={conn}
-            info={info}
-            agent={snap.agents[info.pane_id]}
-            name={nameOf(info)}
-            readOnly={snap.status?.read_only ?? false}
-            banner={banner}
-            onBack={back}
-          />
-        ) : paneId != null && paneId === start.pane && !snap.panes ? (
-          <div className="p-scroll">
-            <div className="p-empty">
-              <strong>Abrindo o terminal…</strong>
+    <PanelContext.Provider value={openPanel}>
+      <div className="p-app">
+        <div className="p-col">
+          {panel ? (
+            <Panel conn={conn} panes={snap.panes} agents={snap.agents} nameOf={nameOf} banner={banner} onOpen={open} onBack={closePanel} />
+          ) : paneId != null && info ? (
+            <AgentChat
+              key={info.pane_id}
+              conn={conn}
+              info={info}
+              agent={snap.agents[info.pane_id]}
+              name={nameOf(info)}
+              readOnly={snap.status?.read_only ?? false}
+              banner={banner}
+              onBack={back}
+            />
+          ) : paneId != null && paneId === start.pane && !snap.panes ? (
+            <div className="p-scroll">
+              <div className="p-empty">
+                <strong>Abrindo o terminal…</strong>
+              </div>
             </div>
-          </div>
-        ) : (
-          <AgentList
-            conn={conn}
-            panes={snap.panes}
-            agents={snap.agents}
-            recent={recent}
-            nameOf={nameOf}
-            online={snap.socket === "open"}
-            gone={paneId != null && snap.panes != null && !info}
-            banner={banner}
-            canLogout={!local}
-            kindOrder={snap.settings?.sidebar?.kind_order}
-            onOpen={open}
-            onLogout={() => leave("login")}
-            startLaunch={start.launch}
-            startGrid={start.grid}
-            onAppBack={start.pane != null || start.launch || start.grid ? backToNativeList : undefined}
-          />
-        )}
+          ) : (
+            <AgentList
+              conn={conn}
+              panes={snap.panes}
+              agents={snap.agents}
+              recent={recent}
+              nameOf={nameOf}
+              online={snap.socket === "open"}
+              gone={paneId != null && snap.panes != null && !info}
+              banner={banner}
+              canLogout={!local}
+              kindOrder={snap.settings?.sidebar?.kind_order}
+              onOpen={open}
+              onLogout={() => leave("login")}
+              startLaunch={start.launch}
+              startGrid={start.grid}
+              onAppBack={start.pane != null || start.launch || start.grid || start.panel ? backToNativeList : undefined}
+            />
+          )}
+        </div>
       </div>
-    </div>
+    </PanelContext.Provider>
   );
 }
