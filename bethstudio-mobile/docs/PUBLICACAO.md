@@ -16,6 +16,14 @@ final. Escrito em 2026-10-18.
 > 0 **e** a linha "UPLOAD SUCCEEDED"; senão, termina com erro. Os passos de
 > EAS abaixo não são o caminho usado hoje.
 >
+> **iOS, 2026-12-31: 1.0.0 (29979077)** enviado ao TestFlight (commit 835cc45; modo de áudio que não para
+> outros apps ao abrir, falta confirmar no aparelho). O Homebrew do mac12 está sem `npm` e sem CocoaPods:
+> o build usa cópias próprias em `~/bethstudio-build/tools` (`pods-setup.sh` refaz o CocoaPods 1.17.0 no
+> Ruby do sistema). Rodar com `~/bethstudio-build/ios-run.sh --upload`, que faz `npm ci`, tipos e testes
+> antes de compilar o clone `~/bethstudio-ios-src` (antes: `git checkout -- bethstudio-mobile/package.json`,
+> que o prebuild altera, e `git pull --ff-only`). Precisa de uns 5 GB livres no disco interno. O disco de
+> rede (`/Volumes/MCUDevDisk`) estava a 8 MB/s, lento demais para compilar.
+>
 > **Android, 2026-12-19: primeiro APK/AAB de release**, gerado no Mac da MCU
 > sem EAS por `scripts/android-release.sh` (veja [Android no Mac](#android-no-mac-mac12-2026-12-19)).
 > Ainda não foi instalado em nenhum aparelho. A distribuição interna é pelo
