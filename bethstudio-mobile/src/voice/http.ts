@@ -1,7 +1,8 @@
 // Rede de verdade (fetch do RN e envio de arquivo do expo-file-system) atrás
 // da interface HttpClient de api.ts. Fina de propósito: a lógica está em api.ts.
 
-import { File, UploadType } from "expo-file-system";
+import { fetch as expoFetch } from "expo/fetch";
+import { Directory, File, Paths, UploadType } from "expo-file-system";
 import type { HttpClient, HttpResult } from "./api";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -29,6 +30,32 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+const AUDIO_DIR = "bethstudio-ouvir";
+/** Áudios guardados enquanto o app está aberto: continuar e repetir não gastam de novo. */
+export const KEPT_AUDIO = 40;
+const kept: File[] = [];
+let audioFiles = 0;
+
+function saveAudio(bytes: Uint8Array, type: string): string {
+  const dir = new Directory(Paths.cache, AUDIO_DIR);
+  // o que sobrou da vez passada
+  if (audioFiles === 0 && dir.exists) dir.delete();
+  dir.create({ intermediates: true, idempotent: true });
+  const file = new File(dir, `${++audioFiles}.${type.includes("wav") ? "wav" : "mp3"}`);
+  file.create({ overwrite: true });
+  file.write(bytes);
+  kept.push(file);
+  while (kept.length > KEPT_AUDIO) {
+    const old = kept.shift();
+    try {
+      if (old?.exists) old.delete();
+    } catch {
+      /* já apagado */
+    }
+  }
+  return file.uri;
+}
+
 export const nativeHttp: HttpClient = {
   async request(req): Promise<HttpResult> {
     const ac = new AbortController();
@@ -45,6 +72,22 @@ export const nativeHttp: HttpClient = {
         headers[k.toLowerCase()] = v;
       });
       return { status: r.status, body: await r.text(), headers };
+    } finally {
+      clearTimeout(timer);
+      req.signal?.removeEventListener("abort", onAbort);
+    }
+  },
+
+  async download(req) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), req.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    const onAbort = () => ac.abort();
+    if (req.signal?.aborted) ac.abort();
+    req.signal?.addEventListener("abort", onAbort);
+    try {
+      const r = await expoFetch(req.url, { method: "POST", headers: req.headers, body: req.body, credentials: "omit", signal: ac.signal });
+      if (!r.ok) return { status: r.status, body: await r.text(), headers: {} };
+      return { status: r.status, body: "", headers: {}, uri: saveAudio(new Uint8Array(await r.arrayBuffer()), r.headers.get("content-type") ?? "") };
     } finally {
       clearTimeout(timer);
       req.signal?.removeEventListener("abort", onAbort);

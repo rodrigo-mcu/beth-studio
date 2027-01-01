@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChatController } from "@/chat/controller";
 import { AT_END, onScroll } from "@/chat/follow";
 import { chatItems, pendingOut, type Item } from "@/chat/rows";
+import type { Reader } from "@/chat/reader";
 import { statusLine } from "@/chat/status";
 import { chatStore, type ChatStore } from "@/chat/store";
 import { nativeSession } from "@/phone/nativeSession";
@@ -17,11 +18,13 @@ import { lastSeenText } from "@/phone/rows";
 import { agentLabel } from "@/shared/agentNames";
 import { stateMessage } from "@/shared/chat";
 import { nativeHttp } from "@/voice/http";
+import { nativeReader } from "@/voice/readerNative";
 import { voice } from "@/voice/service";
 import { paletteFor } from "../phoneColors";
 import { TakesPanel } from "../TakesPanel";
 import { ChatRow } from "./ChatRows";
 import { Composer } from "./Composer";
+import { ReaderContext } from "./Listen";
 import { chatStyles } from "./styles";
 import { useDictation } from "./useDictation";
 
@@ -157,6 +160,33 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
     [s, colors, k, cwd, onRetry, onEdit, onDismiss, onOpenPage],
   );
 
+  // --- ouvir: uma leitura por vez; para ao sair da conversa, pausa com o app em segundo plano
+  const [reader, setReader] = useState<Reader | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void nativeReader().then((r) => {
+      if (alive) setReader(r);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!reader || !focused) return;
+    const sub = AppState.addEventListener("change", (st) => st === "background" && reader.pause());
+    return () => {
+      sub.remove();
+      void reader.stop();
+    };
+  }, [reader, focused]);
+  const recording = useSyncExternalStore(voice.subscribe, () => !!voice.getSnapshot().recording);
+  useEffect(() => {
+    if (!reader || !recording) return;
+    void reader.setMuted(true);
+    return () => void reader.setMuted(false);
+  }, [reader, recording]);
+  const listen = useMemo(() => (reader ? { reader, api: chat.api } : null), [reader, chat]);
+
   // --- teclado
   const [keyboard, setKeyboard] = useState(0);
   useEffect(() => {
@@ -269,40 +299,42 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
             </Pressable>
           </View>
         ) : (
-          <FlatList
-            ref={list}
-            inverted
-            data={data}
-            keyExtractor={(i) => i.key}
-            renderItem={renderItem}
-            contentContainerStyle={s.listContent}
-            onScroll={onListScroll}
-            onScrollBeginDrag={() => {
-              dragged.current = true;
-            }}
-            scrollEventThrottle={32}
-            // lendo mais acima: o que chega embaixo não mexe no que está na tela
-            maintainVisibleContentPosition={stick ? undefined : { minIndexForVisible: 0 }}
-            onContentSizeChange={() => {
-              if (follow.current.stick && follow.current.offset > 0) toEnd();
-            }}
-            onEndReachedThreshold={0.4}
-            onEndReached={() => {
-              // só depois de a pessoa rolar: abrir a conversa não busca o histórico inteiro
-              if (dragged.current) chat.older();
-            }}
-            ListFooterComponent={
-              snap.model.hasOlder ? (
-                <Pressable style={s.older} disabled={snap.loadingOlder} onPress={() => chat.older()} accessibilityRole="button">
-                  {snap.loadingOlder ? <ActivityIndicator color={c.brand} /> : <Text style={s.linkLabel}>Mostrar anteriores</Text>}
-                </Pressable>
-              ) : null
-            }
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
-            initialNumToRender={16}
-            windowSize={11}
-          />
+          <ReaderContext.Provider value={listen}>
+            <FlatList
+              ref={list}
+              inverted
+              data={data}
+              keyExtractor={(i) => i.key}
+              renderItem={renderItem}
+              contentContainerStyle={s.listContent}
+              onScroll={onListScroll}
+              onScrollBeginDrag={() => {
+                dragged.current = true;
+              }}
+              scrollEventThrottle={32}
+              // lendo mais acima: o que chega embaixo não mexe no que está na tela
+              maintainVisibleContentPosition={stick ? undefined : { minIndexForVisible: 0 }}
+              onContentSizeChange={() => {
+                if (follow.current.stick && follow.current.offset > 0) toEnd();
+              }}
+              onEndReachedThreshold={0.4}
+              onEndReached={() => {
+                // só depois de a pessoa rolar: abrir a conversa não busca o histórico inteiro
+                if (dragged.current) chat.older();
+              }}
+              ListFooterComponent={
+                snap.model.hasOlder ? (
+                  <Pressable style={s.older} disabled={snap.loadingOlder} onPress={() => chat.older()} accessibilityRole="button">
+                    {snap.loadingOlder ? <ActivityIndicator color={c.brand} /> : <Text style={s.linkLabel}>Mostrar anteriores</Text>}
+                  </Pressable>
+                ) : null
+              }
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
+              initialNumToRender={16}
+              windowSize={11}
+            />
+          </ReaderContext.Provider>
         )}
         {away && data.length > 0 && snap.decision !== "gone" && (
           <Pressable style={s.live} onPress={toEnd} accessibilityRole="button">
@@ -313,7 +345,7 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
       </View>
 
       {snap.decision !== "gone" && (
-        <Composer chat={chat} snap={snap} drafts={drafts} pane={pane} online={online} dictation={dictation} s={s} c={colors} keyboard={keyboard} bottom={insets.bottom} onSent={toEnd} />
+        <Composer reader={reader} chat={chat} snap={snap} drafts={drafts} pane={pane} online={online} dictation={dictation} s={s} c={colors} keyboard={keyboard} bottom={insets.bottom} onSent={toEnd} />
       )}
 
       <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>

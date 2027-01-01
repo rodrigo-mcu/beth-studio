@@ -20,6 +20,11 @@ export interface HttpClient {
   request(req: { url: string; method: string; headers: Record<string, string>; body?: string; timeoutMs?: number; signal?: AbortSignal }): Promise<HttpResult>;
   /** envia o arquivo do disco como corpo (sem carregar tudo na memória) */
   uploadFile(req: { url: string; headers: Record<string, string>; fileUri: string }): Promise<HttpResult>;
+  /**
+   * POST com corpo JSON cuja resposta é um arquivo (o áudio de "Ouvir"). `uri`: onde ficou no aparelho, só com
+   * status 2xx; senão `body` traz o erro do PC.
+   */
+  download?(req: { url: string; headers: Record<string, string>; body: string; signal?: AbortSignal; timeoutMs?: number }): Promise<HttpResult & { uri?: string }>;
 }
 
 /** Valor do cookie de sessão num cabeçalho Set-Cookie (o RN junta vários com vírgula). */

@@ -1142,10 +1142,24 @@ ends the shell together with everything it started (patch 0203).
   message reaches the terminal, retries included. **Parar** sends the Esc while
   the agent works. The terminal icon (or ⋮ → **Abrir na página**) opens the same
   terminal on the phone page for what is not native yet: images and files, "/",
-  Claude's suggestion, other menus, listening, and the terminal screen. Plain
+  Claude's suggestion, other menus, and the terminal screen. Plain
   shells and agents without a conversation open on the page by themselves. Off,
   nothing changes. Not tested on a device yet; needs a new app build, no new
   Studio. Design: `bethstudio-mobile/docs/specs/2026-12-13-app-celular-nativo-design.md`.
+- 🟡 **App do celular: colar, copiar e ouvir no chat nativo** (2027-01-01) —
+  asked by Rodrigo after testing the native chat on the iPhone. Part of **Chat
+  nativo (teste)**. **Paste** button next to the message field: text goes in at
+  the cursor without replacing what was typed, an image becomes an attachment
+  sent with the message; with nothing copied it says so. On the iPhone it is the
+  system paste button, so no "Allow Paste" alert. **Copy** on every message (yours
+  and the agent's) and on every code block, with a short confirmation; the
+  original text is copied, not the drawn one. **Listen** under each agent reply,
+  with pause, resume, speed and stop, in the voice chosen in **Configurações >
+  Ouvir respostas** (the device voice or a voice service). One reading at a time;
+  it stops when you leave the conversation or start dictating, and pauses when the
+  app goes to the background. Nothing touches the audio of other apps until you
+  tap Listen. Portuguese and English. Not tested on a device yet; needs a new app
+  build (new native module `expo-speech`), no new Studio.
 - 🟡 **Conversa com IA no app: a parte do PC** (2027-01-01) — asked by
   Rodrigo; **off by default**. **Configurações → Celular → Conversa com IA no
   app** lets the phone app hold a plain conversation with an AI model (no

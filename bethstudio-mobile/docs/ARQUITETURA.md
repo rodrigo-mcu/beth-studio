@@ -277,9 +277,34 @@ src/ui/chat/              as telas
   rascunho com o ditado antes de apagar o áudio. Se o app morrer no meio, sobra uma cópia, nunca falta.
 - **Ditado.** `Take.pane` guarda o terminal em que a pessoa parou a gravação. Outro terminal nativo não pega
   esse texto sozinho (fica em Áudios e textos); a página, como antes, recebe qualquer texto pronto.
-- **Áudio.** O modo de áudio continua só em `app/_layout.tsx` e `voice/service.ts`.
+- **Áudio.** Os modos de áudio ficam em `voice/audioMode.ts`, usados por `app/_layout.tsx` e
+  `voice/readerNative.ts`; a gravação escolhe o dela em `voice/service.ts`.
 - **Testes.** `src/chat/__tests__` (PC, socket e relógio falsos) e `src/ui/chat/__tests__` (a tela montada com o
   PC falso). Teclado, rolagem e gravação de verdade só no aparelho: `CHECKLIST.md`.
+
+### Colar, copiar e ouvir (2027-01-01)
+
+```
+src/chat/paste.ts, clipboardNative.ts   o que há na área de transferência; imagem vira arquivo no cache
+src/ui/chat/PasteButton.tsx, usePaste.ts  o botão e os anexos (POST /api/phone/image)
+src/chat/reader.ts                      "Ouvir": uma leitura por vez (speaker.ts e speakText.ts de src/shared)
+src/voice/readerNative.ts               expo-speech (voz do aparelho), expo-audio (voz de serviço), sessão de áudio
+src/ui/chat/Listen.tsx                  botão da resposta e barra acima do campo
+```
+
+- **Colar no iPhone** usa o botão do sistema (`UIPasteControl`), que não abre o alerta "Permitir colar". Ele não
+  responde sem nada copiado; aí (e no Android) vale o botão comum, que diz o motivo. Conferir se há algo
+  (`hasStringAsync`/`hasImageAsync`) não mostra o alerta.
+- **Imagem** sobe como na página e o link vai junto da mensagem. A colada vem em JPEG, sem redução de tamanho. Os
+  anexos valem enquanto a tela está aberta. Escolher foto do aparelho continua na página.
+- **Ouvir** lê a escolha do PC (`GET /api/voice/tts/choice`) a cada toque; a voz de serviço vem de
+  `POST /api/voice/tts`. A velocidade fica no aparelho.
+- **Sessão de áudio.** Nada muda antes do toque em Ouvir. Lendo: `READING_MODE` (toca no silencioso, pausa os
+  outros apps). No fim, ao parar ou ao sair: `setIsAudioActiveAsync(false)` (avisa os outros apps) e `IDLE_MODE`.
+  Pausado, a sessão continua do app. O microfone espera a devolução antes de gravar, e `end()` não mexe no modo
+  com uma gravação em andamento.
+- **Rapidez.** Cada botão de ouvir assina só o próprio estado, e a barra é quem acompanha a leitura: a lista não é
+  redesenhada.
 
 ## Conversa com IA (etapa 1, 2027-01-01)
 

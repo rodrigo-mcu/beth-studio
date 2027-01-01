@@ -2,6 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { codeChunks, parseMarkdown, type Block, type Inline } from "@/chat/markdown";
+import { chatTexts } from "@/chat/texts";
 import type { ChatStyles } from "./styles";
 
 /** Copia e diz que copiou por um instante. */
@@ -68,8 +69,8 @@ function CodeBlock({ lang, text, s }: { lang: string; text: string; s: ChatStyle
     <View style={s.codeBox}>
       <View style={s.codeBar}>
         <Text style={s.codeLang}>{lang || "código"}</Text>
-        <Pressable style={s.codeCopy} onPress={() => copy(text)} accessibilityRole="button" accessibilityLabel="Copiar o código">
-          <Text style={s.linkLabel}>{done ? "Copiado" : "Copiar"}</Text>
+        <Pressable style={s.codeCopy} onPress={() => copy(text)} hitSlop={4} accessibilityRole="button" accessibilityLabel={done ? chatTexts().copied : chatTexts().copyCode}>
+          <Text style={s.linkLabel}>{done ? chatTexts().copied : chatTexts().copy}</Text>
         </Pressable>
       </View>
       <Wide text={text} s={s} />

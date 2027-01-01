@@ -5,13 +5,15 @@
 import type { ChatBlock, ChatModel } from "@/shared/chat";
 import { extractUserImages, hideImageMarkdown } from "@/shared/chatImages";
 import { buildRows } from "@/shared/chatView";
+import { afterLastAction } from "@/shared/speakText";
 import { isLate, settle, type OutMsg, type Settled } from "@/shared/outbox";
 
 export type Item =
   | { type: "day" | "center"; key: string; text: string }
   | { type: "note"; key: string; title: string; raw: string }
   | { type: "user"; key: string; text: string; copy: string; images: number }
-  | { type: "text"; key: string; text: string }
+  /** `listen`: só no último balão da resposta; é o que "Ouvir" lê */
+  | { type: "text"; key: string; text: string; listen?: string }
   | { type: "actions"; key: string; blocks: ChatBlock[] }
   | { type: "meta"; key: string; side: "user" | "agent"; text: string }
   | { type: "out"; key: string; m: OutMsg; queued: boolean; late: boolean }
@@ -33,8 +35,11 @@ export function chatItems(o: { model: ChatModel; agent: string; pending: OutMsg[
       }
       out.push({ type: "meta", key: `${r.key}:hora`, side: "user", text: r.time ? `Você · ${r.time}` : "Você" });
     } else {
-      for (const s of r.segments) {
-        if (s.kind === "text") out.push({ type: "text", key: s.key, text: s.text });
+      // como o "Ouvir" da página: o texto depois da última ação do turno
+      let last = r.segments.length - 1;
+      while (last >= 0 && r.segments[last]!.kind !== "text") last--;
+      for (const [i, s] of r.segments.entries()) {
+        if (s.kind === "text") out.push({ type: "text", key: s.key, text: s.text, ...(i === last ? { listen: afterLastAction(r.segments) } : {}) });
         else if (s.kind === "actions") out.push({ type: "actions", key: s.key, blocks: s.blocks });
       }
       out.push({ type: "meta", key: `${r.key}:hora`, side: "agent", text: r.time ? `${o.agent} · ${r.time}` : o.agent });

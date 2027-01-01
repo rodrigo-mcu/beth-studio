@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Phone app, native chat (test): paste, copy and listen.** A Paste button for text and images (on the iPhone, the system button, with no permission alert), Copy on every message and code block, and Listen on each agent reply with pause, speed and stop, in the voice chosen in **Configurações > Ouvir respostas**. Needs a new app build, not a new Studio.
+
 ## [0.9.1] - 2027-01-01
 
 Same program as 0.9.0, with the phone app's code and the right license text in the packages.

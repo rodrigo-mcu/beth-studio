@@ -97,17 +97,41 @@ export class ChatApi {
 
   /** O corpo como veio (a correção do ditado responde em NDJSON). */
   text(path: string, body?: unknown, o: RequestOptions = {}): Promise<string> {
-    return abortable(this.run(path, body, o), o.signal);
+    return abortable(
+      this.run(() => this.send(path, body, o), o).then((r) => r.body),
+      o.signal,
+    );
   }
 
-  private async run(path: string, body: unknown, o: RequestOptions): Promise<string> {
+  /** Envia um arquivo do aparelho como corpo (a imagem colada). */
+  async upload<T>(path: string, fileUri: string, mime: string): Promise<T> {
+    const r = await this.run(() => this.o.http.uploadFile({ url: urlFor(this.o.host, path), headers: this.o.session.headers({ "Content-Type": mime }), fileUri }), {});
+    return parse(r.body) as T;
+  }
+
+  /** Pedido cuja resposta é um arquivo: devolve onde ele ficou no aparelho. */
+  download(path: string, body: unknown, o: RequestOptions = {}): Promise<string> {
+    const get = async () => {
+      if (!this.o.http.download) throw new Error("Este aparelho não recebe arquivos.");
+      return this.o.http.download({ url: urlFor(this.o.host, path), headers: this.o.session.headers({ "Content-Type": "application/json" }), body: JSON.stringify(body), signal: o.signal, timeoutMs: o.timeoutMs });
+    };
+    return abortable(
+      this.run(get, o).then((r) => {
+        if (!r.uri) throw new Error("O PC não mandou o arquivo.");
+        return r.uri;
+      }),
+      o.signal,
+    );
+  }
+
+  private async run<R extends HttpResult>(send: () => Promise<R>, o: RequestOptions): Promise<R> {
     this.need(await this.o.session.ensure());
-    let r = await this.send(path, body, o);
+    let r = await send();
     if (r.status === 401) {
       // recusado antes de o PC fazer qualquer coisa: repetir uma vez, com a sessão nova, é seguro
       this.need(await this.o.session.check());
       if (o.signal?.aborted) throw abortError();
-      r = await this.send(path, body, o);
+      r = await send();
       if (r.status === 401) this.need({ state: "auth", message: "O PC recusou a sessão deste celular." });
     }
     if (r.status < 200 || r.status > 299) {
@@ -115,7 +139,7 @@ export class ChatApi {
       const error = (data as { error?: unknown } | null)?.error;
       throw new HttpError(typeof error === "string" && error ? error : `HTTP ${r.status}`, r.status, data ?? {});
     }
-    return r.body;
+    return r;
   }
 
   private send(path: string, body: unknown, o: RequestOptions): Promise<HttpResult> {

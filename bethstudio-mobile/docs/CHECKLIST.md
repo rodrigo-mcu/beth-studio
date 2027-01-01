@@ -51,6 +51,14 @@ Chat nativo (ligue **Chat nativo (teste)** no ⋮ da lista; com ele desligado, c
 - [ ] **Parar** interrompe o agente. Terminal comum abre na página; **Abrir na página** e voltar (botão, gesto,
   Voltar do Android) retorna ao chat nativo, e de lá à lista.
 - [ ] Temas claro, escuro e um extra; A− e A+; VoiceOver na conversa (a lista é invertida).
+- [ ] **Colar**: texto copiado em outro app entra no cursor, **sem** o alerta "Permitir colar"; um print vira
+  miniatura, sobe e o agente o recebe; sem nada copiado, aparece o aviso.
+- [ ] **Copiar** na mensagem sua, na resposta e no bloco de código: colar em outro app traz o texto original.
+- [ ] **Com música ou YouTube tocando**, abrir o chat não para nada; **Ouvir** pausa o outro app; ao terminar, parar ou
+  sair da conversa, a música volta.
+- [ ] Ouvir com a voz do aparelho e com uma voz de serviço, no silencioso e com fone: Pausar, Continuar, velocidade
+  (1,5× e 2× soam naturais?), outra resposta, segundo plano.
+- [ ] Ouvindo, tocar no microfone: a leitura para, a gravação sai limpa; depois dela, Ouvir funciona de novo.
 
 Conversa com IA (ligue no PC, em Configurações → Celular, e em **Conversa com IA (teste)** no ⋮; com chave de API
 de teste e limite baixo):

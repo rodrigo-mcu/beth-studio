@@ -2,6 +2,7 @@
 // recebe o ditado. Não substitui o aparelho (teclado, rolagem e áudio de verdade só lá).
 import { act, type ReactElement } from "react";
 import { agent, permission, poll, setup, user } from "@/chat/__tests__/fakes";
+import { fakeReader } from "@/chat/__tests__/readerFakes";
 import type { Take } from "@/voice/queue";
 import { NativeChat } from "../NativeChat";
 
@@ -20,12 +21,35 @@ jest.mock("@react-native-async-storage/async-storage", () => require("@react-nat
 jest.mock("expo-crypto", () => ({ randomUUID: () => `id-${Math.random().toString(36).slice(2)}xxxxxxxx` }));
 jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove() {} }), getNetworkStateAsync: async () => ({ isConnected: true }) }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
-jest.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
+const mockClip = { text: "", image: "", copied: [] as string[], system: false };
+jest.mock("expo-clipboard", () => ({
+  setStringAsync: async (t: string) => void mockClip.copied.push(t),
+  hasStringAsync: async () => !!mockClip.text,
+  hasImageAsync: async () => !!mockClip.image,
+  getStringAsync: async () => mockClip.text,
+  getImageAsync: async () => (mockClip.image ? { data: mockClip.image } : null),
+  addClipboardListener: () => ({ remove() {} }),
+  get isPasteButtonAvailable() {
+    return mockClip.system;
+  },
+  ClipboardPasteButton: "ClipboardPasteButton",
+}));
+jest.mock("expo-file-system", () => ({
+  Paths: { cache: "file:///cache" },
+  File: class {
+    uri = "file:///cache/colado.jpg";
+    create() {}
+    write() {}
+  },
+}));
+jest.mock("@/i18n/lang", () => ({ deviceLang: () => "pt" }));
+let mockReader: ReturnType<typeof fakeReader>;
+jest.mock("@/voice/readerNative", () => ({ nativeReader: async () => mockReader.reader }));
 jest.mock("@expo/vector-icons/Ionicons", () => () => null);
 jest.mock("expo-router", () => ({ useFocusEffect: (fn: () => () => void) => require("react").useEffect(fn, [fn]) }));
 jest.mock("@/phone/nativeSession", () => ({ nativeSession: () => mockPc.session }));
 jest.mock("@/phone/nativeSocket", () => ({ nativeSocket: () => mockPc.socket() }));
-jest.mock("@/voice/http", () => ({ nativeHttp: { request: (r: never) => mockPc.http.request(r) } }));
+jest.mock("@/voice/http", () => ({ nativeHttp: { request: (r: never) => mockPc.http.request(r), uploadFile: (r: never) => mockPc.http.uploadFile(r) } }));
 jest.mock("@/voice/service", () => ({ voice: { subscribe: () => () => undefined, getSnapshot: () => mockVoice, delivered: (id: string) => mockDelivered(id), notice() {}, dismissNotice() {} } }));
 jest.mock("../../TakesPanel", () => ({ TakesPanel: () => null }));
 
@@ -42,7 +66,11 @@ const field = (t: Tree) => t.root.findAll((x) => typeof x.props.onChangeText ===
 jest.setTimeout(60_000);
 
 let tree: Tree | undefined;
-beforeEach(() => jest.useFakeTimers());
+beforeEach(() => {
+  jest.useFakeTimers();
+  mockReader = fakeReader();
+  Object.assign(mockClip, { text: "", image: "", copied: [], system: false });
+});
 afterEach(() => {
   act(() => tree?.unmount());
   tree = undefined;
@@ -112,4 +140,85 @@ it("terminal sem conversa passa para a página", async () => {
   pc.pc.poll = poll([], { state: "sem_sessao" });
   const { on } = await mount(pc, "quatro.com");
   expect(on.noChat).toHaveBeenCalled();
+});
+
+const press = async (t: Tree, label: string) => {
+  await act(async () => button(t, label).props.onPress!());
+  await run(50);
+};
+
+it("colar: o texto entra no cursor sem apagar o digitado; sem nada copiado, diz o motivo", async () => {
+  const { t } = await mount(setup(), "colar.com");
+  await press(t, "Colar");
+  expect(screen(t)).toContain("Não há nada copiado");
+  act(() => field(t).props.onChangeText!("rode  agora"));
+  expect(screen(t)).not.toContain("Não há nada copiado");
+  act(() => field(t).props.onSelectionChange!({ nativeEvent: { selection: { start: 5, end: 5 } } }));
+  mockClip.text = "os testes";
+  await press(t, "Colar");
+  expect(field(t).props.value).toBe("rode os testes agora");
+});
+
+it("colar imagem: sobe ao PC, vira anexo e vai junto da mensagem", async () => {
+  const pc = setup();
+  mockClip.image = "data:image/jpeg;base64,QUJD";
+  const { t } = await mount(pc, "imagem.com");
+  await press(t, "Colar");
+  const up = pc.calls.find((c) => c.path === "/api/phone/image")!;
+  expect(up.body).toEqual({ file: "file:///cache/colado.jpg", type: "image/jpeg", query: "?pane_id=7" });
+  expect(button(t, "Remover imagem")).toBeTruthy();
+  act(() => field(t).props.onChangeText!("o que é isto?"));
+  await press(t, "Enviar");
+  await run(200);
+  expect([...pc.pc.typed.values()]).toEqual(["![image](C:/colado.jpg)\no que é isto?"]);
+  expect(() => button(t, "Remover imagem")).toThrow();
+});
+
+it("colar imagem que o PC recusa mostra o erro e não vai na mensagem", async () => {
+  const pc = setup();
+  pc.pc.on["/api/phone/image"] = () => ({ status: 403, body: { error: "modo somente leitura" } });
+  mockClip.image = "data:image/png;base64,QUJD";
+  const { t } = await mount(pc, "recusa.com");
+  await press(t, "Colar");
+  expect(screen(t)).toContain("modo somente leitura");
+  expect(button(t, "Enviar").props.disabled).toBe(true);
+});
+
+it("no iPhone, com algo copiado, o botão é o do sistema (sem alerta de permissão)", async () => {
+  mockClip.system = true;
+  mockClip.text = "x";
+  const { t } = await mount(setup(), "sistema.com");
+  const system = t.root.findAll((x) => x.props.accessibilityLabel === "Colar" && (x.props as Record<string, unknown>).acceptedContentTypes !== undefined)[0]!;
+  act(() => system.props.onPress!({ type: "text", text: "colado pelo sistema" }));
+  expect(field(t).props.value).toBe("colado pelo sistema");
+});
+
+it("copiar leva o texto original, não o desenhado: mensagem, resposta e bloco de código", async () => {
+  const pc = setup();
+  const reply = "# Título\n**negrito**\n\n```sh\nls  -la\n```";
+  pc.pc.poll = poll([user(1, "minha *pergunta*"), agent(2, reply)]);
+  const { t } = await mount(pc, "copiar.com");
+  await press(t, "Copiar mensagem");
+  await press(t, "Copiar resposta");
+  await press(t, "Copiar o código");
+  expect(mockClip.copied).toEqual(["minha *pergunta*", reply, "ls  -la"]);
+  expect(screen(t)).toContain("Copiado");
+});
+
+it("ouvir: lê uma resposta por vez e para ao sair da conversa", async () => {
+  const pc = setup();
+  pc.pc.poll = poll([user(1, "a"), agent(2, "Primeira."), user(3, "b"), agent(4, "Segunda.")]);
+  pc.pc.on["/api/voice/tts/choice"] = () => ({ status: 200, body: { saved: false } });
+  const { t } = await mount(pc, "ouvir.com");
+  // a lista é invertida: o primeiro botão é o da resposta mais nova
+  await press(t, "Ouvir a resposta");
+  expect(mockReader.log).toContain("fala 1 Segunda.");
+  expect(screen(t)).toContain("Lendo 1/1");
+  await press(t, "Ouvir a resposta");
+  expect(mockReader.log).toContain("fala 1 Primeira.");
+  act(() => tree!.unmount());
+  tree = undefined;
+  await run(50);
+  expect(mockReader.reader.getSnapshot().status).toBe("idle");
+  expect(mockReader.log.at(-1)).toBe("sessão: devolve");
 });

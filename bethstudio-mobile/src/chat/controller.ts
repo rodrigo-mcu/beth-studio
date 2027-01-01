@@ -396,12 +396,13 @@ export class ChatController {
   }
 
   /** Envia o rascunho do terminal. Devolve por que não foi, ou null. O texto só sai do campo se entrou na fila de envio. */
-  send(): string | null {
+  send(images: string[] = []): string | null {
     const { pane, drafts, outbox } = this.d;
     const draft = drafts.get(pane);
     const v = this.voice;
     const body = draft.voice && v ? phonePaste(composeMessage(v.prefix_enabled !== false, v.prefix_text ?? "", draft.text)) : phonePaste(draft.text);
-    if (!body || !draft.text.trim()) return null;
+    const text = !!body && !!draft.text.trim();
+    if (!text && !images.length) return null;
     const why = this.blocked();
     if (why) return why;
     const { model } = this.feed.get();
@@ -409,11 +410,11 @@ export class ChatController {
     const last = model.items[model.items.length - 1];
     outbox.send(this.conn, {
       pane,
-      images: [],
-      body,
-      edit: draft.text,
+      images,
+      body: text ? body : "",
+      edit: images.length ? [...images, draft.text].join("\n") : draft.text,
       voice: draft.voice,
-      long: isLongPaste(body),
+      long: text && isLongPaste(body),
       chat: true,
       cwd: this.snap.pane?.cwd,
       session: ok ? model.session : undefined,
@@ -422,6 +423,13 @@ export class ChatController {
     drafts.set(pane, EMPTY_DRAFT); // gravado depois da fila de envio (kv.ts)
     this.client.op({ op: "scroll", pane_id: pane, offset: 0 });
     return null;
+  }
+
+  /** Sobe a imagem colada; devolve o link que vai junto da mensagem. */
+  async uploadImage(uri: string, mime: string): Promise<string> {
+    const r = await this.api.upload<{ text?: string }>(`/api/phone/image?pane_id=${this.d.pane}`, uri, mime);
+    if (!r.text) throw new Error("O PC não recebeu a imagem.");
+    return r.text;
   }
 
   retry(id: string) {

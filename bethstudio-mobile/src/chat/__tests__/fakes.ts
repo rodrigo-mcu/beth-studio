@@ -176,8 +176,14 @@ export function setup(o: { agent?: string; pane?: number; password?: string } = 
       }
       return res(200, { ok: true });
     },
-    uploadFile: async () => {
-      throw new Error("não usado");
+    async uploadFile(req): Promise<HttpResult> {
+      const url = new URL(req.url);
+      const c: Call = { path: url.pathname, cookie: /bethstudio_phone=([^;]+)/.exec(req.headers.Cookie ?? "")?.[1], body: { file: req.fileUri, type: req.headers["Content-Type"], query: url.search } };
+      calls.push(c);
+      if (c.cookie !== pc.valid) return { status: 401, body: "login", headers: {} };
+      const r = await pc.on[c.path]?.(c);
+      if (r instanceof Error) throw r;
+      return { status: r?.status ?? 200, body: JSON.stringify(r?.body ?? { text: "![image](C:/colado.jpg)" }), headers: {} };
     },
   };
   let cached: string | null = "c1";

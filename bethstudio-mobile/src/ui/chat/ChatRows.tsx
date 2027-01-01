@@ -2,11 +2,13 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { memo, useMemo, useState } from "react";
 import { Alert, Pressable, Text, View } from "react-native";
 import type { Item } from "@/chat/rows";
+import { chatTexts } from "@/chat/texts";
 import { extractUserImages, hideImageMarkdown } from "@/shared/chatImages";
 import { actionsSummary, shortArg, toolKind, type ToolStatus } from "@/shared/chatView";
 import { outLabel, type OutMsg } from "@/shared/outbox";
 import { parseReply, plainQuote } from "@/shared/replyText";
 import type { Palette } from "../phoneColors";
+import { ListenButton } from "./Listen";
 import { MarkdownView, useCopy } from "./MarkdownView";
 import type { ChatStyles } from "./styles";
 
@@ -29,8 +31,22 @@ const images = (n: number) => (n === 1 ? "1 imagem" : `${n} imagens`);
 function CopyBtn({ text, label, s, c }: { text: string; label: string; s: ChatStyles; c: Palette }) {
   const [done, copy] = useCopy();
   return (
-    <Pressable style={s.copy} onPress={() => copy(text)} hitSlop={4} accessibilityRole="button" accessibilityLabel={done ? "Copiado" : label}>
+    <Pressable style={s.copy} onPress={() => copy(text)} accessibilityRole="button" accessibilityLabel={done ? chatTexts().copied : label}>
+      <Ionicons name={done ? "checkmark" : "copy-outline"} size={17} color={c.muted} />
+    </Pressable>
+  );
+}
+
+/** Embaixo da resposta: o mesmo, com o nome escrito. */
+function CopyAction({ text, s, c }: { text: string; s: ChatStyles; c: Palette }) {
+  const [done, copy] = useCopy();
+  const t = chatTexts();
+  return (
+    <Pressable style={s.action} hitSlop={6} onPress={() => copy(text)} accessibilityRole="button" accessibilityLabel={done ? t.copied : t.copyReply}>
       <Ionicons name={done ? "checkmark" : "copy-outline"} size={15} color={c.muted} />
+      <Text style={s.actionText} accessibilityLiveRegion="polite">
+        {done ? t.copied : t.copy}
+      </Text>
     </Pressable>
   );
 }
@@ -112,7 +128,7 @@ function Link({ label, onPress, s }: { label: string; onPress: () => void; s: Ch
 }
 
 /** Mensagem que ainda não está na conversa, com o estado do envio. */
-function Out({ item, s, cwd, onRetry, onEdit, onDismiss, onOpenPage }: RowProps & { item: Extract<Item, { type: "out" }> }) {
+function Out({ item, s, c, cwd, onRetry, onEdit, onDismiss, onOpenPage }: RowProps & { item: Extract<Item, { type: "out" }> }) {
   const m: OutMsg = item.m;
   const l = outLabel(m, { queued: item.queued, late: item.late, cwd });
   const full = [...m.images, m.body].join("\n");
@@ -130,6 +146,7 @@ function Out({ item, s, cwd, onRetry, onEdit, onDismiss, onOpenPage }: RowProps 
           {!!text && <UserText text={text} s={s} />}
           {n > 0 && <Text style={s.small}>{images(n)}</Text>}
         </View>
+        {!!m.body && <CopyBtn text={m.body} label={chatTexts().copyMessage} s={s} c={c} />}
       </View>
       <Text style={[s.meta, s.metaUser, { marginTop: 3 }, l.err && s.noteErr]} accessibilityLiveRegion="polite">
         {l.text}
@@ -170,16 +187,19 @@ export const ChatRow = memo(function ChatRow(p: RowProps) {
             {(!!item.text || item.images === 0) && <UserText text={item.text} s={s} />}
             {item.images > 0 && <Text style={s.small}>{images(item.images)}</Text>}
           </View>
-          {!!item.copy && <CopyBtn text={item.copy} label="Copiar mensagem" s={s} c={c} />}
+          {!!item.copy && <CopyBtn text={item.copy} label={chatTexts().copyMessage} s={s} c={c} />}
         </View>
       );
     case "text":
       return (
-        <View style={[s.rowFirst, s.brow]}>
+        <View style={[s.rowFirst, s.answer]}>
           <View style={[s.bubble, s.bubbleAgent]}>
             <MarkdownView text={item.text} s={s} k={k} />
           </View>
-          <CopyBtn text={item.text} label="Copiar resposta" s={s} c={c} />
+          <View style={s.actions}>
+            <CopyAction text={item.text} s={s} c={c} />
+            {!!item.listen && <ListenButton id={item.key} text={item.listen} s={s} c={c} />}
+          </View>
         </View>
       );
     case "actions":
