@@ -6,6 +6,8 @@
 // ignorada), e ligar o chat em um terminal mudava os outros. O padrão é a tela do terminal; o chat
 // é opcional. A visão do Studio no PC (por sessão do agente) não é tocada.
 
+export { CHAT_BASE_PX, phoneChatRoute } from "../shared/phoneChatApi.ts";
+
 export type PhoneView = "terminal" | "chat";
 
 export const PHONE_CHAT_PANES_KEY = "bethphone.chatpanes";
@@ -49,11 +51,6 @@ export function savePhoneView(pane: number, v: PhoneView, alive?: ReadonlySet<nu
   }
 }
 
-/** Rotas do chat para o celular (phone_chat.go): só ler a conversa e os arquivos citados nela. */
-export function phoneChatRoute(op: "poll" | "older" | "close" | "files"): string {
-  return `/api/phone/chat/${op}`;
-}
-
 // --- Tamanho do texto (menu "Texto e tema", A−/A+) -----------------------------------------
 // Cada visão tem o seu: a tela do terminal em px (padrão 13, de 10 a 20, como sempre foi) e o
 // chat em balões em porcentagem do texto padrão dele (15,5 px). Antes o chat não tinha controle
@@ -62,9 +59,6 @@ export function phoneChatRoute(op: "poll" | "older" | "close" | "files"): string
 
 export const TERM_SIZE = { min: 10, max: 20, step: 1, def: 13 } as const;
 export const CHAT_SCALE = { min: 80, max: 250, step: 10, def: 100 } as const;
-/** Texto dos balões com o chat em 100% (phone.css, .pc-col). */
-export const CHAT_BASE_PX = 15.5;
-
 export interface ViewPrefs {
   /** tela do terminal, em px */
   size: number;

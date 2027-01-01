@@ -2,6 +2,7 @@
 // usadas pelo popup "Falar" e pelo "Testar tudo". Funcoes puras testadas em
 // tests/voicePipeline.test.ts.
 
+import { parseNDJSON } from "../shared/ndjson.ts";
 import type { Connection } from "./connection";
 
 export interface TranscribeResult {
@@ -53,22 +54,7 @@ export function correctTimeoutMs(sec: number | undefined): number {
   return (sec && sec >= 5 ? sec : DEFAULT_CORRECT_TIMEOUT_S) * 1000;
 }
 
-/** Separa linhas NDJSON completas; o resto fica para o proximo pedaco. */
-export function parseNDJSON(buffer: string): { events: Record<string, unknown>[]; rest: string } {
-  const lines = buffer.split("\n");
-  const rest = lines.pop() ?? "";
-  const events: Record<string, unknown>[] = [];
-  for (const l of lines) {
-    const t = l.trim();
-    if (!t) continue;
-    try {
-      events.push(JSON.parse(t) as Record<string, unknown>);
-    } catch {
-      /* linha quebrada: ignora */
-    }
-  }
-  return { events, rest };
-}
+export { parseNDJSON };
 
 function isAbort(e: unknown) {
   return (e as DOMException)?.name === "AbortError";

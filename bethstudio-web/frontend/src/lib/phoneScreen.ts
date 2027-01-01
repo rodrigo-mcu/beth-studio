@@ -1,7 +1,7 @@
 // Tela do celular no Beth Studio: texto legível da tela do terminal,
 // ordem da lista e o que Enviar manda (colar + Enter).
 
-import { sanitizePaste } from "./voice.ts";
+export { phonePaste } from "../shared/composeText.ts";
 
 const ansiRe =
   /\x1b\[[0-9;:?<=>!]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()*+][0-9A-Za-z]|\x1b[@-Z\\-_=>78]/g;
@@ -18,12 +18,6 @@ export function plainScreen(sgr: string): string {
 
 // Ordem da lista (orderPhonePanes) fica em src/shared: o app nativo usa a mesma.
 export { orderPhonePanes } from "../shared/phoneOrder.ts";
-
-/** Texto que vai ao terminal. null = nada para enviar. O Enter vai à parte. */
-export function phonePaste(text: string): string | null {
-  const paste = sanitizePaste(text);
-  return paste.trim() ? paste : null;
-}
 
 /**
  * Novo offset depois de um gesto. deltaLines > 0 vai para o histórico

@@ -503,6 +503,22 @@ Faça num Android e num iPhone, build `android-apk` / TestFlight:
   resposta em algum aparelho/OS**, o envio acusa "O servidor não devolveu a
   sessão"; a alternativa é fazer o envio pelo WebView (ponte `postMessage`).
 
+Chat nativo (ligue **Chat nativo (teste)** no ⋮ da lista; com ele desligado, confira que nada mudou):
+
+- [ ] Abrir um Claude com conversa longa: abre no fim, sem pular. Rolar para cima carrega as anteriores; com o
+  agente escrevendo, o texto que está sendo lido não se mexe; **Ir ao fim** volta.
+- [ ] Teclado: o campo fica logo acima dele (iPhone com e sem botão, Android com navegação por gestos), cresce
+  com o texto e some com o gesto. Enviar com a correção automática pendente não deixa texto no campo.
+- [ ] Enviar e voltar logo para a lista; enviar no modo avião (Não enviada, Tentar de novo); enviar, ir para o
+  segundo plano e voltar: a mensagem chega uma vez só.
+- [ ] Ditar: o texto cai no campo e o áudio sai da lista. Parar a gravação num terminal e abrir outro: o texto
+  espera no primeiro. **Com o YouTube tocando**, abrir o app e o chat não para o vídeo.
+- [ ] Permissão com comando longo: rola até o fim, Negar e Permitir respondem uma vez; com o cartão aberto, a
+  mensagem não vai. Com o teclado aberto, os dois botões continuam à vista.
+- [ ] **Parar** interrompe o agente. Terminal comum abre na página; **Abrir na página** e voltar (botão, gesto,
+  Voltar do Android) retorna ao chat nativo, e de lá à lista.
+- [ ] Temas claro, escuro e um extra; A− e A+; VoiceOver na conversa (a lista é invertida).
+
 ## 7. O que foi validado
 
 Rodado em Windows, no diretório `bethstudio-mobile/`:

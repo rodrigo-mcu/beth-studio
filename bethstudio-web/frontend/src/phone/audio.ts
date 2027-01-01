@@ -138,11 +138,4 @@ export function clock(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** Junta um ditado novo ao texto que já está no campo. */
-export function appendDictation(current: string, next: string): string {
-  const a = current.replace(/\s+$/u, "");
-  const b = next.trim();
-  if (!a) return b;
-  if (!b) return a;
-  return `${a} ${b}`;
-}
+export { appendDictation } from "../shared/composeText.ts";

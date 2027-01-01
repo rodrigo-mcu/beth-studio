@@ -1123,6 +1123,28 @@ ends the shell together with everything it started (patch 0203).
   device; ships in the next TestFlight build. Next phases: native chat and
   message box, then the terminal. Design:
   `docs/superpowers/specs/2026-12-13-app-celular-nativo-design.md`.
+- 🟡 **App do celular: chat nativo (teste)** (2026-12-31) — asked by Rodrigo;
+  **off by default**: **Chat nativo (teste)** in the ⋮ menu of the app's native
+  list. When on, tapping a terminal whose agent has a readable conversation
+  (Claude, Codex, OpenCode) opens the conversation as a native screen instead of
+  the phone page: bubbles, basic Markdown (headings, lists, bold, inline code,
+  code blocks with **Copiar**, links, tables as aligned text), tool actions as one
+  tappable line, **Mostrar anteriores** (also by scrolling up), following the end
+  only when you are already there, and the state under the name (**Trabalhando…**,
+  **Esperando você**, no connection). The native message box keeps a draft per
+  terminal on the device; messages go through the same confirmed send as the page
+  (**Enviando…**, **Entregue ao PC**, **Não enviada** with **Tentar de novo** and
+  **Editar**, never typed twice). The app's microphone puts the text straight into
+  the box, with the PC's correction and voice notice, and the recording is deleted
+  only after the text is saved in the draft. **Permitir / Negar** card with the
+  whole command (scrolls), one answer per request; while a request is open no
+  message reaches the terminal, retries included. **Parar** sends the Esc while
+  the agent works. The terminal icon (or ⋮ → **Abrir na página**) opens the same
+  terminal on the phone page for what is not native yet: images and files, "/",
+  Claude's suggestion, other menus, listening, and the terminal screen. Plain
+  shells and agents without a conversation open on the page by themselves. Off,
+  nothing changes. Not tested on a device yet; needs a new app build, no new
+  Studio. Design: `docs/superpowers/specs/2026-12-13-app-celular-nativo-design.md`.
 - 🟡 **App do iPhone na App Store: demonstração e assinatura** (app 1.0.0,
   2026-12-11, Atualizado 2026-12-13). **Ver demonstração** on the first
   screen opens the real phone page bundled inside the app with a fake,

@@ -11,6 +11,7 @@ import type { Recent } from "@/shared/phoneText";
 const THEME_KEY = "bethapp.theme";
 const SCALE_KEY = "bethapp.listScale";
 const RECENT_KEY = "bethapp.recent";
+const NATIVE_CHAT_KEY = "bethapp.nativeChat";
 
 export const SCALE_MIN = 80;
 export const SCALE_MAX = 160;
@@ -22,9 +23,11 @@ export interface Prefs {
   /** tamanho do texto da lista, em % */
   scale: number;
   recent: Recent;
+  /** "Chat nativo (teste)": tocar num agente com conversa abre a tela nativa em vez da página */
+  nativeChat: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { theme: "auto", scale: 100, recent: {} };
+export const DEFAULT_PREFS: Prefs = { theme: "auto", scale: 100, recent: {}, nativeChat: false };
 
 export function validTheme(v: unknown): string | null {
   if (v === "auto" || v === "light" || v === "dark") return v;
@@ -71,8 +74,8 @@ export const prefs = {
   },
   load(): Promise<Prefs> {
     loaded ??= (async () => {
-      const [t, s, r] = await Promise.all([THEME_KEY, SCALE_KEY, RECENT_KEY].map((k) => AsyncStorage.getItem(k).catch(() => null)));
-      current = { theme: validTheme(t) ?? "auto", scale: s ? clampScale(Number(s)) : 100, recent: parseRecent(r ?? null) };
+      const [t, s, r, n] = await Promise.all([THEME_KEY, SCALE_KEY, RECENT_KEY, NATIVE_CHAT_KEY].map((k) => AsyncStorage.getItem(k).catch(() => null)));
+      current = { theme: validTheme(t) ?? "auto", scale: s ? clampScale(Number(s)) : 100, recent: parseRecent(r ?? null), nativeChat: n === "1" };
       emit();
       return current;
     })();
@@ -91,6 +94,12 @@ export const prefs = {
     current = { ...current, scale: s };
     emit();
     void AsyncStorage.setItem(SCALE_KEY, String(s)).catch(() => undefined);
+  },
+  setNativeChat(on: boolean) {
+    if (on === current.nativeChat) return;
+    current = { ...current, nativeChat: on };
+    emit();
+    void AsyncStorage.setItem(NATIVE_CHAT_KEY, on ? "1" : "0").catch(() => undefined);
   },
   setRecent(recent: Recent) {
     current = { ...current, recent };

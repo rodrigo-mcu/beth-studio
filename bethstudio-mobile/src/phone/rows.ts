@@ -7,7 +7,7 @@ import type { AgentState } from "@/shared/agentState";
 import type { PaneInfo } from "@/shared/paneInfo";
 import { paneLabel, shortCwd } from "@/shared/paneText";
 import { orderPhonePanes } from "@/shared/phoneOrder";
-import { byRecent, cleanTitle, filterPanes, kindChips, kindText, waitedFor, type KindFilter, type Recent } from "@/shared/phoneText";
+import { byRecent, cleanTitle, detectAgent, filterPanes, kindChips, kindText, readsChat, waitedFor, type AgentKind, type KindFilter, type Recent } from "@/shared/phoneText";
 
 export interface Row {
   id: number;
@@ -82,10 +82,38 @@ export function terminalHref(id: number): string {
   return `/terminal/${id}`;
 }
 
+/** O Studio sabe ler a conversa do agente deste terminal? Sem a informação do processo, vale o título. */
+export function paneReadsChat(p: PaneInfo): boolean {
+  return readsChat((p.agent_name as AgentKind | undefined) ?? detectAgent(p.title, "", p.agent));
+}
+
+/**
+ * Para onde o toque na lista leva. Com o chat nativo ligado, o terminal sem conversa já vai direto para a
+ * página (?pagina=1), sem passar pela tela nativa.
+ */
+export function terminalRoute(id: number, panes: PaneInfo[] | null, nativeChat: boolean): string {
+  const p = panes?.find((x) => x.pane_id === id);
+  return nativeChat && p && !paneReadsChat(p) ? pageHref(id) : terminalHref(id);
+}
+
+/** O terminal na página do celular, mesmo com o chat nativo ligado. */
+export function pageHref(id: number): string {
+  return `${terminalHref(id)}?pagina=1`;
+}
+
 /** O que a rota /terminal/[id] abre na página: #pane=<id>, #launch ("Abrir agente"), #grid ou #painel. null = rota inválida. */
 export function startFragment(id: string): string | null {
   if (id === "novo") return "launch";
   if (id === "grade") return "grid";
   if (id === "painel") return "painel";
   return /^\d{1,9}$/.test(id) ? `pane=${Number(id)}` : null;
+}
+
+/** "Visto pela última vez às 14:32 de 09/03", com o PC desligado. */
+export function lastSeenText(iso: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const z = (n: number) => String(n).padStart(2, "0");
+  return `Visto pela última vez às ${z(d.getHours())}:${z(d.getMinutes())} de ${z(d.getDate())}/${z(d.getMonth() + 1)}`;
 }

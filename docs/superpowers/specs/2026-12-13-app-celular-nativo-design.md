@@ -281,6 +281,29 @@ build).
 
 ### Fase 2: chat e caixa de texto nativos
 
+**Etapa 1 (2026-12-31, falta conferir no aparelho), atrás de "Chat nativo (teste)", desligado por padrão.**
+Conversa, campo, envio, microfone, Permitir/Negar e Parar nativos em `/terminal/<id>`; `?pagina=1` abre a
+página. Decisões:
+
+- Lógica em `bethstudio-mobile/src/chat/` (sem interface, testada); telas em `src/ui/chat/`. O socket é o
+  mesmo `ListClient` da lista, com `watch` de um terminal só.
+- `chat`, `chatView`, `chatSystem`, `chatImages`, `chatPatch`, `agentMenu`, `outbox`, `retry`, `permission` (a
+  parte pura), `voiceStatus`, `composeText`, `replyText`, `screenPrompt`, `ndjson`, `localPath` e
+  `phoneChatApi` foram para `src/shared`; os arquivos antigos da página reexportam.
+- Markdown: leitor próprio e pequeno (`src/chat/markdown.ts`), sem dependência nova.
+- Lista: `FlatList` invertida, em pedaços pequenos (um balão por linha), com `maintainVisibleContentPosition`
+  só enquanto a pessoa lê mais acima.
+- Teclado: `KeyboardAvoidingView` do React Native; nada de módulo nativo novo.
+- Mais rígido que a página: toda tentativa de envio (a repetição automática também) confere antes se há um
+  pedido aberto; menus que não são de permissão também seguram a mensagem, porque o cartão deles ainda não
+  existe aqui; e mensagem nenhuma vai a um terminal cujo agente fechou.
+- O texto ditado fica com o terminal em que a pessoa parou a gravação.
+
+**Etapa 2 (a fazer):** imagens e arquivos, "/", sugestão do Claude, menus de escolha, Responder, busca, ouvir a
+resposta, demonstração com a tela nativa; depois, ligar por padrão.
+
+Plano original da fase:
+
 - Tela `/terminal/<id>` com o chat (`/api/phone/chat/poll|older|close`, hoje
   em `AgentChat`/`ChatBubbles` da página) e o campo de texto nativo
   (`TextInput` com teclado do sistema, `KeyboardAvoidingView` ou

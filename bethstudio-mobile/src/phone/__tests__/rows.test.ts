@@ -1,5 +1,5 @@
 import type { PaneInfo } from "@/shared/paneInfo";
-import { buildView, paneName, startFragment, terminalHref } from "../rows";
+import { buildView, paneName, startFragment, terminalHref, terminalRoute } from "../rows";
 
 function pane(id: number, extra: Partial<PaneInfo> = {}): PaneInfo {
   return {
@@ -81,6 +81,13 @@ describe("lista nativa: o que aparece", () => {
 describe("navegação da lista para a tela do terminal", () => {
   it("cada terminal abre /terminal/<id>", () => {
     expect(terminalHref(12)).toBe("/terminal/12");
+  });
+
+  it("chat nativo ligado: só o agente com conversa abre a tela nativa; desligado, nada muda", () => {
+    const panes = [pane(1, { agent_name: "claude", agent: true }), pane(2), pane(3, { agent_name: "grok", agent: true }), pane(4, { title: "✳ Claude", agent: true })];
+    const go = (id: number, on: boolean) => terminalRoute(id, panes, on);
+    expect([1, 2, 3, 4].map((id) => go(id, false))).toEqual(["/terminal/1", "/terminal/2", "/terminal/3", "/terminal/4"]);
+    expect([1, 2, 3, 4].map((id) => go(id, true))).toEqual(["/terminal/1", "/terminal/2?pagina=1", "/terminal/3?pagina=1", "/terminal/4"]);
   });
 
   it("a rota diz o que a página abre primeiro", () => {

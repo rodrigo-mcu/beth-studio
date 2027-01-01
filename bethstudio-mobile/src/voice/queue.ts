@@ -33,6 +33,8 @@ export interface Take {
   nextAttemptAt: number;
   lastError: string | null;
   text: string | null;
+  /** terminal do chat nativo em que a pessoa parou a gravação: o texto espera o campo dele. Ausente = o terminal aberto */
+  pane?: number;
 }
 
 const STATUSES: readonly TakeStatus[] = ["recording", "pending", "sending", "failed", "ready"];

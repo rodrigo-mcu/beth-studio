@@ -16,7 +16,8 @@ export interface HttpResult {
 }
 
 export interface HttpClient {
-  request(req: { url: string; method: string; headers: Record<string, string>; body?: string }): Promise<HttpResult>;
+  /** timeoutMs: prazo do pedido (30 s sem ele); signal: cancela */
+  request(req: { url: string; method: string; headers: Record<string, string>; body?: string; timeoutMs?: number; signal?: AbortSignal }): Promise<HttpResult>;
   /** envia o arquivo do disco como corpo (sem carregar tudo na memória) */
   uploadFile(req: { url: string; headers: Record<string, string>; fileUri: string }): Promise<HttpResult>;
 }

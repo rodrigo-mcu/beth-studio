@@ -32,7 +32,10 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 export const nativeHttp: HttpClient = {
   async request(req): Promise<HttpResult> {
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => ac.abort(), req.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    const onAbort = () => ac.abort();
+    if (req.signal?.aborted) ac.abort();
+    req.signal?.addEventListener("abort", onAbort);
     try {
       // credentials "omit": o cookie vai explícito no cabeçalho, para o app não
       // depender do que o iOS/Android guardam por conta própria.
@@ -44,6 +47,7 @@ export const nativeHttp: HttpClient = {
       return { status: r.status, body: await r.text(), headers };
     } finally {
       clearTimeout(timer);
+      req.signal?.removeEventListener("abort", onAbort);
     }
   },
 

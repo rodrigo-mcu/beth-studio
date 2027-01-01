@@ -1,5 +1,6 @@
 import { DARK, LIGHT, paletteFor } from "@/ui/phoneColors";
-import { clampScale, parseRecent, validTheme } from "../prefs";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { clampScale, DEFAULT_PREFS, parseRecent, prefs, validTheme } from "../prefs";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 jest.mock("@react-native-async-storage/async-storage", () => require("@react-native-async-storage/async-storage/jest/async-storage-mock"));
@@ -17,6 +18,14 @@ describe("preferências e cores da lista nativa", () => {
     expect(clampScale(200)).toBe(160);
     expect(clampScale(114)).toBe(110);
     expect(clampScale(NaN)).toBe(100);
+  });
+
+  it("chat nativo: desligado por padrão, e a escolha fica no aparelho", async () => {
+    expect(DEFAULT_PREFS.nativeChat).toBe(false);
+    expect((await prefs.load()).nativeChat).toBe(false);
+    prefs.setNativeChat(true);
+    expect(prefs.get().nativeChat).toBe(true);
+    expect(await AsyncStorage.getItem("bethapp.nativeChat")).toBe("1");
   });
 
   it("ordem 'aberto por último' guardada: ignora lixo", () => {

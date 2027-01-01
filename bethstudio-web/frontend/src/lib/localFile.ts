@@ -3,7 +3,10 @@
 // e' GET /api/local-file (localfile.go, que valida tudo de novo no Go — o
 // que roda aqui e' so' para decidir se vale a pena tentar e montar o
 // caminho certo). Funcoes puras, testadas em tests/localFile.test.ts.
+import { IMAGE_FILE_EXT, isUncPath, isWindowsAbsolutePath, windowsDriveInPosixForm } from "../shared/localPath.ts";
 import { apiBase } from "./remote.ts";
+
+export { IMAGE_FILE_EXT, isUncPath, isWindowsAbsolutePath, windowsDriveInPosixForm };
 
 export const TEXT_FILE_EXT = [
   ".md", ".markdown", ".txt", ".log",
@@ -14,8 +17,6 @@ export const TEXT_FILE_EXT = [
   ".json", ".jsonl", ".kson", ".kmodel", ".yaml", ".yml", ".toml", ".xml", ".html", ".htm", ".css", ".scss", ".sql",
   ".ini", ".cfg", ".conf", ".env", ".csv", ".mod", ".sum", ".lock", ".gitignore",
 ] as const;
-export const IMAGE_FILE_EXT = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"] as const;
-
 export type LocalFileKind = "text" | "image";
 
 const TEXT_FILE_NAME = ["app.bundle"] as const;
@@ -35,15 +36,6 @@ export function localFileURL(path: string): string {
   return `${apiBase()}/api/local-file?path=${encodeURIComponent(path)}`;
 }
 
-export function isWindowsAbsolutePath(s: string): boolean {
-  return /^[A-Za-z]:[\\/]/.test(s);
-}
-
-/** UNC "\\servidor\share\..." (inclui "\\wsl$\..." e "\\wsl.localhost\..."). */
-export function isUncPath(s: string): boolean {
-  return /^\\\\[^\\]/.test(s);
-}
-
 /** POSIX absoluto de verdade: uma barra so' no começo (não "//", que é UNC-like). */
 export function isPosixAbsolutePath(s: string): boolean {
   return s.startsWith("/") && !s.startsWith("//");
@@ -52,17 +44,6 @@ export function isPosixAbsolutePath(s: string): boolean {
 /** Tem esquema ("vscode:", "http:"...)? Uma letra seguida de ":" e' unidade do Windows, nao esquema. */
 export function hasScheme(s: string): boolean {
   return /^[A-Za-z][A-Za-z0-9+.-]+:/.test(s);
-}
-
-/** "/C:/x" ou "/mnt/c/x" -> "C:\x" (convenções que aparecem depois de tirar o "file://"). */
-export function windowsDriveInPosixForm(s: string): string | null {
-  const drive = /^\/([A-Za-z]):(\/.*)?$/.exec(s);
-  if (drive) return `${drive[1].toUpperCase()}:${(drive[2] ?? "\\").replace(/\//g, "\\")}`;
-  // /mnt/<UMA letra>/... e' a unidade do Windows montada pelo WSL; qualquer
-  // outro /mnt/<nome>/ (disco montado so' no Linux) fica no WSL.
-  const mnt = /^\/mnt\/([a-zA-Z])(\/.*)?$/.exec(s);
-  if (mnt) return `${mnt[1].toUpperCase()}:${(mnt[2] ?? "\\").replace(/\//g, "\\")}`;
-  return null;
 }
 
 /** "\\wsl.localhost\<distro>\<resto, com \ no lugar de />" (o Go tenta "\\wsl$\..." se esse falhar). */

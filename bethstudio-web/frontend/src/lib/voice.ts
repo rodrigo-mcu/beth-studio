@@ -3,6 +3,8 @@
 
 import type { Connection } from "./connection";
 
+export { composeMessage, isLongPaste, LONG_PASTE_CHARS, LONG_PASTE_WORDS, sanitizePaste, wordCount } from "../shared/composeText.ts";
+
 export interface ProviderPrefs {
   base_url?: string;
   audio_url?: string;
@@ -81,10 +83,6 @@ export interface VoiceSnapshot {
 // --- API ---------------------------------------------------------------
 
 /** Acima disto o Falar não cola o texto: grava num arquivo e cola só uma instrução (alguns agentes recusam colagem enorme). */
-export const LONG_PASTE_WORDS = 100;
-export const LONG_PASTE_CHARS = 1000;
-export const wordCount = (s: string) => (s.trim() ? s.trim().split(/\s+/).length : 0);
-export const isLongPaste = (msg: string) => msg.length > LONG_PASTE_CHARS || wordCount(msg) > LONG_PASTE_WORDS;
 export const pasteAsFile = (conn: Connection, pane: number, text: string) =>
   conn.api<{ path: string; text: string }>("/api/paste-text", { pane_id: pane, text });
 
@@ -119,23 +117,6 @@ export function transcribeAudio(conn: Connection, audio: Blob) {
 }
 
 // --- texto ----------------------------------------------------------------
-
-/**
- * Texto que vai para o agente: prefixo "ditado por voz" (se ligado) numa
- * linha, depois o texto. Colado com `paste` (bracketed): a quebra de linha
- * nao vira Enter no agente, e NUNCA ha' Enter no fim — o usuario revisa no
- * proprio agente e aperta Enter.
- */
-export function composeMessage(prefixEnabled: boolean, prefix: string, text: string): string {
-  const body = sanitizePaste(text);
-  const p = sanitizePaste(prefix);
-  return prefixEnabled && p ? `${p}\n${body}` : body;
-}
-
-/** Sem \r, sem quebra/espaco no fim (nada de Enter final). */
-export function sanitizePaste(s: string): string {
-  return s.replace(/\r\n?/g, "\n").replace(/[\s ]+$/u, "").replace(/^\n+/, "");
-}
 
 export interface DiffPart {
   text: string;

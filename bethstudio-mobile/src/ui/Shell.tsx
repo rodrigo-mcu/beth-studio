@@ -31,6 +31,7 @@ import {
   wakeScript,
   type Presence,
 } from "@/web/inject";
+import { askPrivacy } from "./askPrivacy";
 import { Banner, Button } from "./components";
 import { TakesPanel } from "./TakesPanel";
 import { C } from "./theme";
@@ -47,17 +48,6 @@ import { C } from "./theme";
 
 /** Espera da página antiga: sem "caps" até este tempo depois de carregar, a barra aparece. */
 const CAPS_WAIT_MS = 2000;
-
-const PRIVACY = "O áudio vai para o PC, que o transcreve com o provedor de voz configurado lá. Nada entra no terminal antes de você revisar e tocar em Enviar.";
-
-function askPrivacy(): Promise<boolean> {
-  return new Promise((resolve) => {
-    Alert.alert("Gravar voz", PRIVACY, [
-      { text: "Agora não", style: "cancel", onPress: () => resolve(false) },
-      { text: "Entendi, gravar", onPress: () => resolve(true) },
-    ]);
-  });
-}
 
 interface ShellProps {
   host: string;

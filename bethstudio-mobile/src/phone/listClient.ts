@@ -15,7 +15,7 @@
 
 import { urlFor } from "@/config/domain";
 import type { HttpClient } from "@/voice/api";
-import { applyServerMessage, EMPTY_LIST, onSocketOpen, type ListState } from "./listState";
+import { applyServerEvent, EMPTY_LIST, onSocketOpen, parseServerMessage, type ListState, type ServerMessage } from "./listState";
 import type { SessionCheck } from "./session";
 
 export interface SocketLike {
@@ -85,6 +85,12 @@ export class ListClient {
       http: HttpClient;
       timers?: Timers;
       now?: () => number;
+      /** terminal observado (o chat nativo, src/chat): o PC manda a tela e os pedidos dele. Sem isto, só a lista. */
+      watch?: number;
+      /** todo evento do PC, depois de aplicado à lista */
+      onEvent?: (ev: ServerMessage) => void;
+      /** socket novo aberto */
+      onOpen?: () => void;
     },
   ) {}
 
@@ -141,6 +147,21 @@ export class ListClient {
     if (!this.running) return;
     if (this.ws && this.snap.conn === "open") this.probe();
     else this.reconnectNow();
+  }
+
+  /** O socket está aberto agora? */
+  isOpen(): boolean {
+    return this.ws !== null && this.snap.conn === "open";
+  }
+
+  /** Manda uma operação ao PC. false = sem conexão, nada foi. */
+  op(obj: ServerMessage): boolean {
+    return this.isOpen() && this.send(obj);
+  }
+
+  /** O PC não respondeu a um pedido: confere se o socket está vivo e reconecta se não estiver. */
+  checkAlive() {
+    if (this.running && this.ws) this.probe();
   }
 
   private clearTimers() {
@@ -219,18 +240,23 @@ export class ListClient {
       this.snap = onSocketOpen(this.snap) as ListSnapshot;
       this.patch({ conn: "open", message: null, lastSeen: null });
       this.send({ op: "list" });
+      if (this.o.watch !== undefined) this.send({ op: "watch", pane_ids: [this.o.watch] });
       void this.loadNames();
       this.armProbe();
+      this.o.onOpen?.();
     };
     ws.onmessage = (e) => {
       if (this.ws !== ws || typeof e.data !== "string") return;
       this.lastRx = this.now();
-      const next = applyServerMessage(this.snap, e.data, this.now()) as ListSnapshot;
-      const isList = next.panes !== this.snap.panes && /"ev"\s*:\s*"list"/.test(e.data);
+      const ev = parseServerMessage(e.data);
+      if (!ev) return;
+      const next = applyServerEvent(this.snap, ev, this.now()) as ListSnapshot;
+      const isList = next.panes !== this.snap.panes && ev.ev === "list";
       if (next !== this.snap) {
         this.snap = isList && this.snap.refreshing ? { ...next, refreshing: false } : next;
         this.listeners.forEach((fn) => fn());
       }
+      this.o.onEvent?.(ev);
     };
     ws.onerror = () => undefined;
     ws.onclose = () => {

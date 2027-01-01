@@ -2,44 +2,10 @@
 // celular (agent_permission.go). O PC só responde ao pedido cujo id foi mostrado aqui, uma vez.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Connection } from "./connection";
-import { MENU_REPLY_MS, type AgentMenu, type AgentMenuOption } from "./agentMenu.ts";
+import { MENU_REPLY_MS, type AgentMenu } from "./agentMenu.ts";
+import { AFTER_SENT_MS, PERM_ARM_MS, PERM_NOTE_MS, type PermissionKind, type PermissionView } from "../shared/permission.ts";
 
-/** Um cartão novo não aceita clique antes disto: o segundo toque de um clique duplo cai nele. */
-export const PERM_ARM_MS = 600;
-/** Quanto o motivo de uma resposta que não valeu fica na tela depois que o pedido some. */
-export const PERM_NOTE_MS = 9000;
-const AFTER_SENT_MS = 2500;
-
-export type PermissionKind = "allow" | "deny" | "option";
-
-export interface PermissionView {
-  id: string;
-  /** "Do you want to proceed?" */
-  question: string;
-  /** "Bash command" */
-  tool: string;
-  /** o que será permitido, como está na tela do agente */
-  body: string;
-  /** as outras opções, com o texto do agente ("Yes, and don't ask again…") */
-  others: AgentMenuOption[];
-  answered: boolean;
-}
-
-/** O cartão, ou null quando o pedido não foi reconhecido com segurança (só o aviso, sem botões). */
-export function permissionView(menu: AgentMenu | null | undefined): PermissionView | null {
-  const p = menu?.perm;
-  if (!menu || menu.kind !== "permission" || !menu.id || !p?.safe || !p.body?.length || !menu.options[p.allow]) return null;
-  return {
-    id: menu.id,
-    question: menu.question || menu.title,
-    tool: p.tool || menu.title,
-    body: p.body.join("\n"),
-    others: menu.options.filter((_, i) => i !== p.allow && i !== p.deny),
-    answered: !!menu.answered,
-  };
-}
-
-export const optionText = (o: AgentMenuOption) => (o.detail ? `${o.label} ${o.detail}` : o.label);
+export * from "../shared/permission.ts";
 
 export interface PermissionAnswer {
   /** botões desligados: cartão recém-chegado, resposta a caminho ou já dada */

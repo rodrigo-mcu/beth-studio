@@ -1,20 +1,18 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import Constants from "expo-constants";
 import { addNetworkStateListener } from "expo-network";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
-import { Alert, AppState, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native";
+import { Alert, AppState, Image, Modal, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ListClient } from "@/phone/listClient";
+import { nativeSession } from "@/phone/nativeSession";
 import { nativeSocket } from "@/phone/nativeSocket";
 import { prefs, SCALE_MAX, SCALE_MIN, SCALE_STEP } from "@/phone/prefs";
-import { buildView, terminalHref, type Row } from "@/phone/rows";
-import { PhoneSession } from "@/phone/session";
+import { buildView, lastSeenText, terminalRoute, type Row } from "@/phone/rows";
 import { EXTRA_THEMES } from "@/shared/phoneThemes";
 import { KIND_LABELS, touchRecent, type KindFilter } from "@/shared/phoneText";
-import { loadPassword, loadPwCookie, loadSession, savePwCookie } from "@/storage/secrets";
-import { appUserAgent } from "@/voice/api";
+import { loadPassword, loadSession } from "@/storage/secrets";
 import { nativeHttp } from "@/voice/http";
 import type { Take } from "@/voice/queue";
 import { voice } from "@/voice/service";
@@ -36,14 +34,6 @@ const MARK = require("../../assets/icon.png") as number;
 
 /** Toques seguidos no mesmo instante não abrem duas telas. */
 const OPEN_GUARD_MS = 700;
-
-function lastSeenText(iso: string | null): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  const z = (n: number) => String(n).padStart(2, "0");
-  return `Visto pela última vez às ${z(d.getHours())}:${z(d.getMinutes())} de ${z(d.getDate())}/${z(d.getMonth() + 1)}`;
-}
 
 interface Props {
   host: string;
@@ -69,15 +59,7 @@ export function TerminalList({ host, onChangeServer, onSubscription }: Props) {
         host,
         http: nativeHttp,
         socket: nativeSocket,
-        session: new PhoneSession({
-          host,
-          http: nativeHttp,
-          getPassword: loadPassword,
-          getSession: loadSession,
-          getCached: loadPwCookie,
-          setCached: savePwCookie,
-          userAgent: appUserAgent(Platform.OS, Constants.expoConfig?.version ?? "0"),
-        }),
+        session: nativeSession(host),
       }),
     [host],
   );
@@ -160,7 +142,7 @@ export function TerminalList({ host, onChangeServer, onSubscription }: Props) {
 
   const renderRow = ({ item }: { item: Row }) => (
     <Pressable
-      onPress={() => open(terminalHref(item.id), item.id)}
+      onPress={() => open(terminalRoute(item.id, snap.panes, p.nativeChat), item.id)}
       style={({ pressed }) => [s.item, item.waiting && s.itemWait, pressed && { backgroundColor: c.surface }]}
       accessibilityRole="button"
       accessibilityLabel={`${item.name}, ${item.meta}${item.when ? `, esperando você ${item.when}` : ""}`}
@@ -361,6 +343,10 @@ export function TerminalList({ host, onChangeServer, onSubscription }: Props) {
               </View>
             </View>
             {p.scale !== 100 && <MenuItem s={s} label={`Voltar ao tamanho normal (${p.scale}%)`} onPress={() => prefs.setScale(100)} />}
+            <Pressable style={({ pressed }) => [s.menuRow, pressed && s.menuPressed]} onPress={() => prefs.setNativeChat(!p.nativeChat)} accessibilityRole="switch" accessibilityLabel="Chat nativo (teste)" accessibilityState={{ checked: p.nativeChat }}>
+              <Text style={s.menuText}>Chat nativo (teste)</Text>
+              <Ionicons name={p.nativeChat ? "checkbox" : "square-outline"} size={22} color={p.nativeChat ? c.brand : c.muted} />
+            </Pressable>
             <Text style={s.menuHint}>Tema</Text>
             <View style={s.seg} accessibilityRole="radiogroup" accessibilityLabel="Tema">
               {THEME_OPTIONS.map((o) => {

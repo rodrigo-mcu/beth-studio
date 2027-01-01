@@ -3,13 +3,14 @@
 // para o chat mostrar a citação separada. Funções puras, testadas em tests/chatReply.test.ts.
 import { insertAtSelection } from "./chatAttach.ts";
 import { fmtTime } from "./chatView.ts";
+import { FENCE, parseReply, QUOTED, splitReply, trimBlank, type ReplyPart } from "../shared/replyText.ts";
+
+export { parseReply, plainQuote, type ReplyPart, type SentReply } from "../shared/replyText.ts";
 
 const START_CHARS = 200; // resposta só no fim: começo da mensagem
 const START_LINES = 3;
 const PIECE_CHARS = 1200; // trecho escolhido pela pessoa, ou item respondido
 
-const QUOTED = /^>/;
-const unquote = (line: string) => line.replace(/^> ?/, "");
 const quoteLines = (text: string) =>
   text
     .split("\n")
@@ -31,38 +32,6 @@ export function isQuotedLine(line: string): boolean {
   return QUOTED.test(line);
 }
 
-export interface ReplyPart {
-  /** o trecho citado logo acima ("" = nenhum) */
-  quote: string;
-  text: string;
-}
-
-const trimBlank = (lines: string[]) => lines.join("\n").replace(/^(?:[^\S\n]*\n)+/, "").replace(/\s+$/u, "");
-
-/** O que foi escrito, cada parte com a citação que vem antes dela; `after`: sobrou citação depois da última. */
-function split(draft: string): { parts: ReplyPart[]; after: boolean } {
-  const parts: ReplyPart[] = [];
-  let run: string[] = [];
-  let own: string[] = [];
-  const close = () => {
-    const text = trimBlank(own);
-    if (text) {
-      parts.push({ quote: trimBlank(run), text });
-      run = [];
-    } else if (run.length && own.length) run.push("");
-    own = [];
-  };
-  for (const line of draft.replace(/\r\n?/g, "\n").split("\n")) {
-    if (QUOTED.test(line)) {
-      close();
-      run.push(unquote(line));
-    } else own.push(line);
-  }
-  close();
-  return { parts, after: trimBlank(run) !== "" };
-}
-
-const FENCE = /^\s*(```|~~~)/;
 const ITEM = /^(\s*)(?:[-*+•]|\d+[.)])\s/;
 
 /** O item, parágrafo ou bloco de código que fica logo acima da resposta. */
@@ -126,7 +95,7 @@ export interface ReplyPlan {
 
 /** O que será enviado. `original`: a mensagem inteira do agente, para saber se a pessoa escolheu o trecho. */
 export function planReply(draft: string, original: string): ReplyPlan {
-  const { parts, after } = split(draft);
+  const { parts, after } = splitReply(draft);
   if (parts.length === 0) return { mode: "empty", parts };
   if (parts.every((p) => !p.quote)) return { mode: "plain", parts };
   if (parts.length === 1 && !after) {
@@ -151,10 +120,6 @@ export function planLine(plan: ReplyPlan, draft: string, opened: string): string
   }
 }
 
-/** O aviso padrão de texto ditado (voice.go), no fim: é para o agente, não faz parte da resposta. */
-const VOICE_NOTICE = /\n\n\[Mensagem ditada por voz [^\]]*\]\s*$/;
-const HEAD = /^Em resposta à sua mensagem(?: das (\d{2}:\d{2})| de (\d{2}\/\d{2}) às (\d{2}:\d{2}))?:\n\n/;
-
 function heading(ts: string | undefined, now: Date): string {
   const time = fmtTime(ts);
   if (!ts || !time) return "Em resposta à sua mensagem:";
@@ -175,35 +140,10 @@ export function composeReply(plan: ReplyPlan, o: { ts?: string; now?: Date; noti
   return [heading(o.ts, o.now ?? new Date()), ...body, ...(notice ? [notice] : [])].join("\n\n");
 }
 
-export interface SentReply {
-  /** "14:32", "27/12, 14:32" ou "" */
-  when: string;
-  parts: ReplyPart[];
-}
-
-/** Uma mensagem da pessoa que saiu desta janela; null = mensagem comum. */
-export function parseReply(text: string): SentReply | null {
-  const t = text.replace(/\r\n?/g, "\n");
-  const m = HEAD.exec(t);
-  if (!m) return null;
-  const { parts } = split(t.slice(m[0].length).replace(VOICE_NOTICE, ""));
-  if (parts.length === 0) return null;
-  return { when: m[1] ?? (m[2] ? `${m[2]}, ${m[3]}` : ""), parts };
-}
-
 /** Só o que a pessoa escreveu: o índice e a busca não leem a citação. */
 export function replyBody(text: string): string {
   const r = parseReply(text);
   return r ? r.parts.map((p) => p.text).join("\n\n") : text;
-}
-
-/** A citação como texto corrido, sem as marcas de negrito e código. */
-export function plainQuote(quote: string): string {
-  return quote
-    .split("\n")
-    .filter((l) => l.trim() && !FENCE.test(l))
-    .map((l) => l.replace(/\*\*|__|`/g, "").replace(/^#+\s+/, ""))
-    .join("\n");
 }
 
 // --- edição ---------------------------------------------------------------------------------------

@@ -12,6 +12,8 @@
 //  - app antigo (só tem window.ReactNativeWebView, com o microfone na barra de cima): a página
 //    esconde o seu, para não ficarem dois.
 
+import type { NativeVoice, NativeVoicePhase } from "../shared/voiceStatus.ts";
+
 export type MicMode = "web" | "native" | "none";
 
 export interface NativeWindow {
@@ -202,20 +204,7 @@ export function backToNativeList(w?: NativeListWindow | null): boolean {
 //  - os botões da página mandam {beth:"voice-cancel"|"voice-retry"|"voice-discard", id}.
 // App antigo: nada disso existe e a página fica como antes.
 
-export type NativeVoicePhase = "transcribing" | "waiting" | "offline" | "failed" | "canceled";
-
-export interface NativeVoice {
-  id: string;
-  phase: NativeVoicePhase;
-  /** trecho sendo transcrito (gravação longa, em trechos) */
-  part?: number;
-  parts?: number;
-  /** quando o app tenta de novo (ms desde 1970, relógio do próprio aparelho) */
-  retryAt?: number;
-  /** tentativa que falhou por último */
-  attempt?: number;
-  error?: string;
-}
+export type { NativeVoice, NativeVoicePhase };
 
 export interface NativeVoiceWindow extends NativeWindow {
   __bethAppVoice?: unknown;

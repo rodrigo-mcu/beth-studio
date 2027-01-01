@@ -34,15 +34,25 @@ function validPane(p: unknown): p is PaneInfo {
   return isObj(p) && typeof p.pane_id === "number" && Number.isFinite(p.pane_id);
 }
 
+export type ServerMessage = Record<string, unknown>;
+
+/** Uma mensagem do PC já lida; null = lixo. */
+export function parseServerMessage(raw: string): ServerMessage | null {
+  try {
+    const ev = JSON.parse(raw) as unknown;
+    return isObj(ev) ? ev : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Aplica uma mensagem do PC. Devolve o mesmo objeto quando nada muda. */
 export function applyServerMessage(state: ListState, raw: string, now: number): ListState {
-  let ev: unknown;
-  try {
-    ev = JSON.parse(raw);
-  } catch {
-    return state;
-  }
-  if (!isObj(ev)) return state;
+  const ev = parseServerMessage(raw);
+  return ev ? applyServerEvent(state, ev, now) : state;
+}
+
+export function applyServerEvent(state: ListState, ev: ServerMessage, now: number): ListState {
   switch (ev.ev) {
     case "list": {
       if (!Array.isArray(ev.panes)) return state;

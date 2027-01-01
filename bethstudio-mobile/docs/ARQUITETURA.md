@@ -46,7 +46,7 @@ antiga.
 
 ```
 app/index.tsx           decide: Setup (sem domínio e senha/sessão), Paywall ou a lista nativa
-app/terminal/[id].tsx   tela de um terminal aberta pela lista: Shell já no terminal (#pane=<id>; novo = Abrir agente, grade, painel)
+app/terminal/[id].tsx   tela de um terminal aberta pela lista: chat nativo (se ligado) ou Shell já no terminal (#pane=<id>; novo = Abrir agente, grade, painel)
 src/ui/TerminalList.tsx lista nativa de terminais e agentes (fase 1)
 src/phone/              sessão, WebSocket da lista, estado, linhas, preferências (lógica pura, testada)
 src/shared/             CÓPIA de bethstudio-web/frontend/src/shared (npm run sync:shared; não edite aqui)
@@ -249,6 +249,36 @@ servidor ou senha). A grade, "Abrir agente" e o Painel (`/terminal/painel` →
   na lista da página e o Voltar fica com ela. App antigo com página nova:
   sem `__bethAppList` e sem `#`, nada muda. Navegador: o `#` é ignorado.
 - **Demonstração.** Continua inteira na WebView nesta fase.
+
+## Chat nativo (fase 2, etapa 1, 2026-12-31)
+
+Só com **Chat nativo (teste)** ligado no ⋮ da lista (`prefs.nativeChat`, desligado por padrão). Desligado,
+`/terminal/<id>` é a página, como antes.
+
+```
+app/terminal/[id].tsx     escolhe ao abrir: NativeChat ou Shell (?pagina=1 pede a página)
+src/chat/controller.ts    um terminal: start / pause (segundo plano) / leave (saiu); estado para a tela; envio
+src/chat/api.ts           HTTP com a sessão; 401 entra de novo uma vez; erros com `status`, como a página
+src/chat/feed.ts          leitura da conversa (poll/older), um pedido por vez, resposta velha ignorada
+src/chat/permission.ts    Permitir/Negar: uma resposta por id, 600 ms num cartão novo
+src/chat/drafts.ts, kv.ts, store.ts   rascunho e fila de envio no AsyncStorage, por servidor
+src/chat/dictation.ts     texto do microfone -> rascunho gravado -> só então apaga o áudio; correção do PC
+src/chat/open.ts          há conversa? senão, a página fica no lugar
+src/chat/rows.ts, markdown.ts, follow.ts, status.ts   o que a lista desenha
+src/ui/chat/              as telas
+```
+
+- **Envio.** `src/shared/outbox.ts`, o mesmo da página. Antes de cada tentativa, `guard()` espera (até 3 s) o PC
+  dizer se há um pedido na tela e recusa se houver: o Enter da mensagem responderia a ele. Quem
+  toca em Enviar e volta para a lista não a deixa para trás: o socket fica até o envio terminar (30 s no
+  máximo). Repetir usa o mesmo id, e o PC não digita duas vezes.
+- **Ordem no disco.** `KvWriter` grava na ordem dos pedidos: a fila de envio antes de apagar o rascunho, o
+  rascunho com o ditado antes de apagar o áudio. Se o app morrer no meio, sobra uma cópia, nunca falta.
+- **Ditado.** `Take.pane` guarda o terminal em que a pessoa parou a gravação. Outro terminal nativo não pega
+  esse texto sozinho (fica em Áudios e textos); a página, como antes, recebe qualquer texto pronto.
+- **Áudio.** O modo de áudio continua só em `app/_layout.tsx` e `voice/service.ts`.
+- **Testes.** `src/chat/__tests__` (PC, socket e relógio falsos) e `src/ui/chat/__tests__` (a tela montada com o
+  PC falso). Teclado, rolagem e gravação de verdade só no aparelho: `PUBLICACAO.md`, seção 6.
 
 ## Demonstração e assinatura (app 1.0.0, 2026-12-11)
 
