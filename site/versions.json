@@ -2,50 +2,50 @@
     "schema":  1,
     "releases":  [
                      {
-                         "version":  "0.9.0",
+                         "version":  "0.9.1",
                          "published":  "2027-01-01",
                          "files":  [
                                        {
                                            "name":  "BethStudio-Setup.exe",
-                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/BethStudio-Setup.exe",
-                                           "size":  53222609,
-                                           "sha256":  "1e7abe484de56f18d5c9fafe86fe99817feb7c9fda5f7eb7bc56b882bf031605"
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.1/BethStudio-Setup.exe",
+                                           "size":  53221191,
+                                           "sha256":  "1dd7486c840a381e5f1327a4eba81c6c517747d52cb5beff221bbe0a3f4b939c"
                                        },
                                        {
-                                           "name":  "BethStudio-0.9.0-windows-x64.zip",
-                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/BethStudio-0.9.0-windows-x64.zip",
-                                           "size":  69586254,
-                                           "sha256":  "749a2f3d844f9f51ef1b6a693a0f365777419ad8c259b74b331eee062b4aa87d"
+                                           "name":  "BethStudio-0.9.1-windows-x64.zip",
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.1/BethStudio-0.9.1-windows-x64.zip",
+                                           "size":  69585112,
+                                           "sha256":  "da9d05b0fb7cbca1a506ae488e352c738cdc3b101425a29287ffdf58cd7d4dde"
                                        },
                                        {
-                                           "name":  "BethStudio-ui-0.9.0.zip",
-                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/BethStudio-ui-0.9.0.zip",
-                                           "size":  2188765,
-                                           "sha256":  "a99f771c21787b0042bff197e21616f38ed957a72b607148b00519b899739e54"
+                                           "name":  "BethStudio-ui-0.9.1.zip",
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.1/BethStudio-ui-0.9.1.zip",
+                                           "size":  2188766,
+                                           "sha256":  "01681073a78b5266d5ea6d93a26a59395381afb5680cc0ba61c9b8f6d692585e"
                                        },
                                        {
                                            "name":  "bethstudio-proxy-linux-amd64.tar.gz",
-                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/bethstudio-proxy-linux-amd64.tar.gz",
-                                           "size":  3048480,
-                                           "sha256":  "bb31567e82e6c60a0bd801f5d8684be776cc2bec3fe98ebadab6ea3449ee0a1d"
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.1/bethstudio-proxy-linux-amd64.tar.gz",
+                                           "size":  3047226,
+                                           "sha256":  "7cda6da643cd2b85703fd0f929d69530053d2d4b121ec78f6b94ec6ee179d957"
                                        },
                                        {
                                            "name":  "bethstudio-proxy-linux-arm64.tar.gz",
-                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/bethstudio-proxy-linux-arm64.tar.gz",
-                                           "size":  2787535,
-                                           "sha256":  "d2caad65d9ad26f3658d9f8759a60f567ad41f6cda3690b06ea2e2d89074a1b5"
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.1/bethstudio-proxy-linux-arm64.tar.gz",
+                                           "size":  2786212,
+                                           "sha256":  "8050279e1a698a444294d25c74b45f3a4a38ffd6567e489cc69a93edddbe2cf6"
                                        },
                                        {
-                                           "name":  "BethStudio-0.9.0-macos-arm64.dmg",
-                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/BethStudio-0.9.0-macos-arm64.dmg",
-                                           "size":  59525183,
-                                           "sha256":  "a2b8c3e500f98a6a978347fd1657eb55d9075e530e223c316b64759a456ec2dd"
+                                           "name":  "BethStudio-0.9.1-macos-arm64.dmg",
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.1/BethStudio-0.9.1-macos-arm64.dmg",
+                                           "size":  59572680,
+                                           "sha256":  "932e65c52d53fc946a58eb1b765c03e79839911b17d560ba3a95ae96b2570470"
                                        },
                                        {
                                            "name":  "SHA256SUMS.txt",
-                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/SHA256SUMS.txt",
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.1/SHA256SUMS.txt",
                                            "size":  579,
-                                           "sha256":  "59467f2da1ca1ab323c866a6babc37e25575a4ce04ad1977c4a21066bf2c313f"
+                                           "sha256":  "8eabb82fa85cc9ec1c1117d93b01302bbb9d7c4ce78586f3e085d33d3ec6f61c"
                                        }
                                    ]
                      }
