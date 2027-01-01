@@ -18,7 +18,8 @@ final. Escrito em 2026-10-18.
 >
 > **iOS, 2026-12-31: 1.0.0 (29979077)** enviado ao TestFlight (commit 835cc45; modo de áudio que não para
 > outros apps ao abrir: confirmado pelo Rodrigo no iPhone com o YouTube). Depois, **1.0.0 (29979469)** (commit ebe14a1;
-> Painel no menu ⋮ da lista nativa), enviado no mesmo dia, com 4,5 GB livres no Mac e a DerivedData anterior. O Homebrew do mac12 está sem `npm` e sem CocoaPods:
+> Painel no menu ⋮ da lista nativa) e **1.0.0 (29979526)** (commit b800b83; chat nativo em teste, desligado por padrão,
+> ainda sem conferência no aparelho), no mesmo dia, com uns 4 GB livres no Mac e a DerivedData anterior. O Homebrew do mac12 está sem `npm` e sem CocoaPods:
 > o build usa cópias próprias em `~/bethstudio-build/tools` (`pods-setup.sh` refaz o CocoaPods 1.17.0 no
 > Ruby do sistema). Rodar com `~/bethstudio-build/ios-run.sh --upload`, que faz `npm ci`, tipos e testes
 > antes de compilar o clone `~/bethstudio-ios-src` (antes: `git checkout -- bethstudio-mobile/package.json`,
