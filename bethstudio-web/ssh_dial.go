@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,6 +73,15 @@ func sshAddr(h SSHSavedHost) string { return net.JoinHostPort(h.Host, strconv.It
 // sshKnownKeys: chaves salvas para o endereco (normalizado como o OpenSSH:
 // "host" na porta 22, "[host]:porta" nas outras).
 func sshKnownKeys(addr string) ([]ssh.PublicKey, error) {
+	all, err := sshKnownAll()
+	return all[knownhosts.Normalize(addr)], err
+}
+
+// sshKnownName: o endereco do host como esta' no known_hosts.
+func sshKnownName(h SSHSavedHost) string { return knownhosts.Normalize(sshAddr(h)) }
+
+// sshKnownAll: o arquivo inteiro, lido uma vez (endereco normalizado -> chaves).
+func sshKnownAll() (map[string][]ssh.PublicKey, error) {
 	b, err := os.ReadFile(sshKnownPath())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -79,8 +89,7 @@ func sshKnownKeys(addr string) ([]ssh.PublicKey, error) {
 		}
 		return nil, err
 	}
-	want := knownhosts.Normalize(addr)
-	var keys []ssh.PublicKey
+	all := map[string][]ssh.PublicKey{}
 	for len(b) > 0 {
 		marker, hosts, key, _, rest, err := ssh.ParseKnownHosts(b)
 		if err != nil {
@@ -90,14 +99,13 @@ func sshKnownKeys(addr string) ([]ssh.PublicKey, error) {
 		if marker != "" {
 			continue
 		}
-		for _, h := range hosts {
-			if h == want {
-				keys = append(keys, key)
-				break
+		for i, h := range hosts {
+			if !slices.Contains(hosts[:i], h) {
+				all[h] = append(all[h], key)
 			}
 		}
 	}
-	return keys, nil
+	return all, nil
 }
 
 // sshRememberKey acrescenta a chave (gravacao atomica).

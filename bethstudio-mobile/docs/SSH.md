@@ -16,6 +16,7 @@ modules/beth-ssh/ios/SwiftTerm/ podspec do SwiftTerm; as fontes vêm do script
 modules/beth-ssh/scripts/build-core.sh   gera o xcframework e traz o SwiftTerm no commit travado (fora do Git)
 modules/beth-ssh/prova/         prova no Mac: sshd próprio em 127.0.0.1 + Secure Enclave do Mac
 scripts/ios-ssh-prova.sh        app inteiro para aparelho, sem assinatura, com e sem SSH
+src/ssh/                        servidores que vêm do PC: leitura, guarda local e junção
 app/ssh-dev.tsx, src/ui/SshDev.tsx   tela de desenvolvimento (bethstudio://ssh-dev)
 ```
 
@@ -37,6 +38,24 @@ no app normal é só o JavaScript da tela, que não abre.
 - Chave do servidor trocada: recusa sempre, qualquer que seja a resposta do app. A senha não sai antes de a chave
   ser aceita. Um servidor que só tem outro tipo de chave também conta como "mudou".
 - O Face ID só é pedido se o servidor aceitar a chave pública.
+
+## Servidores que vêm do PC
+
+O app busca em `GET /api/phone/ssh/servidores` os servidores já salvos no Beth Studio do PC. Contrato e regras do que
+sai do PC: `bethstudio-web/docs/phone-ssh-api.md`. Nenhuma senha, chave, caminho de chave ou comando vem junto.
+
+- `src/ssh/servers.ts` lê a resposta campo a campo e junta com os servidores do celular. O do celular vence e nunca é
+  mudado nem apagado pelo PC. O mesmo servidor (endereço, porta e usuário) aparece uma vez. O que sai do PC some.
+- `src/ssh/pcServers.ts` guarda a última lista por PC, sem cifra própria, para abrir sem rede. Ela é apagada quando a
+  opção é desligada no PC, o celular é revogado ou se troca de servidor.
+- **A impressão digital do PC só serve para comparar na tela** ("igual à que o seu PC conhece"). Não a ponha em
+  `Config.KnownHosts` nem aceite a chave sozinho por causa dela: quem aceita é a pessoa.
+- `nao_suportado`: o servidor pede algo que o app não faz (um salto). Mostre, mas não tente conectar.
+- Hoje só a tela de desenvolvimento mostra a lista; tocar preenche os campos.
+
+Falta para a etapa 1: o cadastro de servidores do próprio celular (passe-o a `mergeServers`), a tela definitiva, a
+credencial de cada servidor no cofre do aparelho e a impressão do PC na caixa nativa de confirmação. O PC não manda
+um id: a credencial fica ligada a endereço, porta e usuário, e mudar um deles no PC pede a credencial de novo.
 
 ## Medidas
 

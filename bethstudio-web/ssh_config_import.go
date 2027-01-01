@@ -21,6 +21,8 @@ type SSHConfigCandidate struct {
 	Host     SSHSavedHost `json:"host"`
 	Exists   bool         `json:"exists"` // ja' ha' host salvo com o mesmo endereco/usuario/porta
 	Warnings []string     `json:"warnings,omitempty"`
+
+	jump bool // ProxyJump ou ProxyCommand valendo (phone_ssh.go)
 }
 
 type sshCfgBlock struct {
@@ -91,6 +93,9 @@ func sshCfgMatch(patterns []string, alias string) bool {
 	return matched
 }
 
+// sshCfgSet: a opção tem valor ("none" desliga).
+func sshCfgSet(v string) bool { return v != "" && !strings.EqualFold(v, "none") }
+
 // sshConfigCandidates: um candidato por alias literal.
 func sshConfigCandidates(text string, existing []SSHSavedHost) []SSHConfigCandidate {
 	blocks := sshParseConfig(text)
@@ -137,7 +142,8 @@ func sshConfigCandidates(text string, existing []SSHSavedHost) []SSHConfigCandid
 				warns = append(warns, "redirecionamentos de porta não são importados")
 			}
 			h.Group = "Importados do ~/.ssh/config"
-			c := SSHConfigCandidate{Alias: alias, Host: h, Warnings: warns}
+			c := SSHConfigCandidate{Alias: alias, Host: h, Warnings: warns,
+				jump: sshCfgSet(vals["proxyjump"]) || sshCfgSet(vals["proxycommand"])}
 			for _, e := range existing {
 				if strings.EqualFold(e.Host, h.Host) && e.Port == h.Port && e.User == h.User {
 					c.Exists = true

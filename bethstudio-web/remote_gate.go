@@ -23,6 +23,7 @@ var remoteOnlyOnPC = map[string]bool{
 	"/api/phone/setup":                  true,
 	"/api/phone/cloudflare":             true,
 	"/api/phone/totp":                   true,
+	"/api/phone/ssh":                    true,
 	"/api/admin-shell":                  true,
 	"/api/wsl/memory":                   true,
 	"/api/wsl/panel":                    true, // painel do WSL: liga, para e desliga o WSL do PC

@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { wipeIa } from "@/ia/local";
+import { wipeSsh } from "@/ssh/pcServers";
 import { loadHost, saveCredentials } from "@/storage/secrets";
 import { appUserAgent, pairWithToken } from "@/voice/api";
 import { nativeHttp } from "@/voice/http";
@@ -15,8 +16,8 @@ export async function pairAndSave(link: { host: string; token: string }): Promis
     http: nativeHttp,
     userAgent: appUserAgent(Platform.OS, Constants.expoConfig?.version ?? "0"),
   });
-  // outro servidor: as conversas com IA copiadas do anterior não ficam neste celular
+  // outro servidor: as conversas com IA e os servidores SSH do anterior não ficam neste celular
   const before = await loadHost();
-  if (before && before !== link.host) await wipeIa().catch(() => undefined);
+  if (before && before !== link.host) await Promise.allSettled([wipeIa(), wipeSsh()]);
   await saveCredentials({ host: link.host, session });
 }

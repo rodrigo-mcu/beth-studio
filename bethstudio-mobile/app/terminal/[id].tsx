@@ -6,6 +6,7 @@ import { billing } from "@/billing/store";
 import { wipeIa } from "@/ia/local";
 import { prefs } from "@/phone/prefs";
 import { pageHref, startFragment } from "@/phone/rows";
+import { wipeSsh } from "@/ssh/pcServers";
 import { clearCredentials, loadHost } from "@/storage/secrets";
 import { NativeChat } from "@/ui/chat/NativeChat";
 import { Shell } from "@/ui/Shell";
@@ -59,7 +60,7 @@ export default function Terminal() {
   const openPage = useCallback(() => router.push(pageHref(Number(id))), [id]);
   const changeServer = async () => {
     await clearCredentials();
-    await wipeIa().catch(() => undefined);
+    await Promise.allSettled([wipeIa(), wipeSsh()]);
     if (router.canDismiss()) router.dismissTo("/");
     else router.replace("/");
   };

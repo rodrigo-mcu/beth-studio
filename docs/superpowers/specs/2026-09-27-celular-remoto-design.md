@@ -42,6 +42,8 @@ Só o necessário para ler o agente e responder:
 
 Não há rota para banco, SSH, SFTP, arquivos, escolha de pasta, temas, fontes nem configurações.
 
+Exceção de 2027-01-01: o app recebe a lista de servidores SSH salvos, só leitura e sem credencial (`bethstudio-web/docs/phone-ssh-api.md`). Abrir, editar, testar e navegar arquivos por SSH pelo PC continuam fora.
+
 ## Login
 
 A senha é criada neste PC. O proxy não a guarda. Aqui fica só o hash. Mínimo de 8 caracteres.

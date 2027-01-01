@@ -5,6 +5,7 @@ import { connectAllowed } from "@/billing/access";
 import { billing } from "@/billing/store";
 import { wipeIa } from "@/ia/local";
 import { deviceLang } from "@/i18n/lang";
+import { wipeSsh } from "@/ssh/pcServers";
 import { clearCredentials, loadHost, loadPassword, loadSession } from "@/storage/secrets";
 import { Paywall } from "@/ui/Paywall";
 import { Setup } from "@/ui/Setup";
@@ -100,7 +101,7 @@ export default function Home() {
       onSubscription={openSubscription}
       onChangeServer={async () => {
         await clearCredentials();
-        await wipeIa().catch(() => undefined);
+        await Promise.allSettled([wipeIa(), wipeSsh()]);
         await refresh();
       }}
     />

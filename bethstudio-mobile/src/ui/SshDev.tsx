@@ -4,6 +4,7 @@ import { StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SshTerminal, type SshState, type SshTerminalRef, type bethSsh } from "../../modules/beth-ssh/src";
 import { Button } from "@/ui/components";
+import { SshPcList } from "@/ui/SshPcList";
 import { C } from "@/ui/theme";
 
 // Tela de desenvolvimento do SSH, em português e sem acabamento de propósito.
@@ -40,6 +41,13 @@ export function SshDev({ ssh }: { ssh: NonNullable<typeof bethSsh> }) {
   const field = { autoCapitalize: "none", autoCorrect: false, placeholderTextColor: C.text3, style: s.field } as const;
   return (
     <SafeAreaView style={s.root}>
+      <SshPcList
+        onPick={(x) => {
+          setHost(x.endereco);
+          setPort(String(x.porta));
+          setUser(x.usuario);
+        }}
+      />
       <View style={s.row}>
         <TextInput {...field} placeholder="servidor" value={host} onChangeText={setHost} />
         <TextInput {...field} placeholder="porta" value={port} onChangeText={setPort} keyboardType="number-pad" />

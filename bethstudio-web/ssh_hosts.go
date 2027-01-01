@@ -257,6 +257,25 @@ func sshExpandHome(p string) string {
 
 // --- operacoes ---------------------------------------------------------------
 
+func sshSortHosts(hosts []SSHSavedHost) {
+	sort.SliceStable(hosts, func(i, j int) bool {
+		gi, gj := strings.ToLower(hosts[i].Group), strings.ToLower(hosts[j].Group)
+		if gi != gj {
+			return gi < gj
+		}
+		return strings.ToLower(hosts[i].Name) < strings.ToLower(hosts[j].Name)
+	})
+}
+
+// sshHostsNoVault: os hosts do arquivo, em ordem, sem abrir o cofre (phone_ssh.go).
+func sshHostsNoVault() ([]SSHSavedHost, error) {
+	sshStoreMu.Lock()
+	doc, err := sshLoadDocLocked()
+	sshStoreMu.Unlock()
+	sshSortHosts(doc.Hosts)
+	return doc.Hosts, err
+}
+
 // sshListHosts: hosts (com has_password/has_passphrase) e recentes validos.
 func sshListHosts() ([]SSHSavedHost, []SSHRecent, error) {
 	sshStoreMu.Lock()
@@ -274,13 +293,7 @@ func sshListHosts() ([]SSHSavedHost, []SSHRecent, error) {
 		sshFillDerived(&hosts[i])
 		ids[hosts[i].ID] = true
 	}
-	sort.SliceStable(hosts, func(i, j int) bool {
-		gi, gj := strings.ToLower(hosts[i].Group), strings.ToLower(hosts[j].Group)
-		if gi != gj {
-			return gi < gj
-		}
-		return strings.ToLower(hosts[i].Name) < strings.ToLower(hosts[j].Name)
-	})
+	sshSortHosts(hosts)
 	recent := []SSHRecent{}
 	for _, r := range doc.Recent {
 		if ids[r.ID] {

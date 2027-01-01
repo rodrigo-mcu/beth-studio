@@ -101,6 +101,8 @@ type webSettings struct {
 	DefenderFolders []string `json:"defender_folders,omitempty"`
 	// Atalhos para abrir agentes pelo celular (launchers.go).
 	Launchers *LauncherSettings `json:"launchers,omitempty"`
+	// O celular não recebe a lista de servidores SSH (phone_ssh.go). Ausente = recebe.
+	PhoneSSHOff bool `json:"phone_ssh_off,omitempty"`
 	// Atalho da busca da barra lateral. Vazio = o padrão do sistema
 	// (Command+F no macOS, Ctrl+F no Windows). Mantido para versões
 	// anteriores; a página nova lê Shortcuts.

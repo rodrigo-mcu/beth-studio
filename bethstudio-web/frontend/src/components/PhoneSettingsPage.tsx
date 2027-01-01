@@ -5,6 +5,7 @@ import { PhoneCloudflareSection } from "./PhoneCloudflareSection";
 import { PhoneIAChatSection } from "./PhoneIAChatSection";
 import { PhoneRemoteSection } from "./PhoneRemoteSection";
 import { VpsInstallWizard } from "./VpsInstallWizard";
+import { PhoneSshSection } from "./PhoneSshSection";
 import { PhoneTotpSection } from "./PhoneTotpSection";
 import { LaunchersSection } from "./LaunchersSection";
 import { RemoteStudioSection } from "./RemoteStudioSection";
@@ -30,6 +31,7 @@ export function PhoneSettingsPage({ conn, onMessage }: { conn: Connection; onMes
   return (
     <>
       <PhoneDevicesSection conn={conn} onMessage={onMessage} onSetup={openSetup} />
+      <PhoneSshSection conn={conn} onMessage={onMessage} />
       <PhoneIAChatSection conn={conn} onMessage={onMessage} />
       <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="space-y-5">
         <summary className="cursor-pointer select-none">

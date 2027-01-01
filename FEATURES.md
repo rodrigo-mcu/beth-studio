@@ -1265,7 +1265,18 @@ ends the shell together with everything it started (patch 0203).
   with bethstudio://link; that line is pasted there, and the phone password
   is created on the same screen. The remote page
   only reads agents and sends text or audio. Database, SSH and files stay
-  on the Studio window.
+  on the Studio window. The one exception is the read-only list below.
+- 🟡 **Servidores SSH do PC no app** (Atualizado 2027-01-01) — the SSH servers
+  saved in Beth Studio reach the phone app ready to use: name, address, port,
+  user, group, color and the server fingerprint this PC already accepted.
+  Passwords, keys, key paths, passphrases, notes, folders and commands never
+  leave the PC, and a name that looks like it holds a password is replaced by
+  the address. A server that needs a jump host is marked as not supported yet.
+  Only connected phones receive it. On by default; turn it off in
+  **Configurações > Celular > Servidores SSH no app**, and the app deletes its
+  copy the next time it talks to the PC. The app's SSH client is still a
+  technical test, so the list only shows in the test build. Contract:
+  `bethstudio-web/docs/phone-ssh-api.md`.
 - 🟡 **Celular pela Cloudflare, sem servidor** (2026-11-28) — Configurações →
   Celular → "Celular pela Cloudflare (sem servidor)": type a Cloudflare API
   token (Account › Cloudflare Tunnel › Edit, Zone › DNS › Edit, Zone › Zone ›

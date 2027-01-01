@@ -352,6 +352,9 @@ func (s *server) servePhoneAuthed(w http.ResponseWriter, r *http.Request, device
 		s.servePhoneIA(w, r, device) // conversa com IA (phone_ia.go)
 	case strings.HasPrefix(r.URL.Path, phonePanelRoute):
 		s.servePhonePanel(w, r) // o Painel (phone_panel.go): só leitura
+	case r.URL.Path == phoneSSHListRoute:
+		// servidores SSH salvos no PC (phone_ssh.go): nome e endereço, nunca credencial
+		servePhoneSSHList(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/phone/file/"):
 		// arquivo que o agente citou na conversa (phone_files.go): só leitura
 		servePhoneFile(w, r)
