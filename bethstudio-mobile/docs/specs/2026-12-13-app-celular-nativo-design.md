@@ -240,7 +240,7 @@ significado (grade, +, ⋮, busca). Textos iguais aos da página.
   no app, `{beth:"list"}` só com lista nativa, tema no `caps`) e
   `go test ./...` em `bethstudio-web`.
 - Não há teste de render nem de aparelho. Antes de cada TestFlight, conferir
-  no aparelho (checklist em `bethstudio-mobile/docs/PUBLICACAO.md`): abrir
+  no aparelho (checklist em `bethstudio-mobile/docs/CHECKLIST.md`): abrir
   com senha e com QR code, PC desligado, puxar para atualizar, tocar num
   terminal e voltar (botão da página, gesto, Voltar do Android), Abrir agente,
   grade, tema claro/escuro/extra, gravação com a lista e no terminal,

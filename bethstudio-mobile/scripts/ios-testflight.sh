@@ -64,6 +64,10 @@ send() {
 
 if [[ -n "$upload_only" ]]; then send "$upload_only"; exit 0; fi
 
+# The store app must keep the subscription: never ship a self-build (README.md).
+if [[ -n "${EXPO_PUBLIC_BETHSTUDIO_SELF_BUILD:-}" ]] || grep -qs EXPO_PUBLIC_BETHSTUDIO_SELF_BUILD "$here"/.env*; then
+  echo "EXPO_PUBLIC_BETHSTUDIO_SELF_BUILD is set: this script makes the store app" >&2; exit 1
+fi
 mkdir -p "$out"
 build="${BUILD_NUMBER:-$(( $(date +%s) / 60 ))}"
 echo "==> build number $build"

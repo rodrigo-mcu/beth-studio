@@ -25,7 +25,7 @@ import { Composer } from "./Composer";
 import { chatStyles } from "./styles";
 import { useDictation } from "./useDictation";
 
-// Chat do agente em tela nativa (fase 2, etapa 1: docs/superpowers/specs/2026-12-13-app-celular-nativo-design.md).
+// Chat do agente em tela nativa (fase 2, etapa 1: docs/specs/2026-12-13-app-celular-nativo-design.md).
 // Só com "Chat nativo (teste)" ligado no menu da lista. O que ainda não existe aqui (imagem, "/", sugestão,
 // terminal, ouvir, busca) está a um toque, em "Abrir na página".
 

@@ -67,4 +67,4 @@ To move to a newer WezTerm in the future, the path described in `docs/UPSTREAM.m
 
 ## Where to report a defect
 
-Defects in the WezTerm core that also exist there should go to [wezterm/wezterm](https://github.com/wezterm/wezterm). Defects in the host, the session, the bridge and the Studio belong in this repository. See [FAQ](FAQ).
+Defects in the WezTerm core that also exist there should go to [wezterm/wezterm](https://github.com/wezterm/wezterm). Defects in the host, the session, the bridge and the Studio belong in the [Beth Studio issues](https://github.com/rodrigo-mcu/beth-studio/issues). See [FAQ](FAQ).

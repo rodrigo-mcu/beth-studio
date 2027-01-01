@@ -13,7 +13,7 @@ The panel opens titled **Gerenciador de tarefas** (Task manager). The header sho
 
 > Suggested screenshot: task manager open, with the Sistema, Beth Studio, Terminais and WSL sections.
 
-It also works in the Studio opened from a browser (see [Phone and remote access](Phone-and-remote-access)), but it measures the PC where Beth Studio runs, not the browser's computer. The phone app does not have this screen.
+It also works in the Studio opened from a browser (see [Phone and remote access](Phone-and-remote-access)), but it measures the PC where Beth Studio runs, not the browser's computer. The phone app does not have this screen; the **PC** tab of its **Painel** shows the 3 WSL2 processes that use the most CPU and memory (names and numbers only).
 
 ## What each section shows
 
@@ -30,7 +30,7 @@ Today the disk card measures only drive `C:`.
 
 ### WSL2 (card inside Sistema)
 
-When the WSL2 VM is running, the card shows memory in layers: what Linux uses ("Em uso no Linux", In use in Linux), what the VM takes in Windows ("Ocupa no Windows", Takes in Windows, which includes the Linux disk cache), and how much more it can grow up to the limit. It also shows the swap areas (zram, with the RAM it actually takes and the compression ratio, and a swap file or disk partition), a CPU graph of the last 60 seconds, and the distro's virtual disk. With WSL off, the card says "WSL2 desligado: não usa memória, CPU nem disco agora." (WSL2 off: not using memory, CPU or disk right now.)
+When the WSL2 VM is running, the card shows memory in layers: what Linux uses ("Em uso no Linux", In use in Linux), what the VM takes in Windows ("Ocupa no Windows", Takes in Windows, which includes the Linux disk cache), and how much more it can grow up to the limit. It also shows the swap areas (zram, with the RAM it actually takes and the compression ratio, and a swap file or disk partition), a CPU graph of the last 60 seconds, and the distro's virtual disk. At the bottom, **Mais CPU agora** (Most CPU now) and **Mais memória agora** (Most memory now) list the 3 largest processes of the running distros. With WSL off, the card says "WSL2 desligado: não usa memória, CPU nem disco agora." (WSL2 off: not using memory, CPU or disk right now.)
 
 ### Beth Studio
 
@@ -42,11 +42,21 @@ One row per terminal, with **Título** (Title), **Tipo** (Type), **RAM**, **CPU*
 
 ### WSL
 
-One card per distribution, with state, WSL version, "padrão" (default) and load average. For running ones: memory, disk, and a table with the largest processes (**Processo** (Process), **PID**, **RSS**, **CPU\***, **Tempo** (Time); CPU\* is the average since the process started, as `ps` calculates it). Stopped distributions appear as "Parada" (Stopped) and are never queried.
+One card per distribution, with state, WSL version, "padrão" (default) and load average. For running ones: memory, disk, and a table with the processes that weigh the most right now: the 15 largest in CPU together with the 15 largest in RAM. The columns are **Processo** (Process), **PID**, **CPU**, **RAM** and **Tempo** (Time, how long it has been open).
+
+- **CPU** is the usage of the last 5 seconds, as a percentage of all the cores of the WSL2 VM (like the Windows Task Manager). The tooltip gives the value in cores. The first sample shows "–", because a rate needs two samples.
+- Click **CPU** or **RAM** to sort. The default is CPU, and the choice is remembered.
+- Under the name are the folder and, when known, the Studio terminal the process belongs to. Click the terminal name to go there. A terminal opened seconds ago can take up to 15 seconds to be recognized.
+- Arguments appear shortened; the tooltip has the longer line. Values that look like passwords, tokens or keys are replaced with "•••".
+- Three or more processes of the same program become one row with the sum of all of them, such as "node × 12". Click it to see the largest ones. A process that is heavy by itself (half a core or 1 GB) keeps its own row and is left out of the sum.
+- **Mostrar mais** (Show more) lists the rest.
+
+Stopped distributions appear as "Parada" (Stopped) and are never queried.
 
 ## How it measures
 
 - **Collection.** One Windows call per second (`NtQuerySystemInformation`) covers every process and the CPU of each core. No process handle is opened. Memory comes from `GlobalMemoryStatusEx`; GPU and disk activity come from the performance counters (PDH). A typical collection takes about 20 ms, and the header shows the actual time.
+- **WSL processes.** One command per distro reads `/proc/<pid>/stat` of every process, and the CPU is the difference in CPU time between two samples. The start time of each process is part of its identity, so a reused PID never inherits the old number. The previous sample goes to the command through standard input, so it can read the command line and folder of only the processes that matter. Nothing is installed or written in the distro, and it works with BusyBox. On a distro with about 600 processes the command costs about 50 ms of CPU every 5 seconds, the same as the `ps` it replaced.
 - **RAM** is the private working set, the "Memory" column of the Windows Task Manager. The total working set and private bytes (commit) appear in the cell tooltip.
 - **When it measures.** The panel polls once per second while it is open. When closed, it polls nothing, and the Go code stops sampling about 10 seconds after the last poll. `nvidia-smi` and WSL are queried in the background every 5 seconds, with a timeout.
 - **Which process belongs to each terminal.** The shells are direct children of the host. The console title of each one is read by a throwaway helper process (the panel never attaches to a console in the main process), and that title is matched against the terminal title. The match tries the exact title, then the normalized title (without the agents' "working" symbols), and finally creation order, marked as estimated. Each row's label shows the kind of match ("Associação: ...", Match: ...).
@@ -59,6 +69,7 @@ One card per distribution, with state, WSL version, "padrão" (default) and load
 - **Disk** measures only `C:`, and activity depends on the Windows counters.
 - **GPU** can show as "indisponível" on machines without the counters or without `nvidia-smi`. The "(provável)" name is a guess.
 - Disk collection has a 250 ms limit and, if it runs over, reuses the last sample so nothing hangs.
+- **Hiding secrets is a best effort.** It recognizes option and variable names, known key formats, addresses with passwords and long random values. A short password passed as a plain argument, with no name next to it, cannot be recognized.
 - The panel only reads. It does not end processes, and it does not start, stop or restart anything. To close a terminal, use the terminal menu (see [Terminals and tabs](Terminals-and-tabs)).
 
 To understand where these processes come from, see [Persistent host and restore](Persistent-host-and-restore), [WSL](WSL) and [Architecture](Architecture).

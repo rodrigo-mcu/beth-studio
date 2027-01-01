@@ -1,0 +1,243 @@
+// As telas da conversa com IA montadas com um PC falso. Teclado, rolagem e áudio de verdade só no aparelho.
+import { act, type ReactElement } from "react";
+import { Alert, type AlertButton } from "react-native";
+import { HOST } from "@/chat/__tests__/fakes";
+import { catalog, CONV, fakePc } from "@/ia/__tests__/fakePc";
+import type { Take } from "@/voice/queue";
+import { IaConversationScreen } from "../IaConversationScreen";
+import { IaListScreen } from "../IaListScreen";
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+type Node = { props: Record<string, (...a: unknown[]) => void> & { accessibilityLabel?: string; disabled?: boolean }; children: (Node | string)[] };
+interface Tree {
+  root: { findAll(f: (n: Node) => boolean): Node[] };
+  unmount(): void;
+}
+const { create } = require("react-test-renderer") as { create(e: ReactElement): Tree };
+
+let mockPc: Awaited<ReturnType<typeof fakePc>>;
+const mockVoice = { takes: [] as Take[], recording: null, level: 0, notice: null };
+const mockDelivered = jest.fn();
+const mockCopied = jest.fn();
+let mockExtra: Record<string, unknown> = {};
+jest.mock("@react-native-async-storage/async-storage", () => require("@react-native-async-storage/async-storage/jest/async-storage-mock"));
+jest.mock("expo-crypto", () => ({ randomUUID: () => `envio-${Math.random().toString(36).slice(2)}0000` }));
+jest.mock("expo-constants", () => ({ __esModule: true, default: { get expoConfig() { return { version: "1", extra: mockExtra }; } } }));
+jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove() {} }) }));
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+jest.mock("expo-clipboard", () => ({ setStringAsync: async (t: string) => mockCopied(t) }));
+jest.mock("@expo/vector-icons/Ionicons", () => () => null);
+jest.mock("expo-router", () => ({ useFocusEffect: (fn: () => () => void) => require("react").useEffect(fn, [fn]) }));
+jest.mock("@/phone/nativeSession", () => ({ nativeSession: () => mockPc.session }));
+jest.mock("@/voice/http", () => ({ nativeHttp: { request: (r: never) => mockPc.http.request(r) } }));
+jest.mock("@/ia/local", () => ({ ...jest.requireActual("@/ia/local"), iaLocal: async () => mockPc.local }));
+jest.mock("@/voice/service", () => ({ voice: { subscribe: () => () => undefined, getSnapshot: () => mockVoice, delivered: (id: string) => mockDelivered(id) } }));
+
+const text = (n: Node | string): string => (typeof n === "string" ? n : n.children.map(text).join(""));
+const screen = (t: Tree) => text(t.root.findAll(() => true)[0]!);
+const find = (t: Tree, label: string) => t.root.findAll((x) => typeof x.props.onPress === "function" && (x.props.accessibilityLabel === label || text(x) === label))[0];
+const button = (t: Tree, label: string) => {
+  const n = find(t, label);
+  if (!n) throw new Error(`sem o botão ${label}: ${screen(t)}`);
+  return n;
+};
+const field = (t: Tree) => t.root.findAll((x) => typeof x.props.onChangeText === "function" && x.props.accessibilityLabel === "Mensagem para o modelo")[0]!;
+
+jest.setTimeout(60_000);
+let tree: Tree | undefined;
+let alert: jest.SpyInstance;
+beforeEach(async () => {
+  jest.useFakeTimers();
+  alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  mockPc = await fakePc();
+  mockExtra = {};
+});
+afterEach(() => {
+  act(() => tree?.unmount());
+  tree = undefined;
+  mockVoice.takes = [];
+  mockDelivered.mockClear();
+  jest.useRealTimers();
+  alert.mockRestore();
+});
+
+const run = (ms = 50) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+const press = async (t: Tree, label: string) => {
+  await act(async () => button(t, label).props.onPress!());
+  await run();
+};
+/** Toca num botão do último Alert. */
+const answer = async (label: string) => {
+  const buttons = alert.mock.calls.at(-1)![2] as AlertButton[];
+  await act(async () => buttons.find((b) => b.text === label)!.onPress?.());
+  await run();
+};
+async function open() {
+  const back = jest.fn();
+  await act(async () => {
+    tree = create(<IaConversationScreen host={HOST} id={CONV} onBack={back} />);
+  });
+  await run();
+  return { t: tree!, back };
+}
+const type = (t: Tree, v: string) => act(() => field(t).props.onChangeText!(v));
+
+it("primeiro envio pede a permissão da empresa; 'Agora não' não envia nada", async () => {
+  mockPc.state.catalog = catalog({ provedores: catalog().provedores.map((p) => ({ ...p, consentimento: false })) });
+  const { t } = await open();
+  expect(screen(t)).toContain("Modelo Um · Anthropic · chave de API");
+  type(t, "oi");
+  await press(t, "Enviar");
+  expect(screen(t)).toContain("Enviar texto para Anthropic, PBC?");
+  expect(screen(t)).toContain("todo o histórico desta conversa");
+  await press(t, "Agora não");
+  expect(mockPc.state.posts).toHaveLength(0);
+  expect(field(t).props.value).toBe("oi");
+  await press(t, "Enviar");
+  await press(t, "Permitir");
+  expect(mockPc.state.accepted).toHaveLength(1);
+  expect(field(t).props.value).toBe("");
+  expect(screen(t)).toContain("Pensando…");
+});
+
+it("o aviso mostra o que é próprio do provedor: país, treino e idade", async () => {
+  mockPc.state.catalog = catalog({ provedores: [{ ...catalog().provedores[0]!, consentimento: false, consentimento_versao: 2, avisos: ["Fica na França.", "PODE usar o texto para treinar."] }] });
+  const { t } = await open();
+  type(t, "oi");
+  await press(t, "Enviar");
+  expect(screen(t)).toContain("Sobre Anthropic");
+  expect(screen(t)).toContain("PODE usar o texto para treinar.");
+  expect(mockPc.state.posts).toHaveLength(0);
+});
+
+it("resposta chegando, parar, copiar, gerar de novo e a anterior guardada", async () => {
+  const { t } = await open();
+  type(t, "oi");
+  await press(t, "Enviar");
+  await act(async () => mockPc.server.say("**primeiro**\n\nsegundo"));
+  await run();
+  expect(screen(t)).toContain("primeirosegundo");
+  expect(find(t, "Enviar")).toBeUndefined();
+  await press(t, "Parar a resposta");
+  expect(screen(t)).toContain("pode ser cobrado");
+  await press(t, "Copiar");
+  expect(mockCopied).toHaveBeenCalledWith("**primeiro**\n\nsegundo");
+  await press(t, "Gerar de novo");
+  expect(mockPc.state.accepted[1]?.refazer).toBe(`${CONV}.1`);
+  expect(screen(t)).toContain("Mostrar a resposta anterior");
+});
+
+it("limite do mês: diz por que não foi e devolve o texto", async () => {
+  mockPc.state.hook = (p) => (p.endsWith("/mensagens") ? { status: 402, headers: {}, body: JSON.stringify({ error: "Este envio pode passar do limite do mês. Nada foi enviado.", codigo: "limite" }) } : undefined);
+  const { t } = await open();
+  type(t, "oi");
+  await press(t, "Enviar");
+  expect(screen(t)).toContain("Nada foi enviado. Este mês: US$ 0,25 de US$ 5.");
+  expect(field(t).props.value).toBe("oi");
+});
+
+it("modelo: preço com data, 'não informado', e trocar de empresa avisa do histórico", async () => {
+  const { t } = await open();
+  type(t, "oi");
+  await press(t, "Enviar");
+  await act(async () => mockPc.server.finish({ texto: "pronto" }));
+  await run();
+  await act(async () => t.root.findAll((x) => (x.props as { accessibilityHint?: string }).accessibilityHint === "Abre a escolha do modelo" && typeof x.props.onPress === "function")[0]!.props.onPress!());
+  for (const s of ["US$ 2 de entrada e US$ 10 de saída", "preço não informado", "conferido em 01/01/2027", "Claude Pro ou ChatGPT Plus não servem"]) expect(screen(t)).toContain(s);
+  await press(t, "Modelo O, US$ 1 de entrada e US$ 5 de saída");
+  expect(alert.mock.calls.at(-1)![1]).toContain("a conversa inteira também vai para OpenAI");
+  await answer("Trocar");
+  expect(screen(t)).toContain("Modelo O · OpenAI · chave de API");
+});
+
+it("denúncia sem destino: não oferece enviar; com destino, só confirma o que foi recebido", async () => {
+  const { t } = await open();
+  type(t, "oi");
+  await press(t, "Enviar");
+  await act(async () => mockPc.server.finish({ texto: "ruim" }));
+  await run();
+  await press(t, "Denunciar");
+  expect(screen(t)).toContain("Nada será enviado");
+  expect(find(t, "Enviar denúncia")).toBeUndefined();
+  await press(t, "Cancelar");
+  mockExtra = { iaReportUrl: "https://denuncia.example/x" };
+  await press(t, "Denunciar");
+  expect(button(t, "Enviar denúncia").props.disabled).toBe(true);
+  await press(t, "Outro");
+  mockPc.state.hook = () => ({ status: 500, body: "", headers: {} });
+  await press(t, "Enviar denúncia");
+  expect(screen(t)).toContain("não foi recebida");
+  mockPc.state.hook = () => ({ status: 204, body: "", headers: {} });
+  await press(t, "Enviar denúncia");
+  expect(alert.mock.calls.at(-1)![0]).toBe("Denúncia enviada");
+});
+
+it("PC desligado: avisa, guarda o rascunho e não deixa enviar; quando volta, libera", async () => {
+  mockPc.state.off = true;
+  const { t } = await open();
+  expect(screen(t)).toContain("Sem conexão com o PC");
+  type(t, "rascunho");
+  expect(button(t, "Enviar").props.disabled).toBe(true);
+  mockPc.state.off = false;
+  await run(10_000);
+  await act(async () => void (await mockPc.clock.advance(10_000)));
+  await run(10_000);
+  expect(field(t).props.value).toBe("rascunho");
+  expect(button(t, "Enviar").props.disabled).toBe(false);
+  expect(mockPc.state.posts).toHaveLength(0);
+});
+
+it("o ditado desta conversa cai no campo; o de outra, não", async () => {
+  const take = { createdAt: 1, seconds: 2, parts: [], status: "ready" as const, attempts: 0, nextAttemptAt: 0, lastError: null };
+  mockVoice.takes = [{ ...take, id: "a", text: "outra", chat: "conversa-0002" }, { ...take, id: "b", text: "falado", chat: CONV }, { ...take, id: "c", text: "terminal", pane: 3 }];
+  const { t } = await open();
+  expect(field(t).props.value).toBe("falado");
+  expect(mockDelivered.mock.calls).toEqual([["b"]]);
+});
+
+it("apagar: confirma, some do PC e volta", async () => {
+  const { t, back } = await open();
+  type(t, "oi");
+  await press(t, "Enviar");
+  await act(async () => mockPc.server.finish());
+  await run();
+  await press(t, "Mais opções");
+  await press(t, "Apagar");
+  expect(mockPc.state.deleted).toBe(false);
+  await answer("Apagar");
+  expect(mockPc.state.deleted).toBe(true);
+  expect(back).toHaveBeenCalled();
+});
+
+describe("lista", () => {
+  async function list() {
+    const on = { back: jest.fn(), open: jest.fn(), create: jest.fn() };
+    await act(async () => {
+      tree = create(<IaListScreen host={HOST} onBack={on.back} onOpen={on.open} onNew={on.create} />);
+    });
+    await run();
+    return { t: tree!, on };
+  }
+
+  it("mostra o gasto, abre uma conversa e cria outra", async () => {
+    mockPc.server.accept({ id: "envio-9999", revisao: 0, texto: "assunto", provedor: "anthropic", modelo: "m1" });
+    const { t, on } = await list();
+    expect(screen(t)).toContain("Este mês: US$ 0,25 de US$ 5");
+    expect(screen(t)).toContain("assunto");
+    await act(async () => t.root.findAll((x) => typeof x.props.onLongPress === "function")[0]!.props.onPress!());
+    expect(on.open).toHaveBeenCalledWith(CONV);
+    await press(t, "Nova conversa");
+    expect(on.create).toHaveBeenCalled();
+  });
+
+  it("sem chave de API e desligada no PC: explica o que fazer", async () => {
+    mockPc.state.catalog = catalog({ provedores: [], indisponiveis: [{ id: "anthropic", nome: "Anthropic", motivo: "A conta de assinatura não serve para esta conversa: cadastre uma chave de API." }] });
+    const { t } = await list();
+    expect(screen(t)).toContain("cadastre no PC uma chave de API");
+    expect(screen(t)).toContain("A conta de assinatura não serve");
+    expect(button(t, "Nova conversa").props.disabled).toBe(true);
+    act(() => tree?.unmount());
+    mockPc.state.catalog = catalog({ ligado: false, provedores: [] });
+    expect(screen((await list()).t)).toContain("está desligada no PC");
+  });
+});

@@ -1,0 +1,53 @@
+{
+    "schema":  1,
+    "releases":  [
+                     {
+                         "version":  "0.9.0",
+                         "published":  "2027-01-01",
+                         "files":  [
+                                       {
+                                           "name":  "BethStudio-Setup.exe",
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/BethStudio-Setup.exe",
+                                           "size":  53222609,
+                                           "sha256":  "1e7abe484de56f18d5c9fafe86fe99817feb7c9fda5f7eb7bc56b882bf031605"
+                                       },
+                                       {
+                                           "name":  "BethStudio-0.9.0-windows-x64.zip",
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/BethStudio-0.9.0-windows-x64.zip",
+                                           "size":  69586254,
+                                           "sha256":  "749a2f3d844f9f51ef1b6a693a0f365777419ad8c259b74b331eee062b4aa87d"
+                                       },
+                                       {
+                                           "name":  "BethStudio-ui-0.9.0.zip",
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/BethStudio-ui-0.9.0.zip",
+                                           "size":  2188765,
+                                           "sha256":  "a99f771c21787b0042bff197e21616f38ed957a72b607148b00519b899739e54"
+                                       },
+                                       {
+                                           "name":  "bethstudio-proxy-linux-amd64.tar.gz",
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/bethstudio-proxy-linux-amd64.tar.gz",
+                                           "size":  3048480,
+                                           "sha256":  "bb31567e82e6c60a0bd801f5d8684be776cc2bec3fe98ebadab6ea3449ee0a1d"
+                                       },
+                                       {
+                                           "name":  "bethstudio-proxy-linux-arm64.tar.gz",
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/bethstudio-proxy-linux-arm64.tar.gz",
+                                           "size":  2787535,
+                                           "sha256":  "d2caad65d9ad26f3658d9f8759a60f567ad41f6cda3690b06ea2e2d89074a1b5"
+                                       },
+                                       {
+                                           "name":  "BethStudio-0.9.0-macos-arm64.dmg",
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/BethStudio-0.9.0-macos-arm64.dmg",
+                                           "size":  59525183,
+                                           "sha256":  "a2b8c3e500f98a6a978347fd1657eb55d9075e530e223c316b64759a456ec2dd"
+                                       },
+                                       {
+                                           "name":  "SHA256SUMS.txt",
+                                           "url":  "https://baixar.bethstudio.dev/v0.9.0/SHA256SUMS.txt",
+                                           "size":  579,
+                                           "sha256":  "59467f2da1ca1ab323c866a6babc37e25575a4ce04ad1977c4a21066bf2c313f"
+                                       }
+                                   ]
+                     }
+                 ]
+}

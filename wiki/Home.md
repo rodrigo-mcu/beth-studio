@@ -54,6 +54,7 @@ Common questions are answered in the [FAQ](FAQ).
 
 ## Project
 
-- MIT license. The project started from [WezTerm](https://github.com/wezterm/wezterm) and is independent of it.
+- Open source, MIT license; free at home and at work. Site and download: [bethstudio.dev](https://bethstudio.dev/).
+- The project started from [WezTerm](https://github.com/wezterm/wezterm) and is independent of it.
 - Full feature list: `FEATURES.md` in the repository root.
 - History and decisions: `docs/HISTORY.md`.

@@ -4,6 +4,11 @@ tags:
 ---
 # `ssh_backend = "Libssh"`
 
+!!! note
+    Beth Studio (patch 0223): only `"Ssh2"` exists in our programs and it is the
+    default. `"LibSsh"` is still accepted, so a WezTerm config keeps working, but
+    the connection uses `"Ssh2"` and says so in its banner and in the log.
+
 {{since('20211204-082213-a66c61ee9')}}
 
 Sets which ssh backend should be used by default for the integrated ssh client.

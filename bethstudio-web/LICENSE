@@ -21,4 +21,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Third-party dependencies keep their own licenses (see docs/THIRD-PARTY-NOTICES.md
-at the repository root).
+at the repository root). The application icons may derive from WezTerm artwork
+(MIT, Copyright (c) 2018-Present Wez Furlong; see NOTICE.md).

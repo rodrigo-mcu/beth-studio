@@ -14,7 +14,9 @@ import (
 	"time"
 )
 
-// Atualização a partir dos releases publicados do repositório oficial.
+// Atualização a partir do site oficial (bethstudio.dev). O site publica
+// versions.json com as versões, os endereços e o SHA-256 de cada arquivo; os
+// arquivos ficam em baixar.bethstudio.dev. Formato: RELEASING.md.
 // A interface é trocada no disco, sem reiniciar nada. O Studio e o host
 // não são instalados daqui: o botão só baixa o BethStudio-Setup.exe, confere
 // a soma e o abre se a pessoa confirmar de novo. O instalador não recebe
@@ -22,10 +24,13 @@ import (
 // é o único jeito de o instalador parar o host, e isso fica com a pessoa.
 
 const (
-	updateOwner    = "rodrigo-mcu"
-	updateRepo     = "beth-studio"
-	updateCacheTTL = 5 * time.Minute
-	updateUA       = "BethStudio"
+	updateManifestURL   = "https://bethstudio.dev/versions.json"
+	updateSiteHost      = "bethstudio.dev"
+	updateFilesHost     = "baixar.bethstudio.dev"
+	updateNotesPage     = "https://bethstudio.dev/pt/#novidades"
+	updateManifestMajor = 1
+	updateCacheTTL      = 5 * time.Minute
+	updateUA            = "BethStudio"
 )
 
 var (
@@ -39,7 +44,7 @@ var (
 	updateAPIMax   int64 = 2 << 20
 
 	updateCacheMu        sync.Mutex
-	updateCachedReleases []ghRelease
+	updateCachedReleases []updRelease
 	updateCachedAt       time.Time
 	updateETag           string
 
@@ -66,17 +71,24 @@ func writeUpdateErr(w http.ResponseWriter, err error) {
 	writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Não foi possível concluir a atualização."})
 }
 
-type ghRelease struct {
-	TagName    string    `json:"tag_name"`
-	Draft      bool      `json:"draft"`
-	Prerelease bool      `json:"prerelease"`
-	Assets     []ghAsset `json:"assets"`
+// updManifest é o versions.json do site.
+type updManifest struct {
+	Schema   int          `json:"schema"`
+	Releases []updRelease `json:"releases"`
 }
 
-type ghAsset struct {
-	Name               string `json:"name"`
-	BrowserDownloadURL string `json:"browser_download_url"`
-	Size               int64  `json:"size"`
+type updRelease struct {
+	Version    string    `json:"version"`
+	Draft      bool      `json:"draft,omitempty"`
+	Prerelease bool      `json:"prerelease,omitempty"`
+	Files      []updFile `json:"files"`
+}
+
+type updFile struct {
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 type updateView struct {
@@ -101,11 +113,11 @@ func setUpdateTestBase(raw string) error {
 	return nil
 }
 
-func updateAPIRoot() string {
+func updateManifestAddr() string {
 	if updateTestBase != "" {
-		return updateTestBase
+		return updateTestBase + "/versions.json"
 	}
-	return "https://api.github.com"
+	return updateManifestURL
 }
 
 func updateURLAllowed(u *url.URL) bool {
@@ -127,8 +139,7 @@ func updateURLAllowed(u *url.URL) bool {
 		return false
 	}
 	switch host {
-	case "api.github.com", "github.com", "objects.githubusercontent.com",
-		"release-assets.githubusercontent.com", "github-releases.githubusercontent.com":
+	case updateSiteHost, updateFilesHost:
 		return true
 	default:
 		return false
@@ -145,7 +156,9 @@ func clearUpdateCache() {
 }
 
 func updateCachePath() string {
-	return filepath.Join(dataDir(), "ui", "release-check.json")
+	// Nome próprio: o release-check.json de versões antigas guarda a lista do
+	// GitHub, com endereços que esta versão não aceita.
+	return filepath.Join(dataDir(), "ui", "site-check.json")
 }
 
 func updateHTTP() *http.Client {
@@ -301,20 +314,20 @@ func buildUpdateView(ctx context.Context, canInstall bool) (updateView, error) {
 	view := updateView{Current: appVersion, CanInstall: canInstall, APILevel: apiLevel}
 	rel, ver, ok := pickStable(list)
 	if !ok {
-		view.Message = "Não há release publicado."
+		view.Message = "Não há versão publicada no site."
 		return view, nil
 	}
 	view.Latest = ver
-	view.HTMLURL = releasePage(ver)
+	view.HTMLURL = updateNotesPage
 	view.UIAvailable = assetNamed(rel, uiAssetName(ver)) != nil
 	view.SetupAvailable = assetNamed(rel, "BethStudio-Setup.exe") != nil
 	if ui := currentUI(); ui.Override {
-		if cmp, err := compareSemver(ui.Version, ver); err == nil && cmp == 0 {
+		if cmp, err := compareSemver(ui.Version, ver); err == nil && cmp >= 0 {
 			view.UIAlready = true
 		}
 	}
 	if !releaseIsNewer(ver, appVersion) {
-		view.Message = "Não há versão mais nova. Esta cópia é " + shownVersion(appVersion) + " e o último release publicado é " + ver + "."
+		view.Message = "Não há versão mais nova. Esta cópia é " + shownVersion(appVersion) + " e a última versão publicada é " + ver + "."
 		return view, nil
 	}
 	view.Update = true
@@ -333,26 +346,19 @@ func shownVersion(v string) string {
 	return v
 }
 
-func releasePage(version string) string {
-	if _, err := parseSemver(version); err != nil {
-		return ""
-	}
-	return "https://github.com/" + updateOwner + "/" + updateRepo + "/releases/tag/v" + version
-}
-
 func uiAssetName(version string) string {
 	return "BethStudio-ui-" + version + ".zip"
 }
 
-func pickStable(list []ghRelease) (ghRelease, string, bool) {
-	var best ghRelease
+func pickStable(list []updRelease) (updRelease, string, bool) {
+	var best updRelease
 	var bestV semver
 	found := false
 	for _, rel := range list {
 		if rel.Draft || rel.Prerelease {
 			continue
 		}
-		v, err := parseSemver(rel.TagName)
+		v, err := parseSemver(rel.Version)
 		if err != nil {
 			continue
 		}
@@ -361,37 +367,37 @@ func pickStable(list []ghRelease) (ghRelease, string, bool) {
 		}
 	}
 	if !found {
-		return ghRelease{}, "", false
+		return updRelease{}, "", false
 	}
-	ver := strings.TrimPrefix(strings.TrimSpace(best.TagName), "v")
+	ver := strings.TrimPrefix(strings.TrimSpace(best.Version), "v")
 	return best, ver, true
 }
 
-func assetNamed(rel ghRelease, name string) *ghAsset {
-	for i := range rel.Assets {
-		if rel.Assets[i].Name == name && strings.TrimSpace(rel.Assets[i].BrowserDownloadURL) != "" {
-			return &rel.Assets[i]
+func assetNamed(rel updRelease, name string) *updFile {
+	for i := range rel.Files {
+		if rel.Files[i].Name == name && strings.TrimSpace(rel.Files[i].URL) != "" {
+			return &rel.Files[i]
 		}
 	}
 	return nil
 }
 
-func fetchReleases(ctx context.Context) ([]ghRelease, error) {
+func fetchReleases(ctx context.Context) ([]updRelease, error) {
 	rels, etag, fresh := snapshotReleases()
 	if fresh {
 		return rels, nil
 	}
-	raw := updateAPIRoot() + "/repos/" + updateOwner + "/" + updateRepo + "/releases?per_page=100"
+	raw := updateManifestAddr()
 	u, err := url.Parse(raw)
 	if err != nil || !updateURLAllowed(u) {
-		return nil, updateErr(http.StatusBadGateway, "O endereço de consulta não é o do repositório oficial.")
+		return nil, updateErr(http.StatusBadGateway, "O endereço de consulta não é o do site oficial.")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
 		return nil, wrapNet(err)
 	}
 	req.Header.Set("User-Agent", updateUA)
-	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Accept", "application/json")
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
@@ -402,38 +408,45 @@ func fetchReleases(ctx context.Context) ([]ghRelease, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotModified {
 		if len(rels) == 0 {
-			return nil, updateErr(http.StatusBadGateway, "O GitHub não enviou a lista de releases. Tente de novo.")
+			return nil, updateErr(http.StatusBadGateway, "O site não enviou a lista de versões. Tente de novo.")
 		}
 		saveReleases(etag, rels)
 		return rels, nil
 	}
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
-		return nil, updateErr(http.StatusServiceUnavailable, "O GitHub limitou as consultas anônimas. Espere alguns minutos e tente de novo.")
+		return nil, updateErr(http.StatusServiceUnavailable, "O site limitou as consultas. Espere alguns minutos e tente de novo.")
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, updateErr(http.StatusNotFound, "Não há release publicado.")
+		return nil, updateErr(http.StatusNotFound, "Não há versão publicada no site.")
 	}
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
-		return nil, updateErr(http.StatusBadGateway, "O GitHub respondeu com um erro. Nada foi alterado.")
+		return nil, updateErr(http.StatusBadGateway, "O site respondeu com um erro. Nada foi alterado.")
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, updateAPIMax+1))
 	if err != nil {
 		return nil, wrapNet(err)
 	}
 	if int64(len(body)) > updateAPIMax {
-		return nil, updateErr(http.StatusBadGateway, "A resposta do GitHub passou do tamanho esperado. Nada foi alterado.")
+		return nil, updateErr(http.StatusBadGateway, "A resposta do site passou do tamanho esperado. Nada foi alterado.")
 	}
-	var list []ghRelease
-	if err := json.Unmarshal(body, &list); err != nil {
-		return nil, updateErr(http.StatusBadGateway, "O GitHub respondeu de um jeito inesperado. Nada foi alterado.")
+	var m updManifest
+	if err := json.Unmarshal(body, &m); err != nil || m.Schema < 1 {
+		return nil, updateErr(http.StatusBadGateway, "O site respondeu de um jeito inesperado. Nada foi alterado.")
+	}
+	if m.Schema > updateManifestMajor {
+		return nil, updateErr(http.StatusBadGateway, "A lista de versões do site pede um Studio mais novo. Baixe o instalador em https://bethstudio.dev/.")
+	}
+	list := m.Releases
+	if list == nil {
+		list = []updRelease{}
 	}
 	saveReleases(resp.Header.Get("ETag"), list)
 	return list, nil
 }
 
-func snapshotReleases() (rels []ghRelease, etag string, fresh bool) {
+func snapshotReleases() (rels []updRelease, etag string, fresh bool) {
 	updateCacheMu.Lock()
 	defer updateCacheMu.Unlock()
 	if updateCachedReleases == nil {
@@ -442,14 +455,14 @@ func snapshotReleases() (rels []ghRelease, etag string, fresh bool) {
 	if updateCachedReleases == nil {
 		return nil, "", false
 	}
-	out := append([]ghRelease(nil), updateCachedReleases...)
+	out := append([]updRelease(nil), updateCachedReleases...)
 	return out, updateETag, time.Since(updateCachedAt) < updateCacheTTL
 }
 
-func saveReleases(etag string, rels []ghRelease) {
+func saveReleases(etag string, rels []updRelease) {
 	updateCacheMu.Lock()
 	defer updateCacheMu.Unlock()
-	updateCachedReleases = append([]ghRelease(nil), rels...)
+	updateCachedReleases = append([]updRelease(nil), rels...)
 	updateCachedAt = time.Now()
 	if etag != "" {
 		updateETag = etag
@@ -458,9 +471,9 @@ func saveReleases(etag string, rels []ghRelease) {
 }
 
 type updateDiskCache struct {
-	ETag     string      `json:"etag"`
-	At       time.Time   `json:"at"`
-	Releases []ghRelease `json:"releases"`
+	ETag     string       `json:"etag"`
+	At       time.Time    `json:"at"`
+	Releases []updRelease `json:"releases"`
 }
 
 func loadDiskCacheLocked() {
@@ -504,22 +517,22 @@ func wrapNet(err error) error {
 		return err
 	}
 	if errors.Is(err, errRedirect) {
-		return updateErr(http.StatusBadGateway, "O download apontou para um servidor que não é o do GitHub. Nada foi instalado.")
+		return updateErr(http.StatusBadGateway, "O download apontou para um servidor que não é o do site oficial. Nada foi instalado.")
 	}
-	return updateErr(http.StatusServiceUnavailable, "Não foi possível falar com o GitHub. Verifique a internet e tente de novo.")
+	return updateErr(http.StatusServiceUnavailable, "Não foi possível falar com o site do Beth Studio. Verifique a internet e tente de novo.")
 }
 
-func newestInstallable(ctx context.Context) (ghRelease, string, error) {
+func newestInstallable(ctx context.Context) (updRelease, string, error) {
 	list, err := fetchReleases(ctx)
 	if err != nil {
-		return ghRelease{}, "", err
+		return updRelease{}, "", err
 	}
 	rel, ver, ok := pickStable(list)
 	if !ok {
-		return ghRelease{}, "", updateErr(http.StatusNotFound, "Não há release publicado.")
+		return updRelease{}, "", updateErr(http.StatusNotFound, "Não há versão publicada no site.")
 	}
 	if !releaseIsNewer(ver, appVersion) {
-		return ghRelease{}, "", updateErr(http.StatusConflict, "Não há versão mais nova.")
+		return updRelease{}, "", updateErr(http.StatusConflict, "Não há versão mais nova.")
 	}
 	return rel, ver, nil
 }

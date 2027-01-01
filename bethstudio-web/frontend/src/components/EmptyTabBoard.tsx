@@ -100,31 +100,31 @@ export function EmptyTabBoard({ conn, shells, panes, readOnly, dragging, onDrop,
                 <button
                   key={s.id}
                   type="button"
-                  className="bt-settings-choice w-full disabled:opacity-50"
+                  className="bt-settings-choice bt-settings-choice--action w-full disabled:opacity-50"
                   disabled={readOnly || busy !== null}
                   onClick={() => open(s)}
                 >
-                  <span className="bt-settings-choice__icon flex items-center gap-2">
+                  <span className="bt-settings-choice__icon">
                     {busy === s.id ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />}
-                    <span className="bt-settings-choice__title truncate">{s.label}</span>
                   </span>
+                  <span className="bt-settings-choice__title truncate">{s.label}</span>
                 </button>
               );
             })}
           </Column>
         ))}
         <Column title="Conectar" count={2}>
-          <button type="button" className="bt-settings-choice w-full" onClick={() => onOpenTools("ssh")}>
-            <span className="bt-settings-choice__icon flex items-center gap-2">
+          <button type="button" className="bt-settings-choice bt-settings-choice--action w-full" onClick={() => onOpenTools("ssh")}>
+            <span className="bt-settings-choice__icon">
               <Server size={15} />
-              <span className="bt-settings-choice__title">SSH…</span>
             </span>
+            <span className="bt-settings-choice__title">SSH…</span>
           </button>
-          <button type="button" className="bt-settings-choice w-full" onClick={() => onOpenTools("serial")}>
-            <span className="bt-settings-choice__icon flex items-center gap-2">
+          <button type="button" className="bt-settings-choice bt-settings-choice--action w-full" onClick={() => onOpenTools("serial")}>
+            <span className="bt-settings-choice__icon">
               <Cable size={15} />
-              <span className="bt-settings-choice__title">Serial…</span>
             </span>
+            <span className="bt-settings-choice__title">Serial…</span>
           </button>
         </Column>
         {(panes ?? []).length > 0 && (
@@ -132,13 +132,13 @@ export function EmptyTabBoard({ conn, shells, panes, readOnly, dragging, onDrop,
             {(panes ?? []).map((p) => {
               const tool = isAgentTool(p.tool) ? p.tool : toolInText(paneLabel(p));
               return (
-                <button key={p.pane_id} type="button" className="bt-settings-choice w-full" onClick={() => onOpen(p.pane_id)}>
-                  <span className="bt-settings-choice__icon flex items-center gap-2">
+                <button key={p.pane_id} type="button" className="bt-settings-choice bt-settings-choice--action w-full" onClick={() => onOpen(p.pane_id)}>
+                  <span className="bt-settings-choice__icon">
                     {isAgentTool(tool) ? <ToolIcon tool={tool} size={15} /> : <TerminalSquare size={15} />}
-                    <span className="min-w-0">
-                      <span className="bt-settings-choice__title block truncate">{paneLabel(p)}</span>
-                      <span className="bt-settings-choice__sub block truncate">{p.kind_label || "terminal"}</span>
-                    </span>
+                  </span>
+                  <span className="min-w-0">
+                    <span className="bt-settings-choice__title block truncate">{paneLabel(p)}</span>
+                    <span className="bt-settings-choice__sub block truncate">{p.kind_label || "terminal"}</span>
                   </span>
                 </button>
               );

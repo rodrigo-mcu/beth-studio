@@ -12,7 +12,7 @@ function check(over: Partial<UpdateCheck> = {}): UpdateCheck {
     ui_already: false,
     setup_available: true,
     message: "Há a versão 0.2.0.",
-    html_url: "https://github.com/rodrigo-mcu/beth-studio/releases/tag/v0.2.0",
+    html_url: "https://bethstudio.dev/pt/#novidades",
     ...over,
   };
 }
@@ -40,7 +40,22 @@ test("interface já instalada não repete o botão da interface", () => {
   assert.equal(b.showSetup, true);
 });
 
-test("link do release só no repositório oficial", () => {
+test("link das novidades só no site oficial ou no release antigo", () => {
+  for (const ok of ["https://bethstudio.dev/", "https://bethstudio.dev/pt/#novidades", "https://bethstudio.dev/pt/novidades.html#v0.9.0"]) {
+    assert.equal(safeReleaseURL(ok), ok);
+  }
+  for (const bad of [
+    "http://bethstudio.dev/pt/",
+    "https://bethstudio.dev",
+    "https://bethstudio.dev.example.com/",
+    "https://bethstudio.dev@example.com/",
+    "https://phone.bethstudio.dev/",
+    "https://bethstudio.dev/../x",
+    "https://bethstudio.dev/?next=https://example.com",
+    "https://bethstudio.dev/a b",
+  ]) {
+    assert.equal(safeReleaseURL(bad), null, bad);
+  }
   assert.equal(safeReleaseURL("https://github.com/rodrigo-mcu/beth-studio/releases/tag/v0.2.0"), "https://github.com/rodrigo-mcu/beth-studio/releases/tag/v0.2.0");
   assert.equal(safeReleaseURL("https://github.com/rodrigo-mcu/beth-studio/releases/tag/v0.2.0-rc.1"), "https://github.com/rodrigo-mcu/beth-studio/releases/tag/v0.2.0-rc.1");
   assert.equal(safeReleaseURL("https://example.com/BethStudio-Setup.exe"), null);

@@ -1,0 +1,7 @@
+# Written by publish-site.ps1: stable download addresses, always the newest version.
+/download/windows https://baixar.bethstudio.dev/v0.9.0/BethStudio-Setup.exe 302
+/download/windows-zip https://baixar.bethstudio.dev/v0.9.0/BethStudio-0.9.0-windows-x64.zip 302
+/download/proxy-linux-amd64 https://baixar.bethstudio.dev/v0.9.0/bethstudio-proxy-linux-amd64.tar.gz 302
+/download/proxy-linux-arm64 https://baixar.bethstudio.dev/v0.9.0/bethstudio-proxy-linux-arm64.tar.gz 302
+/download/sha256sums https://baixar.bethstudio.dev/v0.9.0/SHA256SUMS.txt 302
+/download/mac https://baixar.bethstudio.dev/v0.9.0/BethStudio-0.9.0-macos-arm64.dmg 302

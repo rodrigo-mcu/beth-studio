@@ -35,6 +35,8 @@ export interface Take {
   text: string | null;
   /** terminal do chat nativo em que a pessoa parou a gravação: o texto espera o campo dele. Ausente = o terminal aberto */
   pane?: number;
+  /** conversa com IA em que a pessoa parou a gravação: o texto só entra sozinho nela, nunca num terminal */
+  chat?: string;
 }
 
 const STATUSES: readonly TakeStatus[] = ["recording", "pending", "sending", "failed", "ready"];

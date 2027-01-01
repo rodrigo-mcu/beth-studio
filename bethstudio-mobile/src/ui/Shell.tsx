@@ -188,7 +188,8 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
   }, []);
   useEffect(() => {
     for (const t of snap.takes) {
-      if (t.status === "ready" && !offered.current.has(t.id)) {
+      // o ditado de uma conversa com IA não cai sozinho num terminal
+      if (t.status === "ready" && t.chat === undefined && !offered.current.has(t.id)) {
         offered.current.add(t.id);
         place(t);
       }

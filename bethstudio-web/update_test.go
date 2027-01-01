@@ -23,37 +23,43 @@ func TestUpdateBaseIgnoraAmbienteEmProducao(t *testing.T) {
 	updateTestBase = ""
 	t.Cleanup(func() { updateTestBase = prev })
 	t.Setenv("BETHSTUDIO_UPDATE_BASE", "http://127.0.0.1:9")
-	if got := updateAPIRoot(); got != "https://api.github.com" {
+	if got := updateManifestAddr(); got != "https://bethstudio.dev/versions.json" {
 		t.Fatalf("a cópia normal leu a variável de teste: %s", got)
 	}
-	if err := setUpdateTestBase("https://github.com"); err == nil {
+	if err := setUpdateTestBase("https://bethstudio.dev"); err == nil {
 		t.Fatal("base de teste aceitou https fora de 127.0.0.1")
 	}
 	if err := setUpdateTestBase("http://example.com:80"); err == nil {
 		t.Fatal("base de teste aceitou outro host")
 	}
-	u, _ := url.Parse("https://github.com/rodrigo-mcu/beth-studio/releases/download/v0.2.0/BethStudio-ui-0.2.0.zip")
-	if updateURLAllowed(u) != (updateTestBase == "") {
-		t.Fatal("allowlist de produção mudou com a base de teste vazia")
-	}
 	for _, raw := range []string{
-		"https://api.github.com/repos/rodrigo-mcu/beth-studio/releases",
-		"https://objects.githubusercontent.com/github-production-release-asset/1",
-		"https://release-assets.githubusercontent.com/github-production-release-asset/1",
-		"https://github-releases.githubusercontent.com/1",
+		"https://bethstudio.dev/versions.json",
+		"https://baixar.bethstudio.dev/v0.9.0/BethStudio-Setup.exe",
+		"https://baixar.bethstudio.dev:443/v0.9.0/SHA256SUMS.txt",
 	} {
 		pu, err := url.Parse(raw)
 		if err != nil || !updateURLAllowed(pu) {
 			t.Fatalf("host oficial recusado: %s", raw)
 		}
 	}
-	evil, _ := url.Parse("https://example.com/BethStudio-Setup.exe")
-	if updateURLAllowed(evil) {
-		t.Fatal("host estranho foi aceito")
-	}
-	plain, _ := url.Parse("http://github.com/x")
-	if updateURLAllowed(plain) {
-		t.Fatal("http fora do teste foi aceito")
+	for _, raw := range []string{
+		"https://example.com/BethStudio-Setup.exe",
+		"http://bethstudio.dev/versions.json",
+		"http://baixar.bethstudio.dev/v0.9.0/BethStudio-Setup.exe",
+		"https://baixar.bethstudio.dev:8443/x",
+		"https://baixar.bethstudio.dev.example.com/x",
+		"https://phone.bethstudio.dev/x",
+		"https://user@bethstudio.dev/x",
+		"https://github.com/rodrigo-mcu/beth-studio/releases",
+		"https://api.github.com/repos/rodrigo-mcu/beth-studio/releases",
+	} {
+		pu, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if updateURLAllowed(pu) {
+			t.Fatalf("endereço de fora foi aceito: %s", raw)
+		}
 	}
 }
 
@@ -89,7 +95,7 @@ func TestUpdateCheckCenarios(t *testing.T) {
 		if res.update || res.j["latest"] != "" && res.j["latest"] != nil {
 			t.Fatalf("rascunho contou como atualização: %s", res.raw)
 		}
-		if !strings.Contains(res.msg, "Não há versão mais nova") && !strings.Contains(res.msg, "Não há release") {
+		if !strings.Contains(res.msg, "Não há versão mais nova") && !strings.Contains(res.msg, "Não há versão publicada") {
 			t.Fatalf("mensagem: %s", res.msg)
 		}
 	})
@@ -101,7 +107,7 @@ func TestUpdateCheckCenarios(t *testing.T) {
 		t.Cleanup(func() { updateTestBase = "" })
 		clearUpdateCache()
 		rr := studioUpdate(t, false, http.MethodGet, "/api/update/check", "")
-		if rr.Code < 400 || !strings.Contains(rr.Body.String(), "GitHub") {
+		if rr.Code < 400 || !strings.Contains(rr.Body.String(), "site do Beth Studio") {
 			t.Fatalf("%d %s", rr.Code, rr.Body.String())
 		}
 	})
@@ -167,6 +173,37 @@ func TestUpdateCheckCenarios(t *testing.T) {
 		}
 		if h.apiHits != 2 || h.sawIfNone == "" {
 			t.Fatalf("If-None-Match não foi enviado (hits=%d etag=%q)", h.apiHits, h.sawIfNone)
+		}
+	})
+
+	t.Run("site volta para versão antiga", func(t *testing.T) {
+		withAppVersion(t, "0.9.0")
+		h := newFakeReleases(t)
+		h.addStable("0.8.0", map[string][]byte{"BethStudio-Setup.exe": []byte("MZ")})
+		if res := h.check(t, false); res.update {
+			t.Fatalf("ofereceu versão mais antiga: %s", res.raw)
+		}
+		rr := studioUpdate(t, false, http.MethodPost, "/api/update/prepare-setup", `{"confirm":true}`)
+		if rr.Code != http.StatusConflict || h.dlHits != 0 {
+			t.Fatalf("baixou versão mais antiga: %d %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("manifesto inválido ou de formato futuro", func(t *testing.T) {
+		for _, body := range []string{`<!doctype html><title>404</title>`, `[]`, `{}`, `{"schema":2,"releases":[]}`} {
+			h := newFakeReleases(t)
+			h.rawManifest = body
+			if res := h.check(t, false); res.Code != http.StatusBadGateway {
+				t.Fatalf("aceitou %q: %d %s", body, res.Code, res.raw)
+			}
+		}
+	})
+
+	t.Run("link das novidades no site", func(t *testing.T) {
+		h := newFakeReleases(t)
+		h.addStable("0.2.0", nil)
+		if res := h.check(t, false); res.j["html_url"] != updateNotesPage {
+			t.Fatalf("html_url: %s", res.raw)
 		}
 	})
 
@@ -250,7 +287,7 @@ func TestUpdateApplyUI(t *testing.T) {
 		h.redirectTo = "http://example.com/pacote.zip"
 		h.addStable("0.5.0", map[string][]byte{"BethStudio-ui-0.5.0.zip": zipUI(t, "0.5.0", 1, "redir")})
 		rr := studioUpdate(t, false, http.MethodPost, "/api/update/apply-ui", `{"confirm":true}`)
-		if rr.Code == 200 || !strings.Contains(rr.Body.String(), "GitHub") {
+		if rr.Code == 200 || !strings.Contains(rr.Body.String(), "não é o do site oficial") {
 			t.Fatalf("redirect: %d %s", rr.Code, rr.Body.String())
 		}
 	})
@@ -283,12 +320,43 @@ func TestUpdateApplyUI(t *testing.T) {
 		}
 	})
 
+	t.Run("interface mais antiga que a instalada", func(t *testing.T) {
+		clearUpdateCache()
+		resetUICache()
+		h := newFakeReleases(t)
+		h.addStable("0.7.0", map[string][]byte{"BethStudio-ui-0.7.0.zip": zipUI(t, "0.7.0", 1, "antiga")})
+		if res := h.check(t, false); res.j["ui_already"] != true {
+			t.Fatalf("ofereceu interface mais antiga: %s", res.raw)
+		}
+		rr := studioUpdate(t, false, http.MethodPost, "/api/update/apply-ui", `{"confirm":true}`)
+		if rr.Code != http.StatusConflict || h.dlHits != 0 {
+			t.Fatalf("voltou a interface: %d %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("soma do manifesto ausente ou diferente", func(t *testing.T) {
+		for _, sum := range []string{"-", strings.Repeat("cd", 32)} {
+			clearUpdateCache()
+			h := newFakeReleases(t)
+			h.listedSum = sum
+			h.addStable("0.9.0", map[string][]byte{"BethStudio-ui-0.9.0.zip": zipUI(t, "0.9.0", 1, "suspeita")})
+			rr := studioUpdate(t, false, http.MethodPost, "/api/update/apply-ui", `{"confirm":true}`)
+			if rr.Code != http.StatusBadRequest {
+				t.Fatalf("soma %q: %d %s", sum, rr.Code, rr.Body.String())
+			}
+			got, _ := os.ReadFile(filepath.Join(dir, "ui", "current", "index.html"))
+			if string(got) == "suspeita" {
+				t.Fatal("aplicou pacote com soma divergente")
+			}
+		}
+	})
+
 	t.Run("zip slip", func(t *testing.T) {
 		clearUpdateCache()
 		h := newFakeReleases(t)
-		h.addStable("0.7.0", map[string][]byte{"BethStudio-ui-0.7.0.zip": zipSlip(t)})
+		h.addStable("0.9.0", map[string][]byte{"BethStudio-ui-0.9.0.zip": zipSlip(t)})
 		rr := studioUpdate(t, false, http.MethodPost, "/api/update/apply-ui", `{"confirm":true}`)
-		if rr.Code == 200 {
+		if rr.Code == 200 || !strings.Contains(rr.Body.String(), "caminho inválido") {
 			t.Fatalf("aceitou zip slip: %s", rr.Body.String())
 		}
 		if _, err := os.Stat(filepath.Join(dir, "fora.txt")); err == nil {
@@ -379,19 +447,21 @@ type fakeRel struct {
 }
 
 type fakeReleases struct {
-	mu         sync.Mutex
-	rels       []fakeRel
-	apiStatus  int
-	badSum     bool
-	redirectTo string
-	hop        bool
-	apiHits    int
-	dlHits     int
-	sawAuth    bool
-	sawUA      string
-	sawIfNone  string
-	etag       string
-	url        string
+	mu          sync.Mutex
+	rels        []fakeRel
+	apiStatus   int
+	badSum      bool
+	listedSum   string // soma no versions.json; vazio = a verdadeira
+	rawManifest string
+	redirectTo  string
+	hop         bool
+	apiHits     int
+	dlHits      int
+	sawAuth     bool
+	sawUA       string
+	sawIfNone   string
+	etag        string
+	url         string
 }
 
 func newFakeReleases(t *testing.T) *fakeReleases {
@@ -425,7 +495,7 @@ func (h *fakeReleases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if ua := r.Header.Get("User-Agent"); ua != "" {
 		h.sawUA = ua
 	}
-	if strings.Contains(r.URL.Path, "/releases") {
+	if r.URL.Path == "/versions.json" {
 		h.apiHits++
 		if h.apiStatus != 0 {
 			http.Error(w, "limite", h.apiStatus)
@@ -438,32 +508,41 @@ func (h *fakeReleases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if h.rawManifest != "" {
+			_, _ = io.WriteString(w, h.rawManifest)
+			return
+		}
 		w.Header().Set("ETag", h.etag)
 		var list []map[string]any
 		for _, rel := range h.rels {
 			var assets []map[string]any
-			for name := range rel.files {
+			for name, body := range rel.files {
+				sum := h.listedSum
+				if sum == "" {
+					sum = h.hexSum(body)
+				}
 				assets = append(assets, map[string]any{
-					"name":                 name,
-					"browser_download_url": h.url + "/download/" + name,
-					"size":                 len(rel.files[name]),
+					"name":   name,
+					"url":    h.url + "/download/" + name,
+					"size":   len(body),
+					"sha256": sum,
 				})
 			}
 			if rel.files != nil {
 				assets = append(assets, map[string]any{
-					"name":                 "SHA256SUMS.txt",
-					"browser_download_url": h.url + "/download/SHA256SUMS.txt?tag=v" + rel.tag,
-					"size":                 64,
+					"name": "SHA256SUMS.txt",
+					"url":  h.url + "/download/SHA256SUMS.txt?tag=v" + rel.tag,
+					"size": 64,
 				})
 			}
 			list = append(list, map[string]any{
-				"tag_name":   "v" + rel.tag,
+				"version":    rel.tag,
 				"draft":      rel.draft,
 				"prerelease": rel.pre,
-				"assets":     assets,
+				"files":      assets,
 			})
 		}
-		_ = json.NewEncoder(w).Encode(list)
+		_ = json.NewEncoder(w).Encode(map[string]any{"schema": 1, "releases": list})
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/download/") || strings.HasPrefix(r.URL.Path, "/file/") {
@@ -500,15 +579,19 @@ func (h *fakeReleases) sums(tag string) string {
 			continue
 		}
 		for name, body := range rel.files {
-			sum := sha256.Sum256(body)
-			hexSum := hex.EncodeToString(sum[:])
-			if h.badSum {
-				hexSum = strings.Repeat("ab", 32)
-			}
-			b.WriteString(hexSum + "  " + name + "\n")
+			b.WriteString(h.hexSum(body) + "  " + name + "\n")
 		}
 	}
 	return b.String()
+}
+
+// hexSum é a soma que o servidor falso anuncia, nos dois lugares.
+func (h *fakeReleases) hexSum(body []byte) string {
+	if h.badSum {
+		return strings.Repeat("ab", 32)
+	}
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
 }
 
 func (h *fakeReleases) check(t *testing.T, readOnly bool) checkRes {

@@ -57,6 +57,9 @@
       "./plugins/withAndroidReleaseSigning",
       "./plugins/withAndroidNdkVersion"
     ],
+    "extra": {
+      "iaReportUrl": ""
+    },
     "experiments": {
       "typedRoutes": false
     }

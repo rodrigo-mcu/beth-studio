@@ -9,14 +9,17 @@ Static Beth Studio page in two languages. English is the default:
 
 No build, no dependencies, no external fonts or scripts, no trackers. You can open the files straight from disk.
 
-## Publishing on GitHub Pages
+## Publishing
 
-This is only an instruction; nothing has been turned on.
+The site is published on Cloudflare Pages from MCU's machine, by `publish-site.ps1` (see `RELEASING.md`).
 
-1. On GitHub, open the repository and go to **Settings > Pages**.
-2. Under **Build and deployment**, choose **Deploy from a branch**.
-3. Choose the `main` branch and the `/site` folder (if the picker only offers `/` or `/docs`, rename `site/` to `docs/` or publish from the root).
-4. Save and wait for the deployment. The two versions are served at `/` (English) and `/pt/` (Portuguese).
+- `versions.json`: the list the program reads in **Verificar atualização**. Written by `publish-site.ps1`; do not edit by hand.
+- `_redirects`: the stable addresses `/download/windows`, `/download/windows-zip`, `/download/mac` and `/download/sha256sums`.
+  Written by the same script. They only work on Cloudflare Pages.
+- `404.html`: without it Cloudflare Pages answers every missing address with the home page.
+
+The installers are not here: they are in `baixar.bethstudio.dev`, one folder per version. Check the pages before
+publishing with `python tools/check-site.py`.
 
 All internal links are relative, so they work both at the domain root and under a subpath.
 

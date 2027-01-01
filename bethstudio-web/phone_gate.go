@@ -126,6 +126,7 @@ func (s *server) servePhonePublic(w http.ResponseWriter, r *http.Request) {
 		for _, tok := range phoneTokens(r) {
 			phone.logout(tok)
 		}
+		iaDropDevices(phone.deviceAlive)
 		setPhoneCookie(w, "", -1)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
@@ -347,6 +348,8 @@ func (s *server) servePhoneAuthed(w http.ResponseWriter, r *http.Request, device
 	case strings.HasPrefix(r.URL.Path, "/api/phone/chat/"):
 		// chat nativo (phone_chat.go): só leitura da conversa de um terminal
 		s.servePhoneChat(w, r)
+	case strings.HasPrefix(r.URL.Path, phoneIARoute):
+		s.servePhoneIA(w, r, device) // conversa com IA (phone_ia.go)
 	case strings.HasPrefix(r.URL.Path, phonePanelRoute):
 		s.servePhonePanel(w, r) // o Painel (phone_panel.go): só leitura
 	case strings.HasPrefix(r.URL.Path, "/api/phone/file/"):

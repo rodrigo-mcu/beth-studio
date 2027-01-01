@@ -1,3 +1,6 @@
+#[cfg(windows)]
+include!("../assets/windows/version_info.rs");
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
@@ -12,6 +15,11 @@ fn main() {
             .unwrap();
         let windows_dir = repo_dir.join("assets").join("windows");
 
+        println!(
+            "cargo:rerun-if-changed={}",
+            windows_dir.join("version_info.rs").display()
+        );
+
         let rcfile_name = Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("resource.rc");
         let mut rcfile = std::fs::File::create(&rcfile_name).unwrap();
         write!(
@@ -19,8 +27,9 @@ fn main() {
             r#"
 #include <winres.h>
 1 RT_MANIFEST "{win}\\console.manifest"
-"#,
+{version}"#,
             win = windows_dir.display().to_string().replace("\\", "\\\\"),
+            version = version_info("bethstudio-host.exe", "Beth Studio host: owns the terminals"),
         )
         .unwrap();
         drop(rcfile);

@@ -2,18 +2,18 @@ package main
 
 import (
 	"archive/tar"
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -65,9 +65,12 @@ func kokoroFixture(t *testing.T, body []byte, h http.HandlerFunc) *kokoroSvc {
 	sum := sha256.Sum256(body)
 	root := filepath.Join(t.TempDir(), "voices")
 	return &kokoroSvc{
-		root: func() string { return root }, client: up.Client(), idle: time.Hour, turn: make(chan struct{}, 1),
+		root: func() string { return root }, client: up.Client(), turn: make(chan struct{}, 1),
 		archives: []kokoroArchive{{url: up.URL + "/p", size: int64(len(body)), sha256: hex.EncodeToString(sum[:]), want: kokoroArchives[1].want}},
-		open:     func(string) (*kokoroProc, error) { t.Error("não era para abrir"); return nil, os.ErrInvalid },
+		say: func(context.Context, string, string, int32) ([]byte, error) {
+			t.Error("não era para falar")
+			return nil, os.ErrInvalid
+		},
 	}
 }
 
@@ -189,112 +192,110 @@ func TestKokoroCancelThenRetry(t *testing.T) {
 	}
 }
 
-// fakeKokoro: um processo auxiliar de mentira; reply devolve o que ele escreve.
-type fakeKokoro struct {
-	opened, killed atomic.Int32
-	asked          chan kokoroReq
-	reply          func(kokoroReq) string
+type kokoroSaid struct {
+	text    string
+	speaker int32
 }
 
-func (f *fakeKokoro) open(string) (*kokoroProc, error) {
-	f.opened.Add(1)
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	go func() {
-		dec := json.NewDecoder(inR)
-		for {
-			var r kokoroReq
-			if dec.Decode(&r) != nil {
-				return
-			}
-			f.asked <- r
-			if s := f.reply(r); s != "" {
-				_, _ = io.WriteString(outW, s)
-			}
-		}
-	}()
-	var once atomic.Bool
-	return &kokoroProc{in: inW, out: bufio.NewReader(outR), kill: func() {
-		if once.CompareAndSwap(false, true) {
-			f.killed.Add(1)
-			_ = inR.Close()
-			_ = outW.Close()
-		}
-	}}, nil
-}
-
-func kokoroReady(t *testing.T, reply func(kokoroReq) string) (*kokoroSvc, *fakeKokoro) {
+// kokoroReady: a voz instalada, com um programa de mentira.
+func kokoroReady(t *testing.T, say func(ctx context.Context, r kokoroSaid) ([]byte, error)) *kokoroSvc {
 	t.Helper()
 	if !kokoroSupported {
 		t.Skip("o Kokoro só existe no Windows")
 	}
 	root := t.TempDir()
-	f := &fakeKokoro{asked: make(chan kokoroReq, 9), reply: reply}
-	k := &kokoroSvc{root: func() string { return root }, idle: time.Hour, turn: make(chan struct{}, 1), open: f.open}
+	k := &kokoroSvc{root: func() string { return root }, turn: make(chan struct{}, 1),
+		say: func(ctx context.Context, dir, text string, speaker int32) ([]byte, error) {
+			if dir != filepath.Join(root, kokoroID) {
+				t.Errorf("pasta %s", dir)
+			}
+			return say(ctx, kokoroSaid{text, speaker})
+		}}
 	_ = os.MkdirAll(k.dir(), 0o755)
 	_ = os.WriteFile(filepath.Join(k.dir(), "versao.txt"), []byte(kokoroVersion), 0o644)
-	return k, f
+	return k
 }
 
-func TestKokoroSpeakReusesProcess(t *testing.T) {
-	k, f := kokoroReady(t, func(r kokoroReq) string {
-		if r.Speaker == 44 {
-			return `{"error":"nenhum áudio"}` + "\n"
+func TestKokoroSpeak(t *testing.T) {
+	var last kokoroSaid
+	k := kokoroReady(t, func(_ context.Context, r kokoroSaid) ([]byte, error) {
+		if last = r; r.speaker == 44 {
+			return nil, errors.New("nenhum áudio")
 		}
-		return `{"bytes":4}` + "\nWAV!"
+		return []byte("WAV!"), nil
 	})
-	for range 2 {
-		wav, err := k.speak(context.Background(), "São 14:40, custou R$ 1.234,56.", "pf_dora")
-		if err != nil || string(wav) != "WAV!" {
-			t.Fatalf("%q %v", wav, err)
-		}
-		if r := <-f.asked; r.Speaker != 42 || r.Text != "São 14 e 40, custou 1.234,56 reais." {
-			t.Fatalf("pedido %+v", r)
-		}
+	wav, err := k.speak(context.Background(), "São 14:40, custou R$ 1.234,56.", "pf_dora")
+	if err != nil || string(wav) != "WAV!" || last != (kokoroSaid{"São 14 e 40, custou 1.234,56 reais.", 42}) {
+		t.Fatalf("%q %v %+v", wav, err, last)
 	}
 	if _, err := k.speak(context.Background(), "x", "pm_santa"); err == nil || !strings.Contains(err.Error(), "nenhum áudio") {
 		t.Fatalf("recusa: %v", err)
 	}
-	if f.opened.Load() != 1 || f.killed.Load() != 0 {
-		t.Fatalf("abriu %d, fechou %d", f.opened.Load(), f.killed.Load())
-	}
 	if _, err := k.speak(context.Background(), "x", "af_heart"); err == nil {
 		t.Fatal("aceitou voz que não oferecemos")
 	}
-	if err := k.remove(context.Background()); err != nil || f.killed.Load() != 1 {
-		t.Fatalf("remover: %v, fechou %d", err, f.killed.Load())
+	if err := k.remove(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := k.speak(context.Background(), "x", "pf_dora"); err == nil || !strings.Contains(err.Error(), "não está baixada") {
 		t.Fatalf("sem baixar: %v", err)
 	}
 }
 
-func TestKokoroProcessLeaves(t *testing.T) {
-	k, f := kokoroReady(t, func(r kokoroReq) string {
-		if r.Text == "trava" {
-			return ""
+func TestKokoroSpeakDeadline(t *testing.T) {
+	k := kokoroReady(t, func(ctx context.Context, r kokoroSaid) ([]byte, error) {
+		if r.text == "trava" {
+			<-ctx.Done()
+			return nil, ctx.Err()
 		}
-		return `{"bytes":1}` + "\nW"
+		return []byte("W"), nil
 	})
-	k.idle = 30 * time.Millisecond
-	if _, err := k.speak(context.Background(), "oi", "pf_dora"); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 300 && f.killed.Load() == 0; i++ {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if f.killed.Load() != 1 {
-		t.Fatal("parado, não saiu")
-	}
-	// pedido que passa do prazo: o processo sai e o próximo pedido abre outro
-	k.idle = time.Hour
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 	if _, err := k.speak(ctx, "trava", "pf_dora"); err == nil || !strings.Contains(err.Error(), "demorou demais") {
 		t.Fatalf("prazo: %v", err)
 	}
-	if _, err := k.speak(context.Background(), "oi", "pf_dora"); err != nil || f.opened.Load() != 3 || f.killed.Load() != 2 {
-		t.Fatalf("de novo: %v abriu=%d fechou=%d", err, f.opened.Load(), f.killed.Load())
+	if _, err := k.speak(context.Background(), "oi", "pf_dora"); err != nil { // a vez foi devolvida
+		t.Fatal(err)
+	}
+}
+
+// A versão que carregava a DLL (até a 0.8.0) não serve mais: é preciso baixar de novo.
+func TestKokoroOldInstallIsAbsent(t *testing.T) {
+	k := kokoroReady(t, nil)
+	_ = os.WriteFile(filepath.Join(k.dir(), "versao.txt"), []byte("sherpa-onnx 1.13.8, kokoro-multi-lang-v1_0\n"), 0o644)
+	if k.status().State != "absent" {
+		t.Fatal("aceitou a instalação antiga")
+	}
+}
+
+func TestKokoroArgs(t *testing.T) {
+	args := kokoroArgs("--sid=1 oi", 42)
+	if n := len(args); args[n-2] != "--" || args[n-1] != "--sid=1 oi" || !slices.Contains(args, "--sid=42") {
+		t.Fatalf("%q", args)
+	}
+	for _, a := range args[:len(args)-2] {
+		if strings.Contains(a, ":") || strings.Contains(a, `\`) {
+			t.Errorf("caminho absoluto: %s", a)
+		}
+	}
+}
+
+// Regra de licença (kokoro.go): o nosso programa não carrega biblioteca do sherpa-onnx.
+func TestKokoroOnlyRunsTheProgram(t *testing.T) {
+	for _, a := range kokoroArchives {
+		for _, n := range []string{"lib/sherpa-onnx-c-api.dll", "lib/sherpa-onnx-cxx-api.dll"} {
+			if a.want(n) != "" {
+				t.Errorf("baixa %s", n)
+			}
+		}
+	}
+	files, _ := filepath.Glob("*.go")
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		if !strings.HasSuffix(f, "_test.go") && strings.Contains(string(b), "sherpa-onnx-c-api") {
+			t.Errorf("%s cita a biblioteca", f)
+		}
 	}
 }
 
@@ -305,7 +306,7 @@ func withKokoro(t *testing.T, k *kokoroSvc) {
 }
 
 func TestKokoroRoutes(t *testing.T) {
-	k, _ := kokoroReady(t, func(r kokoroReq) string { return `{"bytes":4}` + "\nWAV!" })
+	k := kokoroReady(t, func(context.Context, kokoroSaid) ([]byte, error) { return []byte("WAV!"), nil })
 	withKokoro(t, k)
 	withVoiceStores(t)
 	s := newServer("tok", 5555, "", newHub(false)).(*server)
@@ -347,10 +348,16 @@ func TestKokoroRoutes(t *testing.T) {
 	}
 }
 
-func TestKokoroWAV(t *testing.T) {
-	b := kokoroWAV([]float32{0, 1, -2}, 24000)
-	if len(b) != 50 || string(b[:4]) != "RIFF" || string(b[36:40]) != "data" || b[46] != 0xff || b[47] != 0x7f || b[48] != 0x01 || b[49] != 0x80 {
-		t.Fatalf("% x", b)
+func TestReadKokoroWAV(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "a.wav")
+	if _, err := readKokoroWAV(f); err == nil {
+		t.Fatal("sem arquivo")
+	}
+	for body, ok := range map[string]bool{"RIFF": false, strings.Repeat("x", 99): false, "RIFF" + strings.Repeat("x", 99): true} {
+		_ = os.WriteFile(f, []byte(body), 0o644)
+		if b, err := readKokoroWAV(f); (err == nil) != ok || ok && string(b) != body {
+			t.Errorf("%.9q: %v", body, err)
+		}
 	}
 }
 
@@ -362,7 +369,7 @@ func TestKokoroThreads(t *testing.T) {
 	}
 }
 
-// Baixa e fala de verdade, com o processo auxiliar real:
+// Baixa e fala de verdade, com o programa real:
 //
 //	KOKORO_REAL=<pasta de dados> KOKORO_TEXTO=<arquivo> KOKORO_SAIDA=<pasta> go test -run TestKokoroReal -v .
 func TestKokoroReal(t *testing.T) {
@@ -371,7 +378,7 @@ func TestKokoroReal(t *testing.T) {
 		t.Skip("só quando pedido")
 	}
 	k := &kokoroSvc{root: func() string { return filepath.Join(data, "voices") }, archives: kokoroArchives, client: kokoro.client,
-		idle: time.Hour, turn: make(chan struct{}, 1), open: openKokoroProc}
+		turn: make(chan struct{}, 1), say: runKokoro}
 	start := time.Now()
 	k.download()
 	last := ""
@@ -404,13 +411,7 @@ func TestKokoroReal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	k.turn <- struct{}{}
-	k.stopLocked()
-}
-
-// O teste de verdade abre este mesmo executável como processo auxiliar.
-func init() {
-	if len(os.Args) == 3 && os.Args[1] == kokoroWorkerFlag {
-		os.Exit(runKokoroWorker(os.Args[2]))
+	if _, err := os.Stat(filepath.Join(k.dir(), kokoroOut)); err == nil {
+		t.Error("o áudio ficou no disco")
 	}
 }

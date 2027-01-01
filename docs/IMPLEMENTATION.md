@@ -514,7 +514,7 @@ We measure with `cargo bench` and a custom `wezterminator-bench` binary that ope
 ### Security
 
 - All clipboard operations go through the platform's secure clipboard API.
-- SSH uses wezterm's existing stack (libssh via `wezterm-ssh`).
+- SSH uses wezterm's existing stack (libssh2 via `wezterm-ssh`; libssh was removed in patch 0223).
 - No telemetry. We don't phone home. Documented in `PRIVACY.md` (inherited from upstream and not weakened).
 
 ### Internationalization

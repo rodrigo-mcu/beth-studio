@@ -40,6 +40,7 @@ import {
 } from "@/lib/sysmon";
 import { cn } from "@/lib/utils";
 import { KindIcon } from "./KindIcon";
+import { useWslSort, WslProcTable, WslTopSummary } from "./WslProcs";
 
 export function TaskManager({
   conn,
@@ -150,7 +151,7 @@ export function TaskManager({
             <SystemSection s={snap} />
             <BethStudioSection s={snap} />
             <TerminalsSection s={snap} onGoToPane={onGoToPane} />
-            {!/Mac/.test(navigator.platform) && <WSLSection s={snap} />}
+            {!/Mac/.test(navigator.platform) && <WSLSection s={snap} onGoToPane={onGoToPane} />}
           </>
         )}
       </div>
@@ -469,6 +470,7 @@ function WSLUsageStrip({ w, pcRam }: { w: SysmonSnapshot["wsl"]; pcRam: number }
           </div>
         </div>
       </div>
+      <WslTopSummary w={w} />
     </Card>
   );
 }
@@ -881,7 +883,9 @@ function TermDetails({ t }: { t: TermStat }) {
 
 // --- WSL ---
 
-function WSLSection({ s }: { s: SysmonSnapshot }) {
+function WSLSection({ s, onGoToPane }: { s: SysmonSnapshot; onGoToPane?: (id: number) => void }) {
+  const [sort, setSort] = useWslSort();
+  const titles = new Map((s.terminals ?? []).flatMap((t) => (t.pane_id != null ? [[t.pane_id, t.title] as const] : [])));
   const w = s.wsl;
   const distros = w.distros ?? [];
   return (
@@ -899,7 +903,7 @@ function WSLSection({ s }: { s: SysmonSnapshot }) {
     >
       {w.note && <div className="mb-2 text-text-3">{w.note}</div>}
       {w.vm_running && distros.length === 0 && !w.note && <div className="text-text-3">Consultando as distribuições…</div>}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))] gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,440px),1fr))] gap-3">
         {distros.map((d) => (
           <Card key={d.name} className="p-3.5">
             <div className="flex items-center gap-2">
@@ -936,32 +940,7 @@ function WSLSection({ s }: { s: SysmonSnapshot }) {
                   />
                 )}
                 {d.error && <div className="mt-1.5 text-[11px] text-status-warn">{d.error}</div>}
-                {d.top && d.top.length > 0 && (
-                  <table className="mt-3 w-full table-fixed text-[11.5px]">
-                    <thead className="text-left text-[10px] uppercase tracking-wider text-text-3">
-                      <tr>
-                        <th className="py-1 font-medium">Processo</th>
-                        <th className="w-20 font-medium">PID</th>
-                        <th className="w-20 text-right font-medium">RSS</th>
-                        <th className="w-14 text-right font-medium" title="Média desde o início do processo (ps)">
-                          CPU*
-                        </th>
-                        <th className="w-24 text-right font-medium">Tempo</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {d.top.slice(0, 10).map((p) => (
-                        <tr key={p.pid} className="border-t border-border/60">
-                          <td className="truncate py-1 font-mono">{p.comm}</td>
-                          <td className="tabular-nums text-text-3">{p.pid}</td>
-                          <td className="text-right tabular-nums">{formatBytes(p.rss)}</td>
-                          <td className="text-right tabular-nums">{formatPct(p.pcpu)}</td>
-                          <td className="text-right tabular-nums text-text-3">{p.elapsed}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
+                <WslProcTable d={d} sort={sort} onSort={setSort} titles={titles} onGoToPane={onGoToPane} />
               </>
             )}
           </Card>
@@ -969,8 +948,8 @@ function WSLSection({ s }: { s: SysmonSnapshot }) {
       </div>
       {distros.some((d) => d.running) && (
         <div className="mt-2 px-0.5 text-[10.5px] text-text-3">
-          As distros WSL2 dividem a mesma VM: a memória de cada uma é a da VM. CPU* do ps é a média desde o início do processo. Terminais WSL
-          aparecem na tabela acima só com o lado Windows (wsl.exe).
+          As distros WSL2 dividem a mesma VM: a memória de cada uma é a da VM. A CPU de cada processo é a dos últimos 5 s, em % de
+          todos os núcleos do WSL2. Na tabela de terminais, os do WSL aparecem só com o lado Windows (wsl.exe).
         </div>
       )}
     </Section>

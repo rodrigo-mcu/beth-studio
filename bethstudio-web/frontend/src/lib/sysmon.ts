@@ -2,6 +2,7 @@
 // e ordenacao. Funcoes puras testadas em tests/sysmon.test.ts.
 
 import type { Connection } from "./connection";
+import type { LinuxProc, LinuxProg } from "./wslProcs";
 
 export interface ProcStat {
   name: string;
@@ -127,14 +128,6 @@ export interface WSLUsage {
   history: WSLPoint[] | null;
 }
 
-export interface LinuxProc {
-  pid: number;
-  rss: number;
-  pcpu: number;
-  elapsed: string;
-  comm: string;
-}
-
 export interface WSLDistro {
   name: string;
   state: string;
@@ -144,7 +137,10 @@ export interface WSLDistro {
   mem?: LinuxMem;
   disk?: LinuxDisk;
   load?: number[];
+  /** núcleos da VM: a base da % de CPU dos processos */
+  cores?: number;
   top?: LinuxProc[];
+  progs?: LinuxProg[];
   error?: string;
   sampled_at?: string;
 }

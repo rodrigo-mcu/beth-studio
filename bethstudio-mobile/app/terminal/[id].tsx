@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, View } from "react-native";
 import { connectAllowed } from "@/billing/access";
 import { billing } from "@/billing/store";
+import { wipeIa } from "@/ia/local";
 import { prefs } from "@/phone/prefs";
 import { pageHref, startFragment } from "@/phone/rows";
 import { clearCredentials, loadHost } from "@/storage/secrets";
@@ -58,6 +59,7 @@ export default function Terminal() {
   const openPage = useCallback(() => router.push(pageHref(Number(id))), [id]);
   const changeServer = async () => {
     await clearCredentials();
+    await wipeIa().catch(() => undefined);
     if (router.canDismiss()) router.dismissTo("/");
     else router.replace("/");
   };

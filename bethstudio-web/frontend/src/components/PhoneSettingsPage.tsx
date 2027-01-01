@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Connection } from "@/lib/connection";
 import { PhoneDevicesSection } from "./PhoneDevicesSection";
 import { PhoneCloudflareSection } from "./PhoneCloudflareSection";
+import { PhoneIAChatSection } from "./PhoneIAChatSection";
 import { PhoneRemoteSection } from "./PhoneRemoteSection";
 import { VpsInstallWizard } from "./VpsInstallWizard";
 import { PhoneTotpSection } from "./PhoneTotpSection";
@@ -29,6 +30,7 @@ export function PhoneSettingsPage({ conn, onMessage }: { conn: Connection; onMes
   return (
     <>
       <PhoneDevicesSection conn={conn} onMessage={onMessage} onSetup={openSetup} />
+      <PhoneIAChatSection conn={conn} onMessage={onMessage} />
       <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="space-y-5">
         <summary className="cursor-pointer select-none">
           <span className="bt-settings-label inline">Configuração do acesso</span>

@@ -79,7 +79,7 @@ The WezTerm code that Beth Studio builds is copied into `upstream-wezterm/`. New
 | `upstream-wezterm/bethstudio-setup/` | The installer. |
 | `upstream-wezterm/PATCHES.md` and `patches/` | Index and notes for each patch. |
 | `bethstudio-web/` | The Studio: Go backend, `frontend/` (React), `cmd/bethstudio-proxy`, `tools/`. |
-| `bethstudio-mobile/` | Expo app for iOS and Android: a thin shell (WebView on the phone web app, native recording, send queue, secure storage). On TestFlight for iOS since 2026-12-10. |
+| `bethstudio-mobile/` | Expo app for iOS and Android: a thin shell (WebView on the phone web app, native recording, send queue, secure storage) with the first native screens. |
 | `docs/` | Architecture, configuration, history and specification documents. |
 | `dist/` | Packager output (`BethStudio-Setup.exe`). |
 

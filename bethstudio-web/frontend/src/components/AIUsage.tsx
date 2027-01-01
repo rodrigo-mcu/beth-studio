@@ -19,7 +19,7 @@ export function AIUsageSection({ conn, onMessage }: { conn: Connection; onMessag
   const [s, setS] = useState<UsageSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState("");
-  const [fn, setFn] = useState<"" | "transcricao" | "correcao" | "banco">("");
+  const [fn, setFn] = useState<"" | "transcricao" | "correcao" | "banco" | "conversa">("");
   const [limit, setLimit] = useState("");
 
   const load = () => {
@@ -128,6 +128,7 @@ export function AIUsageSection({ conn, onMessage }: { conn: Connection; onMessag
             <option value="transcricao">transcrição</option>
             <option value="correcao">correção</option>
             <option value="banco">assistente de banco</option>
+            <option value="conversa">conversa no app</option>
           </select>
           <input
             value={q}

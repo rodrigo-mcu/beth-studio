@@ -84,6 +84,8 @@ export interface ChatApiOptions {
 export interface RequestOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** sem isto: POST com corpo, GET sem corpo */
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
 }
 
 export class ChatApi {
@@ -119,10 +121,11 @@ export class ChatApi {
   private send(path: string, body: unknown, o: RequestOptions): Promise<HttpResult> {
     return this.o.http.request({
       url: urlFor(this.o.host, path),
-      method: body === undefined ? "GET" : "POST",
+      method: o.method ?? (body === undefined ? "GET" : "POST"),
       headers: this.o.session.headers(body === undefined ? {} : { "Content-Type": "application/json" }),
       body: body === undefined ? undefined : JSON.stringify(body),
-      ...o,
+      signal: o.signal,
+      timeoutMs: o.timeoutMs,
     });
   }
 

@@ -8,7 +8,8 @@ when you publish.
 
 1. On GitHub, open the project's **Wiki** tab and create the first page (any text). This creates the wiki repository.
 2. Clone it: `git clone https://github.com/<user>/<repository>.wiki.git`.
-3. Copy into it every `.md` file from `wiki/` (including `_Sidebar.md`) and everything in `wiki/img/`.
+3. Copy into it every page: `python tools/public-wiki.py <empty folder>` checks the links and that nothing internal
+   (server names, paths of our machines) is left, and writes the pages, `_Sidebar.md` included.
 4. `git add -A`, `git commit` and `git push`.
 
 Notes:

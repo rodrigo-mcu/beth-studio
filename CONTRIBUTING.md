@@ -113,7 +113,7 @@ cargo +nightly test -p wtinator
 cargo +nightly check -p wezterm -p wezterm-mux-server
 ```
 
-Manual Windows tests must use `run-bethstudio.cmd` (or `run-bethstudio-debug.cmd`), which start `bethstudio-web.exe` from this checkout, so a system WezTerm does not absorb the run. Build the Studio first with `powershell -File bethstudio-webuild.ps1`.
+Manual Windows tests must use `run-bethstudio.cmd` (or `run-bethstudio-debug.cmd`), which start `bethstudio-web.exe` from this checkout, so a system WezTerm does not absorb the run. Build the Studio first with `powershell -File bethstudio-web\build.ps1`.
 
 ## Secrets and signing
 

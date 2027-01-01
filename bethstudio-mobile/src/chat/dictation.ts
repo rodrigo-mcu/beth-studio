@@ -8,7 +8,7 @@ import type { DraftStore } from "./drafts";
 
 /** Os textos prontos que entram neste terminal: os ditados nele e os que não têm dono. */
 export function takesFor(takes: Take[], pane: number): Take[] {
-  return takes.filter((t) => t.status === "ready" && !!t.text && (t.pane === undefined || t.pane === pane));
+  return takes.filter((t) => t.status === "ready" && !!t.text && t.chat === undefined && (t.pane === undefined || t.pane === pane));
 }
 
 /** O áudio deste terminal que ainda não virou texto (o mais novo), para a barra de estado. */
@@ -17,7 +17,7 @@ export function takeInProgress(takes: Take[], pane: number): Take | undefined {
 }
 
 /** Põe o texto no campo, grava e só então apaga o áudio. false = o áudio continua na fila. */
-export async function placeTake(t: Take, pane: number, drafts: DraftStore, ack: (id: string) => void): Promise<boolean> {
+export async function placeTake<K extends number | string>(t: Take, pane: K, drafts: DraftStore<K>, ack: (id: string) => void): Promise<boolean> {
   if (!t.text) return false;
   drafts.addDictation(pane, t.id, t.text);
   if (!(await drafts.flush())) return false;

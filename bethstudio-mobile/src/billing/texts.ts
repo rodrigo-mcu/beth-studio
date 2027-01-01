@@ -40,9 +40,9 @@ export interface PaywallText {
   title: string;
   subtitle: string;
   bullets: string[];
-  /** "US$ 19,99 a cada 6 meses" */
+  /** "US$ 9,99 a cada 6 meses" (exemplo: o valor vem da loja) */
   price: (displayPrice: string) => string;
-  /** "14 dias grátis, depois US$ 19,99 a cada 6 meses" */
+  /** "14 dias grátis, depois US$ 9,99 a cada 6 meses" */
   trial: (days: number, displayPrice: string) => string;
   renew: string;
   cancel: string;

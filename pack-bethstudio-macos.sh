@@ -62,6 +62,10 @@ half=$(( $(sysctl -n hw.ncpu) / 2 ))
 [[ "$half" -lt 1 ]] && half=1
 export GOMAXPROCS="${GOMAXPROCS:-$half}"
 export CGO_ENABLED=1
+# Versão mínima igual à do Info.plist; sem isto os programas em Go pedem o macOS deste Mac.
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
+export CGO_CFLAGS="${CGO_CFLAGS:--O2 -g} -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+export CGO_LDFLAGS="${CGO_LDFLAGS:--O2 -g} -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
 
 echo "==> pasta de saída: $out_dir"
 rm -rf "$out_dir"
@@ -226,6 +230,14 @@ chmod +x "$macos_dir"/*
 if [[ -n "$icns" && -f "$icns" ]]; then
   cp -f "$icns" "$res_dir/AppIcon.icns"
 fi
+
+# Avisos e licenças de terceiros: MIT, BSD, Apache e MPL exigem que acompanhem o
+# programa. O script falha se entrar uma licença que não foi aprovada.
+echo "==> licenças das dependências"
+need python3
+need cargo
+python3 -I "$root/tools/collect-licenses.py" "$res_dir/licenses"
+cp -f "$root/LICENSE.md" "$root/NOTICE.md" "$root/docs/THIRD-PARTY-NOTICES.md" "$res_dir/licenses/"
 
 cat > "$bundle/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

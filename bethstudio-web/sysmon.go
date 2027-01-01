@@ -174,14 +174,6 @@ type LinuxDisk struct {
 	Mount string `json:"mount"`
 }
 
-type LinuxProc struct {
-	PID     int     `json:"pid"`
-	RSS     uint64  `json:"rss"`
-	PCPU    float64 `json:"pcpu"` // media desde o inicio do processo (ps)
-	Elapsed string  `json:"elapsed"`
-	Comm    string  `json:"comm"`
-}
-
 type WSLDistro struct {
 	Name      string      `json:"name"`
 	State     string      `json:"state"`
@@ -191,7 +183,9 @@ type WSLDistro struct {
 	Mem       *LinuxMem   `json:"mem,omitempty"`
 	Disk      *LinuxDisk  `json:"disk,omitempty"`
 	Load      []float64   `json:"load,omitempty"`
-	Top       []LinuxProc `json:"top,omitempty"`
+	Cores     int         `json:"cores,omitempty"` // nucleos da VM (base da CPU dos processos)
+	Top       []LinuxProc `json:"top,omitempty"`   // sysmon_wsl.go
+	Progs     []LinuxProg `json:"progs,omitempty"`
 	Error     string      `json:"error,omitempty"`
 	SampledAt *time.Time  `json:"sampled_at,omitempty"`
 }
@@ -743,11 +737,10 @@ func parseWSLList(b []byte) []WSLDistro {
 	return out
 }
 
-// parseDistroProbe: saida de `free -b; df -B1 -P /; cat /proc/loadavg;
-// cat /proc/swaps; ZRAM <dev> <mm_stat>...; ps -eo ...`.
-func parseDistroProbe(s string) (mem *LinuxMem, disk *LinuxDisk, load []float64, procs []LinuxProc) {
+// parseDistroProbe: saida de `free -b; df -B1 -P /; cat /proc/loadavg
+// /proc/swaps; ZRAM <dev> <mm_stat>...`. Os processos: parseWSLProcs.
+func parseDistroProbe(s string) (mem *LinuxMem, disk *LinuxDisk, load []float64) {
 	s = strings.ReplaceAll(s, "\r", "")
-	inPS := false
 	dfBlock := uint64(1)
 	var swaps []LinuxSwap
 	zram := map[string][2]uint64{} // zram0 -> {mem_used_total, mem_limit}
@@ -756,11 +749,11 @@ func parseDistroProbe(s string) (mem *LinuxMem, disk *LinuxDisk, load []float64,
 		if len(f) == 0 {
 			continue
 		}
-		if !inPS && f[0] == "ZRAM" && len(f) >= 6 {
+		if f[0] == "ZRAM" && len(f) >= 6 {
 			zram[f[1]] = [2]uint64{pu(f[4]), pu(f[5])}
 			continue
 		}
-		if !inPS && len(f) == 5 && strings.HasPrefix(f[0], "/") && (f[1] == "partition" || f[1] == "file") {
+		if len(f) == 5 && strings.HasPrefix(f[0], "/") && (f[1] == "partition" || f[1] == "file") {
 			size, e1 := strconv.ParseUint(f[2], 10, 64)
 			used, e2 := strconv.ParseUint(f[3], 10, 64)
 			prio, e3 := strconv.Atoi(f[4])
@@ -774,7 +767,7 @@ func parseDistroProbe(s string) (mem *LinuxMem, disk *LinuxDisk, load []float64,
 			}
 		}
 		switch {
-		case !inPS && strings.Contains(ln, "-blocks"):
+		case strings.Contains(ln, "-blocks"):
 			switch {
 			case strings.Contains(ln, "1B-blocks"):
 				dfBlock = 1
@@ -783,7 +776,7 @@ func parseDistroProbe(s string) (mem *LinuxMem, disk *LinuxDisk, load []float64,
 			case strings.Contains(ln, "512-blocks"):
 				dfBlock = 512
 			}
-		case !inPS && len(f) >= 6 && strings.HasPrefix(f[len(f)-1], "/"):
+		case len(f) >= 6 && strings.HasPrefix(f[len(f)-1], "/"):
 			total, e1 := strconv.ParseUint(f[1], 10, 64)
 			used, e2 := strconv.ParseUint(f[2], 10, 64)
 			avail, e3 := strconv.ParseUint(f[3], 10, 64)
@@ -807,17 +800,7 @@ func parseDistroProbe(s string) (mem *LinuxMem, disk *LinuxDisk, load []float64,
 				mem = &LinuxMem{}
 			}
 			mem.SwapTotal, mem.SwapUsed = pu(f[1]), pu(f[2])
-		case f[0] == "PID":
-			inPS = true
-		case inPS && len(f) >= 5:
-			pid, err := strconv.Atoi(f[0])
-			if err != nil {
-				continue
-			}
-			rss := pu(f[1]) * 1024
-			pc, _ := strconv.ParseFloat(strings.ReplaceAll(f[2], ",", "."), 64)
-			procs = append(procs, LinuxProc{PID: pid, RSS: rss, PCPU: pc, Elapsed: f[3], Comm: strings.Join(f[4:], " ")})
-		case !inPS && len(f) == 5 && strings.Contains(f[3], "/") && load == nil:
+		case len(f) == 5 && strings.Contains(f[3], "/") && load == nil:
 			for _, x := range f[:3] {
 				v, err := strconv.ParseFloat(x, 64)
 				if err != nil {

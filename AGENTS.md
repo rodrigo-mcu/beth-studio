@@ -5,6 +5,24 @@ Last major update: 2026-10-03 (Phase B: the native window is gone).
 This file records the current operational rules for agents working on this
 workspace. Read this before changing or testing the project.
 
+## Open source, and what stays out (Rodrigo, 2027-01-01)
+
+Everything here is open source under the MIT License: the PC program, the phone
+web page and the iOS and Android app.
+
+- This repository is public on GitHub, `rodrigo-mcu/beth-studio`. MCU's Git
+  server (`gitea`) has a copy. Whatever is committed will be read by anyone,
+  history included: no server names, private addresses, paths of our machines,
+  account ids, customer names, prices under study or business plans.
+- Free: the PC program and the phone web page. Paid: only the ready-made app in
+  the stores (a subscription). Whoever wants to can build their own app
+  (`bethstudio-mobile/README.md`); never block that.
+- Installers and updates are published on `bethstudio.dev` with
+  `publish-site.ps1` (`RELEASING.md`).
+- New dependencies: MIT, BSD, Apache-2.0 and similar only
+  (`docs/LICENSE-NOTES.md`). The WezTerm credits stay in `NOTICE.md` and
+  `upstream-wezterm/`.
+
 ## Project Shape
 
 - The product name is **Beth Studio** (named for Elizabeth). It is more than a terminal: the Studio and the phone page are one product. The native window (`bethterm-gui.exe`, crate `wezterm-gui`) was removed in Phase B (see `docs/HISTORY.md`). The program files on disk are `bethstudio.exe`, `bethstudio-host.exe`, and `bethstudio-web.exe` (renamed from `bethterm*` in patch 0199).
@@ -21,16 +39,18 @@ workspace. Read this before changing or testing the project.
   terminals. See
   `docs/superpowers/specs/2026-10-03-studio-supervisor-design.md` and
   `bethstudio-web/README.md`.
-- **`bethstudio-mobile/`** (Expo/TypeScript) is the native Android/iOS app,
-  a thin shell: a WebView on the phone web app plus native recording, a
-  persistent send queue and secure storage (`bethstudio-mobile/docs/ARQUITETURA.md`;
-  not yet built on a device). The phone path that ships today is the phone web app (separate build:
-  `bethstudio-web/frontend/phone.html`, `src/phone/`, output `dist/phone`;
-  never the Studio page) plus the Linux program
-  `bethstudio-web/cmd/bethstudio-proxy`. See
-  `docs/superpowers/specs/2026-09-27-celular-remoto-design.md`.
-  `bethstudio-mobile/docs/REMOTE_ACCESS.md` is an older Tailscale proposal
-  and is not what runs.
+- **`bethstudio-mobile/`** (Expo/TypeScript) is the iOS and Android app, open
+  source like the rest: a shell around the phone web page plus native recording,
+  a persistent send queue, secure storage and the first native screens
+  (`bethstudio-mobile/docs/ARQUITETURA.md`, rules in `bethstudio-mobile/AGENTS.md`).
+  The phone web page is free and stays complete: separate build
+  `bethstudio-web/frontend/phone.html`, `src/phone/`, output `dist/phone`
+  (never the Studio page), plus the Linux program
+  `bethstudio-web/cmd/bethstudio-proxy`. Do not take a feature away from the
+  page because the app has it. See
+  `docs/superpowers/specs/2026-09-27-celular-remoto-design.md`. Pure code both
+  use lives in `bethstudio-web/frontend/src/shared/`; the app keeps a copy
+  (`npm run sync:shared`; a test fails when it is old).
 - The end-user binaries are `bethstudio.exe` (CLI and `cli bridge`),
   `bethstudio-host.exe`, and `bethstudio-web.exe` (Cargo packages `wezterm` and
   `wezterm-mux-server`, plus the Go Studio). The placeholder crate in
@@ -61,7 +81,9 @@ agents:
   the other platform's path stays as it was.
 - Before saying a change is pushed or done, run `pnpm build` and `pnpm test`
   in `bethstudio-web/frontend` and `go test ./...` in `bethstudio-web`, then
-  report the result of the `CI` run of the commit.
+  report the result of the `CI` run of the commit. If you touched
+  `bethstudio-mobile/` or `frontend/src/shared/`, also run `npm run verify` in
+  `bethstudio-mobile`.
 - **Design rule (firm, see "Design rule" in `CONTRIBUTING.md`).** The
   original design of Beth Studio is the default and does not change as
   part of other work: neither its look (themes, colors, fonts, logo,
@@ -177,7 +199,7 @@ run-bethstudio.cmd
 That is the same as `run-bethstudio-release.cmd`: it starts
 `bethstudio-web.exe` (Beth Studio) from `bethstudio-web\`, which supervises the
 host and owns the tray icon. Build it first with
-`powershell -File bethstudio-webuild.ps1`.
+`powershell -File bethstudio-web\build.ps1`.
 
 `run-bethstudio-debug.cmd` is only for traces: it sets `WEZTERM_LOG=debug`.
 
@@ -190,7 +212,7 @@ explicitly ask.
 From `upstream-wezterm/`, use the Windows PATH that has worked on this machine:
 
 ```powershell
-$env:PATH='C:\Strawberry\perlin;C:\Program Files\Microsoft Visual Studio2\Community\VC\Tools\MSVC.29.30133in\HostX64d;' + $env:PATH
+$env:PATH='C:\Strawberry\perl\bin;C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.29.30133\bin\HostX64\x64;' + $env:PATH
 cargo +nightly check -p wezterm -p wezterm-mux-server
 cargo +nightly build --release -p wezterm -p wezterm-mux-server
 cargo +nightly test -p wtinator
@@ -198,6 +220,6 @@ cargo +nightly test -p wtinator
 
 Build `wezterm` (`bethstudio.exe`) and `wezterm-mux-server`
 (`bethstudio-host.exe`). Then, from the repository root,
-`powershell -File bethstudio-webuild.ps1` builds the Studio and
+`powershell -File bethstudio-web\build.ps1` builds the Studio and
 `pack-bethstudio-setup.ps1` builds the installer. Updating only the CLI binary
 is not enough for host behavior changes.

@@ -1,3 +1,11 @@
+/// The output of a git command; empty when it fails
+fn git(args: &[&str]) -> String {
+    match std::process::Command::new("git").args(args).output() {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+        _ => String::new(),
+    }
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
@@ -12,38 +20,23 @@ fn main() {
     } else {
         // Otherwise we'll derive it from the git information
 
-        if let Ok(repo) = git2::Repository::discover(".") {
-            if let Ok(ref_head) = repo.find_reference("HEAD") {
-                let repo_path = repo.path().to_path_buf();
-
-                if let Ok(resolved) = ref_head.resolve() {
-                    if let Some(name) = resolved.name() {
-                        let path = repo_path.join(name);
-                        if path.exists() {
-                            println!(
-                                "cargo:rerun-if-changed={}",
-                                path.canonicalize().unwrap().display()
-                            );
-                        }
-                    }
-                }
-            }
-
-            if let Ok(output) = std::process::Command::new("git")
-                .args(&[
-                    "-c",
-                    "core.abbrev=8",
-                    "show",
-                    "-s",
-                    "--format=%cd-%h",
-                    "--date=format:%Y%m%d-%H%M%S",
-                ])
-                .output()
-            {
-                let info = String::from_utf8_lossy(&output.stdout);
-                ci_tag = info.trim().to_string();
+        // Beth Studio (patch 0224): only the git program, without libgit2
+        let branch = git(&["symbolic-ref", "--quiet", "HEAD"]);
+        if !branch.is_empty() {
+            let path = git(&["rev-parse", "--git-path", &branch]);
+            if let Ok(path) = std::path::Path::new(&path).canonicalize() {
+                println!("cargo:rerun-if-changed={}", path.display());
             }
         }
+
+        ci_tag = git(&[
+            "-c",
+            "core.abbrev=8",
+            "show",
+            "-s",
+            "--format=%cd-%h",
+            "--date=format:%Y%m%d-%H%M%S",
+        ]);
     }
 
     let target = std::env::var("TARGET").unwrap_or_else(|_| "unknown".to_string());

@@ -3,8 +3,8 @@
 Decisão registrada em 2026-10-18. **Atualizado em 2026-12-13:** o app passa
 a ter telas nativas, aos poucos (decisão do Rodrigo). A fase 1, a lista de
 terminais e agentes, já é nativa; o resto continua na WebView até a sua fase.
-Desenho e fases: `docs/superpowers/specs/2026-12-13-app-celular-nativo-design.md`
-(na raiz do repositório) e a seção "Telas nativas" abaixo.
+Desenho e fases: `docs/specs/2026-12-13-app-celular-nativo-design.md`
+e a seção "Telas nativas" abaixo.
 
 ## Decisão: casca fina (2026-10-18; sendo trocada por telas nativas desde 2026-12-13)
 
@@ -47,6 +47,7 @@ antiga.
 ```
 app/index.tsx           decide: Setup (sem domínio e senha/sessão), Paywall ou a lista nativa
 app/terminal/[id].tsx   tela de um terminal aberta pela lista: chat nativo (se ligado) ou Shell já no terminal (#pane=<id>; novo = Abrir agente, grade, painel)
+app/ia/                 conversa com IA: lista e conversa (src/ia, src/ui/ia)
 src/ui/TerminalList.tsx lista nativa de terminais e agentes (fase 1)
 src/phone/              sessão, WebSocket da lista, estado, linhas, preferências (lógica pura, testada)
 src/shared/             CÓPIA de bethstudio-web/frontend/src/shared (npm run sync:shared; não edite aqui)
@@ -278,7 +279,45 @@ src/ui/chat/              as telas
   esse texto sozinho (fica em Áudios e textos); a página, como antes, recebe qualquer texto pronto.
 - **Áudio.** O modo de áudio continua só em `app/_layout.tsx` e `voice/service.ts`.
 - **Testes.** `src/chat/__tests__` (PC, socket e relógio falsos) e `src/ui/chat/__tests__` (a tela montada com o
-  PC falso). Teclado, rolagem e gravação de verdade só no aparelho: `PUBLICACAO.md`, seção 6.
+  PC falso). Teclado, rolagem e gravação de verdade só no aparelho: `CHECKLIST.md`.
+
+## Conversa com IA (etapa 1, 2027-01-01)
+
+Conversa comum com um modelo, sem terminal. O PC chama o provedor com a chave de API dele, guarda a conversa e
+controla o gasto; o app mostra. Contrato e regras de dinheiro: `bethstudio-web/docs/phone-ia-api.md`.
+
+Desligada por padrão em dois lugares: **Conversa com IA (teste)** no ⋮ da lista (`prefs.iaChat`) e Configurações →
+Celular no PC. Com a opção do app desligada, a lista é a de antes.
+
+```
+src/ia/api.ts           rotas /api/phone/ia/*; codeOf = código da recusa do PC, unreachable = sem PC
+src/ia/conversation.ts  uma conversa: ler, enviar, acompanhar, retomar, parar, gerar de novo
+src/ia/directory.ts     lista, catálogo, consentimento; choose = qual modelo usar
+src/ia/local.ts         cópia das 50 mais recentes, rascunhos e envio sem confirmação, por servidor
+src/ia/texts.ts, report.ts   frases, valores e denúncia
+src/ui/ia/              telas
+```
+
+- **Envio.** Gravado no aparelho com um id antes de sair. Sem resposta, o app repete o **mesmo id** por uns 7 s e
+  para. Depois disso só a pessoa envia: nada sai horas mais tarde sozinho. Ao reabrir, o app procura o id na
+  conversa do PC (`envio`) antes de oferecer **Enviar de novo**.
+- **Resposta.** Busca com espera de 20 s a partir do último evento. Em segundo plano o app não pede nada; a
+  resposta continua no PC.
+- **Duas telas.** Parada na tela, a conversa pergunta a cada 6 s se algo mudou (`tenho=<marca>`). Escrita em cima
+  de versão velha volta para o campo, e a conversa recarrega.
+- **Consentimento.** `ConsentSheet`, por empresa e por aparelho, conferido de novo no PC. O texto comum é do app; país,
+  treino e idade vêm do PC em `avisos`. Provedor novo só com texto: nada muda no app. `CONSENT_VERSION` é até onde o
+  app sabe mostrar; cada provedor pede a versão dele. Um app anterior aos avisos não consegue aceitar os provedores
+  que os têm: o PC responde para atualizar o aplicativo.
+- **Provedores.** Lista, modelos e preços vêm do catálogo do PC (`bethstudio-web/docs/phone-ia-provedores.md`).
+- **Ditado.** `Take.chat` guarda a conversa: esse texto não cai sozinho num terminal. Sem a correção por IA do PC,
+  que mandaria o texto a mais uma empresa.
+- **Privacidade no aparelho.** **Guardar neste celular** (⋮ da lista de conversas) apaga as cópias ao desligar.
+  Trocar de servidor apaga tudo (`wipeIa`). As cópias ficam no AsyncStorage, sem cifra própria.
+- **Denúncia.** O destino é `expo.extra.iaReportUrl` no `app.json` (HTTPS; recebe `POST` JSON com `motivo`,
+  `trecho`, `comentario`, `provedor`, `modelo`, `app`). Vazio, a tela diz que nada será enviado.
+- **Fora desta etapa.** Demonstração com respostas prontas, imagens, arquivos, editar mensagem, instruções do
+  sistema, exportar, modelos locais e assinaturas.
 
 ## Demonstração e assinatura (app 1.0.0, 2026-12-11)
 
@@ -320,7 +359,8 @@ pelo `expo-iap` (StoreKit 2): `getAvailablePurchases` com só os itens ativos,
 derruba o acesso), compra por `requestPurchase` e `finishTransaction` no
 ouvinte, `restorePurchases`, `deepLinkToSubscriptions`. Sem servidor da MCU.
 No `AsyncStorage` fica só o estado e a data de fim, para abrir sem rede até
-o fim do período pago. `src/ui/Paywall.tsx` é a tela de assinatura (pt/en).
+o fim do período pago. Quem compila o próprio app desliga tudo isso com
+`EXPO_PUBLIC_BETHSTUDIO_SELF_BUILD=1` (`SELF_BUILD`; veja o `README.md`). `src/ui/Paywall.tsx` é a tela de assinatura (pt/en).
 
 ## Testes
 
@@ -332,7 +372,7 @@ WebSocket com socket e relógio de mentira, preferências e cores), cópia de
 gravação em trechos (gravador falso), cliente HTTP (login, cookie, 401,
 tradução de erros), texto dos cartões e scripts injetados (executados num
 navegador falso). **Nada disso substitui testar num aparelho** (veja
-`PUBLICACAO.md`).
+`CHECKLIST.md`).
 
 ## Cookie duplicado no WebSocket do iOS (2026-12-31)
 

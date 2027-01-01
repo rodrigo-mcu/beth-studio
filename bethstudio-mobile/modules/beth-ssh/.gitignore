@@ -1,0 +1,4 @@
+# gerados no Mac por scripts/build-core.sh
+ios/Frameworks/
+ios/SwiftTerm/Sources/
+ios/SwiftTerm/LICENSE

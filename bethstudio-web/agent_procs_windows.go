@@ -199,6 +199,7 @@ func (h *hub) scanProcesses(lastMonitor *time.Time) {
 		}
 	}
 	noteWSLMeter(running, now) // medidor do WSL na barra lateral (wsl_meter.go)
+	noteWSLScan(linux, now)    // terminal de cada processo e os 3 maiores (sysmon_wsl.go)
 	if werr == nil {
 		noteWSLVMCPU(win, now) // Painel do celular (phone_panel.go)
 	}

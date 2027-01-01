@@ -39,21 +39,28 @@ func applyUIPackage(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Nunca troca a interface instalada por uma mais antiga, mesmo que o site
+	// volte a anunciar uma versão anterior.
+	if ui := currentUI(); ui.Override {
+		if cmp, err := compareSemver(ui.Version, ver); err == nil && cmp > 0 {
+			return "", updateErr(http.StatusConflict, "A interface instalada ("+ui.Version+") é mais nova que a do site ("+ver+"). Nada foi instalado.")
+		}
+	}
 	zipName := uiAssetName(ver)
 	zipAsset := assetNamed(rel, zipName)
 	sumsAsset := assetNamed(rel, "SHA256SUMS.txt")
 	if zipAsset == nil || sumsAsset == nil {
-		return "", updateErr(http.StatusNotFound, "Este release não publica o pacote da interface. Nada foi instalado.")
+		return "", updateErr(http.StatusNotFound, "Esta versão não publica o pacote da interface. Nada foi instalado.")
 	}
 	if zipAsset.Size > updateUIZipMax {
 		return "", updateErr(http.StatusBadRequest, "O pacote da interface é grande demais. Nada foi instalado.")
 	}
-	want, err := downloadExpectedHash(ctx, sumsAsset.BrowserDownloadURL, zipName)
+	want, err := expectedHash(ctx, sumsAsset, zipAsset)
 	if err != nil {
 		return "", err
 	}
 	dest := filepath.Join(updatesDir(), zipName)
-	if err := downloadToFile(ctx, zipAsset.BrowserDownloadURL, dest, updateUIZipMax); err != nil {
+	if err := downloadToFile(ctx, zipAsset.URL, dest, updateUIZipMax); err != nil {
 		return "", err
 	}
 	defer os.Remove(dest)
@@ -62,7 +69,7 @@ func applyUIPackage(ctx context.Context) (string, error) {
 		return "", updateErr(http.StatusBadGateway, "Não consegui ler o pacote baixado. Nada foi instalado.")
 	}
 	if !strings.EqualFold(got, want) {
-		return "", updateErr(http.StatusBadRequest, "A soma SHA-256 do arquivo não confere com o SHA256SUMS.txt deste release. Nada foi instalado.")
+		return "", updateErr(http.StatusBadRequest, "A soma SHA-256 do arquivo não confere com o SHA256SUMS.txt desta versão. Nada foi instalado.")
 	}
 	staging := filepath.Join(dataDir(), "ui", "staging-"+ver)
 	_ = os.RemoveAll(staging)
@@ -94,24 +101,24 @@ func prepareSetupFile(ctx context.Context) (string, string, error) {
 	exeAsset := assetNamed(rel, "BethStudio-Setup.exe")
 	sumsAsset := assetNamed(rel, "SHA256SUMS.txt")
 	if exeAsset == nil || sumsAsset == nil {
-		return "", "", updateErr(http.StatusNotFound, "Este release não publica o instalador. Nada foi baixado.")
+		return "", "", updateErr(http.StatusNotFound, "Esta versão não publica o instalador. Nada foi baixado.")
 	}
 	if exeAsset.Size > updateSetupMax {
 		return "", "", updateErr(http.StatusBadRequest, "O instalador é grande demais. Nada foi baixado.")
 	}
-	want, err := downloadExpectedHash(ctx, sumsAsset.BrowserDownloadURL, "BethStudio-Setup.exe")
+	want, err := expectedHash(ctx, sumsAsset, exeAsset)
 	if err != nil {
 		return "", "", err
 	}
 	dest := filepath.Join(updatesDir(), name)
-	if err := downloadToFile(ctx, exeAsset.BrowserDownloadURL, dest, updateSetupMax); err != nil {
+	if err := downloadToFile(ctx, exeAsset.URL, dest, updateSetupMax); err != nil {
 		_ = os.Remove(dest)
 		return "", "", err
 	}
 	got, err := fileSHA256(dest)
 	if err != nil || !strings.EqualFold(got, want) {
 		_ = os.Remove(dest)
-		return "", "", updateErr(http.StatusBadRequest, "A soma SHA-256 do instalador não confere com o SHA256SUMS.txt deste release. Nada foi guardado.")
+		return "", "", updateErr(http.StatusBadRequest, "A soma SHA-256 do instalador não confere com o SHA256SUMS.txt desta versão. Nada foi guardado.")
 	}
 	meta := setupMeta{Version: ver, SHA256: strings.ToLower(got), Name: name}
 	b, err := json.Marshal(meta)
@@ -179,12 +186,25 @@ func safeUpdateName(name string) bool {
 	return true
 }
 
-func downloadExpectedHash(ctx context.Context, rawURL, fileName string) (string, error) {
-	b, err := downloadBytes(ctx, rawURL, updateSumsMax)
+// expectedHash exige que o versions.json e o SHA256SUMS.txt da versão digam a
+// mesma soma. Os dois são obrigatórios: se um faltar ou divergir, nada é baixado.
+func expectedHash(ctx context.Context, sums, file *updFile) (string, error) {
+	listed := strings.ToLower(strings.TrimSpace(file.SHA256))
+	if len(listed) != 64 || !isHex(listed) {
+		return "", updateErr(http.StatusBadRequest, "A lista de versões do site não traz a soma do arquivo. Nada foi instalado.")
+	}
+	b, err := downloadBytes(ctx, sums.URL, updateSumsMax)
 	if err != nil {
 		return "", err
 	}
-	return hashFromSums(string(b), fileName)
+	want, err := hashFromSums(string(b), file.Name)
+	if err != nil {
+		return "", err
+	}
+	if want != listed {
+		return "", updateErr(http.StatusBadRequest, "A soma do SHA256SUMS.txt não confere com a lista de versões do site. Nada foi instalado.")
+	}
+	return want, nil
 }
 
 func hashFromSums(text, name string) (string, error) {
@@ -207,7 +227,7 @@ func hashFromSums(text, name string) (string, error) {
 			return sum, nil
 		}
 	}
-	return "", updateErr(http.StatusBadRequest, "O SHA256SUMS.txt deste release não lista o arquivo. Nada foi instalado.")
+	return "", updateErr(http.StatusBadRequest, "O SHA256SUMS.txt desta versão não lista o arquivo. Nada foi instalado.")
 }
 
 func isHex(s string) bool {
@@ -228,17 +248,17 @@ func downloadBytes(ctx context.Context, rawURL string, max int64) ([]byte, error
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, updateErr(http.StatusBadGateway, "O GitHub não entregou o arquivo. Nada foi instalado.")
+		return nil, updateErr(http.StatusBadGateway, "O site não entregou o arquivo. Nada foi instalado.")
 	}
 	if resp.ContentLength > max {
-		return nil, updateErr(http.StatusBadRequest, "O arquivo do release é grande demais. Nada foi instalado.")
+		return nil, updateErr(http.StatusBadRequest, "O arquivo da versão é grande demais. Nada foi instalado.")
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
 	if err != nil {
 		return nil, wrapNet(err)
 	}
 	if int64(len(b)) > max {
-		return nil, updateErr(http.StatusBadRequest, "O arquivo do release é grande demais. Nada foi instalado.")
+		return nil, updateErr(http.StatusBadRequest, "O arquivo da versão é grande demais. Nada foi instalado.")
 	}
 	return b, nil
 }
@@ -250,10 +270,10 @@ func downloadToFile(ctx context.Context, rawURL, dest string, max int64) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return updateErr(http.StatusBadGateway, "O GitHub não entregou o arquivo. Nada foi instalado.")
+		return updateErr(http.StatusBadGateway, "O site não entregou o arquivo. Nada foi instalado.")
 	}
 	if resp.ContentLength > max {
-		return updateErr(http.StatusBadRequest, "O arquivo do release é grande demais. Nada foi instalado.")
+		return updateErr(http.StatusBadRequest, "O arquivo da versão é grande demais. Nada foi instalado.")
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return updateErr(http.StatusInternalServerError, "Não consegui criar a pasta de atualização.")
@@ -268,7 +288,7 @@ func downloadToFile(ctx context.Context, rawURL, dest string, max int64) error {
 	if copyErr != nil || closeErr != nil || n > max {
 		_ = os.Remove(tmp)
 		if n > max {
-			return updateErr(http.StatusBadRequest, "O arquivo do release é grande demais. Nada foi instalado.")
+			return updateErr(http.StatusBadRequest, "O arquivo da versão é grande demais. Nada foi instalado.")
 		}
 		return updateErr(http.StatusBadGateway, "O download foi interrompido. Nada foi instalado.")
 	}
@@ -283,7 +303,7 @@ func downloadToFile(ctx context.Context, rawURL, dest string, max int64) error {
 func updateGET(ctx context.Context, rawURL string) (*http.Response, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || !updateURLAllowed(u) {
-		return nil, updateErr(http.StatusBadGateway, "O download apontou para um servidor que não é o do GitHub. Nada foi instalado.")
+		return nil, updateErr(http.StatusBadGateway, "O download apontou para um servidor que não é o do site oficial. Nada foi instalado.")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {

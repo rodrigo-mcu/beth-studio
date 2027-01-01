@@ -8,6 +8,9 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
+#[cfg(windows)]
+include!("../assets/windows/version_info.rs");
+
 fn main() {
     println!("cargo:rerun-if-env-changed=BETHSTUDIO_DIST");
     println!("cargo:rerun-if-changed=build.rs");
@@ -133,6 +136,8 @@ fn embed_win32_resources() {
     println!("cargo:rerun-if-changed={}", manifest.display());
     println!("cargo:rerun-if-changed={}", icon.display());
 
+    println!("cargo:rerun-if-changed={}", windows_dir.join("version_info.rs").display());
+
     let rcfile_name = Path::new(&env::var_os("OUT_DIR").unwrap()).join("resource.rc");
     let mut rcfile = std::fs::File::create(&rcfile_name).unwrap();
     let win = windows_dir.display().to_string().replace('\\', "\\\\");
@@ -143,36 +148,9 @@ fn embed_win32_resources() {
 #define IDI_ICON 0x101
 1 RT_MANIFEST "{win}\\manifest.manifest"
 IDI_ICON ICON "{win}\\terminal.ico"
-VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1,0,0,0
-PRODUCTVERSION  1,0,0,0
-FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
-FILEFLAGS       0
-FILEOS          VOS__WINDOWS32
-FILETYPE        VFT_APP
-FILESUBTYPE     VFT2_UNKNOWN
-BEGIN
-    BLOCK "StringFileInfo"
-    BEGIN
-        BLOCK "040904E4"
-        BEGIN
-            VALUE "CompanyName",      "Beth Studio contributors\0"
-            VALUE "FileDescription",  "Beth Studio installer / updater\0"
-            VALUE "FileVersion",      "0.1.0\0"
-            VALUE "LegalCopyright",   "Wez Furlong and Beth Studio contributors, MIT licensed\0"
-            VALUE "InternalName",     "bethstudio-setup\0"
-            VALUE "OriginalFilename", "BethStudio-Setup.exe\0"
-            VALUE "ProductName",      "BethStudio\0"
-            VALUE "ProductVersion",   "0.1.0\0"
-        END
-    END
-    BLOCK "VarFileInfo"
-    BEGIN
-        VALUE "Translation", 0x409, 1252
-    END
-END
-"#,
+{version}"#,
         win = win,
+        version = version_info("BethStudio-Setup.exe", "Beth Studio installer / updater"),
     )
     .unwrap();
     drop(rcfile);

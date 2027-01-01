@@ -1,14 +1,19 @@
 package main
 
 // kokoro.go — a voz Kokoro na "Voz da leitura": lida neste PC, sem conta, sem custo e sem o
-// texto sair daqui. Quem fala é um processo auxiliar (kokoro_worker_windows.go).
+// texto sair daqui.
 //
 //	GET  /api/voice/tts/kokoro                                  -> kokoroStatus
 //	POST /api/voice/tts/kokoro {action: download|cancel|remove} -> kokoroStatus (só no PC)
 //
-// Nada vai junto com o programa: o modelo (Apache 2.0) e o sherpa-onnx (Apache 2.0, com o
-// espeak-ng, GPL-3, dentro) são baixados por clique do site do projeto, conferidos pelo
-// SHA-256 e guardados em <dados>\voices\kokoro.
+// Quem fala é o sherpa-onnx-offline-tts.exe, o programa de linha de comando que o projeto
+// sherpa-onnx publica, sem alteração: recebe o texto, grava um WAV e sai. Dentro dele há o
+// espeak-ng, que é GPL-3, e o Beth Studio é MIT. Por isso:
+//   - nunca carregue uma DLL do sherpa-onnx (nem num processo auxiliar nosso): ligar o nosso
+//     código a ela faria dos dois um programa só, e a GPL-3 valeria para ele;
+//   - nada disso vai no nosso pacote nem num servidor nosso: modelo (Apache 2.0) e programa são
+//     baixados por clique do site do projeto, conferidos pelo SHA-256 e guardados em
+//     <dados>\voices\kokoro.
 
 import (
 	"archive/tar"
@@ -16,20 +21,19 @@ import (
 	"compress/bzip2"
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
-	"math"
 	"net/http"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -39,8 +43,8 @@ const (
 	kokoroID        = "kokoro"
 	kokoroModel     = "v1.0"
 	kokoroModelFile = "model.onnx" // o int8 é menor, mas mais que duas vezes mais lento na CPU
-	kokoroVersion   = "sherpa-onnx 1.13.8, kokoro-multi-lang-v1_0"
-	kokoroIdle      = 5 * time.Minute // parado, o modelo ocupa uns 600 MB
+	kokoroProgram   = "bin/sherpa-onnx-offline-tts.exe"
+	kokoroVersion   = "sherpa-onnx 1.13.8 (programa), kokoro-multi-lang-v1_0"
 	kokoroMaxFile   = 512 << 20
 	kokoroMaxWAV    = 64 << 20
 )
@@ -58,11 +62,11 @@ type kokoroArchive struct {
 
 var kokoroArchives = []kokoroArchive{
 	{
-		url:  "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release-lib.tar.bz2",
-		size: 8032957, sha256: "b8eedf41bd6d3779218887b48367bb7a3ece5aaa7667f01f69ee823a12b0a9e7",
+		url:  "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2",
+		size: 24805859, sha256: "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df",
 		want: func(n string) string {
 			switch n {
-			case "lib/onnxruntime.dll", "lib/onnxruntime_providers_shared.dll", "lib/sherpa-onnx-c-api.dll":
+			case kokoroProgram, "bin/onnxruntime.dll", "bin/onnxruntime_providers_shared.dll":
 				return n
 			}
 			return ""
@@ -121,18 +125,6 @@ func kokoroText(s string) string {
 	return kokoroMoney.ReplaceAllString(kokoroClock.ReplaceAllString(s, "$1 e $2"), "$1 reais")
 }
 
-// Conversa com o processo auxiliar: um pedido em JSON por linha; a resposta é uma linha em JSON
-// e, sem erro, os bytes do WAV.
-type kokoroReq struct {
-	Text    string `json:"text"`
-	Speaker int32  `json:"speaker"`
-}
-
-type kokoroReply struct {
-	Bytes int    `json:"bytes"`
-	Error string `json:"error,omitempty"`
-}
-
 type kokoroStatus struct {
 	Supported bool   `json:"supported"`
 	State     string `json:"state"` // absent | downloading | unpacking | ready
@@ -141,27 +133,17 @@ type kokoroStatus struct {
 	Error     string `json:"error,omitempty"` // a última tentativa de baixar
 }
 
-// kokoroProc: o processo auxiliar aberto.
-type kokoroProc struct {
-	in   io.WriteCloser
-	out  *bufio.Reader
-	kill func() // termina e espera sair (os arquivos ficam livres)
-}
-
 type kokoroSvc struct {
 	root     func() string // <dados>\voices
 	archives []kokoroArchive
 	client   *http.Client
-	open     func(dir string) (*kokoroProc, error)
-	idle     time.Duration
+	say      func(ctx context.Context, dir, text string, speaker int32) ([]byte, error)
 
 	mu     sync.Mutex // estado do download
 	st     kokoroStatus
 	cancel context.CancelFunc
 
-	turn  chan struct{} // quem tem a vez de falar, instalar ou remover
-	proc  *kokoroProc   // só com a vez
-	timer *time.Timer   // só com a vez
+	turn chan struct{} // quem tem a vez de falar, instalar ou remover
 }
 
 var kokoro = &kokoroSvc{
@@ -173,8 +155,7 @@ var kokoro = &kokoroSvc{
 		}
 		return nil
 	}},
-	open: openKokoroProc,
-	idle: kokoroIdle,
+	say:  runKokoro,
 	turn: make(chan struct{}, 1),
 }
 
@@ -277,7 +258,6 @@ func (k *kokoroSvc) install(ctx context.Context) error {
 		return err
 	}
 	defer k.release()
-	k.stopLocked()
 	if err := k.discard(); err != nil { // versão anterior
 		return err
 	}
@@ -435,7 +415,6 @@ func (k *kokoroSvc) remove(ctx context.Context) error {
 		return errors.New("a voz está lendo agora; tente de novo")
 	}
 	defer k.release()
-	k.stopLocked()
 	return k.discard()
 }
 
@@ -450,19 +429,8 @@ func (k *kokoroSvc) take(ctx context.Context) error {
 
 func (k *kokoroSvc) release() { <-k.turn }
 
-func (k *kokoroSvc) stopLocked() {
-	if k.timer != nil {
-		k.timer.Stop()
-		k.timer = nil
-	}
-	if k.proc != nil {
-		k.proc.kill()
-		k.proc = nil
-	}
-}
-
-// speak devolve o áudio em WAV. Um pedido por vez; o processo fica aberto entre as frases e sai
-// depois de alguns minutos parado.
+// speak devolve o áudio em WAV. Um pedido por vez: cada um abre o programa, que usa uns 600 MB
+// e sai no fim da frase.
 func (k *kokoroSvc) speak(ctx context.Context, text, voice string) ([]byte, error) {
 	speaker, ok := kokoroSpeaker(voice)
 	if !ok {
@@ -481,94 +449,68 @@ func (k *kokoroSvc) speak(ctx context.Context, text, voice string) ([]byte, erro
 	if !kokoroSupported || !k.installed() {
 		return nil, errors.New(kokoroMissing)
 	}
-	if k.timer != nil {
-		k.timer.Stop()
+	wav, err := k.say(ctx, k.dir(), kokoroText(text), speaker)
+	if ctx.Err() != nil {
+		return nil, slow()
 	}
-	if k.proc == nil {
-		p, err := k.open(k.dir())
-		if err != nil {
-			return nil, fmt.Errorf("a voz Kokoro não abriu: %w", err)
-		}
-		k.proc = p
-	}
-	p := k.proc
-	// O pedido desistiu no meio: a frase não tem como ser interrompida, o processo sai.
-	stop := context.AfterFunc(ctx, p.kill)
-	wav, said, err := p.ask(kokoroReq{Text: kokoroText(text), Speaker: speaker})
-	if !stop() || err != nil {
-		k.stopLocked()
-		if ctx.Err() != nil {
-			return nil, slow()
-		}
-		return nil, errors.New("a voz Kokoro parou de responder; tente de novo")
-	}
-	var t *time.Timer
-	t = time.AfterFunc(k.idle, func() {
-		k.turn <- struct{}{}
-		defer k.release()
-		if k.timer == t { // ninguém falou depois
-			k.stopLocked()
-		}
-	})
-	k.timer = t
-	if said != "" {
-		return nil, fmt.Errorf("a voz Kokoro não leu o texto: %s", said)
+	if err != nil {
+		return nil, fmt.Errorf("a voz Kokoro não leu o texto: %w", err)
 	}
 	return wav, nil
 }
 
-// ask: said é a recusa do processo, que continua servindo; err, o processo não serve mais.
-func (p *kokoroProc) ask(r kokoroReq) (wav []byte, said string, err error) {
-	b, _ := json.Marshal(r)
-	if _, err := p.in.Write(append(b, '\n')); err != nil {
-		return nil, "", err
+const kokoroOut = "fala.wav" // na pasta da voz; apagado assim que é lido
+
+// kokoroArgs: caminhos relativos à pasta da voz, porque o programa não abre pasta com acento
+// (C:\Users\José). O "--" impede que um texto começado por "-" vire opção.
+func kokoroArgs(text string, speaker int32) []string {
+	return []string{
+		fmt.Sprintf("--num-threads=%d", kokoroThreads(runtime.NumCPU())),
+		"--kokoro-model=model/" + kokoroModelFile,
+		"--kokoro-voices=model/voices.bin",
+		"--kokoro-tokens=model/tokens.txt",
+		"--kokoro-data-dir=model/espeak-ng-data",
+		"--kokoro-lang=pt-br",
+		fmt.Sprintf("--sid=%d", speaker),
+		"--output-filename=" + kokoroOut,
+		"--", text,
 	}
-	line, err := p.out.ReadBytes('\n')
-	if err != nil {
-		return nil, "", err
-	}
-	var h kokoroReply
-	if err := json.Unmarshal(line, &h); err != nil {
-		return nil, "", err
-	}
-	if h.Error != "" {
-		return nil, h.Error, nil
-	}
-	if h.Bytes <= 0 || h.Bytes > kokoroMaxWAV {
-		return nil, "", errors.New("resposta inválida")
-	}
-	wav = make([]byte, h.Bytes)
-	_, err = io.ReadFull(p.out, wav)
-	return wav, "", err
 }
 
-const kokoroWorkerFlag = "--kokoro-worker"
-
-// openKokoroProc abre este mesmo programa como processo auxiliar. Ele sai quando a entrada
-// fecha, então não sobra nem se o Studio cair.
-func openKokoroProc(dir string) (*kokoroProc, error) {
-	exe, err := os.Executable()
+// runKokoro chama o programa uma vez. O que ele escreve na tela cita o texto: não vai a log.
+func runKokoro(ctx context.Context, dir, text string, speaker int32) ([]byte, error) {
+	arg, err := kokoroArgText(text)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(exe, kokoroWorkerFlag, dir)
+	out := filepath.Join(dir, kokoroOut)
+	_ = os.Remove(out) // sobra de uma leitura interrompida
+	defer os.Remove(out)
+	cmd := exec.CommandContext(ctx, filepath.Join(dir, filepath.FromSlash(kokoroProgram)), kokoroArgs(arg, speaker)...)
+	cmd.Dir = dir
+	cmd.WaitDelay = 5 * time.Second
 	hideKokoroWindow(cmd)
-	in, err := cmd.StdinPipe()
+	if err := cmd.Run(); err != nil {
+		var ended *exec.ExitError
+		if errors.As(err, &ended) {
+			return nil, errors.New("o programa da voz terminou com erro")
+		}
+		return nil, errors.New("o programa da voz não abriu")
+	}
+	return readKokoroWAV(out)
+}
+
+func readKokoroWAV(file string) ([]byte, error) {
+	f, err := os.Open(file)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("nenhum áudio")
 	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
+	defer f.Close()
+	wav, err := io.ReadAll(io.LimitReader(f, kokoroMaxWAV+1))
+	if err != nil || len(wav) <= 44 || len(wav) > kokoroMaxWAV || string(wav[:4]) != "RIFF" {
+		return nil, errors.New("nenhum áudio")
 	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	kill := sync.OnceFunc(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
-	return &kokoroProc{in: in, out: bufio.NewReader(out), kill: kill}, nil
+	return wav, nil
 }
 
 func (s *server) serveKokoro(w http.ResponseWriter, r *http.Request, remoteKey string) {
@@ -622,28 +564,4 @@ func (s *server) serveKokoro(w http.ResponseWriter, r *http.Request, remoteKey s
 		return
 	}
 	writeJSON(w, http.StatusOK, kokoro.status())
-}
-
-// kokoroWAV: PCM de 16 bits, mono.
-func kokoroWAV(samples []float32, rate int) []byte {
-	n := len(samples) * 2
-	b := make([]byte, 0, 44+n)
-	le := binary.LittleEndian
-	b = append(b, "RIFF"...)
-	b = le.AppendUint32(b, uint32(36+n))
-	b = append(b, "WAVEfmt "...)
-	b = le.AppendUint32(b, 16)
-	b = le.AppendUint16(b, 1)
-	b = le.AppendUint16(b, 1)
-	b = le.AppendUint32(b, uint32(rate))
-	b = le.AppendUint32(b, uint32(rate*2))
-	b = le.AppendUint16(b, 2)
-	b = le.AppendUint16(b, 16)
-	b = append(b, "data"...)
-	b = le.AppendUint32(b, uint32(n))
-	for _, s := range samples {
-		v := math.Max(-1, math.Min(1, float64(s)))
-		b = le.AppendUint16(b, uint16(int16(math.Round(v*32767))))
-	}
-	return b
 }

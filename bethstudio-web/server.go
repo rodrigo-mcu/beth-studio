@@ -211,6 +211,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request, remoteKey string)
 		s.serveDB(w, r)
 		return
 	}
+	if r.URL.Path == iaChatRoute || strings.HasPrefix(r.URL.Path, iaChatRoute+"/") {
+		s.serveIAChat(w, r, remoteKey)
+		return
+	}
 	if phoneDevicesPath(r.URL.Path) {
 		s.servePhoneDevices(w, r, remoteKey)
 		return

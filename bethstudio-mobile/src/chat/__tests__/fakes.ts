@@ -113,6 +113,10 @@ export function memKv(init: Record<string, string> = {}) {
       log.push(k);
       m.set(k, v);
     },
+    removeItem: async (k) => {
+      if (kv.fail) throw new Error("disco cheio");
+      m.delete(k);
+    },
   };
   return kv;
 }

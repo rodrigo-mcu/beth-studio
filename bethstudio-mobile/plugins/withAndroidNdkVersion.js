@@ -1,9 +1,9 @@
 // Versão do NDK escolhida na hora do build, sem fixar no repositório.
 //
 // O Expo 57 / React Native 0.86 pedem o NDK 27.1.12297006 e o Gradle tenta
-// baixá-lo para dentro do Android SDK quando ele falta. No Mac da MCU o SDK é
-// compartilhado (fica no NFS) e já tem o 27.2.12479018; o download automático
-// para lá deixou um NDK quebrado (sem source.properties) em 2026-12-19.
+// baixá-lo para dentro do Android SDK quando ele falta. Num SDK
+// compartilhado que já tem outra versão, esse download deixou um NDK quebrado
+// (sem source.properties) em 2026-12-19.
 // Este plugin põe no android/build.gradle, antes dos plugins do Expo e do
 // React Native, um `ext.ndkVersion` lido da propriedade do Gradle
 // BETHSTUDIO_NDK_VERSION (scripts/android-release.sh passa a do SDK).

@@ -212,6 +212,23 @@ test("no app: pela grade, um item só no menu", async () => {
   assert.equal(buttons().filter((b) => b.textContent === "Painel").length, 1);
 });
 
+test("PC com o WSL2 ligado: os processos que mais pesam, e nada a mais num Studio antigo", async () => {
+  const pc = (more: object) => ({ now: now(), os: "windows", wsl: { measured: true, running: true, distros: ["Debian"], used: 8 * 1024 ** 3, total: 16 * 1024 ** 3, load: 50, cpu: 12, at: now(), ...more } });
+  views = { ...good, pc: () => pc({ top_cpu: [{ name: "node", cpu: 8.2, mem: 1 }, { name: "java", cpu: 1, mem: 1 }], top_mem: [{ name: "java", mem: 1.5 * 1024 ** 3 }] }) };
+  open("#painel");
+  await until(inPanel, "Painel");
+  press("PC");
+  await until(() => page().includes("Mais CPU agora: node 8,2%, java 1,0%"), "os que mais gastam CPU");
+  assert.match(page(), /Mais memória agora: java 1,5 GB/);
+  views = { ...good, pc: () => pc({}) };
+  press("Agentes");
+  await until(() => page().includes("Parados (1)"), "aba Agentes");
+  press("PC");
+  await until(() => page().includes("Debian") && !page().includes("agora:"), "Studio antigo");
+  press("Agentes");
+  views = good;
+});
+
 test("vazio, e PC antigo sem a rota", async () => {
   views = { ...good, grupos: () => ({ now: now(), groups: [] }) };
   open("#painel");

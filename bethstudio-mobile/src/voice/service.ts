@@ -241,9 +241,10 @@ export class VoiceService {
 
   /**
    * Pára e põe na fila. Devolve o id do áudio (null: nada foi para a fila). `pane`: o terminal do chat
-   * nativo que recebe o texto; sem ele, o texto vai para o terminal que estiver aberto (a página).
+   * nativo que recebe o texto; sem ele, o texto vai para o terminal que estiver aberto (a página). `chat`: a
+   * conversa com IA que recebe o texto.
    */
-  async stopRecording(pane?: number): Promise<string | null> {
+  async stopRecording(pane?: number, chat?: string): Promise<string | null> {
     const rec = this.recorder;
     const take = this.current;
     if (!rec || !take) return null;
@@ -273,7 +274,7 @@ export class VoiceService {
       this.notice("O microfone não captou som. Veja se outro app está usando o microfone e tente de novo.", true);
       return null;
     }
-    await this.replace(finishRecording({ ...cur, parts, ...(pane === undefined ? {} : { pane }) }, done.seconds, Date.now()));
+    await this.replace(finishRecording({ ...cur, parts, ...(pane === undefined ? {} : { pane }), ...(chat === undefined ? {} : { chat }) }, done.seconds, Date.now()));
     void this.pump();
     return cur.id;
   }

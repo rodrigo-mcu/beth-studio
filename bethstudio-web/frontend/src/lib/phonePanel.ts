@@ -71,6 +71,13 @@ export interface PanelAccountsView {
   balances_error?: string;
 }
 
+/** Um processo do WSL2; cpu em % do PC inteiro, ausente = ainda não medida. */
+export interface PanelProc {
+  name: string;
+  cpu?: number;
+  mem: number;
+}
+
 export interface PanelPCView {
   now: number;
   os: string;
@@ -79,7 +86,8 @@ export interface PanelPCView {
   ram_used?: number;
   ram_total?: number;
   disk?: { name: string; total: number; free: number };
-  wsl?: WSLLite & { cpu?: number; at?: number };
+  /** top_cpu e top_mem: os 3 maiores; ausentes num Studio mais antigo */
+  wsl?: WSLLite & { cpu?: number; at?: number; top_cpu?: PanelProc[]; top_mem?: PanelProc[] };
 }
 
 export interface PanelViews {
@@ -176,6 +184,12 @@ export function sizeText(bytes: number): string {
   const gb = bytes / 1024 ** 3;
   const [n, unit] = gb >= 1000 ? [gb / 1024, "TB"] : [gb, "GB"];
   return `${n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${unit}`;
+}
+
+/** "node 12,5%, claude 3,0%": os processos que mais pesam; "" = nada a mostrar. */
+export function topProcsText(list: PanelProc[] | undefined, by: "cpu" | "mem"): string {
+  const one = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+  return (list ?? []).map((p) => `${p.name} ${by === "mem" ? sizeText(p.mem) : `${(p.cpu ?? 0).toLocaleString("pt-BR", one)}%`}`).join(", ");
 }
 
 /** Porcentagem inteira de 0 a 100; null = não dá para calcular. */

@@ -14,27 +14,24 @@
 # Usage (on the Mac, also over ssh):
 #   bethstudio-mobile/scripts/android-release.sh
 # Env: ANDROID_SIGNING_ENV, OUT_DIR (default ~/bethstudio-android-build),
-#      BACKUP_DIR (default /usr/local/mcu/_backup/bethstudio-android),
-#      ANDROID_ABIS (default arm64-v8a), ANDROID_HOME, JAVA_HOME (JDK 17),
+#      BACKUP_DIR (also copies the files there; default: no copy),
+#      ANDROID_ABIS (default arm64-v8a), ANDROID_HOME (default
+#      ~/Library/Android/sdk), JAVA_HOME (JDK 17),
 #      ANDROID_NDK_VERSION (default: the newest complete NDK in the SDK),
 #      CMAKE_DIR (a CMake 3.22.1 outside the SDK; written to local.properties).
-# The SDK is shared: Gradle must not download an NDK or CMake into it (see
-# plugins/withAndroidNdkVersion.js and docs/PUBLICACAO.md).
-# The first build writes ~3 GB to GRADLE_USER_HOME and ~2 GB to android/build;
-# the script refuses to start with less than MIN_FREE_GB (default 8) free on
-# either. On mac12 the internal disk is nearly full: build from the NFS share
-# with GRADLE_USER_HOME there too (docs/PUBLICACAO.md, "Android no Mac").
-# npm must be on PATH (the Mac's Homebrew npm was broken on 2026-12-19; see
-# docs/PUBLICACAO.md).
+# Gradle must not download an NDK or CMake into a shared SDK (see
+# plugins/withAndroidNdkVersion.js). The first build writes ~3 GB to
+# GRADLE_USER_HOME and ~2 GB to android/build; the script refuses to start with
+# less than MIN_FREE_GB (default 8) free on either.
 set -euo pipefail
 export PATH="$PATH:/opt/homebrew/bin"
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 env_file="${ANDROID_SIGNING_ENV:-$HOME/credenciais-android/android-signing.env}"
 out="${OUT_DIR:-$HOME/bethstudio-android-build}"
-backup="${BACKUP_DIR:-/usr/local/mcu/_backup/bethstudio-android}"
+backup="${BACKUP_DIR:-}"
 abis="${ANDROID_ABIS:-arm64-v8a}"
-export ANDROID_HOME="${ANDROID_HOME:-/usr/local/mcu/android-sdk}"
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 
@@ -94,12 +91,11 @@ aab=android/app/build/outputs/bundle/release/app-release.aab
 name="BethStudio-$version-$code"
 cp "$apk" "$out/$name.apk"
 cp "$aab" "$out/$name.aab"
-mkdir -p "$backup"
-cp "$out/$name.apk" "$out/$name.aab" "$backup/"
+if [[ -n "$backup" ]]; then mkdir -p "$backup"; cp "$out/$name.apk" "$out/$name.aab" "$backup/"; fi
 
 bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 echo "==> apksigner verify"
 "$bt/apksigner" verify --print-certs "$out/$name.apk" | grep -E "Signer #1 certificate (DN|SHA-256)"
-(cd "$backup" && shasum -a 256 "$name.apk" "$name.aab")
-echo "OK: $backup/$name.apk"
-echo "OK: $backup/$name.aab"
+(cd "$out" && shasum -a 256 "$name.apk" "$name.aab")
+echo "OK: ${backup:-$out}/$name.apk"
+echo "OK: ${backup:-$out}/$name.aab"

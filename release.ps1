@@ -9,10 +9,13 @@
 #   BethStudio-Setup.exe                    instalador de um arquivo so' (o que a maioria baixa)
 #   BethStudio-<ver>-windows-x64.zip        versao portatil: descompacte e use
 #   BethStudio-ui-<ver>.zip                 so' a interface; ui.json traz version, requires_api e o SHA-256 de cada arquivo
+#   bethstudio-proxy-linux-<arch>.tar.gz    servidor do celular (amd64 e arm64) com as licencas, para quem instala a' mao
 #   SHA256SUMS.txt                          somas de verificacao (o Studio confere isto antes de instalar)
-#   RELEASE_NOTES.md                        texto do release (a partir do CHANGELOG.md)
+#   RELEASE_NOTES.md                        texto da versao (a partir do CHANGELOG.md)
 #
-# Nada aqui envia coisa para a internet. Publicar e' o passo final do RELEASING.md.
+# A pasta de compilacao do Rust e' a do CARGO_TARGET_DIR; sem ele, upstream-wezterm\target.
+#
+# Nada aqui envia coisa para a internet. Publicar no site e' o publish-site.ps1 (RELEASING.md).
 # Roda em prioridade BelowNormal para nao travar a maquina.
 param(
     [Parameter(Mandatory = $true)][string]$Version,
@@ -45,7 +48,43 @@ $commit = (git -C $Root rev-parse --short HEAD).Trim()
 $perl = 'C:\Strawberry\perl\bin'
 if (Test-Path $perl) { $env:PATH = "$perl;" + $env:PATH }
 
-$dist = Join-Path $Root 'upstream-wezterm\target\release'
+# A versao que o Windows mostra nas propriedades do host, da CLI e do instalador (version_info.rs).
+$env:BETHSTUDIO_VERSION = $Version
+
+# Os programas em Rust guardam o caminho de cada arquivo compilado. Troca as pastas desta maquina
+# por nomes fixos; quando duas servem, vale a ultima. Por CARGO_ENCODED_RUSTFLAGS porque o
+# RUSTFLAGS nao aceita pasta com espaco; o cargo usa so' um dos dois, entao o RUSTFLAGS entra junto.
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+$rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' }
+$sep = [string][char]0x1f
+$flags = @(if ($env:CARGO_ENCODED_RUSTFLAGS) { $env:CARGO_ENCODED_RUSTFLAGS -split $sep } elseif ($env:RUSTFLAGS) { $env:RUSTFLAGS.Trim() -split '\s+' })
+$own = @("--remap-path-prefix=$env:USERPROFILE=home", "--remap-path-prefix=$Root=beth-studio",
+    "--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$rustupHome=rustup",
+    '-Clink-arg=/PDBALTPATH:%_PDB%')
+$env:CARGO_ENCODED_RUSTFLAGS = (@($flags | Where-Object { $own -notcontains $_ }) + $own) -join $sep
+
+# O mesmo para o codigo C das dependencias (libssh2): o cl.exe le opcoes do CL. Trocar o CL nao faz
+# o cargo recompilar; numa pasta de compilacao antiga, rode antes: cargo clean --release -p libssh2-sys
+$trim = '"/d1trimfile:{0}\\"' -f $env:USERPROFILE
+if (-not "$env:CL".Contains($trim)) { $env:CL = "$env:CL $trim".Trim() }
+
+function Assert-NoLocalPath([string[]]$Files) {
+    $latin = [System.Text.Encoding]::GetEncoding(28591)
+    $needles = foreach ($dir in $env:USERPROFILE, $Root) {
+        foreach ($d in $dir, $dir.Replace('\', '/'), $dir.Replace('\', '\\')) { $d; $latin.GetString([System.Text.Encoding]::Unicode.GetBytes($d)) }
+    }
+    $bad = @(foreach ($f in $Files) {
+        $text = $latin.GetString([System.IO.File]::ReadAllBytes($f))
+        foreach ($n in $needles) {
+            $at = $text.IndexOf($n, [System.StringComparison]::OrdinalIgnoreCase)
+            if ($at -ge 0) { '{0}: {1}' -f (Split-Path -Leaf $f), ($text.Substring($at, [Math]::Min(160, $text.Length - $at)) -replace '[^\x20-\x7e]', '.'); break }
+        }
+    })
+    if ($bad) { throw "Programa com o caminho de uma pasta desta maquina:`n$($bad -join "`n")" }
+}
+
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root 'upstream-wezterm\target' }
+$dist = Join-Path $target 'release'
 $web = Join-Path $Root 'bethstudio-web'
 $out = Join-Path $Root 'dist\release'
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
@@ -84,7 +123,7 @@ Run 'collect-licenses' { python -I (Join-Path $Root 'tools\collect-licenses.py')
 Copy-Item (Join-Path $lic 'THIRD-PARTY-LICENSES.txt') (Join-Path $dist 'THIRD-PARTY-LICENSES.txt') -Force
 
 Step "Empacotando o instalador"
-Run 'pack' { powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'pack-bethstudio-setup.ps1') }
+Run 'pack' { powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'pack-bethstudio-setup.ps1') -Dist $dist }
 Copy-Item (Join-Path $Root 'dist\BethStudio-Setup.exe') (Join-Path $out 'BethStudio-Setup.exe')
 
 Step "Montando o zip portatil"
@@ -98,6 +137,12 @@ foreach ($n in 'bethstudio.exe', 'bethstudio-host.exe', 'bethstudio-web.exe', 'b
 foreach ($n in 'LICENSE.md', 'NOTICE.md') { Copy-Item (Join-Path $Root $n) $stage }
 Copy-Item (Join-Path $Root 'docs\THIRD-PARTY-NOTICES.md') $stage
 Copy-Item -Recurse $lic (Join-Path $stage 'licenses')
+Copy-Item (Join-Path $Root 'upstream-wezterm\LICENSE.md') (Join-Path $stage 'licenses\WezTerm-LICENSE.md')
+Step "Conferindo se os programas levam o caminho desta maquina"
+$programs = @(Get-ChildItem $stage -File | Where-Object { $_.Extension -ne '.md' } | ForEach-Object { $_.FullName })
+$programs += Join-Path $out 'BethStudio-Setup.exe'
+$programs += @(Get-ChildItem (Join-Path $web 'vpsinstall\bins') -File | ForEach-Object { $_.FullName })
+Assert-NoLocalPath $programs
 Compress-Archive -Path $stage -DestinationPath (Join-Path $out "BethStudio-$Version-windows-x64.zip") -CompressionLevel Optimal
 Remove-Item -Recurse -Force $stage
 
@@ -116,6 +161,14 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 [System.IO.File]::WriteAllText((Join-Path $uiStage 'ui.json'), (($manifest | ConvertTo-Json -Depth 6) + "`n"), $utf8)
 Compress-Archive -Path (Join-Path $uiStage '*') -DestinationPath (Join-Path $out "BethStudio-ui-$Version.zip") -CompressionLevel Optimal
 Remove-Item -Recurse -Force $uiStage
+
+Step "Servidor do celular (Linux)"
+# Com as licencas junto: a BSD e a MPL exigem que elas acompanhem o programa.
+Run 'pacote do proxy' { python -I (Join-Path $Root 'tools\collect-licenses.py') --proxy (Join-Path $web 'vpsinstall\bins') $out }
+
+Step "Conferindo as licencas dentro dos pacotes"
+$packages = @("BethStudio-$Version-windows-x64.zip", 'bethstudio-proxy-linux-amd64.tar.gz', 'bethstudio-proxy-linux-arm64.tar.gz') | ForEach-Object { Join-Path $out $_ }
+Run 'licencas dos pacotes' { python -I (Join-Path $Root 'tools\collect-licenses.py') --check @packages }
 
 Step "Notas e somas de verificacao"
 $cl = Get-Content (Join-Path $Root 'CHANGELOG.md') -Raw -Encoding UTF8
@@ -137,10 +190,12 @@ $body
 **Windows:** download **BethStudio-Setup.exe**, run it and click *Instalar* (Install). Prefer no installer? Use ``BethStudio-$Version-windows-x64.zip``: unzip it and open ``bethstudio-web.exe``.
 Requires Windows 10/11 with the Microsoft Edge WebView2 Runtime (already included in current Windows).
 
-Check the files against ``SHA256SUMS.txt``. Third-party license notices are in ``THIRD-PARTY-NOTICES.md`` and the ``licenses`` folder.
+Free and open source, under the MIT License (``LICENSE.md``). Source: https://github.com/rodrigo-mcu/beth-studio. Check the files against ``SHA256SUMS.txt``. Third-party credits are in ``NOTICE.md``, ``THIRD-PARTY-NOTICES.md`` and the ``licenses`` folder.
+
+Official site: https://bethstudio.dev/
 "@ | Set-Content -Encoding UTF8 (Join-Path $out 'RELEASE_NOTES.md')
 
-$sums = Get-ChildItem $out -File | Where-Object { $_.Name -match '\.(exe|zip)$' } | Sort-Object Name | ForEach-Object {
+$sums = Get-ChildItem $out -File | Where-Object { $_.Name -match '\.(exe|zip|tar\.gz)$' } | Sort-Object Name | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower(), $_.Name
 }
 $sums | Set-Content -Encoding ASCII (Join-Path $out 'SHA256SUMS.txt')
@@ -152,4 +207,4 @@ if ($Tag) {
 
 Write-Host "`nPronto: $out" -ForegroundColor Green
 Get-ChildItem $out -File | ForEach-Object { '  {0,-45} {1,10:N1} MB' -f $_.Name, ($_.Length / 1MB) }
-Write-Host "`nProximo passo: RELEASING.md (testar o instalador numa pasta limpa e publicar)."
+Write-Host "`nProximo passo: RELEASING.md (testar o instalador numa pasta limpa e publicar com publish-site.ps1)."

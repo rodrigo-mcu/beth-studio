@@ -38,6 +38,7 @@ func panelPC(now time.Time) panelPCView {
 		v.WSL = &panelWSL{WSLLite: *l.WSL}
 		if l.WSL.Running {
 			v.WSL.CPU = wslVMCPU.value(now)
+			v.WSL.TopCPU, v.WSL.TopMem = wslTop3(now, runtime.NumCPU())
 		}
 		wslMeterMu.Lock()
 		if !wslMeterAt.IsZero() {

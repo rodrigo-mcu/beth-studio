@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
-import { saveCredentials } from "@/storage/secrets";
+import { wipeIa } from "@/ia/local";
+import { loadHost, saveCredentials } from "@/storage/secrets";
 import { appUserAgent, pairWithToken } from "@/voice/api";
 import { nativeHttp } from "@/voice/http";
 
@@ -14,5 +15,8 @@ export async function pairAndSave(link: { host: string; token: string }): Promis
     http: nativeHttp,
     userAgent: appUserAgent(Platform.OS, Constants.expoConfig?.version ?? "0"),
   });
+  // outro servidor: as conversas com IA copiadas do anterior não ficam neste celular
+  const before = await loadHost();
+  if (before && before !== link.host) await wipeIa().catch(() => undefined);
   await saveCredentials({ host: link.host, session });
 }

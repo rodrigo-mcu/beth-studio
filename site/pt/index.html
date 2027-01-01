@@ -53,9 +53,9 @@
     <div class="cta">
       <a class="btn" href="#baixar">Baixar para Windows</a>
       <a class="btn ghost" href="#como-funciona">Ver como funciona</a>
-      <a class="btn ghost" href="https://github.com/rodrigo-mcu/beth-studio">GitHub</a>
+      <a class="btn ghost" href="https://github.com/rodrigo-mcu/beth-studio/wiki">Manual</a>
     </div>
-    <p class="note">Código aberto, MIT. Windows 10 ou 11. macOS: versão inicial. Linux: planejado, sem data.</p>
+    <p class="note">Código aberto, MIT. Grátis em casa e no trabalho. Windows 10 ou 11. macOS: versão inicial. Linux: planejado, sem data.</p>
     <p class="prompt" aria-hidden="true">$ <span class="caret"></span></p>
 
     <ul class="pillars" aria-label="Os quatro pontos fortes do Beth Studio">
@@ -186,7 +186,7 @@
       <p class="sub">Os shells, os agentes de IA e as sessões WSL ficam no host, que é um processo separado da interface. Fechar, travar ou reiniciar a interface não encosta neles.</p>
       <ul class="long-list">
         <li><b>01</b><div><h3>Reinicie só a interface</h3><p>Se a janela travar, feche e abra o Studio de novo. Os terminais voltam com o histórico na tela, e o host nem percebe.</p></div></li>
-        <li><b>02</b><div><h3>Atualize a interface sem matar o host</h3><p>Em Configurações &gt; Sobre, <em>Recarregar interface</em> aplica uma interface nova sem reiniciar o Studio nem o host. Se você atualizar pelo instalador com terminais abertos, ele pergunta se quer só a interface ou também o host, e responder “Não” mantém o host e os terminais. A partir da versão 0.2.1, <em>Verificar atualização</em> busca o release no GitHub e pergunta se você quer só a interface ou também o host. O host só é tocado se você confirmar.</p></div></li>
+        <li><b>02</b><div><h3>Atualize a interface sem matar o host</h3><p>Em Configurações &gt; Sobre, <em>Recarregar interface</em> aplica uma interface nova sem reiniciar o Studio nem o host. Se você atualizar pelo instalador com terminais abertos, ele pergunta se quer só a interface ou também o host, e responder “Não” mantém o host e os terminais. <em>Verificar atualização</em> procura a versão nova neste site e pergunta se você quer só a interface ou também o host. O host só é tocado se você confirmar.</p></div></li>
         <li><b>03</b><div><h3>Se o próprio host cair, ele sobe de novo</h3><p>O Studio sobe outro host e recria os terminais nas mesmas abas e pastas.</p></div></li>
       </ul>
       <div style="margin-top:clamp(1.25rem,3vw,2.5rem);max-width:56rem">
@@ -488,127 +488,43 @@
 
   <section id="novidades" aria-labelledby="h-novidades">
     <div class="wrap">
-      <p class="sec-label">novidades / versão 0.8.0</p>
+      <p class="sec-label">novidades / versão 0.9.1</p>
       <h2 class="title" id="h-novidades">Novidades</h2>
-      <p class="sub">O que a versão 0.8.0 traz e, depois, o que veio na 0.7 e na 0.6. Quase tudo que mexe com os agentes é opcional e vem desligado: ligue em Configurações só o que quiser.</p>
+      <p class="sub">O que as versões 0.9.0 e 0.9.1 trazem. Para tudo o que o Beth Studio já faz, veja <a href="#funcionalidades">Funcionalidades</a>.</p>
       <p class="legend"><span><span class="tag">Opcional</span> vem desligado; nada muda até você ligar</span><span><span class="tag win">Só Windows</span> depende de recursos do Windows</span><span><span class="tag pc">Só no PC</span> não existe no celular nem no Studio pelo navegador</span></p>
 
-      <div class="cat" id="n-080">
-        <div class="cat-head"><p class="idx">1</p><h3>Novo na 0.8: Claude Studio mais fácil e agentes pelo mapa</h3><p>Conectar um provedor só com a chave, escolher modelos pelo nome e abrir agentes sem sair do grupo.</p></div>
+      <div class="cat" id="n-chat">
+        <div class="cat-head"><p class="idx">1</p><h3>Chat do agente sem ir ao terminal</h3><p>Ler, responder, ditar e liberar permissões na própria conversa.</p></div>
         <ul class="rows">
-          <li><h4>Modelos pelo nome, com fila de provedores</h4><p>No Claude Studio com o Router ligado, Modelos lista tudo o que os seus provedores publicam, um nome por linha. Marque o modelo uma vez e todo provedor que publica esse nome pode atendê-lo, numa fila (1º, 2º, 3º) que você reordena. Há busca, filtro por provedor e Sem censura.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Conectar só com a chave</h4><p>Cole a chave e clique em Conectar. Com o Router ligado, a lista de modelos do provedor já abre para você marcar.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Mais provedores, em fase experimental</h4><p>NanoGPT, SubQ (contexto de 4 milhões de tokens) e provedores com a API da OpenAI (Responses ou Chat Completions) são experimentais: ainda não foram testados com uma chave real. SubQ e o formato OpenAI precisam do Router, e a busca na web do Claude Code não funciona com eles.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Claude Studio no cartão Contas de IA</h4><p>Um grupo com cada provedor cadastrado, o saldo, o estado da chave, quem está atendendo e quem está descansando, e até quando.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Agentes pelo mapa do grupo</h4><p>Adicionar agentes abre no próprio mapa a mesma busca do cartão do grupo, sem mexer nos cartões que você arrumou. Abrir um agente novo abre um terminal com o Claude já no grupo: escolha Windows ou uma distro WSL, a pasta e qual Claude. O caminho do WSL ainda não foi testado numa distro real.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Estilo Limpo no chat do agente</h4><p>Uma página mais calma, com o estado da conversa no cabeçalho, uma linha por ação do agente e um cartão quando ele espera por você no terminal. O padrão continua sendo Balões.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Correções</h4><p>Um <code>claude -p</code> rodado no terminal de um agente não toma mais o lugar da conversa dele (no WSL, quem já tinha ligado a retomada de sessões ou a escuta automática da ponte precisa ligar de novo em cada distro). O saldo do OpenCheap é lido no endereço certo.</p></li>
-          <li><h4>Para quem vem da 0.6 ou da 0.7</h4><p>O host não mudou, então os seus terminais podem continuar rodando. Instale pelo <code>BethStudio-Setup.exe</code> ou pelo zip; vindo da 0.7.0, a opção Instalar só a interface não serve desta vez.</p></li>
-        </ul>
-      </div>
-
-      <div class="cat" id="n-070">
-        <div class="cat-head"><p class="idx">2</p><h3>Novo na 0.7: grupos de agentes e o Router</h3><p>Manter juntos os agentes que trabalham na mesma coisa e escolher quem atende cada modelo.</p></div>
-        <ul class="rows">
-          <li><h4>Grupos de agentes</h4><p>Dê um nome aos agentes que trabalham juntos. Depois de reiniciar, eles esperam por você, e Abrir grupo retoma os fechados com um clique, cada um na própria pasta e conversa. Só Claude Code, no Windows e no WSL. Uma opção mantém as mensagens da ponte dentro do grupo.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Mapa do grupo</h4><p>Uma tela com o que cada agente está fazendo, as requisições e os tokens de hoje, quem coordena quem e quantas mensagens da ponte trocaram nos últimos 7 dias, com as perguntas sem resposta em vermelho.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Chat do Codex e do OpenCode</h4><p>O chat do agente agora também funciona com o Codex e o OpenCode, no Windows e no WSL, no PC e no celular (ainda não no macOS). Quando o Studio não tem certeza de qual conversa é a do terminal, ele avisa e não mostra nenhuma.<br><span class="tag">Opcional</span></p></li>
-          <li><h4>Beth Studio Router</h4><p>Um pequeno programa local entre o Claude Studio e os seus provedores: o /model lista os modelos de todos, e trocar quem atende um modelo vale no pedido seguinte de toda sessão aberta. Windows, Mac e Linux; no Mac e no Linux ainda não foi testado.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Troca automática</h4><p>Quando um provedor fica sem crédito, chega ao limite ou falha, o Router passa ao próximo que você pôs na lista daquele modelo, antes de a resposta começar, e avisa. Você também pode escolher ser perguntado ou parar.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Estatísticas dos provedores</h4><p>Tempo até a primeira resposta, tokens por segundo e falhas de cada provedor de um modelo, hoje ou em 7 ou 30 dias. Só diz quem foi melhor quando há dados suficientes.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Conversas longas e chamadas repetidas</h4><p>Escolha com quantos tokens o Claude resume a conversa sozinho. Com o Router ligado, um pedido que claramente não cabe não é enviado, e um agente que repete a mesma chamada com o mesmo resultado é avisado e depois pausado.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Configurações em janela separada</h4><p>As Configurações podem abrir numa janela própria, e o Studio lembra a escolha.<br><span class="tag win">Só Windows</span></p></li>
-        </ul>
-      </div>
-
-      <div class="cat" id="n-060">
-        <div class="cat-head"><p class="idx">3</p><h3>Novo na 0.6: o provedor, a busca e a voz</h3><p>Trocar o provedor do Claude sem fechar a sessão, achar uma conversa e ouvir a resposta.</p></div>
-        <ul class="rows">
-          <li><h4>Claude Studio</h4><p>Um Claude Code separado, com a própria pasta, em que você troca o provedor de API com a sessão aberta: a próxima pergunta já vai ao provedor novo, com o histórico. A lista pronta tem Silk, Malibu, OpenCheap, Compute Cheap, OpenCode, DeepSeek, OpenRouter, Z.ai, Kimi, ou use outro endereço. Cada troca é testada antes, e o seu Claude de sempre não é alterado.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Uso por provedor</h4><p>Cada provedor tem um cartão com saldo (quando ele publica), requisições e tokens dos últimos 30 dias, o ritmo da última hora e do último minuto e os picos. A conta é feita com as conversas gravadas no seu computador.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Buscar nas sessões</h4><p>Procure um texto nas sessões do Claude Code dos seus terminais, no Windows e no WSL, e vá direto ao terminal certo. Cada resultado diz se a sessão está ativa, hibernada, parada ou encerrada. O que você busca não vai para nenhum registro.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Responder item por item</h4><p>O botão Responder cita a mensagem do agente, ou só o trecho selecionado, numa janela em que você responde embaixo de cada item. O agente recebe só o que você respondeu. No PC e no celular.</p></li>
-          <li><h4>Voz Kokoro, grátis e no seu PC</h4><p>Uma voz de leitura com três opções brasileiras, sem conta e sem custo, e o texto não sai do computador. São 358 MB, baixados só quando você pede. O celular também pode usá-la.<br><span class="tag">Opcional</span> <span class="tag win">Só Windows</span></p></li>
-          <li><h4>Ouvir a resposta também no PC</h4><p>Um botão na barra do terminal lê a última resposta do Claude em voz alta. Pausar, velocidade e Parar ficam à vista, mesmo em outra aba.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Continuar os agentes parados pelo limite</h4><p>Resolveu o limite de uso num terminal? O Studio lista os outros Claudes que pararam por ele, diz quem vai continuar e quem fica de fora, e retoma os que você confirmar.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Mensagens da ponte</h4><p>Veja e busque o que os agentes mandaram uns aos outros, ache o que não foi entregue, apague e pause um agente ou a ponte inteira.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>O celular mostra se a mensagem chegou</h4><p>Cada mensagem aparece como Enviando, Na fila, Entregue ao PC ou Não enviada, com Tentar de novo. O visualizador de arquivos ganhou zoom em texto, imagem e PDF.</p></li>
-          <li><h4>Fim das paradas de 15 segundos</h4><p>Corrigido um defeito que congelava todos os terminais por 15 segundos, algumas vezes por dia.</p></li>
-        </ul>
-      </div>
-
-      <div class="cat" id="n-agentes">
-        <div class="cat-head"><p class="idx">4</p><h3>Agentes que trabalham enquanto você faz outra coisa</h3><p>Saber o que terminou, o que parou e o que espera você, sem ficar olhando cada aba.</p></div>
-        <ul class="rows">
-          <li><h4>Caixa de não lidos dos agentes</h4><p>Um ícone na barra de abas conta os agentes que terminaram a vez ou passaram a esperar você enquanto o terminal estava fora da tela. A lista mostra um trecho da última resposta e leva ao terminal com um clique. “Aguardando você” vem primeiro.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Aviso quando o agente para por limite de uso</h4><p>Se o Claude Code, o Codex ou outro agente parar porque a cota acabou, o Studio avisa (notificação, aviso na tela e som, se ligado) e diz a hora de volta quando o agente a mostra. É só um aviso: não troca de conta nem contorna o limite.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Continuar sozinho quando o limite renova</h4><p>Quando a hora de volta é conhecida, o Studio espera a renovação, mais uma margem, e digita <code>continue</code> (ou o texto que você escolher) no terminal do Claude Code ou do Codex. Um selo “Continua às 15:02” mostra o plano e tem um X para cancelar. Antes de digitar, ele confere a tela e desiste se você mexeu no terminal, se o agente já voltou a trabalhar ou se há uma pergunta na tela.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Medidor de limites do Claude e do Codex</h4><p>Um medidor na barra lateral mostra quanto das janelas de 5 horas e da semana já foi usado e quando renova, com aviso em 80% e 95%. Lê só dados locais, sem login. No Claude, depende de um trecho na sua statusline.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Hibernar agentes parados</h4><p>Com dezenas de agentes abertos, um Claude Code que terminou a vez, não espera nada e ninguém está olhando sai depois de alguns minutos parado (30, por padrão) e libera memória e processos. O terminal fica aberto com a faixa “Hibernado — volta ao abrir”. Quando você abre esse terminal, ou chega uma mensagem para ele, o Studio retoma a mesma conversa. Recurso novo, ainda em avaliação; por enquanto só para o Claude Code, e um terminal pode ser marcado para nunca hibernar. Configurações agora também diz por que os terminais não estão hibernando (por exemplo: ainda na tela, ou uma tarefa rodando em segundo plano).<br><span class="tag">Opcional</span> <span class="tag win">Só Windows</span></p></li>
-          <li><h4>Fila de mensagens ao agente</h4><p>Escreva a próxima mensagem enquanto o agente trabalha, sem interromper. O Studio envia uma de cada vez quando ele fica pronto, e nunca enquanto ele espera uma permissão sua. A fila pode ser editada, reordenada e pausada, e sobrevive a um reinício do Studio.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Automações agendadas</h4><p>Um prompt que roda sozinho num horário: todo dia, em dias da semana, a cada N minutos ou por cron. O Studio abre o terminal, inicia o agente e só digita depois de reconhecer o agente. Execuções perdidas não disparam em lote, há limite por hora e um histórico de cada execução.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Chat do agente</h4><p>A conversa do Claude Code como mensagens em balões, ao lado do terminal ou no lugar dele: Markdown com botão Copiar, ações do agente resumidas numa linha, busca com Ctrl+F, anexar, microfone e exportar para Markdown. O chat só lê a conversa; o que você envia vai ao terminal como se fosse digitado. Também existe na página do celular.<br><span class="tag">Opcional</span></p></li>
-          <li><h4>Comentar mudanças e enviar ao agente</h4><p>No painel Mudanças, comente linhas do diff e mande tudo ao agente num prompt só, com arquivo, linhas e trecho do código.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Ponte com mais agentes e caixa de entrada</h4><p>Além do Claude, entram na ponte Codex, Grok, Cursor, Muse Code e OpenCode, no Windows ou no WSL, cada um com Registrar, Verificar e Remover. Uma mensagem para quem está fora fica guardada até 7 dias e é entregue quando ele voltar, e quem enviou sabe quando ela foi entregue e lida. Cada agente aparece com o nome da sessão, e renomear a sessão atualiza a ponte; o nome antigo continua chegando nele.<br><span class="tag win">Só Windows</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Estado do agente direto do Claude e do Codex</h4><p>Um gancho pequeno, instalado com um botão por lado (Windows ou WSL), faz o Claude Code e o Codex avisarem ao Studio se estão trabalhando, esperando você ou prontos. A lista lateral, a fila de mensagens e a pausa combinada usam esse aviso e não dependem mais só de ler a tela. Se a tela mostra um pedido de permissão, vale a tela, e nada é digitado numa pergunta.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Uma lista de servidores MCP para todos os agentes</h4><p>Cadastre um servidor MCP uma vez (nome, comando, argumentos, variáveis) e aperte Aplicar nos agentes: o Studio grava no Claude, Codex, Grok, Cursor, Muse Code e OpenCode, no Windows e em cada distro do WSL. Nada é gravado antes de você apertar, um servidor que você pôs à mão fica como está, cada arquivo guarda uma cópia de segurança, e Tirar dos agentes remove só o que a lista pôs.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Papéis para os agentes e nota de progresso</h4><p>Dê um papel ao Claude Code ou ao Codex ao abrir: a Nova aba pede um Papel (opcional) depois que você escolhe o agente. Vêm quatro papéis prontos e editáveis (Revisor, Testador, Implementador, Documentador), e você pode escrever os seus. Também dá para guardar instruções por repositório, salvas neste PC e nunca no repositório, que todo agente aberto naquela pasta recebe. Com a nota de progresso ligada, o agente mantém uma nota curta (tarefa, progresso, decisões, próximos passos) em <code>.beth/notas.md</code>, fora dos commits, e um botão Nota no cabeçalho do terminal mostra essa nota. Um Claude aberto com papel continua hibernando como qualquer outro.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Tarefas isoladas em git worktree</h4><p>Nova aba &gt; Tarefa isolada dá a cada tarefa uma pasta e uma branch próprias (um git worktree), copia os arquivos ignorados que você escolher, como o <code>.env</code>, roda o seu script de preparação e abre ali um terminal com o agente. Cole uma issue do GitHub ou do Gitea (link ou <code>#12</code>) e ela dá o nome da branch e vira o primeiro pedido ao agente. Commit e PR faz o resto numa janela só: mensagem gerada do diff ou escrita pelo agente, commit, push (nunca forçado) e o pull request. Arquivos com cara de segredo são recusados, e Arquivar mostra o que se perderia antes de apagar qualquer coisa. Funciona também com repositórios no WSL.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Agentes que abrem e comandam outros agentes</h4><p>Pela ponte, um agente pode abrir outro (Claude, Codex, Cursor, Gemini, OpenCode, Grok) num terminal novo com um primeiro pedido, ler a tela dele, escrever nele, esperar até ele ficar pronto e fechá-lo. Por padrão, ele só comanda e fecha os agentes que ele mesmo abriu, no máximo 4 de cada vez, então os seus terminais nunca são fechados pela ponte. A lista lateral mostra quem abriu cada um.<br><span class="tag">Opcional</span> <span class="tag win">Só Windows</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Pedir revisão a outro agente</h4><p>No painel Mudanças e no diff de um arquivo, Pedir revisão manda as mudanças para outro agente, um novo na mesma pasta, instruído a só ler, ou um que já está aberto ali, e ele pode devolver a revisão pela ponte. Durante um merge ou rebase com conflitos, Ajudar a resolver conflitos manda a lista dos arquivos em conflito para o agente que você escolher; ele não faz commit nem continua sem você. Liga junto com a opção acima.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Reiniciar com pausa combinada</h4><p>Para reiniciar o host sem perder o trabalho: o Studio pede pela ponte que os agentes em andamento terminem o passo e escrevam um handoff, confere que tudo foi salvo, reinicia só depois da sua confirmação e retoma as sessões. Fica em Avançado, na bandeja e em Configurações.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Consumo de IA num lugar só</h4><p>Configurações &gt; Provedores de IA abre com um cartão por conta: quanto de cada janela o Claude, o Codex e o OpenCode Go já usaram e quando renova. No OpenCode Go, cole a chave e aperte Conectar. Também dá para entrar com várias contas Claude e ver cada uma. Mostrar tudo na lateral é opcional.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Perguntas do Claude em painel</h4><p>Quando a resposta termina com várias perguntas, um selo no terminal abre a lista, com botões para as opções. Você responde as que quiser e o Studio manda uma mensagem só.<br><span class="tag">Opcional</span></p></li>
-          <li><h4>Agentes em dois PCs</h4><p>A Ponte entre PCs deixa os agentes de dois computadores da mesma rede local trocarem mensagens. Cada lado digita o código do outro para parear, a conexão é cifrada, e nenhum terminal aparece para o outro PC antes de você liberar.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Lembrete de mensagem sem ler</h4><p>Se um Claude da ponte fica parado com uma mensagem sem ler, o Studio digita um lembrete curto no terminal dele, só com a caixa de mensagem vazia. Vem ligado junto com a ponte; dá para desligar no geral ou por agente.<br><span class="tag pc">Só no PC</span></p></li>
-        </ul>
-      </div>
-
-      <div class="cat" id="n-terminais">
-        <div class="cat-head"><p class="idx">5</p><h3>Terminais e organização</h3><p>Achar e reabrir terminais com menos cliques.</p></div>
-        <ul class="rows">
-          <li><h4>Todos os terminais: “Em aba” e “Na tela”</h4><p>Na grade, cada terminal de uma aba aberta ganha um selo: “Em aba”, em verde, ou “Na tela”, para os que você está vendo agora. Os que rodam fora de qualquer aba ficam no filtro Sem aba.</p></li>
-          <li><h4>Página de início para restaurar abas</h4><p>Em Terminal novo, a Página de início traz de volta abas antigas sem fechar nem mexer nas atuais, e sem duplicar terminais que já estão numa aba.</p></li>
-          <li><h4>PowerShell ou cmd como administrador</h4><p>Em Nova aba, abra só aquele terminal como administrador, com um UAC. O Studio continua sem elevação, e a aba mostra um escudo.<br><span class="tag win">Só Windows</span> <span class="tag pc">Só no PC</span></p></li>
-          <li><h4>CPU e memória de cada terminal</h4><p>O cabeçalho mostra quanto o terminal consome. Se o Claude fica pesado parado, ou a conversa cresce demais, o indicador fica amarelo e oferece Reiniciar sessão (a mesma conversa volta) ou Nova sessão com handoff. Limpar histórico apaga as linhas antigas do terminal.</p></li>
-          <li><h4>Caminhos do Windows viram link</h4><p>Pastas com contrabarra, de rede (<code>\\servidor\pasta</code>) e com acento abrem no Explorer com Ctrl+clique.<br><span class="tag win">Só Windows</span></p></li>
-          <li><h4>Tema do Studio separado do tema dos terminais</h4><p>Desligue “Aplicar também aos terminais” para trocar só a aparência do Studio. Por padrão, continua como antes.</p></li>
-          <li><h4>Números de linha no editor</h4><p>Notas, <code>.md</code> e <code>.txt</code> mostram números de linha ao editar.</p></li>
-          <li><h4>Pré-visualização de imagem de volta</h4><p>Clicar no caminho de uma imagem no terminal volta a abrir a figura no painel de pré-visualização, em vez de “Não foi possível mostrar a imagem” para um arquivo que existe.</p></li>
-          <li><h4>Preferências que ficam depois de reiniciar</h4><p>O Studio reabre no mesmo endereço local e guarda uma cópia das preferências da página, então escolhas como o medidor de limites não somem mais quando o Studio reinicia.</p></li>
-          <li><h4>Aba Início</h4><p>Ctrl+Shift+H abre uma aba com o PC, o WSL, os terminais e agentes, os avisos recentes e o uso de IA. Um clique leva ao terminal.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>Arquivo com o caminho completo</h4><p>O arquivo aberto mostra o caminho inteiro e um botão para abrir no programa padrão. Um caminho relativo citado por um agente que trabalha em outro repositório agora abre o arquivo certo.</p></li>
-          <li><h4>Aba selecionada fácil de achar</h4><p>A aba ativa ganha uma linha na cor do tema. Se preferir o visual anterior, escolha Discreta em Configurações &gt; Aparência.</p></li>
+          <li><h4>Permitir e Negar</h4><p>Quando o Claude Code pede permissão, o chat mostra o que será permitido e você responde com um clique, no PC e no celular. Só aparece quando o Studio reconhece o pedido com segurança; no Codex e no OpenCode, responda no terminal.</p></li>
+          <li><h4>A mensagem aparece na hora</h4><p>Ela entra na conversa ao apertar Enter, com o estado: enviando, enviada, na fila ou não enviada. Voltar a uma aba também mostra a conversa na hora.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Comandos com “/” e Compactar</h4><p>Digite / para escolher um comando do Claude Code. Quando a conversa passa da metade do contexto, aparece o botão Compactar, com confirmação.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Ditar e enviar com um clique</h4><p>O microfone grava dentro do campo de mensagem, e a seta encerra, transcreve e envia. Se a transcrição falhar, nada é enviado.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Sugestão do Claude no campo</h4><p>A próxima mensagem que o Claude Code sugere aparece em cinza no campo. Tab aceita; nada é enviado antes do Enter.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Abrir arquivos citados</h4><p>Clique num caminho de arquivo ou pasta para abrir, ou copie o caminho. PDF, imagem, áudio e vídeo têm um botão Abrir. Programas nunca são executados.<br><span class="tag pc">Só no PC</span></p></li>
         </ul>
       </div>
 
       <div class="cat" id="n-pc">
-        <div class="cat-head"><p class="idx">6</p><h3>O PC de pé em dias pesados</h3><p>Avisos antes de travar, com o nome do terminal ou agente responsável.</p></div>
+        <div class="cat-head"><p class="idx">2</p><h3>PC, celular e provedores</h3><p>O que pesa no PC, e tudo o que está rodando visto do celular.</p></div>
         <ul class="rows">
-          <li><h4>Avisos de CPU, memória e processos</h4><p>Notificação na bandeja e medidor na barra de abas quando um processo fica muito tempo com CPU alta, quando a memória está quase no fim, quando um processo cresce sem parar, quando o número de processos se aproxima do risco de travar ou quando o mesmo programa abre cópias demais. Cada aviso diz qual terminal ou agente abriu o processo, e há Encerrar, inclusive pelo celular.<br><span class="tag win">Só Windows</span></p></li>
-          <li><h4>Freio de emergência</h4><p>Com a memória do Windows em 95%, ou um programa se multiplicando sem parar, o Studio encerra o culpado, só se ele veio de um terminal ou agente do Studio, e anota no registro.<br><span class="tag win">Só Windows</span></p></li>
-          <li><h4>Sobras dos agentes encerradas sozinhas</h4><p>Navegadores de automação, servidores MCP e comandos que um agente já encerrado deixou rodando saem depois de 15 minutos. Um agente vivo nunca é tocado. Ligado por padrão, com chave em Configurações.<br><span class="tag win">Só Windows</span></p></li>
-          <li><h4>Pastas fora do exame do Defender</h4><p>Uma página em Configurações &gt; Antivírus lista as pastas do Studio, dos projetos e dos caches de build e as tira do exame do Defender com um UAC, para builds e agentes mais rápidos.<br><span class="tag win">Só Windows</span></p></li>
-          <li><h4>Restauração mais firme</h4><p>Os terminais WSL esperam o WSL subir depois de ligar o PC, a restauração continua se for interrompida e a lista de terminais sobrevive a uma queda de energia.</p></li>
-          <li><h4>Código do autenticador no celular</h4><p>Entrar na página do celular com senha num aparelho novo também pede o código do app autenticador, o mesmo do Studio pelo navegador.</p></li>
-          <li><h4>Menos travamentos, digitação mais rápida</h4><p>Uma colagem enorme, uma enxurrada de saída ou um processo lento não segura mais todos os terminais, e o terminal em que você digita é desenhado primeiro. Essa parte fica no host: vale a partir do próximo reinício dele.</p></li>
-          <li><h4>Painel do WSL2 e terminais de volta depois de uma queda</h4><p>Configurações &gt; WSL2 mostra se cada distro está ligada ou travada e inicia, para ou reinicia depois da sua confirmação. Se o WSL cair, o Studio oferece reabrir os terminais que fecharam, também pelo celular.<br><span class="tag win">Só Windows</span></p></li>
-          <li><h4>Lista de terminais parados</h4><p>Com processos demais, o aviso abre Terminais parados, em ordem de quem está parado há mais tempo, para hibernar ou fechar. Nada é fechado sozinho.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Processos do WSL2 que mais pesam agora</h4><p>O gerenciador de tarefas lista os processos do WSL2 que mais usam CPU e RAM, com a pasta e o terminal de cada um. Valores com cara de senha ou chave ficam escondidos.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Painel no celular</h4><p>Agentes, grupos, contas de IA e o PC numa tela só, para consulta. Fica no menu ⋮ da página do celular.</p></li>
+          <li><h4>Conversa com IA no app: a parte do PC</h4><p>Usa a sua própria chave de API (OpenAI, Anthropic, DeepInfra, Groq, Mistral ou MiniMax), que não sai do PC, e para no limite mensal que você definir. Precisa de uma versão do app que ainda não saiu, e por enquanto só a DeepInfra e a Groq foram testadas com chaves reais.<br><span class="tag">Opcional</span></p></li>
+          <li><h4>Quem está atendendo agora</h4><p>As Estatísticas do Router abrem em página própria e mostram os pedidos em andamento e as últimas trocas de provedor.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>OpenCheap, Jatevo e Coral Bricks</h4><p>Gasto, tokens e saldo do OpenCheap dentro do Studio, e dois provedores novos no Claude Studio. Experimentais: ainda não foram testados com uma chave real.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Correções</h4><p>Uma mensagem que começava com imagem colada era executada como comando pelo Claude Code e pelo Codex. No iPhone, abrir a página parava a música de outros apps, e Colar não colava imagem.</p></li>
         </ul>
       </div>
 
-      <div class="cat" id="n-celular">
-        <div class="cat-head"><p class="idx">7</p><h3>Celular e app</h3><p>Conectar o celular é um escaneio só, e o app sai do caminho.</p></div>
+      <div class="cat" id="n-atualizar">
+        <div class="cat-head"><p class="idx">3</p><h3>O que muda ao atualizar</h3><p>Leia antes de instalar.</p></div>
         <ul class="rows">
-          <li><h4>Conectar o celular por QR code</h4><p>Configurações &gt; Celular mostra um QR code assim que abre. Aponte a câmera do celular ou o app e o celular fica conectado: sem digitar domínio nem senha. O código vale uma vez e vence em 5 minutos; Gerar outro dá um novo, e a senha nunca vai no código.</p></li>
-          <li><h4>Página Celular mais simples</h4><p>A página começa pelo que se usa: o QR code no topo e, logo abaixo, os aparelhos conectados (renomear, revogar). Cloudflare, servidor próprio, autenticador e os outros passos de configuração ficam recolhidos em Configuração do acesso.<br><span class="tag pc">Só no PC</span></p></li>
-          <li><h4>App do iPhone em teste (TestFlight)</h4><p>O app nativo do iPhone entra escaneando o QR code. Dentro do app agora há uma barra só no topo e um microfone só, junto ao campo de mensagem; os itens do próprio app (áudios e textos, trocar servidor) foram para o menu ⋮ da página.</p></li>
-          <li><h4>Texto maior no chat do celular</h4><p>Nos balões do chat, o A−/A+ agora aumenta as próprias mensagens, de 80% até 250%, e o campo de mensagem cresce junto. A tela do terminal continua com o tamanho dela.</p></li>
-          <li><h4>Sugestão do Claude e rascunho do PC acima do campo do celular</h4><p>Num terminal do Claude Code aberto no celular, o que está na caixa de mensagem do Claude no PC aparece acima do campo: a sugestão que o Claude oferece para a sua próxima mensagem, ou um texto já digitado no PC. Enviar manda com um toque, e Editar traz o texto para o celular para mudar antes. Vem ligado; dá para esconder no menu Texto e tema do celular.</p></li>
-          <li><h4>Ouvir a resposta do agente</h4><p>O botão de alto-falante lê a última resposta em voz alta, com pausa e velocidade. Por padrão usa a voz do próprio aparelho e nada é enviado. Você pode escolher ElevenLabs, Fish Audio ou Mistral com a sua chave; nesse caso, o texto lido vai para esse serviço.</p></li>
-          <li><h4>Menus do Claude viram botões</h4><p>Perguntas, permissões e menus como o <code>/model</code> viram botões grandes, e a tecla <strong>/</strong> lista os comandos.</p></li>
-          <li><h4>Gravação em tela cheia</h4><p>O microfone abre uma tela grande com a onda do som. Depois da transcrição, você lê e edita o texto antes de enviar; nada vai sozinho.</p></li>
-          <li><h4>Arquivos do chat</h4><p>Os arquivos que o agente citou aparecem como cartões para ver ou salvar no celular: imagem, vídeo, áudio, PDF e texto. Arquivos que podem ter senha ou chave não saem do PC.</p></li>
+          <li><h4>Grátis e de código aberto</h4><p>O Beth Studio usa a licença MIT, e o programa do PC e a página web do celular são gratuitos. O app de iOS e Android também é aberto: o app pronto da loja é pago, e quem quiser <a href="https://github.com/rodrigo-mcu/beth-studio/tree/main/bethstudio-mobile">compila o seu</a>.</p></li>
+          <li><h4>Atualização por este site</h4><p>O Studio passa a procurar versões novas em bethstudio.dev, e confere cada arquivo por duas somas. Aqui fica só a versão mais nova.</p></li>
+          <li><h4>Vindo da 0.8.0 ou anterior</h4><p>Use o <code>BethStudio-Setup.exe</code>: Instalar só a interface não serve desta vez. O host mudou; se você responder “Não” no instalador, os terminais continuam abertos com o host anterior.</p></li>
+          <li><h4>Voz Kokoro: baixe de novo</h4><p>Em Configurações &gt; Ouvir respostas &gt; Kokoro (375 MB). Cada trecho demora cerca de 2 segundos a mais para começar, e a memória fica livre entre as leituras.<br><span class="tag">Opcional</span> <span class="tag win">Só Windows</span></p></li>
+          <li><h4>Quem usa um <code>wezterm.lua</code></h4><p>Os domínios SSH passam a usar sempre a libssh2, e <code>ForwardAgent</code>, <code>IdentityAgent</code> e <code>HostKeyAlgorithms</code> deixam de ter efeito neles. Os plugins precisam do <code>git</code> instalado. O SSH e o SFTP do próprio Studio não mudaram.</p></li>
         </ul>
       </div>
     </div>
@@ -618,8 +534,8 @@
     <div class="wrap">
       <p class="sec-label">05 / tudo o que tem</p>
       <h2 class="title" id="h-func">Funcionalidades</h2>
-      <p class="sub">Um terminal e as ferramentas em volta dele, no mesmo programa. Hoje o Beth Studio roda só no Windows.</p>
-      <p class="legend"><span><span class="tag win">Só Windows</span> depende de recursos do Windows</span><span><span class="tag pc">Só no PC</span> não existe no celular nem no Studio pelo navegador</span></p>
+      <p class="sub">Um terminal e as ferramentas em volta dele, no mesmo programa. O Windows é a versão principal; a do Mac é inicial.</p>
+      <p class="legend"><span><span class="tag">Opcional</span> vem desligado; nada muda até você ligar</span><span><span class="tag win">Só Windows</span> depende de recursos do Windows</span><span><span class="tag pc">Só no PC</span> não existe no celular nem no Studio pelo navegador</span></p>
 
       <div class="cat" id="f-terminais">
         <div class="cat-head"><p class="idx">A</p><h3>Terminais e organização</h3><p>Tudo se faz com o mouse, sem arquivo de configuração.</p></div>
@@ -635,6 +551,10 @@
           <li><h4>Mouse em programas de tela cheia</h4><p>Clique, arraste e roda chegam a programas que usam o mouse (htop, vim, mc), e a cópia OSC 52 vai para a área de transferência.</p></li>
           <li><h4>Reparar visualização</h4><p>Reconstrói só a tela daquele painel no Studio, sem enviar reset ao terminal, e pode ser usado com um agente em execução.</p></li>
           <li><h4>Histórico, print e links</h4><p>Copie ou salve o histórico completo, copie ou salve um print da tela. Links http(s) abrem no navegador; arquivos .md, .txt, .log e imagens abrem num painel de prévia.</p></li>
+          <li><h4>Início e restaurar abas</h4><p>Ctrl+Shift+H abre uma aba com o PC, o WSL, os agentes, os avisos e o uso de IA. A Página de início traz de volta abas antigas sem fechar as atuais.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>PowerShell ou cmd como administrador</h4><p>Só aquele terminal abre elevado, com um UAC, e a aba mostra um escudo.<br><span class="tag win">Só Windows</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>CPU e memória de cada terminal</h4><p>O cabeçalho mostra o consumo. Se o Claude fica pesado parado, oferece reiniciar a sessão com a mesma conversa. Limpar histórico apaga as linhas antigas.</p></li>
+          <li><h4>Caminhos viram link</h4><p>Pastas do Windows, de rede e com acento abrem com Ctrl+clique; imagens abrem na prévia.<br><span class="tag win">Só Windows</span></p></li>
         </ul>
       </div>
 
@@ -645,6 +565,8 @@
           <li><h4>Fonte e tamanho por terminal</h4><p>Escolha tema, fonte e tamanho de cada terminal. O que falta na máquina é avisado no painel.</p></li>
           <li><h4>Favoritos e padrões</h4><p>Guarde combinações de tema e fonte como favoritos e defina o tema, a fonte e o tamanho padrão para terminais novos.</p></li>
           <li><h4>Cores certas para os programas</h4><p>O tema do Studio é enviado ao host, para que programas que perguntam a cor do fundo acertem em temas claros. Texto quase da cor do fundo é ajustado até ficar legível.</p></li>
+          <li><h4>Studio e terminais com temas separados</h4><p>Troque só a aparência do Studio, se quiser, e escolha entre aba ativa destacada ou discreta.</p></li>
+          <li><h4>Configurações em janela própria</h4><p>As Configurações podem abrir em outra janela, e o Studio lembra a escolha.<br><span class="tag win">Só Windows</span></p></li>
         </ul>
       </div>
 
@@ -657,6 +579,7 @@
           <li><h4>Novo arquivo e notas</h4><p>Um editor em branco para escrever na hora. O que você digita vira uma nota que se salva sozinha, com lista lateral para reabrir ou apagar.</p></li>
           <li><h4>Janela do painel de arquivo</h4><p>Arraste, redimensione, maximize ou encaixe à esquerda ou à direita. Posição e tamanho são lembrados.</p></li>
           <li><h4>Navegador de pastas</h4><p>Dentro da página, com atalhos para a pasta do usuário, os discos e as distros WSL, e Nova pasta.</p></li>
+          <li><h4>Caminho completo e números de linha</h4><p>O arquivo aberto mostra o caminho inteiro, com botão para o programa padrão, e o editor numera as linhas.</p></li>
         </ul>
       </div>
 
@@ -674,11 +597,34 @@
           <li><h4>Ponte entre agentes (Windows e WSL2)</h4><p>O Claude do Windows e o do WSL2 trocam mensagens pelo Studio, com registro por botão, lista de quem está na ponte e a opção “Ouvir sozinho”, que acorda o agente parado. Veja a seção <a href="#ponte">O Claude do Windows fala com o Claude do WSL2</a>.<br><span class="tag win">Só Windows</span> <span class="tag pc">Só no PC</span></p></li>
           <li><h4>Retomar sessões do Claude</h4><p>Um hook do Claude Code, instalado por um botão, anota a sessão de cada terminal, no Windows e no WSL. Depois que o host reinicia, o Studio pergunta se quer retomar (ou retoma sozinho, se você escolher).<br><span class="tag win">Só Windows</span></p></li>
           <li><h4>Processos deixados pelos agentes</h4><p>Servidores de desenvolvimento, builds e scripts que um agente abriu e que estão rodando há mais de 30 minutos aparecem num sino na barra de abas, com Encerrar, Ignorar e Lembrar em 1 h. Nada é encerrado sem clique.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Chat do agente</h4><p>A conversa do Claude Code, do Codex ou do OpenCode como mensagens, em quatro estilos, ao lado do terminal ou no lugar dele, com busca, anexos, microfone e exportação para Markdown. Também no celular.<br><span class="tag">Opcional</span></p></li>
+          <li><h4>Responder item por item</h4><p>Cite a mensagem do agente, ou um trecho, e responda embaixo de cada item. Quando o Claude faz várias perguntas, elas viram uma lista com botões.</p></li>
+          <li><h4>Ouvir a resposta</h4><p>O Studio lê a última resposta em voz alta, com pausa e velocidade, no PC e no celular. A voz Kokoro é grátis e roda no seu PC (só Windows); ElevenLabs, Fish Audio e Mistral usam a sua chave.<br><span class="tag">Opcional</span></p></li>
+          <li><h4>Buscar nas sessões</h4><p>Ache um texto nas sessões do Claude Code, no Windows e no WSL, e vá direto ao terminal certo.<br><span class="tag pc">Só no PC</span></p></li>
+        </ul>
+      </div>
+
+      <div class="cat" id="f-equipe">
+        <div class="cat-head"><p class="idx">E</p><h3>Vários agentes ao mesmo tempo</h3><p>Saber quem terminou, quem parou e quem espera você, e dividir o trabalho.</p></div>
+        <ul class="rows">
+          <li><h4>Não lidos dos agentes</h4><p>Um ícone conta os agentes que terminaram ou passaram a esperar você fora da tela, com um trecho da resposta. Um gancho opcional faz o Claude Code e o Codex avisarem o estado direto ao Studio.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Fila de mensagens e automações</h4><p>Escreva a próxima mensagem enquanto o agente trabalha, ou agende um prompt por horário, dia da semana ou cron.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Limites de uso</h4><p>Um medidor mostra as janelas do Claude e do Codex. O Studio avisa quando um agente para por limite e pode continuar sozinho quando ele renova; também retoma de uma vez os que você confirmar.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Contas de IA num lugar só</h4><p>Um cartão por conta com o que já foi usado e quando renova, inclusive várias contas Claude e o saldo dos provedores do Claude Studio.<br><span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Hibernar agentes parados</h4><p>Um Claude Code parado sai e libera memória, e a mesma conversa volta quando você abre o terminal ou chega uma mensagem.<br><span class="tag">Opcional</span> <span class="tag win">Só Windows</span></p></li>
+          <li><h4>Troca automática de provedor</h4><p>Com o Router, quando um provedor fica sem crédito ou falha, o próximo da fila atende. Há estatísticas de tempo, velocidade e falhas, e proteção contra chamadas repetidas.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Tarefas isoladas em git worktree</h4><p>Cada tarefa ganha pasta e branch próprias, pode nascer de uma issue do GitHub ou do Gitea e termina com commit, push e pull request numa janela só.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Comentar mudanças e pedir revisão</h4><p>Comente linhas do diff e mande tudo num prompt só, ou passe as mudanças a outro agente para revisar.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Papéis e nota de progresso</h4><p>Abra um agente como Revisor, Testador, Implementador ou Documentador, com instruções por repositório e uma nota curta do andamento, fora dos commits.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Mais agentes na ponte</h4><p>Codex, Grok, Cursor, Muse Code e OpenCode também entram. Mensagens para quem está fora esperam até 7 dias, e você pode ver, buscar, apagar e pausar. Um agente pode abrir e comandar outros, só os que ele abriu.<br><span class="tag">Opcional</span> <span class="tag win">Só Windows</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Agentes em dois PCs</h4><p>Agentes de dois computadores da mesma rede trocam mensagens, com pareamento por código e conexão cifrada.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Uma lista de servidores MCP</h4><p>Cadastre o servidor uma vez e aplique em todos os agentes, no Windows e no WSL, com cópia de segurança de cada arquivo.<br><span class="tag">Opcional</span> <span class="tag pc">Só no PC</span></p></li>
+          <li><h4>Reiniciar com pausa combinada</h4><p>Antes de reiniciar o host, o Studio pede que os agentes terminem o passo e anotem onde pararam, e depois retoma as sessões.<br><span class="tag pc">Só no PC</span></p></li>
         </ul>
       </div>
 
       <div class="cat" id="f-resiliencia">
-        <div class="cat-head"><p class="idx">E</p><h3>Host, WSL e bandeja</h3><p>O que mantém os terminais de pé.</p></div>
+        <div class="cat-head"><p class="idx">F</p><h3>Host, WSL e bandeja</h3><p>O que mantém os terminais de pé.</p></div>
         <ul class="rows">
           <li><h4>Host persistente</h4><p>Um host por usuário é dono de todos os terminais. Fechar a janela, sair da bandeja ou atualizar a interface não encerra nada.</p></li>
           <li><h4>Recuperação automática</h4><p>Se o host cair, o Studio o sobe de novo e recria os terminais nas mesmas abas, pastas, nomes e temas. Uma faixa mostra o andamento e o que não voltou.</p></li>
@@ -688,11 +634,15 @@
           <li><h4>Limitar CPU dos terminais</h4><p>Um teto em % da CPU para o host e tudo o que ele abriu, com prazo opcional (30 min a 4 h, ou até remover). No WSL o teto vira número de núcleos. A janela do Studio continua rápida e nada é encerrado.<br><span class="tag win">Só Windows</span></p></li>
           <li><h4>Host atualizado no próximo início</h4><p>Se o host estiver rodando durante uma atualização, o novo fica guardado e entra na próxima vez que o host iniciar, com o anterior mantido como cópia.<br><span class="tag win">Só Windows</span></p></li>
           <li><h4>Registro de vida do host</h4><p>Cada início, parada e quem pediu fica anotado em <code>host-life.log</code>, para saber por que um terminal sumiu.</p></li>
+          <li><h4>Avisos de CPU, memória e processos</h4><p>O aviso diz qual terminal ou agente pesa, com Encerrar, inclusive pelo celular. Com a memória quase no fim, um freio encerra só o culpado que veio do Studio, e as sobras de agentes encerrados saem sozinhas.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Painel do WSL2</h4><p>Veja se cada distro está ligada ou travada e inicie, pare ou reinicie com confirmação. Se o WSL cair, o Studio oferece reabrir os terminais.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Terminais parados</h4><p>Com processos demais, uma lista mostra quem está parado há mais tempo, para hibernar ou fechar. Nada é fechado sozinho.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Pastas fora do exame do Defender</h4><p>Tire do exame as pastas do Studio, dos projetos e dos builds, com um UAC.<br><span class="tag win">Só Windows</span></p></li>
         </ul>
       </div>
 
       <div class="cat" id="f-conexoes">
-        <div class="cat-head"><p class="idx">F</p><h3>Conexões e dados</h3><p>SSH, serial, arquivos remotos e bancos.</p></div>
+        <div class="cat-head"><p class="idx">G</p><h3>Conexões e dados</h3><p>SSH, serial, arquivos remotos e bancos.</p></div>
         <ul class="rows">
           <li><h4>SSH e serial</h4><p>Hosts SSH e portas seriais salvos, com senha e frase-senha da chave cifradas pelo Windows.<br><span class="tag pc">Só no PC</span></p></li>
           <li><h4>SFTP</h4><p>Janela própria com painéis local e remoto e uma fila de envio e download.<br><span class="tag pc">Só no PC</span></p></li>
@@ -704,14 +654,18 @@
       </div>
 
       <div class="cat" id="f-remoto">
-        <div class="cat-head"><p class="idx">G</p><h3>Celular, acesso remoto e sistema</h3><p>Desligados por padrão: sem configurar, o Studio só escuta no próprio computador.</p></div>
+        <div class="cat-head"><p class="idx">H</p><h3>Celular, acesso remoto e sistema</h3><p>Desligados por padrão: sem configurar, o Studio só escuta no próprio computador.</p></div>
         <ul class="rows">
           <li><h4>WebApp do celular</h4><p>Página própria, instalável na tela inicial. Lista com os agentes que esperam primeiro, busca e filtros por tipo, conversa por terminal em letras grandes, teclas rápidas, anexar imagem, voz, nove temas e a grade Todos os terminais. Não acessa banco, SSH, SFTP, arquivos nem configurações.</p></li>
           <li><h4>Abrir agentes pelo celular</h4><p>O botão + da lista abre um terminal com um atalho que você cria no PC (por exemplo, Claude na pasta do projeto), numa pasta fixa ou numa das recentes.</p></li>
           <li><h4>Escrever pelo celular sem sofrer</h4><p>Tamanho do texto ajustável na lista, botão Modelo que reconhece o agente e manda o comando de trocar de modelo, botão Colar, imagem colada vira anexo e texto longo vai como arquivo para o agente ler.</p></li>
           <li><h4>Studio completo pelo navegador</h4><p>O Studio inteiro no navegador de outro computador, com senha mais código de um app autenticador. Mostra as sessões abertas e permite encerrá-las, e o PC avisa quando alguém está conectado.</p></li>
           <li><h4>Seu servidor, sem abrir portas em casa</h4><p>Os dois usam o <code>bethstudio-proxy</code>, um programa Linux que roda num servidor seu. O PC liga para fora e reconecta se cair.</p></li>
-          <li><h4>Monitor do sistema</h4><p>CPU, memória, GPU e disco, o consumo do Studio, de cada terminal e das distros WSL, incluindo a memória da VM do WSL2.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Monitor do sistema</h4><p>CPU, memória, GPU e disco, o consumo do Studio, de cada terminal e das distros WSL, com os processos do WSL2 que mais pesam e a memória da VM.<br><span class="tag win">Só Windows</span></p></li>
+          <li><h4>Conectar por QR code</h4><p>Aponte a câmera: sem digitar domínio nem senha. O código vale uma vez e vence em 5 minutos. Entrar com senha num aparelho novo pede também o código do autenticador.</p></li>
+          <li><h4>Conversa pensada para o celular</h4><p>Menus e permissões do Claude viram botões grandes, a sugestão dele e o rascunho do PC aparecem acima do campo, o texto vai até 250% e cada mensagem diz se chegou ao PC.</p></li>
+          <li><h4>Gravação e arquivos no celular</h4><p>O microfone abre em tela cheia, e você revisa o texto antes de enviar. Os arquivos citados pelo agente viram cartões para ver ou salvar; os que podem ter senha não saem do PC.</p></li>
+          <li><h4>App do iPhone em teste (TestFlight)</h4><p>O app entra pelo QR code e abre a mesma página, com microfone próprio.</p></li>
         </ul>
       </div>
     </div>
@@ -731,21 +685,21 @@
     <div class="wrap">
       <p class="sec-label">07 / instalar</p>
       <h2 class="title" id="h-baixar">Baixar e instalar</h2>
-      <p class="sub">Na página de Releases do repositório. Requer Windows 10 ou 11.</p>
+      <p class="sub">Direto deste site, de graça. Requer Windows 10 ou 11.</p>
       <div class="dl">
-        <article class="card"><h3>BethStudio-Setup.exe</h3><p>Instalador de um arquivo só. Recomendado.</p></article>
-        <article class="card"><h3>BethStudio-&lt;versão&gt;-windows-x64.zip</h3><p>Versão portátil: descompacte e abra <code>bethstudio-web.exe</code>.</p></article>
+        <article class="card"><h3><a href="../download/windows">BethStudio-Setup.exe</a></h3><p>Instalador de um arquivo só. Recomendado.</p></article>
+        <article class="card"><h3><a href="../download/windows-zip">BethStudio-&lt;versão&gt;-windows-x64.zip</a></h3><p>Versão portátil: descompacte e abra <code>bethstudio-web.exe</code>.</p></article>
       </div>
-      <p><a class="btn" href="https://github.com/rodrigo-mcu/beth-studio/releases/latest">Abrir a página de Releases</a></p>
+      <p><a class="btn" href="../download/windows">Baixar para Windows</a></p>
       <ol class="steps">
-        <li>Baixe o <code>BethStudio-Setup.exe</code> e confira o arquivo com o <code>SHA256SUMS.txt</code>.</li>
+        <li>Baixe o <code>BethStudio-Setup.exe</code> e confira o arquivo com o <a href="../download/sha256sums"><code>SHA256SUMS.txt</code></a>.</li>
         <li>Execute, escolha a pasta e clique em <strong>Instalar</strong>.</li>
         <li>Abra pelo atalho ou pelo botão <strong>Abrir</strong> do instalador.</li>
       </ol>
       <p class="note">A instalação é portátil: sem registro do Windows e sem pastas escondidas. Atualizar com o host rodando não derruba seus terminais.</p>
       <div class="planned">
         <h3>macOS: versão inicial. Linux: planejado</h3>
-        <p>O release traz um <code>.dmg</code> para Mac com Apple Silicon e macOS 14 ou mais novo. É mais novo e menos testado que a versão do Windows, e a Apple ainda não o notarizou: na primeira vez, clique no app com o botão direito e escolha <strong>Abrir</strong>. O Linux está planejado, sem data e sem compromisso de entrega.</p>
+        <p>Há um <a href="../download/mac"><code>.dmg</code></a> para Mac com Apple Silicon e macOS 14 ou mais novo. É mais novo e menos testado que a versão do Windows. É assinado pela MCU e notarizado pela Apple. O Linux está planejado, sem data e sem compromisso de entrega.</p>
       </div>
     </div>
   </section>
@@ -754,15 +708,15 @@
 <footer>
   <div class="wrap">
     <ul>
-      <li><a href="https://github.com/rodrigo-mcu/beth-studio">Repositório no GitHub</a></li>
+      <li><a href="https://github.com/rodrigo-mcu/beth-studio">Código-fonte e problemas no GitHub</a></li>
       <li><a href="https://github.com/rodrigo-mcu/beth-studio/wiki">Manual (wiki)</a></li>
-      <li><a href="https://github.com/rodrigo-mcu/beth-studio/releases/latest">Releases</a></li>
+      <li><a href="#baixar">Baixar</a></li>
       <li><a href="suporte.html">App do iPhone: suporte</a></li>
       <li><a href="privacidade.html">App do iPhone: política de privacidade</a></li>
     </ul>
-    <p><a href="https://github.com/rodrigo-mcu/beth-studio/blob/main/LICENSE.md">Licença MIT</a>: o Beth Studio é software livre. Você pode usar, copiar, modificar e distribuir, mantendo o aviso de copyright. © Wez Furlong e colaboradores do WezTerm; © Rodrigo Peres Assis e colaboradores do Beth Studio.</p>
+    <p><a href="https://github.com/rodrigo-mcu/beth-studio/blob/main/LICENSE.md">Licença MIT</a>: o Beth Studio é software livre. Você pode usar, copiar, modificar e distribuir, mantendo o aviso de copyright. © Rodrigo Peres Assis e colaboradores do Beth Studio. Baseado no WezTerm, © Wez Furlong e colaboradores do WezTerm: veja os <a href="https://github.com/rodrigo-mcu/beth-studio/blob/main/NOTICE.md">créditos de terceiros</a>.</p>
     <p>Projeto de código aberto e independente. O Beth Studio nasceu do WezTerm; não é afiliado nem endossado por esse projeto. Esta página não usa rastreadores, analytics nem recursos externos. Ela guarda só a sua escolha de tema, no próprio navegador.</p>
-    <p>A interface e a documentação do Beth Studio estão em português do Brasil.</p>
+    <p>A interface do Beth Studio está em português do Brasil. O manual (wiki) está em inglês.</p>
   </div>
 </footer>
 <script>

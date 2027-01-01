@@ -48,7 +48,7 @@ Nothing, by default. These are the exceptions, all triggered by you:
 | Themes | Nothing: the Studio does not download themes, it only reads the files in `%APPDATA%\bethstudio\themes` | Does not leave your computer |
 | SSH, serial, database | The traffic of the connection you configured | The host or database you chose |
 | Remote access (phone and Studio in a browser) | Terminal content and what you type, through the tunnel | Your server and the domain you configured, or Cloudflare with the Cloudflare Tunnel option; see below |
-| Check for updates | Nothing of yours: an anonymous request, with no account, only when you click **Configurações → Sobre → Verificar atualização** (Settings → About → Check for updates) | The public releases API of the Beth Studio repository on GitHub. The Studio does not check on its own |
+| Check for updates | Nothing of yours: an anonymous request, with no account, only when you click **Configurações → Sobre → Verificar atualização** (Settings → About → Check for updates) | The Beth Studio site, bethstudio.dev (versions up to 0.8.0 ask GitHub). The Studio does not check on its own |
 
 The update check is not automatic and is not telemetry. In read-only mode and in the Studio opened from a browser, the screen only says that a new version exists. The phone page does not have this button.
 
@@ -118,7 +118,7 @@ Security also means not losing work. The Studio never stops the host on its own:
 
 ### How to report a vulnerability
 
-**Do not open a public issue.** Use GitHub's private vulnerability reporting in this repository: **Security → Advisories → Report a vulnerability**. Include:
+**Do not open a public issue.** Use private vulnerability reporting in the [GitHub repository](https://github.com/rodrigo-mcu/beth-studio/security): **Security → Advisories → Report a vulnerability**. Include:
 
 - a description of the problem;
 - steps to reproduce;

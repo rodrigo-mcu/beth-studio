@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2026-12-31.
+Atualizado: 2027-01-01.
 
 ---
 
@@ -65,7 +65,7 @@ Status legend: 🟢 shipped · ⚪ planned.
 ---
 
 - 🟢 **Interface atualizável sem reiniciar** — the Beth Studio screen can be replaced on its own: `bethstudio-web\deploy-ui.ps1` installs a new interface package under `%APPDATA%\bethstudio\ui\current`, and **Configurações > Sobre > Recarregar interface** (or F5) applies it. The Studio process, the host and the terminals are not restarted. The previous package is kept for `-Rollback`. A package that needs a newer Studio, or a broken one, is ignored and the interface built into the executable is used.
-- 🟢 **Verificar atualização** — **Configurações > Sobre > Verificar atualização** compares the running version with the latest published GitHub release. If a newer one exists, you choose: install only the interface (no restart) or download the installer for the Studio and the host. Nothing is installed until you confirm. Read-only mode and the remote browser only say that a newer version exists. The phone page does not have this.
+- 🟢 **Verificar atualização** — **Configurações > Sobre > Verificar atualização** compares the running version with the latest one published on bethstudio.dev. If a newer one exists, you choose: install only the interface (no restart) or download the installer for the Studio and the host. Nothing is installed until you confirm. Read-only mode and the remote browser only say that a newer version exists. The phone page does not have this.
 - 🟢 **Imagens no terminal (Kitty / iTerm2)** (2026-11-26) — like Ghostty on **Windows and macOS**: when a program (Cursor Agent, `imgcat`, etc.) draws inline graphics via the Kitty graphics protocol or iTerm2 OSC 1337, the host (ConPTY / PTY) already parses them; the bridge forwards placements and the web terminal overlays them on the cell grid. Caps kept modest (8 images / ~900 KB each) so the JSON line stays safe on Windows pipes too. Older Studio builds simply omit `images` and keep working.
 - 🟢 **Desempenho em PC lento** (2026-10-24; TUI/agent paint coalesce 2026-11-25) — three changes for slow computers, in **Configurações > Terminais > Desempenho**. (1) The terminal is drawn with WebGL on the graphics card when there is a real one, and falls back to the compatible mode on its own if WebGL is missing, runs in software or fails; you can force *Sempre WebGL* or *Modo compatível* (this screen only, stored in the browser). At most 8 terminals use WebGL at once. (2) Only the screen lines that changed are redrawn (the host sends the whole screen every time); agent TUIs (Cursor, Claude) paint on the display refresh and keep incremental redraw longer so the terminal does not freeze. (3) With the window hidden in the tray or minimized, the Studio's WebView2 stops painting and gives memory back; set `BETHSTUDIO_WEBVIEW_NO_BG=1` to turn this off. It does not pause the page, so notifications still arrive. Escape hatches, set in the browser console of the Studio page: `localStorage.setItem('bethstudio.renderer','dom')` (or `webgl`) and `localStorage.setItem('bethstudio.screenwrite','full')` to go back to writing the whole screen every frame.
 - 🟢 **Medir a digitação** (2026-12-15) — **Configurações > Terminais > Desempenho > Medir a digitação**, off by default. While on, the Studio measures how long each key takes to appear on screen and splits it into parts: in the page until it is sent, waiting for the echo (local socket, Studio, bridge, host and the program), and from the echo arriving to the frame where it is drawn; plus the page's main thread (long tasks), how many screens each terminal sent and, on the Studio side, the key's trip to the bridge and back and the queue to the page. Once per minute of typing it writes a readable summary (p50/p95/max and the five worst keys, each with what was happening: long tasks and which terminals were dumping output) to `%APPDATA%\bethstudio\typing-latency.log` (rotated at 1 MB) and shows the last one under the switch, with a "Gravar resumo agora" button. Light enough to leave on all day; only numbers and terminal ids are recorded, never terminal text. The setting is stored in this screen's browser storage.
@@ -1047,8 +1047,8 @@ ends the shell together with everything it started (patch 0203).
   `bethstudio-proxy`) and retry on their own. The QR link counts as a login
   attempt for the per-address limit, and the proxy caps logins at 20 per
   minute per address.
-- 🟡 **App nativo do celular** (`bethstudio-mobile/`, Android and iOS,
-  2026-10-18, Atualizado 2026-12-10): a thin shell that opens the phone web app in a WebView at
+- 🟡 **App nativo do celular** (`bethstudio-mobile/`, open source, Android and iOS,
+  2026-10-18, Atualizado 2027-01-01): a thin shell that opens the phone web app in a WebView at
   your own domain. **One bar only (app 0.2.7, 2026-12-10):** with the current
   phone page the app's own top bar is gone; its menu moved into the page's ⋮
   menu (**Áudios e textos** with the count, **Trocar servidor ou senha**, with
@@ -1071,10 +1071,11 @@ ends the shell together with everything it started (patch 0203).
   **Descartar** stay in the list (list button, with a count) until the text
   is in the message field. The transcribed text goes into the open
   terminal's message field. Coming back to the app, or the network coming
-  back, retries at once and makes the web app check its connection. Built
-  with EAS for internal distribution (Android APK/AAB; iOS TestFlight, ad
-  hoc, Apple Business Manager custom app or Enterprise). Not yet tested on
-  a real device (see `bethstudio-mobile/docs/PUBLICACAO.md`). Notifications
+  back, retries at once and makes the web app check its connection. The
+  ready-made app in the store is paid; anyone can build their own, without the
+  subscription (`bethstudio-mobile/README.md`). The iPhone app runs on real
+  devices through TestFlight; the Android one was built but not yet tested on a
+  device. Notifications
   with the phone locked need a push sender on the PC and are left for a
   later phase.
 - 🟢 **Celular: "Transcrevendo…" e "Corrigindo…" depois de parar de gravar** (2026-12-13) —
@@ -1122,7 +1123,7 @@ ends the shell together with everything it started (patch 0203).
   and is copied into the app by `npm run sync:shared`. Not yet tested on a
   device; ships in the next TestFlight build. Next phases: native chat and
   message box, then the terminal. Design:
-  `docs/superpowers/specs/2026-12-13-app-celular-nativo-design.md`.
+  `bethstudio-mobile/docs/specs/2026-12-13-app-celular-nativo-design.md`.
 - 🟡 **App do celular: chat nativo (teste)** (2026-12-31) — asked by Rodrigo;
   **off by default**: **Chat nativo (teste)** in the ⋮ menu of the app's native
   list. When on, tapping a terminal whose agent has a readable conversation
@@ -1144,9 +1145,36 @@ ends the shell together with everything it started (patch 0203).
   Claude's suggestion, other menus, listening, and the terminal screen. Plain
   shells and agents without a conversation open on the page by themselves. Off,
   nothing changes. Not tested on a device yet; needs a new app build, no new
-  Studio. Design: `docs/superpowers/specs/2026-12-13-app-celular-nativo-design.md`.
+  Studio. Design: `bethstudio-mobile/docs/specs/2026-12-13-app-celular-nativo-design.md`.
+- 🟡 **Conversa com IA no app: a parte do PC** (2027-01-01) — asked by
+  Rodrigo; **off by default**. **Configurações → Celular → Conversa com IA no
+  app** lets the phone app hold a plain conversation with an AI model (no
+  terminal, no agent), paid by the **API key** already saved in Provedores de
+  IA. Anthropic, OpenAI, DeepInfra, Groq, Mistral and MiniMax, with only an
+  approved list of models at the official address; the app shows only those with
+  a key that works. Subscription logins (Claude Pro/Max, ChatGPT), the MiniMax
+  M Plan key, environment variables and keys of other kinds are refused before
+  any call. Before the first message the app says who receives the text, in which
+  country, and whether it may be used for training (Mistral and MiniMax may).
+  The model's reasoning is never shown, but it is paid as output. The page has the switch,
+  the **monthly limit** (US$ 5 to start; it **blocks**, unlike the alert in Uso de
+  IA), one switch per provider, this month's spending and **Apagar todas as
+  conversas**. Before each call the PC reserves the most the message can cost, so
+  the limit is never crossed by a long answer; amounts are estimates, and the
+  provider's invoice is what counts. The PC keeps the conversations
+  (`<data dir>/conversas-ia/`, not encrypted, never copied to the settings
+  history; deleting removes the file) and receives the answer even if the phone
+  loses its connection. The same message is never sent twice, a call that may
+  have been charged is never repeated, and the PC never switches provider by
+  itself. Each phone must accept each company before the first message, and
+  revoking a phone stops its answers. Calls show up in **Uso de IA** as "conversa
+  no app", without the text. The key never leaves the PC. Needs the new
+  `bethstudio-web.exe` and a new app build; tested with real keys on
+  DeepInfra and Groq only (2027-01-01), not on a
+  device yet. Routes: `bethstudio-web/docs/phone-ia-api.md`; providers, terms and prices:
+  `bethstudio-web/docs/phone-ia-provedores.md`.
 - 🟡 **App do iPhone na App Store: demonstração e assinatura** (app 1.0.0,
-  2026-12-11, Atualizado 2026-12-13). **Ver demonstração** on the first
+  2026-12-11, Atualizado 2027-01-01). **Ver demonstração** on the first
   screen opens the real phone page bundled inside the app with a fake,
   offline server (`bethstudio-web/frontend/src/phone/demo`, built by
   `pnpm build:phone-demo` into `bethstudio-mobile/src/demo/demoPage.generated.ts`):
@@ -1171,7 +1199,9 @@ ends the shell together with everything it started (patch 0203).
   detected by the Apple-signed StoreKit 2 AppTransaction environment
   (Sandbox/Xcode), the app connects without paying and shows "Versão de
   teste: acesso liberado" with a link to the subscription screen (first screen
-  and app menu), so App Review can still test the purchase.
+  and app menu), so App Review can still test the purchase. An app you build
+  yourself with `EXPO_PUBLIC_BETHSTUDIO_SELF_BUILD=1` has no subscription and
+  never talks to the store.
   Privacy and support pages: `site/privacy.html`, `site/support.html`
   (and `site/pt/`).
 - 🟢 **Configurações → Celular simplificada** (2026-12-10, Atualizado
@@ -1494,7 +1524,7 @@ ends the shell together with everything it started (patch 0203).
   Gerenciador de tarefas. It reads `GET /api/sysmon/lite` (no process list);
   the WSL value comes from the process scan that already runs every 15 s, so
   no extra `wsl.exe` is started. Not shown on the Mac.
-- 🟢 **Gerenciador de tarefas** (Atualizado 2026-11-25): opens like
+- 🟢 **Gerenciador de tarefas** (Atualizado 2027-01-01): opens like
   Configurações — blur backdrop and above the Mac liquid glass menus
   (`bt-modal` clears the native plates). The same overlay style
   applies to **SSH e Serial**, Nova aba, busca, and the other in-page
@@ -1511,7 +1541,18 @@ ends the shell together with everything it started (patch 0203).
   grow; under it, the swap areas in the order Linux uses them (zram
   first, with the RAM it really takes and its compression ratio, then a
   disk swap file); a 60-second CPU graph; and the distro's virtual disk. RAM columns in the tables carry a small bar
-  scaled to the largest row.
+  scaled to the largest row. **WSL2 processes that weigh now** (2027-01-01):
+  each running distro lists the union of the 15 largest in CPU and the 15
+  largest in RAM. CPU is the last 5 seconds, in % of all the VM's cores (the
+  tooltip gives it in cores); the first sample shows "–". Click **CPU** or
+  **RAM** to sort; the choice is kept. Each row shows the program, its
+  arguments (values that look like passwords, tokens or keys become "•••"),
+  the folder and the Studio terminal it belongs to, when known; a click on the
+  terminal name goes there. Three or more equal programs become one row with
+  the sum ("node × 12") that opens; one that is heavy by itself (half a core or
+  1 GB) keeps its own row. The WSL2 card shows the 3 largest in CPU and in RAM,
+  and so does the **PC** tab of the phone's Painel (names and numbers only).
+  Still one `wsl.exe` per distro every 5 s, only with the panel open.
 - 🟢 Settings: Aparência, Terminais, Ouvir respostas, Ditado, Provedores de IA,
   Banco de dados, Uso e custos, Barra lateral, Sobre (updated 2026-12-28). The window
   follows a System Settings layout: sidebar groups (Geral, Terminais, IA e
@@ -1520,8 +1561,8 @@ ends the shell together with everything it started (patch 0203).
   `components/settings/` (`SettingsUI`, `AppSheet`). The same sheet style is
   used for **Nova aba**, Encerrar/Matar/Reiniciar, Separar and
   Colar. Provedores de IA has a search box at the top; it filters
-  by name, id, notes, and model. Sobre has **Verificar atualização** (GitHub
-  releases; install the interface or download the installer only after you
+  by name, id, notes, and model. Sobre has **Verificar atualização** (from
+  bethstudio.dev; install the interface or download the installer only after you
   confirm).
 - 🟢 **Falar: the text goes where you are looking** (2026-12-28) — with the
   terminal showing the chat, dictated text enters the chat field; in **Só
@@ -1611,12 +1652,12 @@ ends the shell together with everything it started (patch 0203).
 - 🟢 **Voz Kokoro, grátis e no próprio PC** (2026-12-28) — asked by Rodrigo;
   optional, the default is still the device's voice. **Configurações >
   Ouvir respostas > Kokoro**: click
-  **Baixar (358 MB)**, with progress and **Cancelar**, and pick **Dora**,
+  **Baixar (375 MB)**, with progress and **Cancelar**, and pick **Dora**,
   **Alex** or **Santa**, each with **Ouvir exemplo**. Dora is chosen when the
   download ends. No account, no cost, and the text never leaves the PC. The
   phones offer it on **Voz da leitura** too and play the audio made by the PC;
   downloading and **Remover** are only on the PC. It takes about 400 MB of disk
-  and, while reading, about 600 MB of memory, given back after 5 idle minutes.
+  and, while reading, about 600 MB of memory, given back at the end of each passage.
   A failed reading says why; it never changes to another voice by itself.
   Windows only for now: elsewhere the option does not appear. Needs the new
   `bethstudio-web.exe`. Licenses and measurements:
@@ -1820,8 +1861,14 @@ panel to close it. Hover previews and does not save.
 
 ## 10. Beth Studio Mobile
 
-⚪ Android/iOS skeleton (Expo). Connection list, terminal list, and an
-xterm screen. Remote access from the phone is not wired on the PC yet.
+Remote access from the phone works today, in two ways, both described in
+section 7:
+
+- **Phone web page**: free, in the phone's browser, through your own server
+  (`bethstudio-proxy`) or the Cloudflare Tunnel.
+- **iOS and Android app** (`bethstudio-mobile/`, Expo): a shell around that page
+  with native recording, a send queue and the first native screens. The source is
+  open (MIT); the ready-made app in the store is paid.
 
 ## 11. Not in the product
 
@@ -1900,7 +1947,7 @@ nmake**, **VS 2022 Build Tools**. Details in `upstream-wezterm/PATCHES.md`.
 | `upstream-wezterm/PATCHES.md` | The authoritative log of every upstream change. |
 | `upstream-wezterm/patches/NNNN-*.md` | Per‑patch design notes. |
 | `bethstudio-web/` | Beth Studio (Go + React, WebView2). |
-| `bethstudio-mobile/` | Phone app skeleton. |
+| `bethstudio-mobile/` | iOS and Android app (Expo). |
 | `docs/FEATURES.md` | The original design spec (includes planned/future ideas). |
 | `docs/ARCHITECTURE.md`, `docs/PROJECT_LAYOUT.md` | How the pieces fit together. |
 | `%APPDATA%\bethstudio\` | Runtime data: `session.json`, downloaded `themes\`, Studio settings. |

@@ -39,10 +39,6 @@ func main() {
 	if len(os.Args) == 3 && os.Args[1] == consoleTitlesFlag {
 		os.Exit(consoleTitlesHelperMain(os.Args[2]))
 	}
-	// Voz Kokoro (kokoro.go): o processo que carrega o modelo.
-	if len(os.Args) == 3 && os.Args[1] == kokoroWorkerFlag {
-		os.Exit(runKokoroWorker(os.Args[2]))
-	}
 	// Antes do bridge: os terminais que ele cria herdam este ambiente (agentenv.go).
 	droppedEnv := dropAgentEnv()
 	var (
@@ -167,7 +163,10 @@ func main() {
 	remoteLogDir = appDataDir()
 	remote.load()
 	remote.onDrop = hub.dropRemote
-	phone.onDrop = hub.dropPhone
+	phone.onDrop = func(alive func(id string) bool) {
+		hub.dropPhone(alive)
+		iaDropDevices(alive) // phone_ia.go: o aparelho revogado não continua gastando
+	}
 	br := newBridge(exe, hub)
 	hub.bridge = br
 	// Chat nativo (chat_api.go): opcional; sem ninguém pedindo não há leitor nenhum.

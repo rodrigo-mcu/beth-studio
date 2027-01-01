@@ -56,6 +56,13 @@
     "jest-expo": "~57.0.6",
     "typescript": "~6.0.3"
   },
+  "expo": {
+    "autolinking": {
+      "exclude": [
+        "beth-ssh"
+      ]
+    }
+  },
   "jest": {
     "preset": "jest-expo",
     "testMatch": [

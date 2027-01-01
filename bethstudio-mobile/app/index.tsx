@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Platform, Settings, View } from "react-native";
 import { connectAllowed } from "@/billing/access";
 import { billing } from "@/billing/store";
+import { wipeIa } from "@/ia/local";
 import { deviceLang } from "@/i18n/lang";
 import { clearCredentials, loadHost, loadPassword, loadSession } from "@/storage/secrets";
 import { Paywall } from "@/ui/Paywall";
@@ -99,6 +100,7 @@ export default function Home() {
       onSubscription={openSubscription}
       onChangeServer={async () => {
         await clearCredentials();
+        await wipeIa().catch(() => undefined);
         await refresh();
       }}
     />

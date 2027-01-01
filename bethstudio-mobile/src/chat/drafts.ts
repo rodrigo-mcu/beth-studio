@@ -1,4 +1,4 @@
-// Rascunho de cada terminal, guardado no aparelho. Guarda também quais áudios já viraram texto aqui: se o app
+// Rascunho de cada terminal (ou conversa com IA), guardado no aparelho. Guarda também quais áudios já viraram texto aqui: se o app
 // morrer entre pôr o texto no campo e apagar o áudio, o mesmo ditado não entra duas vezes.
 
 import { appendDictation } from "@/shared/composeText";
@@ -25,8 +25,8 @@ function isDraft(v: unknown): v is Draft {
   return !!d && typeof d.text === "string" && typeof d.voice === "boolean" && (d.raw === null || typeof d.raw === "string");
 }
 
-export class DraftStore {
-  private map = new Map<number, Draft>();
+export class DraftStore<K extends number | string = number> {
+  private map = new Map<K, Draft>();
   private placed: string[] = [];
   private subs = new Set<() => void>();
 
@@ -34,11 +34,12 @@ export class DraftStore {
     private readonly key: string,
     private readonly writer: Writer,
     raw: string | null,
+    isKey: (v: unknown) => boolean = Number.isInteger,
   ) {
     try {
       const v = JSON.parse(raw ?? "{}") as { drafts?: unknown; placed?: unknown };
       if (Array.isArray(v.placed)) this.placed = v.placed.filter((x): x is string => typeof x === "string");
-      if (Array.isArray(v.drafts)) for (const e of v.drafts as [unknown, unknown][]) if (Array.isArray(e) && Number.isInteger(e[0]) && isDraft(e[1])) this.map.set(e[0] as number, e[1]);
+      if (Array.isArray(v.drafts)) for (const e of v.drafts as [unknown, unknown][]) if (Array.isArray(e) && isKey(e[0]) && isDraft(e[1])) this.map.set(e[0] as K, e[1]);
     } catch {
       /* lixo: começa vazio */
     }
@@ -49,11 +50,11 @@ export class DraftStore {
     return () => void this.subs.delete(fn);
   };
 
-  get(pane: number): Draft {
+  get(pane: K): Draft {
     return this.map.get(pane) ?? EMPTY_DRAFT;
   }
 
-  set(pane: number, d: Draft) {
+  set(pane: K, d: Draft) {
     this.map.delete(pane);
     if (d.text) this.map.set(pane, d);
     for (const k of this.map.keys()) {
@@ -64,7 +65,7 @@ export class DraftStore {
   }
 
   /** Texto de um áudio no fim do que já está escrito. false = este áudio já tinha entrado. */
-  addDictation(pane: number, take: string, text: string): boolean {
+  addDictation(pane: K, take: string, text: string): boolean {
     if (this.placed.includes(take)) return false;
     this.placed = [...this.placed, take].slice(-MAX_PLACED);
     this.set(pane, { text: appendDictation(this.get(pane).text, text), voice: true, raw: null });

@@ -12,6 +12,7 @@ import {
   NO_ACCESS,
   PRO_PRODUCT_ID,
   restoreOutcome,
+  SELF_BUILD,
   type Access,
 } from "../access";
 import { freeTrialDays, PAYWALL, TEST_BUILD, trialDays } from "../texts";
@@ -94,6 +95,13 @@ describe("acesso: plataforma e armazenamento", () => {
     expect(billingApplies("android")).toBe(false);
   });
 
+  it("compilação própria: só com a opção ligada, e a loja fica como está", () => {
+    expect(SELF_BUILD).toBe(false);
+    expect(billingApplies("ios", true)).toBe(false);
+    expect(connectAllowed(billingApplies("ios", true), false, NO_ACCESS)).toBe(true);
+    expect(connectAllowed(billingApplies("ios", false), false, NO_ACCESS)).toBe(false);
+  });
+
   it("guarda só estado e datas, e recusa lixo", () => {
     const a: Access = { state: "trial", expiresAt: NOW, willRenew: false };
     expect(decodeAccess(encodeAccess(a))).toEqual(a);
@@ -114,8 +122,8 @@ describe("paywall: textos e teste grátis", () => {
   });
 
   it("preço vem da loja, em pt e en, com renovação e cancelamento", () => {
-    expect(PAYWALL.pt.price("US$ 19,99")).toBe("US$ 19,99 a cada 6 meses");
-    expect(PAYWALL.en.trial(14, "$19.99")).toBe("14 days free, then $19.99 every 6 months");
+    expect(PAYWALL.pt.price("US$ 9,99")).toBe("US$ 9,99 a cada 6 meses");
+    expect(PAYWALL.en.trial(14, "$9.99")).toBe("14 days free, then $9.99 every 6 months");
     expect(PAYWALL.pt.renew).toMatch(/renovação automática/);
     expect(PAYWALL.en.cancel).toMatch(/Subscriptions/);
     expect(langFrom("pt-BR")).toBe("pt");

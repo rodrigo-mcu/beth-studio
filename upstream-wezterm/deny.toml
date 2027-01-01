@@ -91,7 +91,6 @@ ignore = [
 allow = [
     "MIT",
     "Apache-2.0",
-    "LGPL-2.1",
     "Unicode-DFS-2016",
     "Zlib",
     "BSD-2-Clause",
@@ -176,6 +175,11 @@ allow = [
 ]
 # List of crates to deny
 deny = [
+    # Beth Studio (patch 0223): LGPL-2.1 C library, linked statically
+    { crate = "libssh-rs", reason = "links libssh (LGPL-2.1) statically" },
+    { crate = "libssh-rs-sys", reason = "links libssh (LGPL-2.1) statically" },
+    # patch 0224: libgit2 carries xdiff, LGPL-2.1
+    { crate = "libgit2-sys", reason = "links xdiff (LGPL-2.1) statically" },
     #"ansi_term@0.11.0",
     #{ crate = "ansi_term@0.11.0", reason = "you can specify a reason it is banned" },
     # Wrapper crates can optionally be specified to allow the crate when it

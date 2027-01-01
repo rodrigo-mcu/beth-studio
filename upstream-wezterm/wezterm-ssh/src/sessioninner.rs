@@ -94,10 +94,18 @@ impl SessionInner {
             "libssh" => self.run_impl_libssh(),
 
             #[cfg(not(feature = "libssh-rs"))]
-            "libssh" => anyhow::bail!(
-                "invalid wezterm_ssh_backend value: {}, not compiled with `libssh`",
-                backend
-            ),
+            "libssh" => {
+                // Beth Studio (patch 0223): libssh (LGPL) is not in our
+                // binaries. A config made for WezTerm keeps connecting, and
+                // both the log and the user are told which backend is used.
+                let notice = "ssh_backend \"LibSsh\" is not available in this build; \
+                              using \"Ssh2\" (libssh2) instead";
+                log::warn!("{}", notice);
+                self.tx_event
+                    .try_send(SessionEvent::Banner(Some(notice.to_string())))
+                    .context("notifying user of backend change")?;
+                self.run_impl_ssh2()
+            }
 
             _ => anyhow::bail!(
                 "invalid wezterm_ssh_backend value: {}, expected either `ssh2` or `libssh`",
@@ -296,6 +304,7 @@ impl SessionInner {
             sess.trace(ssh2::TraceFlags::all());
         }
         sess.set_blocking(true);
+        self.prefer_known_host_keys(&sess, &hostname, port)?;
         sess.set_tcp_stream(sock);
         sess.handshake()
             .with_context(|| format!("ssh handshake with {}", remote_address))?;
@@ -416,7 +425,21 @@ impl SessionInner {
     fn do_keepalive(&mut self, sess: &mut SessionWrap) -> anyhow::Result<()> {
         match sess {
             #[cfg(feature = "ssh2")]
-            SessionWrap::Ssh2(_sess) => Ok(()),
+            SessionWrap::Ssh2(sess) => {
+                // Beth Studio (patch 0223): same policy as the libssh arm
+                // below, so ServerAliveInterval works with libssh2 too.
+                if let Some(duration) = self.keep_alive {
+                    if self.last_keep_alive.elapsed() >= duration {
+                        log::trace!("sending keep alive");
+                        self.last_keep_alive = Instant::now();
+                        sess.sess.set_keepalive(false, 1);
+                        if let Err(err) = sess.sess.keepalive_send() {
+                            log::warn!("Error sending keep alive: {err:#}. Is peer disconnected?");
+                        }
+                    }
+                }
+                Ok(())
+            }
             #[cfg(feature = "libssh-rs")]
             SessionWrap::LibSsh(sess) => {
                 // We implement a very basic keep alive mechanism here;

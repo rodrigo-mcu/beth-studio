@@ -15,6 +15,7 @@ import {
   panelEvery,
   readText,
   sharePct,
+  topProcsText,
   sizeText,
   type PanelAccount,
   type PanelAccountsView,
@@ -371,6 +372,8 @@ function PC({ view, now }: { view: PanelPCView; now: number }) {
               <p className="p-box__sub">{wsl.distros?.join(", ")}</p>
               <Meter name="Memória" pct={sharePct(wsl.used, wsl.total)} detail={`${sizeText(wsl.used)} em uso de ${sizeText(wsl.total)}`} />
               <Meter name="CPU" pct={wsl.cpu == null ? null : Math.round(wsl.cpu)} detail={wsl.cpu == null ? "Ainda sem medida" : "Do processador inteiro do PC"} />
+              {!!wsl.top_cpu?.length && <p className="p-box__sub">Mais CPU agora: {topProcsText(wsl.top_cpu, "cpu")}</p>}
+              {!!wsl.top_mem?.length && <p className="p-box__sub">Mais memória agora: {topProcsText(wsl.top_mem, "mem")}</p>}
               <p className="p-box__foot">{readText(wsl.at, now)}</p>
             </>
           ) : (

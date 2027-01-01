@@ -12,7 +12,6 @@
 # Usage:
 #   ./sign-bethstudio-macos.sh                 # build (pack script) + sign + notarize
 #   ./sign-bethstudio-macos.sh --skip-build    # sign the dist/macos/Beth Studio.app already built
-#   ./sign-bethstudio-macos.sh --upload v0.5.0 # also attach the .dmg to that GitHub release (needs gh)
 #
 # Variables: BETHSTUDIO_VERSION (stamped by the pack script),
 #            APPLE_ENV (default ~/credenciais-apple/apple-api.env),
@@ -25,12 +24,10 @@ bundle="$out_dir/Beth Studio.app"
 ent="$root/bethstudio-web/macos/BethStudio.entitlements"
 env_file="${APPLE_ENV:-$HOME/credenciais-apple/apple-api.env}"
 skip_build=0
-upload_tag=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --skip-build) skip_build=1 ;;
-    --upload) upload_tag="${2:?--upload needs a tag, e.g. v0.5.0}"; shift ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -105,9 +102,4 @@ spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg
 shasum -a 256 "$dmg"
 echo "OK: $dmg"
 
-# --- optional upload -----------------------------------------------------------
-if [[ -n "$upload_tag" ]]; then
-  command -v gh >/dev/null || { echo "gh not installed: upload $dmg by hand to release $upload_tag" >&2; exit 1; }
-  gh release upload "$upload_tag" "$dmg" --clobber
-  echo "Uploaded to $upload_tag. Update SHA256SUMS.txt in the release with the line above."
-fi
+echo "Next: copy this .dmg to dist/release on the machine that publishes (RELEASING.md)."

@@ -13,7 +13,8 @@ pub enum SshBackend {
 
 impl Default for SshBackend {
     fn default() -> Self {
-        Self::LibSsh
+        // Beth Studio (patch 0223): the libssh backend is not compiled in.
+        Self::Ssh2
     }
 }
 

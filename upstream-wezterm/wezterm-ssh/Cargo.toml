@@ -11,8 +11,10 @@ documentation = "https://docs.rs/wezterm-ssh"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [features]
-default = ["libssh-rs", "ssh2"]
-vendored-openssl = ["ssh2/vendored-openssl", "libssh-rs/vendored-openssl"]
+# Beth Studio (patch 0223): libssh is LGPL-2.1 and would be linked statically,
+# so it is off by default. Never turn it on in a binary that is distributed.
+default = ["ssh2"]
+vendored-openssl = ["ssh2/vendored-openssl", "libssh-rs?/vendored-openssl"]
 vendored-openssl-ssh2 = ["ssh2/vendored-openssl"]
 vendored-openssl-libssh-rs = ["libssh-rs/vendored-openssl"]
 

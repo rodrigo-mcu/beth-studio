@@ -1,9 +1,7 @@
 #!/bin/bash
 # Publishes a signed release APK of the Beth Studio Android app
-# (bethstudio-mobile) to MCU's Firebase App Distribution, the same Firebase
-# project the Mobi Android app uses ("sistema-mcu-inte", project number
-# 475776412699). Testers get it in the Firebase "App Tester" app; no Google
-# Play account is needed.
+# (bethstudio-mobile) to Firebase App Distribution. Testers get it in the
+# Firebase "App Tester" app; no Google Play account is needed.
 #
 # Runs on the Mac (or any machine with python3, openssl and network), using
 # the App Distribution REST API through firebase_distribute.py. Nothing goes
@@ -13,7 +11,7 @@
 # Credentials read (never printed):
 #   ~/credenciais-google/firebase.env            FIREBASE_JSON_KEY (default
 #     ~/credenciais-google/play-deploy.json) and FIREBASE_PROJECT_NUMBER,
-#     shared with the Mobi Android deploy.
+#     shared with the other Android apps of the same Firebase project.
 #   ~/credenciais-google/firebase-bethstudio.env FIREBASE_APP_ID for the Beth
 #     Studio Android app (package br.com.mcu.bethstudio) registered in that
 #     Firebase project; FIREBASE_GROUPS is the default tester group.
@@ -25,7 +23,7 @@
 #   bethstudio-mobile/scripts/android-firebase.sh --releases
 #   bethstudio-mobile/scripts/android-firebase.sh --list-groups
 #   CONFIRMO_UPLOAD=1 scripts/android-firebase.sh \
-#     --apk /usr/local/mcu/_backup/bethstudio-android/BethStudio-1.0.0-1.apk \
+#     --apk ~/bethstudio-android-build/BethStudio-1.0.0-1.apk \
 #     [--groups internos] [--testers a@x.com,b@y.com] [--notes "..."] [--keep 3]
 #
 # --apk is the file built by android-release.sh. Bump android.versionCode in
@@ -33,7 +31,7 @@
 # the same version and the phone does not offer the update. Uploading needs
 # CONFIRMO_UPLOAD=1. By default no release is deleted; --keep N (N > 0) deletes
 # the older ones of the Beth Studio app after distributing, keeping the newest N.
-# The Mobi app id (firebase.env) is refused.
+# The app id in firebase.env (another app) is refused.
 set -euo pipefail
 export PATH="$PATH:/opt/homebrew/bin"
 
@@ -73,8 +71,8 @@ shared_env="$HOME/credenciais-google/firebase.env"
 beth_env="${FIREBASE_ENV_FILE:-$HOME/credenciais-google/firebase-bethstudio.env}"
 unset FIREBASE_APP_ID FIREBASE_GROUPS
 [ -f "$shared_env" ] && { set -a; . "$shared_env"; set +a; }
-# firebase.env is the Mobi app's: never let its app id/group leak into the Beth Studio upload.
-mobi_app_id="${FIREBASE_APP_ID:-}"
+# firebase.env belongs to another app: never let its app id/group leak into the Beth Studio upload.
+other_app_id="${FIREBASE_APP_ID:-}"
 unset FIREBASE_APP_ID FIREBASE_GROUPS
 [ -f "$beth_env" ] || die "arquivo de credenciais ausente: $beth_env"
 set -a; . "$beth_env"; set +a
@@ -84,8 +82,8 @@ export FIREBASE_JSON_KEY="${FIREBASE_JSON_KEY:-$HOME/credenciais-google/play-dep
 case "$FIREBASE_JSON_KEY" in "$repo_root"/*) die "a service account não pode ficar dentro do repositório" ;; esac
 [ -n "${FIREBASE_PROJECT_NUMBER:-}" ] || die "defina FIREBASE_PROJECT_NUMBER em $shared_env."
 [ -n "${FIREBASE_APP_ID:-}" ] || die "defina o FIREBASE_APP_ID do Beth Studio (package br.com.mcu.bethstudio) em $beth_env."
-# Releases get uploaded and deleted under this app id: it must never be the Mobi app's.
-[ "$FIREBASE_APP_ID" != "$mobi_app_id" ] || die "o FIREBASE_APP_ID de $beth_env é o do app Mobi: use o do Beth Studio."
+# Releases get uploaded and deleted under this app id: it must never be the other app's.
+[ "$FIREBASE_APP_ID" != "$other_app_id" ] || die "o FIREBASE_APP_ID de $beth_env é o de outro app: use o do Beth Studio."
 case "$FIREBASE_APP_ID" in "1:$FIREBASE_PROJECT_NUMBER:android:"?*) ;; *) die "FIREBASE_APP_ID não é um app Android do projeto $FIREBASE_PROJECT_NUMBER." ;; esac
 export FIREBASE_PROJECT_NUMBER FIREBASE_APP_ID
 

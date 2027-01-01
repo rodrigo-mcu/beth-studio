@@ -11,7 +11,8 @@ package main
 //   - titulo do console de cada shell: AttachConsole -> GetConsoleTitleW ->
 //     FreeConsole num PROCESSO AUXILIAR (o proprio exe, --console-titles);
 //   - WSL: so' se a VM (vmmem) ja' estiver rodando; `wsl -l -v` e, para as
-//     distros "Running", free/df/loadavg/ps a cada 5 s (timeout 3 s).
+//     distros "Running", free/df/loadavg e /proc/<pid>/stat a cada 5 s
+//     (timeout 3 s; sysmon_wsl.go).
 
 import (
 	"context"
@@ -20,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -373,12 +375,21 @@ func consoleTitlesHelperMain(arg string) int {
 
 // runHiddenOutput: como runHidden, capturando stdout.
 func runHiddenOutput(timeout time.Duration, name string, args ...string) ([]byte, error) {
+	return runHiddenInput(timeout, "", 256<<10, name, args...)
+}
+
+// runHiddenInput: como runHiddenOutput, com um texto na entrada padrao e o
+// tamanho maximo da saida.
+func runHiddenInput(timeout time.Duration, stdin string, max int, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	var sb strings.Builder
-	cmd.Stdout = &limitedWriter{w: &sb, n: 256 << 10}
+	cmd.Stdout = &limitedWriter{w: &sb, n: max}
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	consoleMu.Lock()
 	err := cmd.Start()
 	consoleMu.Unlock()
@@ -430,6 +441,7 @@ type slowState struct {
 	wslBusy   bool
 	wslAt     time.Time
 	nvidiaExe string
+	wslMeters map[string]*wslMeterState // a coleta anterior de cada distro
 }
 
 func (s *slowState) maybeNvidia() {
@@ -487,6 +499,10 @@ func (s *slowState) maybeWSL(vmRunning bool) {
 	for _, d := range s.wsl {
 		prev[d.Name] = d
 	}
+	if s.wslMeters == nil {
+		s.wslMeters = map[string]*wslMeterState{}
+	}
+	meters := s.wslMeters // so' a coleta em andamento mexe (wslBusy)
 	s.mu.Unlock()
 	go func() {
 		exe := system32("wsl.exe")
@@ -530,18 +546,37 @@ func (s *slowState) maybeWSL(vmRunning bool) {
 				d.Running = false
 				continue
 			}
-			o, err := runHiddenOutput(3*time.Second, exe, "-d", d.Name, "-e", "sh", "-c",
-				"free -b; df -B1 -P / 2>/dev/null || df -P /; cat /proc/loadavg; cat /proc/swaps 2>/dev/null; for z in /sys/block/zram*; do test -r $z/mm_stat && echo ZRAM ${z##*/} $(cat $z/mm_stat); done; ps -eo pid,rss,pcpu,etime,comm --sort=-rss | head -15")
+			meter := meters[d.Name]
+			o, err := runHiddenInput(3*time.Second, meter.baseline(), wslProbeOutMax, exe, "-d", d.Name, "-e", "sh", "-c", wslTopScript)
 			now := time.Now()
-			mem, disk, load, procs := parseDistroProbe(string(o))
+			sys, rest := splitWSLProbe(string(o))
+			mem, disk, load := parseDistroProbe(sys)
 			if err != nil && mem == nil {
 				d.Error = "consulta falhou: " + err.Error()
 				if p, ok := prev[d.Name]; ok { // mantem o ultimo valor bom
-					d.Mem, d.Disk, d.Load, d.Top, d.SampledAt = p.Mem, p.Disk, p.Load, p.Top, p.SampledAt
+					d.Mem, d.Disk, d.Load, d.SampledAt = p.Mem, p.Disk, p.Load, p.SampledAt
+					d.Cores, d.Top, d.Progs = p.Cores, p.Top, p.Progs
 				}
 				continue
 			}
-			d.Mem, d.Disk, d.Load, d.Top, d.SampledAt = mem, disk, load, procs, &now
+			d.Mem, d.Disk, d.Load, d.SampledAt = mem, disk, load, &now
+			probe := parseWSLProcs(rest)
+			if !probe.Whole { // cortada pelo prazo: fica a lista anterior, e a base dela
+				p := prev[d.Name]
+				d.Cores, d.Top, d.Progs = p.Cores, p.Top, p.Progs
+				continue
+			}
+			var paneOf func(wslRaw) *int
+			if scan, ok := wslScanOf(d.Name, now); ok {
+				paneOf = wslPaneFinder(scan.nodes, probe, now)
+			}
+			d.Cores = probe.CPUs
+			d.Top, d.Progs, meters[d.Name] = meter.step(probe, paneOf)
+		}
+		for name := range meters { // distro que parou: a proxima coleta dela comeca do zero
+			if !slices.ContainsFunc(distros, func(d WSLDistro) bool { return d.Running && d.Name == name }) {
+				delete(meters, name)
+			}
 		}
 		s.mu.Lock()
 		s.wsl, s.wslNote, s.wslBusy, s.wslAt = distros, note, false, time.Now()

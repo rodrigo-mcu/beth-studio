@@ -28,6 +28,13 @@ describe("preferências e cores da lista nativa", () => {
     expect(await AsyncStorage.getItem("bethapp.nativeChat")).toBe("1");
   });
 
+  it("conversa com IA: desligada por padrão, e a escolha fica no aparelho", async () => {
+    expect(DEFAULT_PREFS.iaChat).toBe(false);
+    prefs.setIaChat(true);
+    expect(prefs.get().iaChat).toBe(true);
+    expect(await AsyncStorage.getItem("bethapp.iaChat")).toBe("1");
+  });
+
   it("ordem 'aberto por último' guardada: ignora lixo", () => {
     expect(parseRecent('{"3":100,"x":1,"4":"a"}')).toEqual({ 3: 100 });
     expect(parseRecent("lixo")).toEqual({});

@@ -53,7 +53,7 @@ describe("lista nativa: o que aparece", () => {
   });
 
   it("tipo e pasta na segunda linha", () => {
-    const v = buildView({ ...base, panes: [pane(1, { kind: "wsl", kind_label: "WSL · Ubuntu", cwd: "file://pc/home/rodrigo/repo/app" })] });
+    const v = buildView({ ...base, panes: [pane(1, { kind: "wsl", kind_label: "WSL · Ubuntu", cwd: "file://pc/home/ana/repo/app" })] });
     expect(v.sections[0]?.data[0]?.meta).toBe("WSL · Ubuntu · ~/repo/app");
     const unknown = buildView({ ...base, panes: [pane(2, { kind_label: "Desconhecido" })] });
     expect(unknown.sections[0]?.data[0]?.meta).toBe("Terminal");

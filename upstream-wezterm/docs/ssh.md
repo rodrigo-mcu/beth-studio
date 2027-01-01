@@ -59,7 +59,7 @@ All other options are parsed but have no effect.  Notably, neither `Match` or
 
 `ProxyUseFDpass` is now supported. (But not on Microsoft Windows).
 
-`ServerAliveInterval` is now supported by the `libssh` backend.  Setting it to
+`ServerAliveInterval` is now supported by the `libssh` backend (Beth Studio: by `Ssh2` too, patch 0223).  Setting it to
 a non-zero value will cause wezterm to send an `IGNORE` packet on that interval.
 `ServerAliveCountMax` is NOT supported by this backend.  This keepalive
 mechanism will not actively track the number of keepalives or disconnect the

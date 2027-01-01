@@ -1,0 +1,7 @@
+{
+  "platforms": ["apple"],
+  "apple": {
+    "modules": ["BethSshModule"],
+    "podspecPath": ["ios/BethSsh.podspec", "ios/SwiftTerm/SwiftTerm.podspec"]
+  }
+}

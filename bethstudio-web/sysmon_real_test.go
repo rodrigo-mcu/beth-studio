@@ -119,7 +119,11 @@ func TestSysmonRealSample(t *testing.T) {
 			if i >= 5 {
 				break
 			}
-			fmt.Fprintf(&w, "    %-8d %-16s %s %.1f%%\n", p.PID, p.Comm, mb(p.RSS), p.PCPU)
+			cpu := "–"
+			if p.CPU != nil {
+				cpu = fmt.Sprintf("%.2f%%", *p.CPU)
+			}
+			fmt.Fprintf(&w, "    %-8d %-16s %s %s args=%d pasta=%v\n", p.PID, p.Name, mb(p.RSS), cpu, len(p.Args), p.Cwd != "")
 		}
 	}
 	t.Log("\n" + w.String())

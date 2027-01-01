@@ -16,7 +16,7 @@ From the tray, with **Encerrar tudo** (Shut everything down). The Studio asks fi
 
 ## Can I use it on macOS or Linux?
 
-Beth Studio is made for Windows first. **macOS** (Apple Silicon, macOS 14 or later) has a `.dmg` in the release. It is newer and less tested than the Windows version, and Apple has not notarized it: the first time, right-click the app and choose **Open**. **Linux** is planned, with no date. WSL features exist only on Windows. How to build and set it up on a Mac: [`docs/MAC.md`](https://github.com/rodrigo-mcu/beth-studio/blob/main/docs/MAC.md). Want to help with Linux? Open an issue before sending code. The only program for Linux servers is `bethstudio-proxy`, the optional relay for phone access (see [Phone and remote access](Phone-and-remote-access)).
+Beth Studio is made for Windows first. **macOS** (Apple Silicon, macOS 14 or later) has a `.dmg` on the site. It is newer and less tested than the Windows version. It is signed by MCU and notarized by Apple. **Linux** is planned, with no date. WSL features exist only on Windows. How to build and set it up on a Mac: [`docs/MAC.md`](https://github.com/rodrigo-mcu/beth-studio/blob/main/docs/MAC.md). Want to help with Linux? Open an issue before sending code. The only program for Linux servers is `bethstudio-proxy`, the optional relay for phone access (see [Phone and remote access](Phone-and-remote-access)).
 
 ## Is there a native window?
 
@@ -28,11 +28,11 @@ In `%APPDATA%\bethstudio\`: session, downloaded themes, favorites, Studio settin
 
 ## Does it work offline?
 
-Yes, for local use: terminals, tabs, notes, the editor and themes already saved in the themes folder do not need the internet. Only the features that by nature leave the machine need a network: voice and AI (with the provider you choose), SSH connections and remote databases, phone access, and **Verificar atualização** (Check for update) when you click that button. The Studio does not query GitHub on its own. See [Installation](Installation) and [Security and privacy](Security-and-privacy).
+Yes, for local use: terminals, tabs, notes, the editor and themes already saved in the themes folder do not need the internet. Only the features that by nature leave the machine need a network: voice and AI (with the provider you choose), SSH connections and remote databases, phone access, and **Verificar atualização** (Check for update) when you click that button. The Studio does not check on its own. See [Installation](Installation) and [Security and privacy](Security-and-privacy).
 
 ## Does Beth Studio send data about me?
 
-No. The project has no telemetry, crash reports or statistics, and uses no third-party analytics SDKs. The network calls it makes are the ones you trigger, such as using voice and AI, or **Verificar atualização** in Configurações → Sobre (Settings → About), which is an anonymous request to GitHub, with no account. See [Security and privacy](Security-and-privacy).
+No. The project has no telemetry, crash reports or statistics, and uses no third-party analytics SDKs. The network calls it makes are the ones you trigger, such as using voice and AI, or **Verificar atualização** in Configurações → Sobre (Settings → About), which is an anonymous request to bethstudio.dev, with no account. See [Security and privacy](Security-and-privacy).
 
 ## Is it safe to open it from my phone?
 
@@ -58,9 +58,13 @@ Beth Studio uses executables with their own names (`bethstudio*.exe`) and its ow
 
 No. It is a derivative of WezTerm: it reuses the terminal engine, the multiplexer and the host, but has its own interface and a series of documented changes. Everything is in [Relationship with WezTerm](Relationship-with-WezTerm). WezTerm is MIT, and so is Beth Studio.
 
+## Is it free? And the phone app?
+
+Yes. Beth Studio is open source under the MIT license, and the PC program and the phone web page are free, at home and at work. The iOS and Android app is open source too: the ready-made app in the store is paid (a subscription), and anyone can build their own from [`bethstudio-mobile/`](https://github.com/rodrigo-mcu/beth-studio/tree/main/bethstudio-mobile).
+
 ## How do I report a bug or a security issue?
 
-- **Regular bug:** open an issue in the GitHub repository. For something larger, open the issue before sending a pull request. Include the steps to reproduce and the version. If a terminal disappeared, attach the relevant lines from `%APPDATA%\bethstudio\host-life.log`.
+- **Regular bug:** open an issue in the [GitHub repository](https://github.com/rodrigo-mcu/beth-studio/issues). For something larger, open the issue before sending a pull request. Include the steps to reproduce and the version. If a terminal disappeared, attach the relevant lines from `%APPDATA%\bethstudio\host-life.log`.
 - **A bug in the WezTerm core** that also exists there: report it at [wezterm/wezterm](https://github.com/wezterm/wezterm).
 - **Security issue:** do not open a public issue. Use GitHub's private vulnerability reporting (Security, Advisories, Report a vulnerability). The project aims to respond within 3 business days.
 

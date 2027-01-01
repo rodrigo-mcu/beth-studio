@@ -89,7 +89,7 @@ export function UpdateSection({ conn, readOnly }: { conn: Connection; readOnly: 
   return (
     <div>
       <SettingsSectionLabel>Atualização</SettingsSectionLabel>
-      <SettingsHint className="mb-2">Consulta o último release publicado. Nada é instalado sem você escolher.</SettingsHint>
+      <SettingsHint className="mb-2">Consulta a última versão publicada em bethstudio.dev. Nada é instalado sem você escolher.</SettingsHint>
       <SettingsGroup>
         <SettingsRow label="Verificar">
           <SettingsBtn disabled={busy !== null} onClick={() => void check()}>
@@ -109,7 +109,7 @@ export function UpdateSection({ conn, readOnly }: { conn: Connection; readOnly: 
           </p>
           {notes && (
             <a className="text-[12px] text-accent-text underline" href={notes} target="_blank" rel="noreferrer">
-              Ver o release
+              Ver as novidades
             </a>
           )}
           {result.update && result.ui_already && (

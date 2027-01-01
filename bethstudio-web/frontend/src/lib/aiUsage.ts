@@ -43,7 +43,7 @@ export interface UsageSummary {
   file: string;
 }
 
-export const FUNC_LABEL: Record<string, string> = { transcricao: "transcrição", correcao: "correção", banco: "assistente de banco" };
+export const FUNC_LABEL: Record<string, string> = { transcricao: "transcrição", correcao: "correção", banco: "assistente de banco", conversa: "conversa no app" };
 
 function fold(s: string) {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

@@ -1,6 +1,8 @@
 # Beth Studio
 
-**Site:** [bethstudio.dev](https://bethstudio.dev/) (English) · [Português](https://bethstudio.dev/pt/) · **Download:** [Releases](https://github.com/rodrigo-mcu/beth-studio/releases/latest) · [README em português](README.pt-BR.md)
+**Site and download:** [bethstudio.dev](https://bethstudio.dev/) (English) · [Português](https://bethstudio.dev/pt/) · [README em português](README.pt-BR.md)
+
+> **Open source, MIT.** The PC program and the phone web page are free. The iOS and Android app is open too: the ready-made app in the store is paid, and anyone can [build their own](bethstudio-mobile/README.md).
 
 **Beth Studio** is a Windows terminal for people who work with many terminals at once and don't want to lose them when the interface freezes. A persistent host owns the terminals, the AI agents and the WSL sessions. The interface (tabs, splits, files, database, SSH, voice) is only a layer on top, and it is designed for the mouse.
 
@@ -62,14 +64,14 @@ Details in [Architecture](wiki/Architecture.md).
 
 ## Download
 
-On the repository's **[Releases](../../releases/latest)** page, download:
+On [bethstudio.dev](https://bethstudio.dev/#download), download:
 
 - **`BethStudio-Setup.exe`**: a single-file installer (recommended).
 - **`BethStudio-<version>-windows-x64.zip`**: the portable version; unzip it and open `bethstudio-web.exe`.
 
 Verify the file with `SHA256SUMS.txt`. Requires Windows 10 or 11.
 
-> **macOS and Linux.** **macOS** (Apple Silicon, macOS 14 or later) has a `.dmg` in the release. It is newer and less tested than the Windows version, and Apple has not notarized it: the first time, right-click the app and choose **Open**. **Linux** is planned, with no date. Details in the [FAQ](wiki/FAQ.md).
+> **macOS and Linux.** **macOS** (Apple Silicon, macOS 14 or later) has a `.dmg` on the site. It is newer and less tested than the Windows version. It is signed by MCU and notarized by Apple. **Linux** is planned, with no date. Details in the [FAQ](wiki/FAQ.md).
 
 Help and project limits: [`SUPPORT.md`](SUPPORT.md). To build a release yourself: [`RELEASING.md`](RELEASING.md).
 
@@ -119,7 +121,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/HACKING.md`](docs/HACKING.md
 
 ## License
 
-**MIT** for the whole project, the same license as WezTerm, where the host comes from. See [`LICENSE.md`](LICENSE.md). Beth Studio is a derivative work of WezTerm, © Wez Furlong and contributors; the original notices have been kept. Anyone who redistributes it must keep the copyright notice and the license text. Third-party dependencies keep their own licenses ([`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md)). Author: Rodrigo.
+**MIT** for the whole project, including the phone app, the same license as WezTerm, where the host comes from. See [`LICENSE.md`](LICENSE.md). Beth Studio is a derivative work of WezTerm, © Wez Furlong and contributors; the original notices have been kept. Anyone who redistributes it must keep the copyright notice and the license text. Third-party dependencies keep their own licenses ([`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md)). Author: Rodrigo.
 
 ## Acknowledgements
 

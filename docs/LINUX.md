@@ -13,7 +13,7 @@ navegador de outro computador.
 
 ## O que precisa
 
-- Linux x86_64 com systemd (testado no Debian forky/sid do server21).
+- Linux x86_64 com systemd (testado no Debian forky/sid).
 - Para compilar: Go (1.24 ou mais novo), Node 20+ com `corepack` (ou `pnpm`), Rust
   **nightly** pelo rustup (`~/.cargo/bin/cargo`), `build-essential`,
   `libssl-dev`, `pkg-config`, `libfontconfig1-dev`. Nada de WebKit nem GTK: não há
@@ -55,7 +55,7 @@ Opções: `--skip-frontend`, `--skip-rust` (reusa o que já compilou),
 1. No PC (Windows, Mac ou Linux), abra o túnel e deixe-o aberto:
 
    ```sh
-   ssh -N -L 47830:127.0.0.1:47830 rodrigo@192.168.0.21
+   ssh -N -L 47830:127.0.0.1:47830 usuario@servidor
    ```
 
    Use a **mesma porta** dos dois lados: a página confere a origem
@@ -64,7 +64,7 @@ Opções: `--skip-frontend`, `--skip-rust` (reusa o que já compilou),
 2. Pegue o endereço com o token (só o dono lê o arquivo):
 
    ```sh
-   ssh rodrigo@192.168.0.21 cat ~/.config/bethstudio/studio-url
+   ssh usuario@servidor cat ~/.config/bethstudio/studio-url
    ```
 
 3. Abra esse endereço no navegador do PC. O token fica guardado em

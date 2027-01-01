@@ -6,28 +6,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Added
+## [0.9.1] - 2027-01-01
 
-- **OpenCheap: usage and spending inside the Studio.** Click the provider's name (Router statistics, **Provedores**, the usage table or **Contas de IA**) to see spending, tokens and requests for today, 7 or 30 days (UTC days), by day, model and key, plus the balance. It needs a separate, optional read-only management key from their site (`kl_rs_…`), which the panel tests and keeps in the vault. Without it, the panel shows the requests and tokens measured on this PC. Tested with a fake server, not yet with a real key. The new interface needs the new Studio program (`apiLevel` 8).
-- **Router statistics: who is serving now.** **Agora**, at the top, lists the requests in progress (provider, model, since when) and the latest provider switches of the last 24 hours, with the reason. Each model says which provider serves it, even when there is only one or it has a problem. Refreshes by itself. Needs the new `bethstudio-web.exe`; the provider of each request in progress also needs the new `bethstudio-tool.exe` (the Router).
-- **Agent chat: Claude's suggestion in the message field.** The next message Claude Code suggests in gray in the terminal now shows in gray in the chat field too. **Tab**, the right arrow or **Usar** puts it in the field; nothing is sent until you press Enter.
-- **Agent chat: finish the dictation and send it in one click.** While you dictate, the send arrow (or Enter in the field; **Enviar** or Ctrl+Enter in **Responder**) stops the recording, transcribes and sends the text with what was already written. With the agent working, only the arrow shows while you dictate, and it does not interrupt the agent; the stop button comes back when the dictation ends or is canceled. Esc in the field cancels only the dictation. If the transcription fails or comes back empty, if the recording has no sound, if you press Esc, or if you leave the chat before it is ready, nothing is sent. **Transcrever** still only puts the text in the field.
-- **Agent chat: click any file or folder path to open it, or copy it** (PC, the four styles). Text and code open in the Studio's file viewer, folders in its files panel, documents in the PC's default program; programs are only shown in the folder, never run. A small button next to the path, visible only with the mouse or the focus on it, copies the path. The disk is only read on the click. The new interface needs the new Studio program (`apiLevel` 7).
-- **Agent chat: open the PDF, image, audio and video files a message names** (PC, the four styles). An **Abrir** button next to the path, and a thumbnail for images. Works with Windows, WSL and relative paths, Markdown links and web addresses, which only open with the click. A file that does not open says why.
-- **Jatevo** in the list of providers of the Claude Studio (DeepSeek V4.1 Flash 1214, with and without reasoning). Experimental: tested with a fake server, not yet with a real key. There is no balance on its card, and it has no uncensored model yet. Needs the new `bethstudio-web.exe`.
-- **Coral Bricks** in the list of providers of the Claude Studio (DeepSeek V4.1 Flash, Qwen4 35B and GLM 5.4, each also in an uncensored version). The card shows the balance. Experimental: tested with a fake server, not yet with a real key. Needs the new `bethstudio-web.exe`.
+Same program as 0.9.0, with the phone app's code and the right license text in the packages.
 
 ### Changed
 
-- **Ferramentas > Estatísticas do Router** opens the statistics on their own page, without the settings menu: a separate window on Windows, a floating dialog elsewhere. The **Estatísticas** tab of the Claude Studio stays, with **Abrir em janela própria**.
-- Dictation in the chat: **Transcrever** has a check mark instead of the square, which was the same as the button that stops the agent. That button's tip now says which agent it interrupts. The other buttons that finish a recording to transcribe it have the same check mark: the **Falar** window, the phone page (**Parar** in the full-screen recorder, **Responder** and the microphone button while the app records) and the recording bar of the phone app.
+- **MIT license** for the PC program, the phone web page and the iOS and Android app (`bethstudio-mobile/`). The packages carry its text, and it also covers 0.9.0.
+- **Phone app: build your own.** The ready-made app in the store is paid; an app you build yourself can turn the subscription off with `EXPO_PUBLIC_BETHSTUDIO_SELF_BUILD=1` (`bethstudio-mobile/README.md`).
+
+## [0.9.0] - 2027-01-01
+
+Downloads and updates now come from [bethstudio.dev](https://bethstudio.dev/), and the program stays free. The agent chat does more without opening the terminal, the task manager shows which WSL2 processes weigh on the PC, and the phone page has a panel of everything that is running.
+
+**Coming from 0.8.0 or earlier?** Install it with `BethStudio-Setup.exe`, from the site or from **Configurações > Sobre > Verificar atualização > Baixar o instalador**. **Instalar só a interface** (interface only) does not work this time. The host changed: if you answer **Não** in the installer, your terminals keep running with the previous host, and everything except the two host changes below (SSH domains and plugins of a `wezterm.lua`) already works.
+
+### Added
+
+- **Agent chat: Permitir and Negar.** When Claude Code asks for permission, the chat shows what will be allowed and answers with one click, on the PC and on the phone. Only for requests it recognizes for sure; Codex and OpenCode still need the terminal.
+- **Agent chat: messages show right away**, with their state (sending, sent, queued, not sent), and switching tabs brings the conversation back at once.
+- **Agent chat: type `/` to choose a Claude Code command**, and **Compactar** appears when the conversation passes half of the context.
+- **Agent chat: dictate in the message field**, and finish and send with one click. If the transcription fails, nothing is sent.
+- **Agent chat: Claude's suggestion in the message field**, in gray; **Tab** accepts it. Nothing is sent until you press Enter.
+- **Agent chat: click a file or folder path to open it, or copy it** (PC). PDF, image, audio and video files have an **Abrir** button. Programs are never run.
+- **Task manager: the WSL2 processes that use the most CPU and RAM now**, with their folder and terminal. Values that look like passwords or keys are hidden.
+- **Phone: Painel**, with agents, groups, AI accounts and the PC on one read-only screen.
+- **AI conversation in the phone app: the PC's part.** Off by default. It uses your own API key (OpenAI, Anthropic, DeepInfra, Groq, Mistral or MiniMax), which never leaves the PC, and stops at the monthly limit you set. It needs a version of the app that is not out yet, and so far only DeepInfra and Groq were tested with real keys.
+- **Router statistics: who is serving now**, with the requests in progress and the latest provider switches.
+- **OpenCheap: spending, tokens and balance inside the Studio**, with an optional read-only key. Experimental: not yet tested with a real key.
+- **Jatevo** and **Coral Bricks** in the list of providers of the Claude Studio. Experimental: not yet tested with a real key.
+
+### Changed
+
+- **Verificar atualização now looks at bethstudio.dev** instead of GitHub, and checks each file against two checksums. The site keeps only the latest version.
+- **Kokoro voice: download it again** in **Configurações > Ouvir respostas > Kokoro** (375 MB). Each passage takes about 2 seconds more to start, and no memory stays in use between readings. The text still never leaves the PC.
+- **SSH domains of a `wezterm.lua` always use libssh2.** `ssh_backend = "LibSsh"` is accepted and uses libssh2 too; `ForwardAgent`, `IdentityAgent` and `HostKeyAlgorithms` no longer have any effect there. The Studio's own SSH and SFTP did not change.
+- **Plugins of a `wezterm.lua` need `git` installed on the PC.** A plugin already downloaded still loads without it.
+- **Estatísticas do Router** opens on its own page.
+- The buttons that finish a recording and transcribe it have a check mark instead of a square, which looked like the button that stops the agent.
+- The phone server for Linux is now a `.tar.gz` with the program and its licenses.
 
 ### Fixed
 
-- A message that started with a pasted image was run as a shell command by Claude Code and Codex, because the image link starts with "!". The Studio now puts "Imagem: " before it (or a space, when there is already text in Claude's box). Commands you type with "!" do not change. Needs the new `bethstudio-web.exe`.
-- **Phone:** with **Ler sozinho quando o agente terminar** on, opening Beth Studio on the iPhone stopped the music or video of other apps. The first tap on the page played a silent sound to unlock the voice, and coming back to the page read an answer that had finished while it was away. Now neither makes a sound: only a reading, a recording or a file you play uses the audio. In the browser with the device's own voice, the first automatic reading after the page loads may ask for a tap on **Continuar**. No new version of the app is needed.
-- **Phone:** the **Colar** button did not paste a copied image on the iPhone: the page read the clipboard twice, and the iPhone only allows the first reading of each tap. Now it reads once, and a link or formatted text copied without a plain version is pasted too. When nothing is pasted, the page says why (nothing copied, a photo the browser does not hand over, the iPhone's **Colar** balloon was closed, no permission) and what to do. Text pasted into a draft you came back to goes to the end instead of the start, and pasting into a text brought from the PC with **Editar** no longer leaves the old copy in the PC's box. No new version of the app is needed.
-- **iPhone app:** opening the app could stop the music or video of another app. At startup the app now picks the audio mode that mixes with other apps, without turning the audio on. Needs a new build of the app; not confirmed on a device yet.
+- A message that started with a pasted image was run as a shell command by Claude Code and Codex.
+- The cards in **O que abrir nesta aba** (empty tab) had no text in the default style.
+- **Phone:** opening the page, or coming back to it, stopped the music or video of other apps on the iPhone.
+- **Phone:** **Colar** did not paste a copied image on the iPhone. When nothing can be pasted, the page now says why.
+- **iPhone app:** the list of terminals could stay on "Sem conexão com o PC" while the grid worked.
 
 ## [0.8.0] - 2026-12-30
 

@@ -67,7 +67,7 @@ In short: nothing closes your terminals unless you ask. Only the **Encerrar tudo
 
 ## Checking for updates
 
-In **Configurações → Sobre** (Settings → About), the **Verificar atualização** (Check for update) button looks at the latest release published on GitHub. The check is manual: the Studio does not keep asking on its own. If there is no newer version, it says so. If the internet fails or GitHub rate-limits the request, the message appears on the same screen and the rest of the Studio is unaffected.
+In **Configurações → Sobre** (Settings → About), the **Verificar atualização** (Check for update) button looks at the latest version published on [bethstudio.dev](https://bethstudio.dev/). (Version 0.8.0 and earlier look at GitHub.) The check is manual: the Studio does not keep asking on its own. If there is no newer version, it says so. If the internet fails or the site does not answer, the message appears on the same screen and the rest of the Studio is unaffected.
 
 When a newer version exists, you choose what to do. Nothing is installed before you choose.
 
@@ -76,7 +76,7 @@ When a newer version exists, you choose what to do. Nothing is installed before 
 
 In read-only mode, and when the Studio is opened through the remote browser, the screen only says that a new version exists. There is no install button. The phone page does not have this check.
 
-The check does not send your account, name or anything you type. It is an anonymous request to Beth Studio's public repository.
+The check does not send your account, name or anything you type. It is an anonymous request to the Beth Studio site.
 
 ## Uninstalling
 

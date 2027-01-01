@@ -4,15 +4,17 @@
 export interface AsyncKv {
   getItem(k: string): Promise<string | null>;
   setItem(k: string, v: string): Promise<void>;
+  removeItem(k: string): Promise<void>;
 }
 
 export class KvWriter {
-  private pending = new Map<string, string>();
+  private pending = new Map<string, string | null>();
   private running: Promise<boolean> | null = null;
 
   constructor(private readonly kv: AsyncKv) {}
 
-  set(k: string, v: string) {
+  /** null apaga a chave. */
+  set(k: string, v: string | null) {
     this.pending.delete(k); // vai para o fim: depois do que foi pedido antes
     this.pending.set(k, v);
     void this.flush();
@@ -35,7 +37,8 @@ export class KvWriter {
       if (next.done) return true;
       const [k, v] = next.value;
       try {
-        await this.kv.setItem(k, v);
+        if (v === null) await this.kv.removeItem(k);
+        else await this.kv.setItem(k, v);
       } catch {
         return false; // para aqui: o que vem depois não pode passar na frente
       }

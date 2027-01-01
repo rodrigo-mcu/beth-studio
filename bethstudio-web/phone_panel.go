@@ -335,6 +335,9 @@ type panelWSL struct {
 	WSLLite
 	CPU *float64 `json:"cpu,omitempty"` // % da máquina inteira
 	At  int64    `json:"at,omitempty"`
+	// os 3 processos que mais pesam, só nome e números (sysmon_wsl.go)
+	TopCPU []wslTopProc `json:"top_cpu,omitempty"`
+	TopMem []wslTopProc `json:"top_mem,omitempty"`
 }
 
 type panelPCView struct {

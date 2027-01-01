@@ -1854,6 +1854,16 @@ html.bt-vibrancy .bt-preview-interacting {
   line-height: 1.4;
   color: rgb(var(--bt-text-3));
 }
+/* Cartão que abre algo na hora (aba vazia): ícone e nome na mesma linha. */
+.bt-settings-choice--action {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.bt-settings-choice--action .bt-settings-choice__icon {
+  flex-shrink: 0;
+  margin-bottom: 0;
+}
 .bt-settings-choice-grid {
   display: grid;
   gap: 8px;
@@ -2973,6 +2983,13 @@ html.bt-style-original .bt-settings-choice::before {
   height: 12px;
   border-radius: 999px;
   border: 2px solid rgb(var(--bt-border-strong));
+}
+/* É um botão, não uma opção: sem a bolinha e sem o recuo dela. */
+html.bt-style-original .bt-settings-choice--action {
+  padding-left: 10px;
+}
+html.bt-style-original .bt-settings-choice--action::before {
+  display: none;
 }
 html.bt-style-original .bt-settings-choice:hover {
   background: rgb(var(--bt-bg-hover));

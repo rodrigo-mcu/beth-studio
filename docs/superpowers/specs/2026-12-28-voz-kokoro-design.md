@@ -2,6 +2,17 @@
 
 Data: 2026-12-28. Pedido do Rodrigo: "habilita o kokoro pra usar no beth studio, e para escolher a voz".
 
+> **Mudou em 2027-01-01:** o Studio não carrega mais a DLL do sherpa-onnx. Ele chama
+> o programa `sherpa-onnx-offline-tts.exe`, publicado pelo projeto, uma vez por bloco (`kokoro.go`). As
+> seções abaixo sobre processo auxiliar, `c-api.h`, 3 DLLs e 5 minutos parado valem só até a 0.8.0.
+> - **Motivo:** o espeak-ng, dentro do sherpa-onnx, é GPL-3. Carregar a biblioteca faz dos dois um programa
+>   só; linha de comando e arquivo são comunicação entre programas separados (FAQ da GNU GPL).
+> - **Custo:** o modelo abre a cada bloco, uns 2 s a mais; frase de 7,9 s pronta em 5,6 s. Com o PC muito
+>   ocupado a geração empata com a fala e pode haver pausa. Nada fica na memória entre as leituras.
+> - **O texto passa pela linha de comando** do programa (ele não lê da entrada): enquanto a frase é gerada,
+>   outro programa do mesmo usuário pode vê-la. O WAV fica na pasta da voz só até ser lido.
+> - **Download:** pacote `win-x64-shared-MT-Release` (25 MB) no lugar do `-lib` (8 MB).
+
 ## O que é
 
 Mais uma opção em **Voz da leitura**, para o PC e os celulares: o modelo aberto Kokoro-82M, rodando no

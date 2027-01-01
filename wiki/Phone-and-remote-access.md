@@ -57,7 +57,7 @@ Script for testing with a real VPS and Cloudflare account: `bethstudio-web/docs/
 
 ### B1. Install `bethstudio-proxy` on the server
 
-The program is written in Go, in this project, and is built for Linux (`GOOS=linux GOARCH=amd64 go build -o bethstudio-proxy ./cmd/bethstudio-proxy`, inside `bethstudio-web/`). See [Build from source](Build-from-source).
+Download the Linux program from `https://bethstudio.dev/download/proxy-linux-amd64` or `https://bethstudio.dev/download/proxy-linux-arm64`, check it against `https://bethstudio.dev/download/sha256sums` and unpack it (`tar xzf bethstudio-proxy-linux-amd64.tar.gz`). The folder has the program, `bethstudio-proxy`, and its licenses. It is available since version 0.9.0. To build it yourself: `GOOS=linux GOARCH=amd64 go build -o bethstudio-proxy ./cmd/bethstudio-proxy`, inside `bethstudio-web/` (see [Build from source](Build-from-source)).
 
 When you run the program in a terminal, it asks what to do: install, start, stop, restart or remove the service. During installation you choose:
 
@@ -221,13 +221,13 @@ The IP comes from the proxy (which overwrites the `X-BethStudio-Client` header),
 
 ## The native app (iOS and Android)
 
-`bethstudio-mobile/` is an Expo app that is a thin shell around the phone web app above: a WebView on the same page, plus native recording, a persistent send queue and secure storage for the connection. Since 2026-12-10 the iOS app is distributed through TestFlight to MCU's internal group (version 0.2.7). It is built and uploaded on MCU's Mac with `bethstudio-mobile/scripts/ios-testflight.sh --upload`; signing material stays on that Mac, never in the repository.
+The app is in `bethstudio-mobile/`, open source under the MIT license like the rest. It is a thin shell around the phone web app above: a WebView on the same page, plus native recording, a persistent send queue and secure storage for the connection. The ready-made app in the store is paid (a subscription). To use the phone for free, open the web page in the browser or build your own app: [`bethstudio-mobile/README.md`](https://github.com/rodrigo-mcu/beth-studio/blob/main/bethstudio-mobile/README.md).
 
 - **Connecting.** The first screen has **Escanear QR code do Beth Studio** (Scan the Beth Studio QR code); the camera permission is asked only when you tap it. The app accepts the QR code from **Conectar celular** and rejects any other QR code with an explanation. It stores the domain and the device session in the phone's secure storage, not the password. Typing the domain and the password still works. If the PC revokes the device, the app asks for a new QR code.
 - **One bar.** With the current phone page the app's own top bar disappears and only the page header remains. The app's items, **Áudios e textos** (Recordings and texts, with the send-queue count) and **Trocar servidor ou senha** (Change server or password), are in the page's ⋮ menu. The app bar comes back while recording, on the error screen, on screens without ⋮, and with an older page.
 - **One microphone.** The microphone button next to the message field records through the app. With an older page, the app keeps its own microphone at the top.
 - Text size in the chat, and Claude's suggestion above the field, work the same as in the browser (see [Agents and voice](Agents-and-voice#talking-to-the-agent-from-the-phone)).
 
-How the page and the app talk to each other, and which combinations of old and new versions work, is in `bethstudio-mobile/docs/ARQUITETURA.md`. The document `bethstudio-mobile/docs/REMOTE_ACCESS.md` is an old proposal and is not what runs.
+How the page and the app talk to each other, and which combinations of old and new versions work, is in `bethstudio-mobile/docs/ARQUITETURA.md`.
 
 To see how the rest fits together, see [Architecture](Architecture), [Tray and supervision](Tray-and-supervision) and [Persistent host and restore](Persistent-host-and-restore).

@@ -225,12 +225,8 @@ Filename				Type		Size		Used		Priority
 /dev/zram0                              partition	16777212	2983936		100
 /swapfile                               file		16777212	0		10
 ZRAM zram0 3055542272 651342547 723316736 7516192768 2522202112 25969 45793190 2510 446881
-    PID   RSS %CPU     ELAPSED COMMAND
-3447249 765392 2.4       11:13 MainThread
-4089868 324992 1.0  1-20:35:54 claude
-    12   1024 0.0    03:43:32 kworker/u8:1 extra
 `
-	mem, disk, load, ps := parseDistroProbe(out)
+	mem, disk, load := parseDistroProbe(out)
 	if mem == nil || mem.Total != 33653080064 || mem.Used != 10100850688 || mem.Available != 23552229376 || mem.SwapUsed != 5777952768 || mem.BuffCache != 1427623936 {
 		t.Fatalf("mem: %+v", mem)
 	}
@@ -242,21 +238,18 @@ ZRAM zram0 3055542272 651342547 723316736 7516192768 2522202112 25969 45793190 2
 	if len(load) != 3 || load[0] != 0.28 || load[2] != 1.07 {
 		t.Fatalf("load: %v", load)
 	}
-	if len(ps) != 3 || ps[0].PID != 3447249 || ps[0].RSS != 765392*1024 || ps[0].PCPU != 2.4 || ps[1].Comm != "claude" || ps[1].Elapsed != "1-20:35:54" || ps[2].Comm != "kworker/u8:1 extra" {
-		t.Fatalf("ps: %+v", ps)
-	}
 	if disk == nil || disk.Mount != "/" || disk.Total != 1081101176832 || disk.Used != 45678901248 || disk.Avail != 980000000000 {
 		t.Fatalf("disk: %+v", disk)
 	}
 	// df em blocos de 1K (fallback sem -B1).
-	_, disk, _, _ = parseDistroProbe("Filesystem 1024-blocks Used Available Use% Mounted on\n/dev/sdd 1000 400 600 40% /\n")
+	_, disk, _ = parseDistroProbe("Filesystem 1024-blocks Used Available Use% Mounted on\n/dev/sdd 1000 400 600 40% /\n")
 	if disk == nil || disk.Used != 400*1024 || disk.Total != 1000*1024 {
 		t.Fatalf("disk 1K: %+v", disk)
 	}
-	// busybox sem --sort: so' o que der para ler, sem panico.
-	mem, disk, load, ps = parseDistroProbe("sh: free: not found\nlixo\n")
-	if mem != nil || disk != nil || load != nil || len(ps) != 0 {
-		t.Fatalf("lixo virou dado: %+v %v %v %v", mem, disk, load, ps)
+	// distro minima: so' o que der para ler, sem panico.
+	mem, disk, load = parseDistroProbe("sh: free: not found\nlixo\n")
+	if mem != nil || disk != nil || load != nil {
+		t.Fatalf("lixo virou dado: %+v %v %v", mem, disk, load)
 	}
 }
 

@@ -9,12 +9,20 @@
 //    verificadas pelo StoreKit 2). Sem rede, vale a última leitura até o fim do
 //    período pago que ela mostrava;
 //  - só no iOS. No Android (APK interno, sem loja) a conexão segue livre.
+//  - compilação própria (2027-01-01): livre, com a opção SELF_BUILD abaixo;
 //  - versão de teste (decisão do Rodrigo, 2026-12-13): quem instalou pelo
 //    TestFlight (ou roda pelo Xcode) usa tudo sem pagar. A prova é o ambiente
 //    da AppTransaction do StoreKit 2, assinada pela Apple e conferida no
 //    aparelho (só a verificada conta); nada que o app ou a página possam
 //    escrever. A tela de assinatura continua acessível pelo menu, para o
 //    revisor da Apple (que também roda em sandbox) ver e testar a compra.
+
+/**
+ * Quem compila o próprio app não paga: EXPO_PUBLIC_BETHSTUDIO_SELF_BUILD=1 na
+ * compilação tira a assinatura e o contato com a loja (README.md). O Expo troca
+ * isto pelo valor ao gerar o pacote. Sem a variável, vale a regra da loja.
+ */
+export const SELF_BUILD = process.env.EXPO_PUBLIC_BETHSTUDIO_SELF_BUILD === "1";
 
 export const PRO_PRODUCT_ID = "br.com.mcu.bethstudio.pro.anual";
 export const PRO_GROUP_NAME = "Beth Studio";
@@ -98,9 +106,9 @@ export function accessOffline(cached: Access | null, now: number): Access {
   return cached;
 }
 
-/** Plataforma onde a assinatura vale. */
-export function billingApplies(os: string): boolean {
-  return os === "ios";
+/** Onde a assinatura vale: no iOS, menos no app que a própria pessoa compilou. */
+export function billingApplies(os: string, selfBuild = SELF_BUILD): boolean {
+  return os === "ios" && !selfBuild;
 }
 
 export type RestoreOutcome = "restored" | "nothing" | "expired";

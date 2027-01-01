@@ -80,6 +80,10 @@ func remoteBlocked(sub, method string) bool {
 	if sub == agentGroupsRoute || strings.HasPrefix(sub, agentGroupsRoute+"/") {
 		return true
 	}
+	// Conversa com IA: ligar, limite de gasto e apagar tudo, só no PC (phone_ia.go).
+	if sub == iaChatRoute || strings.HasPrefix(sub, iaChatRoute+"/") {
+		return true
+	}
 	// Assistente de instalação do servidor (VPS): credenciais de root e da Cloudflare, só no PC.
 	if strings.HasPrefix(sub, "/api/vps/") {
 		return true

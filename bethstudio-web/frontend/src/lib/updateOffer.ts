@@ -14,14 +14,14 @@ export interface UpdateCheck {
   api_level?: number;
 }
 
-const RELEASE_PREFIX = "https://github.com/rodrigo-mcu/beth-studio/releases/tag/";
+const SITE_PAGE = /^https:\/\/bethstudio\.dev\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*(?:[A-Za-z0-9_-][A-Za-z0-9._-]*)?(?:#[A-Za-z0-9._-]+)?$/;
+// Um Studio até a 0.8 pode estar com esta interface e ainda manda a página do GitHub.
+const OLD_RELEASE_PAGE = /^https:\/\/github\.com\/rodrigo-mcu\/beth-studio\/releases\/tag\/[0-9A-Za-z.+-]+$/;
 
-/** Só a página do release oficial. Qualquer outro endereço não vira link. */
+/** Só a página do site oficial (ou do release antigo). Qualquer outro endereço não vira link. */
 export function safeReleaseURL(raw: string | undefined): string | null {
-  if (!raw || !raw.startsWith(RELEASE_PREFIX)) return null;
-  const rest = raw.slice(RELEASE_PREFIX.length);
-  if (rest === "" || !/^[0-9A-Za-z.+-]+$/.test(rest)) return null;
-  return raw;
+  if (!raw) return null;
+  return SITE_PAGE.test(raw) || OLD_RELEASE_PAGE.test(raw) ? raw : null;
 }
 
 export interface UpdateButtons {
