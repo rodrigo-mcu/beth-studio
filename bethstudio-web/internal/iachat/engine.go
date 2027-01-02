@@ -49,6 +49,8 @@ type Deps struct {
 	// Grace: quanto o programa fica aberto depois que a pessoa sai da conversa. Rest: o mesmo, com a pessoa na
 	// tela sem mandar nada.
 	Grace, Rest time.Duration
+	// AskWait: quanto um pedido de permissão espera a pessoa. Tem de ser menor que Idle.
+	AskWait time.Duration
 }
 
 // Config: o que a pessoa escolhe no PC. Vem ligada (Rodrigo, 2027-01-01): quem conectou o celular já usa o PC por
@@ -111,6 +113,11 @@ type job struct {
 	events  []Event
 	changed chan struct{} // fechado a cada novidade
 	ended   time.Time     // zero = em andamento
+
+	canAsk   bool // o app sabe mostrar um pedido de permissão
+	using    string
+	asks     map[string]*waiting
+	answered time.Time // última resposta da pessoa a um pedido
 }
 
 func def(d *time.Duration, v time.Duration) {
@@ -130,6 +137,7 @@ func Open(d Deps) (*Engine, error) {
 	def(&d.RetryGap, time.Second)
 	def(&d.Grace, 3*time.Minute)
 	def(&d.Rest, 15*time.Minute)
+	def(&d.AskWait, 2*time.Minute)
 	if d.Now == nil {
 		d.Now = time.Now
 	}
@@ -742,7 +750,8 @@ type SendReq struct {
 	Text     string `json:"texto"`
 	Provider string `json:"provedor"`
 	Model    string `json:"modelo"`
-	Redo     string `json:"refazer"` // gerar de novo a resposta com este id, sem texto novo
+	Redo     string `json:"refazer"`    // gerar de novo a resposta com este id, sem texto novo
+	CanAsk   bool   `json:"permissoes"` // o app mostra Permitir/Negar; um anterior não manda
 }
 
 type SendRes struct {
@@ -893,7 +902,7 @@ func (e *Engine) Send(device, convID string, q SendReq) (SendRes, *Error) {
 	e.touch(c)
 
 	ctx, cancel := context.WithCancelCause(context.Background()) // não depende da conexão do celular
-	j := &job{conv: c, id: reply.ID, device: device, prov: p, model: model, key: e.keyOf(p), hist: hist, max: most, cancel: cancel, changed: make(chan struct{})}
+	j := &job{conv: c, id: reply.ID, device: device, prov: p, model: model, key: e.keyOf(p), hist: hist, max: most, cancel: cancel, changed: make(chan struct{}), canAsk: q.CanAsk}
 	e.active[convID], e.jobs[reply.ID] = j, j
 	go e.run(ctx, j)
 	return SendRes{Reply: reply.ID, Rev: c.Rev, Title: c.Title, Warn: size > room*3/4}, nil
@@ -1071,7 +1080,11 @@ func (e *Engine) run(ctx context.Context, j *job) {
 		}
 		start = time.Now()
 		if j.prov.src != nil {
-			o = e.pool.ask(ctx, j.conv.ID, j.prov, j.model, j.hist, e.d.Idle, func(s string) { e.onText(j, s) })
+			o = e.pool.ask(ctx, j.conv.ID, j.prov, j.model, j.hist, e.d.Idle, sink{
+				text:   func(s string) { e.onText(j, s) },
+				using:  func(s string) { e.onUsing(j, s) },
+				decide: func(ctx context.Context, a Ask) decision { return e.onAsk(ctx, j, a) },
+			})
 			break
 		}
 		o = e.call(ctx, j.prov, j.model, j.key, j.hist, func(s string) { e.onText(j, s) })

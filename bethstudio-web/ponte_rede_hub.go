@@ -355,7 +355,7 @@ func (h *ponteHub) redeLocal() []ponteAgent {
 	all := h.list()
 	out := all[:0]
 	for _, a := range all {
-		if a.Side != ponteRedeSide {
+		if a.Side != ponteRedeSide && !ponteIsConversa(a.ID) {
 			out = append(out, a)
 		}
 	}

@@ -5,10 +5,12 @@
 // por alguns segundos (o PC não cobra duas vezes) e depois para: nada é enviado mais tarde sem a pessoa tocar.
 
 import { HttpError } from "@/chat/api";
+import type { PermissionKind } from "@/shared/permission";
+import { PermissionControl, type PermissionState } from "@/chat/permission";
 import type { Timers } from "@/phone/listClient";
 import { codeOf, messageOf, unreachable, type IaApi } from "./api";
 import type { IaLocal } from "./local";
-import { running, type Conversation, type Message, type SendRequest } from "./types";
+import { running, type Ask, type Conversation, type Message, type SendRequest } from "./types";
 
 /** Repetições do mesmo envio sem resposta do PC. */
 const SEND_RETRY_MS = [1000, 2000, 4000];
@@ -38,7 +40,14 @@ export interface IaSnapshot {
   refused: Refusal | null;
   /** a conversa está perto do tamanho máximo */
   nearFull: boolean;
+  /** o que a resposta está usando agora ("Pesquisando na web…") */
+  using: string;
+  /** pedidos de permissão abertos; o primeiro é o que está na tela */
+  asks: Ask[];
+  perm: PermissionState;
 }
+
+const QUIET = { using: "", asks: [] as Ask[] };
 
 export interface IaDeps {
   id: string;
@@ -62,8 +71,20 @@ export class IaConversation {
   /** eventos já recebidos da resposta em andamento */
   private seen = { reply: "", last: 0, text: "" };
 
+  private readonly perm: PermissionControl;
+
   constructor(private readonly d: IaDeps) {
-    this.snap = { conv: null, loaded: false, offline: false, gone: false, reply: null, pending: d.local.pending(d.id), sending: false, refused: null, nearFull: false };
+    this.perm = new PermissionControl({
+      timers: d.timers,
+      send: (kind, id) => {
+        if (!this.snap.reply || this.snap.offline) return false;
+        void this.sendAnswer(this.snap.reply, id, kind);
+        return true;
+      },
+      checkAlive: () => this.wake(),
+      onChange: () => this.set({ perm: this.perm.get() }),
+    });
+    this.snap = { conv: null, loaded: false, offline: false, gone: false, reply: null, pending: d.local.pending(d.id), sending: false, refused: null, nearFull: false, ...QUIET, perm: this.perm.get() };
   }
 
   subscribe = (fn: () => void) => {
@@ -73,8 +94,31 @@ export class IaConversation {
   getSnapshot = () => this.snap;
 
   private set(p: Partial<IaSnapshot>) {
+    const asks = this.snap.asks;
     this.snap = { ...this.snap, ...p };
+    if (this.snap.asks !== asks) this.showAsk();
     this.subs.forEach((fn) => fn());
+  }
+
+  // ---------------------------------------------------------------- permissão
+
+  private showAsk() {
+    const a = this.snap.asks[0];
+    this.perm.show(a ? { id: a.id, question: "", tool: "", body: "", others: [], answered: false } : null);
+  }
+
+  /** Permitir, Negar ou, com "option", Permitir nesta conversa, no cartão `id`. */
+  answer = (kind: PermissionKind, id: string): boolean => this.perm.answer(kind, id);
+
+  private async sendAnswer(reply: string, id: string, kind: PermissionKind) {
+    try {
+      await this.d.api.permit(reply, id, kind !== "deny", kind === "option");
+      this.perm.reply({ ok: true, id });
+    } catch (e) {
+      const gone = codeOf(e) !== null; // o PC recusou: venceu ou já foi respondido
+      this.perm.reply({ ok: false, id, done: gone, error: messageOf(e) });
+      if (gone) this.set({ asks: this.snap.asks.filter((a) => a.id !== id) });
+    }
   }
 
   // ---------------------------------------------------------------- ciclo de vida
@@ -83,6 +127,7 @@ export class IaConversation {
   start() {
     if (this.on) return;
     this.on = true;
+    this.perm.start();
     const ac = new AbortController();
     this.ac = ac;
     void this.loop(ac.signal);
@@ -91,6 +136,7 @@ export class IaConversation {
   /** Saiu da tela ou o app foi para o segundo plano. A resposta continua no PC. */
   stop() {
     this.on = false;
+    this.perm.stop();
     this.ac?.abort();
     this.ac = null;
     this.wake();
@@ -180,6 +226,7 @@ export class IaConversation {
       if (signal.aborted) return;
       if (this.snap.offline) this.set({ offline: false });
       let end: Message | undefined;
+      let { using, asks } = p.reinicio ? QUIET : this.snap;
       if (p.reinicio && p.resposta) {
         s.text = p.resposta.texto;
         if (p.fim) end = p.resposta;
@@ -188,16 +235,20 @@ export class IaConversation {
         if (ev.n <= s.last) continue;
         s.text += ev.texto ?? "";
         if (ev.tipo === "fim") end = ev.resposta;
+        else if (ev.tipo === "texto") using = "";
+        else if (ev.tipo === "uso") using = ev.uso ?? "";
+        else if (ev.tipo === "pedido" && ev.pedido) asks = [...asks, ev.pedido];
+        else if (ev.tipo === "respondido") asks = asks.filter((a) => a.id !== ev.pedido?.id);
       }
       s.last = p.ultimo;
       if (end || p.fim) {
         const conv = this.patch(reply, end ?? { texto: s.text, estado: p.estado });
         if (conv) this.d.local.saveCopy(conv);
-        this.set({ conv, reply: null });
+        this.set({ conv, reply: null, ...QUIET });
         this.d.onSettled?.();
         return;
       }
-      if (p.eventos.length || p.reinicio) this.set({ conv: this.patch(reply, { texto: s.text, estado: p.estado }) });
+      if (p.eventos.length || p.reinicio) this.set({ conv: this.patch(reply, { texto: s.text, estado: p.estado }), using, asks });
     }
   }
 
@@ -221,7 +272,7 @@ export class IaConversation {
   async send(provedor: string, modelo: string): Promise<boolean> {
     const texto = this.d.local.drafts.get(this.d.id).text;
     if (!texto.trim() || !this.ready()) return false;
-    await this.dispatch({ id: this.d.newId(), revisao: this.snap.conv?.revisao ?? 0, texto, provedor, modelo }, true);
+    await this.dispatch({ id: this.d.newId(), revisao: this.snap.conv?.revisao ?? 0, texto, provedor, modelo, permissoes: true }, true);
     return true;
   }
 
@@ -230,7 +281,7 @@ export class IaConversation {
     const c = this.snap.conv;
     const last = c?.mensagens[c.mensagens.length - 1];
     if (!c || last?.papel !== "modelo" || !this.ready()) return false;
-    await this.dispatch({ id: this.d.newId(), revisao: c.revisao, texto: "", refazer: last.id, provedor, modelo }, false);
+    await this.dispatch({ id: this.d.newId(), revisao: c.revisao, texto: "", refazer: last.id, provedor, modelo, permissoes: true }, false);
     return true;
   }
 
@@ -304,7 +355,7 @@ export class IaConversation {
       mensagens.push({ id: r.resposta_id, papel: "modelo", texto: "", em: now, responde: back ?? req.id, provedor: req.provedor, modelo: req.modelo, estado: "aceita", envio: req.id });
     const conv: Conversation = { id: this.d.id, titulo: r.titulo, criada: old?.criada ?? now, atualizada: now, revisao: r.revisao, provedor: req.provedor, modelo: req.modelo, mensagens };
     this.d.local.saveCopy(conv);
-    this.set({ conv, pending: null, reply: r.resposta_id, offline: false, nearFull: !!r.quase_cheia });
+    this.set({ conv, pending: null, reply: r.resposta_id, ...QUIET, offline: false, nearFull: !!r.quase_cheia });
   }
 
   async stopReply(): Promise<void> {

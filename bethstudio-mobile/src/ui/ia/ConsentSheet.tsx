@@ -13,6 +13,7 @@ import { Btn, Sheet } from "./Sheet";
 export function ConsentSheet({ provider, busy, error, onAllow, onClose, s, c }: { provider: Provider; busy: boolean; error: string | null; onAllow: () => void; onClose: () => void; s: ChatStyles; c: Palette }) {
   const [more, setMore] = useState(false);
   const how = provider.tipo === "conta" ? "pela conta já logada no seu PC" : provider.tipo === "provedor" ? "com a chave guardada no Claude Studio do seu PC" : "com a sua chave de API";
+  const notSent = provider.tipo ? "• O que mais pode ir: o que a IA ler na web ou nos servidores MCP do PC para responder. Seus terminais e outras conversas não vão sozinhos." : "• O que não vai: seus terminais, arquivos e outras conversas.";
   return (
     <Sheet
       title={`Enviar texto para ${provider.empresa}?`}
@@ -27,7 +28,7 @@ export function ConsentSheet({ provider, busy, error, onAllow, onClose, s, c }: 
       }
     >
       <Text style={s.text}>{`Para responder, a sua mensagem e todo o histórico desta conversa vão para ${provider.empresa}, ${how}. Perguntamos só uma vez.`}</Text>
-      {more && <Text style={s.text}>{`• O que vai: a sua mensagem e todo o histórico desta conversa, a cada envio.\n• O que não vai: seus terminais, arquivos e outras conversas.\n• Caminho: deste celular para o seu PC, e do PC para a empresa, ${how}. Não passa pela MCU.`}</Text>}
+      {more && <Text style={s.text}>{`• O que vai: a sua mensagem e todo o histórico desta conversa, a cada envio.\n${notSent}\n• Caminho: deste celular para o seu PC, e do PC para a empresa, ${how}. Não passa pela MCU.`}</Text>}
       {!!provider.avisos?.length && (
         <View style={[s.review, { marginTop: 0, marginHorizontal: 0 }]}>
           <Text style={s.cardTitle}>{`Sobre ${provider.nome}`}</Text>

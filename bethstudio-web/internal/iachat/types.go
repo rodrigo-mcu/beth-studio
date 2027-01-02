@@ -174,12 +174,17 @@ func histBytes(h []turn) (n int) {
 	return n
 }
 
-// Event: um pedaço numerado da resposta. Type: "texto" ou "fim" (Msg tem a resposta final, com o texto).
+// Event: um pedaço numerado da resposta. Type: "texto", "fim" (Msg tem a resposta final, com o texto), "uso" (o que
+// está sendo usado), "pedido" (permissão) ou "respondido". Um app anterior soma `texto` de qualquer tipo: os novos não
+// podem usar esse campo.
 type Event struct {
 	N    int      `json:"n"`
 	Type string   `json:"tipo"`
 	Text string   `json:"texto,omitempty"`
 	Msg  *Message `json:"resposta,omitempty"`
+
+	Using string `json:"uso,omitempty"`
+	Ask   *Ask   `json:"pedido,omitempty"`
 }
 
 // Poll: resposta da busca com espera. Restart: a numeração não vale mais (o PC reiniciou, ou já faz

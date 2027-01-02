@@ -21,6 +21,8 @@ const mockDelivered = jest.fn();
 const mockCopied = jest.fn();
 let mockExtra: Record<string, unknown> = {};
 jest.mock("@react-native-async-storage/async-storage", () => require("@react-native-async-storage/async-storage/jest/async-storage-mock"));
+let mockLang = "pt";
+jest.mock("@/i18n/lang", () => ({ deviceLang: () => mockLang }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => `envio-${Math.random().toString(36).slice(2)}0000` }));
 jest.mock("expo-constants", () => ({ __esModule: true, default: { get expoConfig() { return { version: "1", extra: mockExtra }; } } }));
 jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove() {} }) }));
@@ -299,4 +301,37 @@ describe("lista", () => {
     mockPc.state.catalog = catalog({ ligado: false, provedores: [] });
     expect(screen((await list()).t)).toContain("está desligada no PC");
   });
+});
+
+it("pedido de permissão: mostra a ferramenta e os dados inteiros, e Permitir responde ao PC", async () => {
+  act(() => void (tree = create(<IaConversationScreen host={HOST} id={CONV} onBack={() => undefined} />)));
+  await run();
+  const t = tree!;
+  await act(async () => field(t).props.onChangeText!("grave isto"));
+  await run();
+  await press(t, "Enviar");
+  mockPc.server.emit({ tipo: "uso", uso: "Usando meu…" });
+  mockPc.server.emit({ tipo: "pedido", pedido: { id: "p1", servidor: "meu", ferramenta: "gravar", detalhe: "texto: valor" } });
+  await run();
+  expect(find(t, "Permitir nesta conversa")).toBeUndefined(); // PC anterior, ou regra de perguntar sempre
+  for (const want of ["Usando meu…", "Permitir usar meu?", "gravar", "texto: valor", "Negar"]) expect(screen(t)).toContain(want);
+  await run(700);
+  await press(t, "Permitir");
+  expect(mockPc.state.answers).toEqual([{ pedido: "p1", permitir: true }]);
+  expect(screen(t)).not.toContain("Permitir usar meu?");
+});
+
+it.each([["pt", "Permitir nesta conversa"], ["en", "Allow in this conversation"]])("terceiro botão (%s): vale para a conversa", async (lang, label) => {
+  mockLang = lang;
+  act(() => void (tree = create(<IaConversationScreen host={HOST} id={CONV} onBack={() => undefined} />)));
+  await run();
+  const t = tree!;
+  await act(async () => field(t).props.onChangeText!("grave isto"));
+  await run();
+  await press(t, "Enviar");
+  mockPc.server.emit({ tipo: "pedido", pedido: { id: "p1", servidor: "meu", ferramenta: "gravar", sessao: true } });
+  await run(750);
+  await press(t, label);
+  expect(mockPc.state.answers).toEqual([{ pedido: "p1", permitir: true, sessao: true }]);
+  mockLang = "pt";
 });

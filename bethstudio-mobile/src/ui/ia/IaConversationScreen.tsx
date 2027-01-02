@@ -8,8 +8,10 @@ import { ActivityIndicator, Alert, AppState, FlatList, Keyboard, KeyboardAvoidin
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IaConversation } from "@/ia/conversation";
 import { choose, outOf, type Choice } from "@/ia/directory";
-import { acceptedText, paidBy, spendText } from "@/ia/texts";
+import { acceptedText, askView, paidBy, sessionLabel, spendText } from "@/ia/texts";
 import type { Message } from "@/ia/types";
+import { deviceLang } from "@/i18n/lang";
+import { PermissionCard } from "../chat/PermissionCard";
 import { ConsentSheet } from "./ConsentSheet";
 import { IaComposer } from "./IaComposer";
 import { IaRow } from "./IaRows";
@@ -170,10 +172,18 @@ function Screen({ id, onBack, ia }: Props & { ia: Ia }) {
   const can = chat.ready() && d.state === "ok" && !!choice;
   const renderItem = useCallback(
     ({ item, index }: { item: Message; index: number }) => (
-      <IaRow m={item} model={names.get(item.modelo ?? "") ?? item.modelo ?? ""} last={index === 0} live={snap.reply === item.id && !snap.offline} canRedo={can} onRedo={onRedo} onReport={setReporting} s={s} c={c} k={k} />
+      <IaRow m={item} model={names.get(item.modelo ?? "") ?? item.modelo ?? ""} last={index === 0} live={snap.reply === item.id && !snap.offline} using={snap.reply === item.id ? snap.using : ""} canRedo={can} onRedo={onRedo} onReport={setReporting} s={s} c={c} k={k} />
     ),
-    [names, snap.reply, snap.offline, can, onRedo, s, c, k],
+    [names, snap.reply, snap.offline, snap.using, can, onRedo, s, c, k],
   );
+
+  const ask = snap.asks[0];
+  const card = {
+    permission: ask ? askView(ask) : null,
+    perm: snap.perm,
+    canAnswer: snap.perm.phase === "ready" && !snap.offline,
+    conn: snap.offline ? ("offline" as const) : ("open" as const),
+  };
 
   const pcMessage = d.state === "off" ? "A conversa com IA está desligada no PC. Ligue em Configurações → Celular, no Beth Studio." : d.state === "old" || d.state === "error" ? d.message : null;
   const noKey = d.state !== "ok" || choice ? null : out ? `${out.nome}: ${out.motivo}${d.catalog?.provedores.length ? " Para continuar já, toque no nome do modelo e escolha outro." : ""}` : `Entre na sua conta no Claude Code ou no Codex do PC, ou cadastre no PC uma chave de API de ${acceptedText(d.catalog)}, em Configurações → Provedores de IA.`;
@@ -271,6 +281,7 @@ function Screen({ id, onBack, ia }: Props & { ia: Ia }) {
           </Text>
         </Pressable>
       )}
+      {!snap.gone && <PermissionCard chat={chat} snap={card} s={s} c={c} keyboard={keyboard} extra={ask?.sessao ? sessionLabel(deviceLang()) : undefined} />}
       {!snap.gone && (
         <IaComposer conv={id} drafts={local.drafts} active={focused} online={online} answering={!!snap.reply} canSend={can && draft.text.trim() !== ""} onSend={send} onStop={() => void chat.stopReply()} s={s} c={c} keyboard={keyboard} bottom={insets.bottom} />
       )}

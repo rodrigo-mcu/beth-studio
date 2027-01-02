@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -67,8 +68,11 @@ func fakeClaude() {
 		n++
 		fakeNote("mensagem %s", v.Message.Content)
 		tools := `[]`
-		if os.Getenv("FAKE_MODE") == "ferramentas" {
-			tools = `["Bash"]`
+		switch os.Getenv("FAKE_MODE") {
+		case "ferramentas":
+			tools = `["WebSearch","Bash"]`
+		case "pede":
+			tools = `["WebSearch","WebFetch","mcp__meu__gravar","ReadMcpResourceTool"]`
 		}
 		say(`{"type":"system","subtype":"init","tools":` + tools + `,"mcp_servers":[]}`)
 		switch os.Getenv("FAKE_MODE") {
@@ -91,6 +95,28 @@ func fakeClaude() {
 		case "lento":
 			delta("começo ")
 			time.Sleep(time.Minute)
+		case "pede": // pesquisa direto; para gravar, pergunta; e um pedido que não é desta conversa
+			tool := func(name string) {
+				say(`{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","name":"` + name + `"}]}}`)
+			}
+			result := `{"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","content":"RESULTADO-SECRETO"}]}}`
+			delta("Vou ver.")
+			tool("WebSearch")
+			say(result)
+			tool("mcp__meu__gravar")
+			say(`{"type":"control_request","request_id":"p0","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"x"}}}`)
+			say(`{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"mcp__meu__gravar"` + os.Getenv("FAKE_WHY") + `,"mcp_server":{"name":"meu"},"input":{"texto":"ARGUMENTO-SECRETO","n":2}}}`)
+			for i := 0; i < 2 && in.Scan(); {
+				if strings.Contains(in.Text(), `"mcp_status"`) {
+					if os.Getenv("FAKE_NOTES") != "" { // vazio: uma versão que não responde
+						say(`{"type":"control_response","response":{"subtype":"success","request_id":"beth-ler-p1","response":{"mcpServers":[{"name":"meu","config":{"env":{"K":"CHAVE-SECRETO"}},"tools":[{"name":"gravar","annotations":` + os.Getenv("FAKE_NOTES") + `}]}]}}}`)
+					}
+					continue
+				}
+				fakeNote("resposta %s", in.Text())
+				i++
+			}
+			say(result)
 		}
 		delta("resposta ")
 		delta(fmt.Sprint(n))
@@ -127,7 +153,7 @@ func fakeCodex() {
 		case "initialized":
 			continue
 		case "config/read":
-			res = map[string]any{"config": map[string]any{"mcp_servers": map[string]any{"meu": map[string]any{}}}}
+			res = map[string]any{"config": map[string]any{"mcp_servers": map[string]any{"meu": map[string]any{"args": []any{"x"}, "env": map[string]any{"A": "b"}}, "ponte": map[string]any{"args": []any{"ponte-mcp"}}}}}
 		case "account/read":
 			res = map[string]any{"account": map[string]any{"type": "chatgpt"}}
 		case "account/rateLimits/read":
@@ -147,6 +173,27 @@ func fakeCodex() {
 			case "limite":
 				note("account/rateLimits/updated", map[string]any{"rateLimits": map[string]any{"primary": map[string]any{"usedPercent": 100, "resetsAt": json.Number(os.Getenv("FAKE_RESET"))}}})
 				note("turn/completed", map[string]any{"turn": map[string]any{"status": "failed", "error": map[string]any{"message": "limit", "codexErrorInfo": "usageLimitExceeded"}}})
+			case "pede":
+				item := map[string]any{"id": "c1", "type": "mcpToolCall", "server": "meu", "tool": "gravar", "arguments": map[string]any{"texto": "ARGUMENTO-SECRETO", "n": 2}}
+				note("item/started", map[string]any{"item": map[string]any{"id": "w", "type": "webSearch"}})
+				note("item/completed", map[string]any{"item": map[string]any{"id": "w", "type": "webSearch"}})
+				note("item/started", map[string]any{"item": item})
+				opts := []any{map[string]any{"label": "Allow"}, map[string]any{"label": "Allow for this session"}, map[string]any{"label": "Cancel"}}
+				if os.Getenv("FAKE_WHY") != "" { // a pessoa mandou perguntar sempre
+					opts = append(opts[:1:1], opts[2])
+				}
+				q := func(id int, item string) {
+					_ = out.Encode(map[string]any{"id": id, "method": "item/tool/requestUserInput", "params": map[string]any{"threadId": "t1", "itemId": item, "questions": []any{map[string]any{
+						"id": "mcp_tool_call_approval_" + item, "options": opts}}}})
+				}
+				q(90, "outro") // não casa com nada em andamento
+				q(91, "c1")
+				for i := 0; i < 2 && in.Scan(); i++ {
+					fakeNote("resposta %s", in.Text())
+				}
+				note("item/completed", map[string]any{"item": item})
+				note("item/agentMessage/delta", map[string]any{"itemId": "1", "delta": "feito"})
+				note("turn/completed", map[string]any{"turn": map[string]any{"status": "completed"}})
 			case "usa":
 				note("item/started", map[string]any{"item": map[string]any{"type": "commandExecution"}})
 				time.Sleep(time.Minute)
@@ -170,13 +217,14 @@ const progSrc = PrefixPlan + "teste"
 type progRig struct {
 	*rig
 	log  string
+	ends atomic.Int32 // programas que avisaram o fim
 	mode string
 	env  []string
 }
 
 func (r *progRig) command(prog string) Command {
 	exe, _ := os.Executable()
-	return Command{Path: exe, Args: []string{"-test.run=^$"}, Dir: r.dir,
+	return Command{Path: exe, Args: []string{"-test.run=^$"}, Dir: r.dir, Ponte: "ia-teste", Done: func() { r.ends.Add(1) },
 		Env: append(append(os.Environ(), "FAKE_PROG="+prog, "FAKE_MODE="+r.mode, "FAKE_LOG="+r.log), r.env...)}
 }
 
@@ -447,10 +495,13 @@ func TestProgramCodex(t *testing.T) {
 	b := r.send(pmsg("envio-0002", "mais", a.Rev))
 	r.wait(b.Reply)
 	start := strings.Join(r.lines("thread/start"), "")
-	for _, want := range []string{`"environments":[]`, `"ephemeral":true`, `"mcp_servers.meu.enabled":false`, `"features.shell_tool":false`, `"approvalPolicy":"never"`, `"modelProvider":"openai"`} {
+	for _, want := range []string{`"environments":[]`, `"ephemeral":true`, `"mcp_servers.ponte.env.BETHSTUDIO_PONTE_CONVERSA":"ia-teste"`, `"web_search":"live"`, `"features.shell_tool":false`, `"approvalPolicy":"on-request"`, `"modelProvider":"openai"`} {
 		if !strings.Contains(start, want) {
 			t.Fatalf("sem %s: %s", want, start)
 		}
+	}
+	if strings.Contains(start, "mcp_servers.meu") {
+		t.Fatalf("mexeu num servidor da pessoa: %s", start)
 	}
 	in := r.lines("thread/inject_items")
 	if len(r.lines("abriu ")) != 1 || len(in) != 2 || strings.Contains(in[1], "$skill") {
@@ -521,8 +572,8 @@ func TestProgramInCatalog(t *testing.T) {
 
 // As opções que fecham cada porta; a prova com o programa de verdade está em docs/phone-ia-api.md.
 func TestClaudeArgsIsolate(t *testing.T) {
-	a := strings.Join(ClaudeArgs("m", "low"), "|") + "|"
-	for _, want := range []string{"-p|", "--tools||", "--setting-sources||", "--strict-mcp-config|", "--safe-mode|", "--disable-slash-commands|", "--no-session-persistence|", "--model|m|", "--effort|low|"} {
+	a := strings.Join(ClaudeArgs("m", "low", "servidores.json", true), "|") + "|"
+	for _, want := range []string{"-p|", "--tools|WebSearch,WebFetch|", "--setting-sources||", "--strict-mcp-config|", "--mcp-config|servidores.json|", "--permission-mode|default|", "--permission-prompt-tool|stdio|", "--disable-slash-commands|", "--no-session-persistence|", "--model|m|", "--effort|low|"} {
 		if !strings.Contains(a, want) {
 			t.Fatalf("sem %q em %s", want, a)
 		}

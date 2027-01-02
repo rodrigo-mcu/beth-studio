@@ -300,6 +300,9 @@ func (c *ponteClient) cmdTool(ctx context.Context, name string, args map[string]
 
 // ponteToolsFor: a lista de ferramentas (as de comandar só com a opção ligada).
 func (c *ponteClient) ponteToolsFor(ctx context.Context) []map[string]any {
+	if c.conversa {
+		return ponteConversaTools()
+	}
 	if !c.cmdOn(ctx) {
 		return ponteTools
 	}

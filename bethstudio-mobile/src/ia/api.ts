@@ -50,6 +50,9 @@ export class IaApi {
   events(reply: string, after: number, signal?: AbortSignal) {
     return this.call<Events>(`respostas/${reply}/eventos?depois=${after}`, undefined, { signal, timeoutMs: POLL_TIMEOUT_MS });
   }
+  permit(reply: string, pedido: string, permitir: boolean, sessao = false) {
+    return this.call<{ ok: boolean }>(`respostas/${reply}/permissao`, { pedido, permitir, ...(sessao ? { sessao } : {}) });
+  }
   stop(reply: string) {
     return this.call<{ ok: boolean }>(`respostas/${reply}/parar`, {});
   }

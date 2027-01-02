@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -356,4 +357,45 @@ func claudeOwnSessionDirs(home string) []string {
 		return []string{filepath.Join(d, "sessions"), def}
 	}
 	return []string{def}
+}
+
+// ---------------------------------------------------------------- conversa do celular (ponte_conversa.go)
+
+const (
+	ponteConversaEnv  = "BETHSTUDIO_PONTE_CONVERSA" // o mesmo de iachat.PonteEnv
+	ponteConversaName = "Conversa do celular"
+	ponteConversaTool = "celular"
+
+	ponteConversaText = `
+- Você é uma conversa da pessoa pelo celular, com o nome "` + ponteConversaName + `", e não um agente de terminal. Os outros só respondem a você enquanto esta conversa estiver aberta.`
+)
+
+var ponteConversaRe = regexp.MustCompile(`^ia-[0-9a-f]{16}$`)
+
+func ponteIsConversa(id string) bool { return strings.HasPrefix(id, "ia-") }
+
+func ponteConversaID(s string) string {
+	if ponteConversaRe.MatchString(s) {
+		return s
+	}
+	return ""
+}
+
+// ponteConversaTools: as da ponte, sem trocar de nome.
+func ponteConversaTools() (out []map[string]any) {
+	for _, t := range ponteTools {
+		if t["name"] != "ponte_renomear" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func ponteConversaMay(name string) bool {
+	for _, t := range ponteConversaTools() {
+		if t["name"] == name {
+			return true
+		}
+	}
+	return false
 }

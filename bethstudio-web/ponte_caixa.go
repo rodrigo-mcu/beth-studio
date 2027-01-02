@@ -308,6 +308,9 @@ func (h *ponteHub) moveIDLocked(from, to string) {
 
 // rememberLocked: atualiza o cadastro com o agente ligado.
 func (h *ponteHub) rememberLocked(a *ponteAgent) {
+	if ponteIsConversa(a.ID) {
+		return // some com a conversa (ponte_conversa.go)
+	}
 	k := h.known[a.ID]
 	if k == nil {
 		k = &ponteKnown{ID: a.ID, Since: a.Since}
@@ -1232,6 +1235,9 @@ func (h *ponteHub) openStore(path string, write func(string, []byte) error) erro
 			if m.ID > h.seq {
 				h.seq = m.ID
 			}
+		}
+		if ponteIsConversa(id) {
+			continue // conversa do celular de antes de o Studio reabrir
 		}
 		h.box[id] = append(h.box[id], q...)
 	}

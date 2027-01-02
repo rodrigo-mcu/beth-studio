@@ -40,6 +40,8 @@ export async function fakePc() {
     accepted: [] as SendRequest[],
     posts: [] as SendRequest[],
     stops: 0,
+    /** respostas a pedidos de permissão */
+    answers: [] as { pedido: string; permitir: boolean; sessao?: boolean }[],
     hook: undefined as Hook | undefined,
   };
   let waiting: (() => void)[] = [];
@@ -92,6 +94,13 @@ export async function fakePc() {
         if (after > state.events.length) return json(200, { eventos: [], ultimo: state.events.length, fim: state.end, estado: reply().estado, reinicio: true, resposta: reply() });
         return json(200, { eventos: state.events.slice(after), ultimo: state.events.length, fim: state.end, estado: reply().estado });
       }
+      if (path.endsWith("/permissao")) {
+        const a = body as { pedido: string; permitir: boolean };
+        state.answers.push(a);
+        if (!state.events.some((e) => e.pedido?.id === a.pedido)) return refusal(404, "pedido_vencido");
+        server.emit({ tipo: "respondido", pedido: { id: a.pedido, ferramenta: "" } });
+        return json(200, { ok: true });
+      }
       if (path.endsWith("/parar")) {
         state.stops++;
         server.finish({ estado: "parada", pode_ter_cobrado: true });
@@ -127,6 +136,10 @@ export async function fakePc() {
       const m = reply();
       state.conv!.mensagens[state.conv!.mensagens.length - 1] = { ...m, texto: m.texto + text };
       state.events = [...state.events, { n: state.events.length + 1, tipo: "texto", texto: text }];
+      bump();
+    },
+    emit(ev: Omit<Events["eventos"][number], "n">) {
+      state.events = [...state.events, { n: state.events.length + 1, ...ev }];
       bump();
     },
     finish(over: Partial<Message> = {}) {

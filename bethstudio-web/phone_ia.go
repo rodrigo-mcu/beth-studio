@@ -213,6 +213,20 @@ func (s *server) servePhoneIA(w http.ResponseWriter, r *http.Request, device str
 		}
 		p, perr := e.Poll(r.Context(), part[1], after)
 		done(p, perr)
+	case "POST respostas/*/permissao":
+		var q struct {
+			Ask     string `json:"pedido"`
+			Allow   *bool  `json:"permitir"`
+			Session bool   `json:"sessao"`
+		}
+		if !iaBody(w, r, &q) {
+			return
+		}
+		if q.Allow == nil {
+			iaFail(w, &iachat.Error{Status: http.StatusBadRequest, Code: "pedido", Msg: "Pedido inválido."})
+			return
+		}
+		done(ok, e.Answer(part[1], q.Ask, *q.Allow, q.Session))
 	case "POST respostas/*/parar":
 		done(ok, e.Stop(part[1]))
 	default:

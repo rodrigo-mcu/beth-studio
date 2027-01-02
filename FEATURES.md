@@ -13,7 +13,7 @@
 > When a user-facing feature is added, changed, or removed, update this
 > file in the same change (`.cursor/rules/features-catalog.mdc`).
 
-Atualizado: 2027-01-01.
+Atualizado: 2027-01-02.
 
 ---
 
@@ -1180,8 +1180,8 @@ ends the shell together with everything it started (patch 0203).
   Codex, and every provider saved in **Claude Studio** that works now, each with
   its own models. They come first in the model list; an account without quota or
   sign-in shows why, with the time the quota returns. The official program runs
-  hidden, unmodified, in an empty folder with no tools, files, MCP, hooks or
-  skills, and its login is never read by the Studio. It opens when you enter the
+  hidden, unmodified, in an empty folder with no terminal, files, hooks or
+  skills (web and MCP: next item), and its login is never read by the Studio. It opens when you enter the
   conversation and closes a few minutes after you leave (at most 3 at once).
   These use your plan's quota or your balance there, outside the limit in
   dollars. The app says once, per company, who receives the text. Codex always
@@ -1189,6 +1189,29 @@ ends the shell together with everything it started (patch 0203).
   OpenAI-format providers (Router only), Grok and OpenCode logins. Works in the
   app already installed; search in long model lists and the right wording need a
   new app build. Needs the new `bethstudio-web.exe`.
+- 🟡 **Conversa com IA no app: internet, ponte e os MCPs do PC** (2027-01-02) —
+  asked by Rodrigo; on by default, nothing to set up. In the phone app's AI
+  conversation, Claude and ChatGPT (the accounts signed in on the PC) search and
+  read the web and use the **MCP servers already set up on the PC** (user scope
+  in Claude Code, `config.toml` in Codex), the agent bridge included. Claude
+  Studio providers get the same MCP servers and read web pages, without web
+  search. The chat shows what is in use ("Pesquisando na web…", "Usando …").
+  Web search and reading, tools that declare themselves read-only (listing and
+  reading the agent bridge included) and what the program's rules on the PC
+  already allow run right away; anything else shows a card with the tool and its
+  whole input, with **Permitir**, **Negar** and **Permitir nesta conversa** (that
+  exact tool, until the conversation closes on the PC). A rule on the PC to deny
+  or always ask still wins. No answer in 2 minutes counts as no. The
+  automatic and "skip permissions" modes of the PC are not used here, because a
+  web page may carry malicious instructions. Terminal and file tools stay off,
+  but an MCP server can do on the PC whatever it was made for. In the bridge the
+  conversation is **Conversa do celular**: it gets only what is sent to it by
+  name, cannot open or type in terminals, and disappears when it closes. An MCP
+  server that takes more than 3 s to open is left out of that conversation. Not
+  yet: providers by API key, MCP servers of one project only, and connectors of
+  the claude.ai account. Needs the new `bethstudio-web.exe` **and**
+  `bethstudio-tool.exe`; the card needs a new app build (on an older app the
+  tools that would ask are refused and the rest works).
 - 🟡 **Conversa com IA no app: a parte do PC** (2027-01-01) — asked by
   Rodrigo; **on by default** (nothing to activate, on the PC or in the app). **Configurações → Celular → Conversa com IA no
   app** lets the phone app hold a plain conversation with an AI model (no

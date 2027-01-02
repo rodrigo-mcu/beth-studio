@@ -14,11 +14,16 @@ celular. Fora do `GET`, o pedido leva `Origin: https://<domínio>` e `Content-Ty
 | `POST /api/phone/ia/conversas/{id}/mensagens` | `{id, revisao, texto, provedor, modelo}` ou, para gerar de novo, `{id, revisao, refazer, provedor, modelo}` → `{resposta_id, revisao, titulo}` |
 | `GET /api/phone/ia/respostas/{id}/eventos?depois=N` | próximos eventos; espera até 20 s |
 | `POST /api/phone/ia/respostas/{id}/parar` | para a resposta |
+| `POST /api/phone/ia/respostas/{id}/permissao` | `{pedido, permitir, sessao}`: responde a um pedido de permissão. `sessao: true` (opcional) permite a mesma ferramenta até a conversa fechar no PC. Repetir a mesma resposta vale; 404 ou 409 `pedido_vencido` = não está mais aberto |
 
 - O `id` da conversa e o do envio nascem no celular (`[A-Za-z0-9_-]{8,64}`). Repetir o envio com o mesmo `id`
   devolve a mesma resposta; com outro conteúdo, 409 `id_usado`. A resposta traz o `envio` que a pediu.
 - `revisao` 0 cria a conversa. Valor velho: 409 `revisao`.
-- Evento: `{n, tipo: "texto", texto}` ou `{n, tipo: "fim", resposta}`. `reinicio: true` diz que a numeração não
+- O envio aceita `permissoes: true`: o app mostra pedidos de permissão. Sem isso (app anterior), o que precisaria de
+  permissão é negado na hora e a resposta continua.
+- Evento: `{n, tipo: "texto", texto}`, `{n, tipo: "fim", resposta}`, `{n, tipo: "uso", uso}` (o que está em uso; sem
+  `uso` = acabou), `{n, tipo: "pedido", pedido: {id, servidor, ferramenta, detalhe, sessao}}` (`sessao: true` = aceita "Permitir nesta conversa") e `{n, tipo: "respondido",
+  pedido: {id}}` (sai da tela). Tipo novo nunca usa o campo `texto`: um app anterior o somaria à resposta. `reinicio: true` diz que a numeração não
   vale mais: troque o texto por `resposta` e continue de `ultimo`.
 - Situação: `aceita → chamando → recebendo → pronta | parada | falhou | interrompida`.
 - Erro: `{error, codigo}`. Códigos: `desligado`, `provedor`, `modelo`, `consentimento`, `consentimento_versao`,
@@ -47,11 +52,11 @@ chave de API, e por isso os `avisos` dizem como cada uma responde.
   `ANTHROPIC_*`, `CLAUDE*`, `OPENAI_*` e `CODEX*`, para uma chave esquecida no Windows não ser cobrada no lugar da
   assinatura. A conta guardada no Studio por token não entra. A chave do provedor do Claude Studio sai do cofre pelo
   `apiKeyHelper`, como nos terminais.
-- **Conversa pura.** Pasta vazia, nenhuma ferramenta, MCP, hook, skill, plugin ou `CLAUDE.md`, e nada gravado: não
-  aparece nas sessões do programa nem do Studio. No Claude, as opções estão em `ClaudeArgs`; o `@arquivo` no texto é
+- **Isolamento.** Pasta vazia, só a web e os servidores MCP (abaixo): nenhum terminal, ferramenta de arquivo, hook, skill,
+  plugin ou `CLAUDE.md`, e nada gravado: não aparece nas sessões do programa nem do Studio. No Claude, as opções estão em `ClaudeArgs`; o `@arquivo` no texto é
   lido pelo próprio programa, sem ferramenta, e quem impede é `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`. No Codex, a trava é
   `environments: []`, conferida na resposta; a mensagem entra por `thread/inject_items`, porque no `turn/start` um
-  `$nome` carregaria a skill. Ferramenta pedida mesmo assim encerra o programa.
+  `$nome` carregaria a skill. Outra ferramenta pedida mesmo assim encerra o programa.
 - **Limite do Codex.** Ele sempre envia junto o `AGENTS.md` pessoal de `CODEX_HOME`: não há opção para desligar. O
   aviso diz isso quando o arquivo existe.
 - **Ciclo de vida.** O programa abre quando a pessoa entra na conversa (o primeiro `GET conversas/{id}`), sem mandar
@@ -63,6 +68,42 @@ chave de API, e por isso os `avisos` dizem como cada uma responde.
   código `cota`, com o dia e a hora de volta quando o programa informa ("resets Jan 6, 9pm" vira "Volta em 06/01, às
   21:00"). Até lá a origem aparece em `indisponiveis` e também no fim de `provedores`: um app anterior só olha
   `provedores` ao escolher, e sem ela trocaria de empresa sozinho. Limite de um modelo só não tira a origem da lista.
+
+### Web, servidores MCP e permissões (2027-01-02)
+
+| | Web | Servidores MCP | Roda direto | Pergunta |
+| --- | --- | --- | --- | --- |
+| Claude, conta logada | busca e leitura | `mcpServers` do `.claude.json` do perfil (escopo de usuário) | web, leitura da ponte, ferramenta que se declara só de leitura e o que `permissions.allow` libera | o resto |
+| Claude Studio | só leitura | os do perfil padrão | idem | o resto |
+| Codex | busca | `mcp_servers` do `config.toml` | web, `approval_mode = "approve"` e ferramenta que se declara só de leitura | o resto |
+| Chave de API direta | não | não | | |
+
+- **Regras da pessoa.** Do `settings.json` só entram as de `mcp__*`, `WebSearch` e `WebFetch` (`ClaudeRules`); `deny` e
+  `ask` valem mais que `allow`. O modo de permissão dela não entra (automático, `bypassPermissions`, `approval_policy =
+  "never"` do Codex): página da web e mensagem de terceiros podem trazer instruções maliciosas.
+- **Pedido.** No Claude, `can_use_tool` pela saída do programa; no Codex, `item/tool/requestUserInput` da ferramenta em
+  andamento. Qualquer outro pedido é recusado. Espera 2 min (`Deps.AskWait`) e vira "não". Argumentos ficam só na memória
+  e no celular; nem eles nem os resultados vão para log ou arquivo.
+- **Só de leitura.** É o que a ferramenta declara (`readOnlyHint`), e não uma garantia. O Claude não manda isso no pedido:
+  o Studio pergunta na hora (`mcp_status`), e sem resposta em 1 s a pessoa decide. O pedido que nasce de uma regra de
+  perguntar vem marcado (`decision_reason_type: "rule"`) e sempre vai à pessoa. As três ferramentas de leitura da ponte
+  são liberadas pelo nome exato; enviar pergunta.
+- **Permitir nesta conversa.** Vale para aquela ferramenta daquele servidor, nunca para o servidor inteiro. Fica só na
+  memória, junto do programa aberto: some quando ele fecha, inclusive ao tocar em **Parar** ou trocar de modelo. Não é
+  oferecido quando a pessoa mandou perguntar sempre (regra `ask`, ou `approval_mode = "prompt"` no Codex).
+- **Chaves dos servidores.** O Claude recebe o caminho do `.claude.json` e o lê sozinho; nada é copiado. Login OAuth de
+  um servidor MCP feito no perfil da pessoa não vale nos provedores do Claude Studio, que usam outra pasta.
+- **O que um servidor MCP alcança.** O que ele foi feito para alcançar, arquivos e programas do PC inclusive. A trava é a
+  permissão, e uma regra `allow` da pessoa para um servidor vale aqui também.
+- **Busca fora da Anthropic.** O `WebSearch` do Claude usa uma ferramenta do servidor da Anthropic. Nos dois provedores
+  testados, um a recusou com erro 400 e o outro não terminou em 2 min. Por isso ela só é oferecida na Anthropic.
+- **Servidor lento ou quebrado.** O Claude espera os servidores na primeira mensagem, no máximo 3 s (`MCP_TIMEOUT`); o
+  que não abriu fica fora daquela conversa. O programa abre ao entrar na tela, e esse tempo corre enquanto a
+  pessoa escreve (conferido com 6 s de tela aberta: 1ª mensagem com as ferramentas, sem espera). O Codex espera até 1 s.
+- **Ponte.** `ponte_conversa.go`: identidade dada pelo Studio (`BETHSTUDIO_PONTE_CONVERSA`), que some com o programa.
+
+1ª palavra no Claude Haiku, com o programa já aberto, três conversas de três mensagens cada, na mesma hora: antes 0,55 a
+1,22 s (mediana 0,73); com 4 servidores MCP configurados, 0,60 a 0,77 s (mediana 0,70). Sem esperar a abertura: 0,86 e 0,84 s.
 
 Por que manter aberto, medido em 2027-01-01 num PC com Windows 10, com um provedor local (só o tempo do programa):
 
@@ -78,7 +119,8 @@ de apagada aqui.
 
 Testes com os programas instalados, em `bethstudio-web`: `BETHSTUDIO_IA_PROGRAMAS=isolamento go test -v -run
 TestIAProgramsIsolated .` (provedor falso que pede ferramentas à força; não usa login) e, com `lista` ou `enviar`,
-`-run TestIAProgramsReal` (as contas deste PC; `enviar` gasta cota).
+`-run TestIAProgramsReal` (as contas deste PC; `enviar` gasta cota). As ferramentas: `isolamento` com `-run TestIAProgramsTools`, e `ferramentas`
+com `-run TestIAProgramsToolsReal` (gasta cota).
 
 ## Arquivos em `<dados>/conversas-ia/`
 

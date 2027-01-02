@@ -9,7 +9,17 @@ import type { ChatStyles } from "./styles";
  * Pedido de permissão do agente: o que será permitido, inteiro e rolável, com Permitir e Negar sempre à vista.
  * A proteção (uma resposta por id, 600 ms num cartão novo) está em src/chat/permission.ts.
  */
-export function PermissionCard({ chat, snap, s, c, keyboard }: { chat: ChatController; snap: ChatSnapshot; s: ChatStyles; c: Palette; keyboard: number }) {
+interface Props {
+  chat: Pick<ChatController, "answer">;
+  snap: Pick<ChatSnapshot, "permission" | "perm" | "canAnswer" | "conn">;
+  s: ChatStyles;
+  c: Palette;
+  keyboard: number;
+  /** um terceiro botão, embaixo dos outros: responde "option" */
+  extra?: string;
+}
+
+export function PermissionCard({ chat, snap, s, c, keyboard, extra }: Props) {
   const { height } = useWindowDimensions();
   const view = snap.permission;
   const perm = snap.perm;
@@ -78,6 +88,11 @@ export function PermissionCard({ chat, snap, s, c, keyboard }: { chat: ChatContr
           <Text style={[s.btnText, { color: c.brandInk }]}>Permitir</Text>
         </Pressable>
       </View>
+      {extra && (
+        <Pressable style={[s.opt, { alignItems: "center" }, off && s.off]} disabled={off} onPress={() => answer("option")} accessibilityRole="button" accessibilityState={{ disabled: off }}>
+          <Text style={s.optText}>{extra}</Text>
+        </Pressable>
+      )}
     </View>
   );
 }

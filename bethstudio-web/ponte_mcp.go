@@ -95,6 +95,8 @@ type ponteClient struct {
 	// channel: a sessão abriu este servidor como canal (as mensagens entram
 	// sozinhas no contexto): entregue pelo canal = lida (ponteChannelSession)
 	channel bool
+	// conversa: a Conversa com IA do celular (ponte_conversa.go)
+	conversa bool
 	// protocolo 3: paused = o usuário pausou a entrega a este agente; held = o
 	// que já tinha chegado aqui e não foi mostrado ao modelo (volta ao retomar)
 	paused bool
@@ -642,7 +644,7 @@ func (c *ponteClient) loop(ctx context.Context) {
 		}
 		// Arquivo do harness: vale para qualquer ferramenta. Reescrever a
 		// primeira linha renomeia esta sessão na ponte.
-		if n, ok := ponteReadNomeFile(os.Getenv("BETHSTUDIO_PONTE_NOME_ARQUIVO")); ok {
+		if n, ok := ponteReadNomeFile(os.Getenv("BETHSTUDIO_PONTE_NOME_ARQUIVO")); ok && !c.conversa {
 			c.mu.Lock()
 			if n != c.rawName {
 				c.rawName, c.name, c.autoName, c.chosen = n, n, false, true
@@ -1095,6 +1097,9 @@ func ponteResult(text string, isErr bool) map[string]any {
 
 func (c *ponteClient) tool(ctx context.Context, name string, args map[string]any) map[string]any {
 	str := func(k string) string { v, _ := args[k].(string); return v }
+	if c.conversa && !ponteConversaMay(name) {
+		return ponteResult("ferramenta desconhecida: "+name, true)
+	}
 	// Entra na ponte antes da primeira ferramenta: o id do ambiente pode ser
 	// o de outra sessão (terminal aberto de dentro dela) e o Studio é quem diz
 	// a identidade certa (conflito de sessão).
@@ -1309,6 +1314,10 @@ func ponteMCPMain(args []string, in io.Reader, out io.Writer) int {
 			}
 		}
 	}
+	conversa := ponteConversaID(os.Getenv(ponteConversaEnv))
+	if conversa != "" {
+		nome, ferramenta = ponteConversaName, ponteConversaTool
+	}
 	if nome == "" {
 		nome = ponteHarnessNome()
 	}
@@ -1387,6 +1396,9 @@ func ponteMCPMain(args []string, in io.Reader, out io.Writer) int {
 		notify:   make(chan struct{}, 1), out: &ponteOut{w: out},
 		channel:  (ferramenta == "claude" || ferramenta == "mcp") && ponteChannelSession(ponteParentCmdline(cpid)),
 	}
+	if conversa != "" {
+		c.id, c.conversa = conversa, true
+	}
 	_ = c.loadDisc()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -1402,9 +1414,13 @@ func ponteMCPMain(args []string, in io.Reader, out io.Writer) int {
 			return
 		}
 		started = true
+		var delay <-chan time.Time
+		if !c.conversa { // a conversa do celular só aparece para os outros se usar a ponte
+			delay = time.After(ponteRegisterDelay)
+		}
 		go func() {
 			select {
-			case <-time.After(ponteRegisterDelay):
+			case <-delay:
 			case <-startNow:
 			case <-ctx.Done():
 				return
@@ -1443,7 +1459,9 @@ func ponteMCPMain(args []string, in io.Reader, out io.Writer) int {
 				pv = "2025-06-18"
 			}
 			instr := ponteInstructions
-			if c.toolName != "claude" {
+			if c.conversa {
+				instr += ponteConversaText
+			} else if c.toolName != "claude" {
 				// sem o hook do Claude: entra já e diz o que está guardado
 				instr += ponteInstructionsOther
 				rctx, rc := context.WithTimeout(ctx, 2*time.Second)

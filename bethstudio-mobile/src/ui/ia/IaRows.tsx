@@ -14,6 +14,8 @@ interface Props {
   last: boolean;
   /** acompanhando a resposta agora */
   live: boolean;
+  /** o que ela está usando agora; "" = nada */
+  using: string;
   canRedo: boolean;
   onRedo: () => void;
   onReport: (m: Message) => void;
@@ -22,7 +24,7 @@ interface Props {
   k: number;
 }
 
-export const IaRow = memo(function IaRow({ m, model, last, live, canRedo, onRedo, onReport, s, c, k }: Props) {
+export const IaRow = memo(function IaRow({ m, model, last, live, using, canRedo, onRedo, onReport, s, c, k }: Props) {
   const [done, copy] = useCopy();
   const [open, setOpen] = useState(false);
   if (m.papel === "pessoa") {
@@ -57,10 +59,10 @@ export const IaRow = memo(function IaRow({ m, model, last, live, canRedo, onRedo
       <View style={[s.bubble, s.bubbleAgent]} accessibilityLiveRegion={busy ? "none" : "polite"}>
         {head !== "" && <MarkdownView text={head} s={s} k={k} />}
         {tail !== "" && <MarkdownView text={tail} s={s} k={k} />}
-        {busy && m.texto === "" && live && (
-          <View style={{ flexDirection: "row", gap: 8 }}>
+        {busy && live && (m.texto === "" || using !== "") && (
+          <View style={{ flexDirection: "row", gap: 8, marginTop: m.texto === "" ? 0 : 8 }} accessibilityLiveRegion="polite">
             <ActivityIndicator color={c.muted} />
-            <Text style={s.small}>Pensando…</Text>
+            <Text style={[s.small, { flexShrink: 1 }]}>{using || "Pensando…"}</Text>
           </View>
         )}
         {busy && !live && <Text style={s.small}>A resposta continua no PC. Ela aparece quando a conexão voltar.</Text>}

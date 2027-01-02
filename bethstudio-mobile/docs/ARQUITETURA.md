@@ -348,6 +348,10 @@ src/ui/ia/              telas
   conversa do PC (`envio`) antes de oferecer **Enviar de novo**.
 - **Resposta.** Busca com espera de 20 s a partir do último evento. Em segundo plano o app não pede nada; a
   resposta continua no PC.
+- **Ferramentas.** Os eventos `uso`, `pedido` e `respondido` viram `using` e `asks` no estado da conversa. O cartão é o
+  do chat nativo (`ui/chat/PermissionCard.tsx`) com a mesma proteção (`chat/permission.ts`): um pedido por vez, 600 ms
+  antes de aceitar toque, uma resposta por pedido. **Permitir nesta conversa**
+  só aparece se o pedido traz `sessao: true`. O envio leva `permissoes: true`: sem isso o PC nega sozinho.
 - **Duas telas.** Parada na tela, a conversa pergunta a cada 6 s se algo mudou (`tenho=<marca>`). Escrita em cima
   de versão velha volta para o campo, e a conversa recarrega.
 - **Modelos.** A lista completa (`catalogo?todos=1`) só é pedida ao abrir a escolha. Se a origem da conversa está em

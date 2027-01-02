@@ -18,6 +18,10 @@ import (
 
 // TestMain: nenhum teste grava na pasta real do usuario (%APPDATA%\bethstudio).
 func TestMain(m *testing.M) {
+	if os.Getenv(iaFakeMCPEnv) != "" { // servidor MCP de mentira (phone_ia_tools_test.go)
+		iaFakeMCP()
+		os.Exit(0)
+	}
 	// Só o binário de teste lê isto. O bethstudio-web.exe ignora a variável.
 	if v := strings.TrimSpace(os.Getenv("BETHSTUDIO_UPDATE_BASE")); v != "" {
 		if err := setUpdateTestBase(v); err != nil {

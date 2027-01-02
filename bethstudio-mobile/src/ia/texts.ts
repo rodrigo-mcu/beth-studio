@@ -1,6 +1,8 @@
 // Frases e valores da conversa com IA. Puro.
 
-import type { Catalog, Message, Model, Provider, Spend } from "./types";
+import type { Lang } from "@/i18n/lang";
+import type { PermissionView } from "@/shared/permission";
+import type { Ask, Catalog, Message, Model, Provider, Spend } from "./types";
 
 /** "US$ 5", "US$ 0,38", "US$ 0,0012". */
 export function usd(v: number): string {
@@ -67,6 +69,19 @@ export function replyNote(m: Message): string | null {
   }
   return null;
 }
+
+/** O cartão de Permitir/Negar de uma ferramenta: o que ela recebe aparece inteiro. */
+export const askView = (a: Ask): PermissionView => ({
+  id: a.id,
+  question: a.servidor ? `Permitir usar ${a.servidor}?` : "Permitir usar esta ferramenta?",
+  tool: a.ferramenta,
+  body: a.detalhe || "Sem dados extras.",
+  others: [],
+  answered: false,
+});
+
+/** Vale para a ferramenta do cartão, até a conversa fechar no PC. */
+export const sessionLabel = (l: Lang) => (l === "pt" ? "Permitir nesta conversa" : "Allow in this conversation");
 
 /** "Tentar de novo" no lugar de "Gerar de novo". */
 export const broken = (m: Message) => m.estado === "falhou" || m.estado === "interrompida";

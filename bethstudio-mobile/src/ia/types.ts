@@ -109,6 +109,18 @@ export interface SendRequest {
   provedor: string;
   modelo: string;
   refazer?: string;
+  /** este app mostra Permitir/Negar; sem isto o PC nega sozinho */
+  permissoes?: boolean;
+}
+
+/** O programa do PC pede para usar uma ferramenta. */
+export interface Ask {
+  id: string;
+  servidor?: string;
+  ferramenta: string;
+  detalhe?: string;
+  /** dá para permitir até a conversa fechar no PC; um PC anterior não manda */
+  sessao?: boolean;
 }
 
 export interface SendReply {
@@ -119,7 +131,8 @@ export interface SendReply {
 }
 
 export interface Events {
-  eventos: { n: number; tipo: "texto" | "fim"; texto?: string; resposta?: Message }[];
+  /** `uso`: o que está sendo usado agora (vazio = nada); `pedido`: falta a permissão; `respondido`: ele saiu da tela */
+  eventos: { n: number; tipo: "texto" | "fim" | "uso" | "pedido" | "respondido"; texto?: string; resposta?: Message; uso?: string; pedido?: Ask }[];
   ultimo: number;
   fim: boolean;
   estado: ReplyState;

@@ -2,7 +2,7 @@ package main
 
 // phone_ia_sources.go — de onde a "Conversa com IA" do celular pode responder sem chave de API nova: a conta
 // logada no Claude Code, a conta logada no Codex e os provedores do Claude Studio. Tudo pelo programa oficial
-// já instalado (internal/iachat/prog.go). O token do login nunca é lido aqui: quem diz se há login, quais são
+// já instalado (internal/iachat/prog.go), com a web e os servidores MCP que a pessoa já tem. O token do login nunca é lido aqui: quem diz se há login, quais são
 // os modelos e a cota é o próprio programa, numa pergunta que não gasta nada.
 //
 // Conta guardada no Studio por token (claude_accounts.go) não entra: dependeria do token. Entram o login do
@@ -12,6 +12,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"log"
 	"net"
@@ -19,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -202,6 +204,7 @@ func iaCleanEnv(extra ...string) []string {
 		for _, p := range []string{"ANTHROPIC_", "CLAUDE", "CODEX", "OPENAI_", "WEZTERM_", "MCP_", "DISABLE_", "ENABLE_", "MAX_THINKING", "OTEL_"} {
 			drop = drop || strings.HasPrefix(k, p)
 		}
+		drop = drop || strings.HasPrefix(k, "BETHSTUDIO_PONTE_NOME") || k == ponteConversaEnv
 		if !drop || k == "CLAUDE_CODE_GIT_BASH_PATH" {
 			env = append(env, kv)
 		}
@@ -209,7 +212,8 @@ func iaCleanEnv(extra ...string) []string {
 	return append(env, extra...)
 }
 
-func iaHome() string {
+// trocável nos testes
+var iaHome = func() string {
 	if h := windowsHomeDir(); h != "" {
 		return h
 	}
@@ -236,38 +240,90 @@ func iaCodexExe() string {
 
 // ---------------------------------------------------------------- contas logadas
 
+const iaToolsNotice = "Pode pesquisar na web e usar os servidores MCP deste PC; o que ele ler também vai para esta empresa. O que não estiver liberado no PC pede a sua permissão no chat."
+
+// iaClaudeTools: os servidores MCP do escopo do usuário e as permissões dele. state é o .claude.json, e rules, a pasta
+// do settings.json. O próprio Claude lê o .claude.json, com as chaves que houver nele: aqui só se confere se há
+// servidores, porque um arquivo ilegível impediria o programa de abrir.
+func iaClaudeTools(state, rules string) (mcpFile string, perms map[string]any) {
+	var free []string
+	if b, err := os.ReadFile(state); err == nil {
+		var v struct {
+			MCP map[string]struct {
+				Args []string `json:"args"`
+			} `json:"mcpServers"`
+		}
+		if json.Unmarshal(b, &v) == nil && len(v.MCP) > 0 {
+			mcpFile = state
+		}
+		for name, m := range v.MCP { // ler a nossa ponte não pede permissão; enviar pede
+			if slices.Contains(m.Args, ponteMCPFlag) {
+				for _, t := range []string{"ponte_agentes", "ponte_aguardar", "ponte_estado"} {
+					free = append(free, iachat.ClaudeTool(name, t))
+				}
+			}
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join(rules, "settings.json"))
+	return mcpFile, iachat.ClaudeRules(stripBOM(b), free...)
+}
+
+// iaPonte dá à conversa uma identidade na ponte de agentes, que some quando o programa fecha.
+func iaPonte(c *iachat.Command) {
+	hub := ponte
+	id := hub.openConversa()
+	c.Ponte, c.Done = id, func() { hub.closeConversa(id) }
+	c.Env = append(c.Env, ponteConversaEnv+"="+id)
+}
+
 // iaFindPrograms: o Claude Code e o Codex deste PC, um item por login. Só olha se os arquivos existem.
 func iaFindPrograms() []iaProg {
 	var out []iaProg
 	home := iaHome()
 	if exe := caClaudePath(); exe != "" {
-		add := func(id, name string, env ...string) {
+		add := func(id, name, state, rules string, env ...string) {
 			out = append(out, iaProg{id: iachat.PrefixPlan + id, name: name,
-				notices: []string{"Responde pelo Claude Code deste PC, já logado na sua conta, sem chave de API.", "Gasta a cota da sua assinatura do Claude."},
+				notices: []string{"Responde pelo Claude Code deste PC, já logado na sua conta, sem chave de API.", "Gasta a cota da sua assinatura do Claude.", iaToolsNotice},
 				command: func(model, effort string) (iachat.Command, error) {
 					dir, err := iaEmptyDir()
-					return iachat.Command{Path: exe, Args: iachat.ClaudeArgs(model, effort), Env: iaCleanEnv(append(iachat.ClaudeEnv(), env...)...), Dir: dir}, err
+					c := iachat.Command{Path: exe, Dir: dir, Env: iaCleanEnv(append(iachat.ClaudeEnv(), env...)...)}
+					if model == "" || err != nil { // só a pergunta de quem é a conta
+						c.Args = iachat.ClaudeArgs("", "", "", true)
+						return c, err
+					}
+					mcp, perms := iaClaudeTools(state, rules)
+					set, err := json.Marshal(map[string]any{"permissions": perms})
+					if err != nil {
+						return c, err
+					}
+					c.Args = append(iachat.ClaudeArgs(model, effort, mcp, true), "--settings", string(set))
+					iaPonte(&c)
+					return c, nil
 				}})
 		}
 		// sem CLAUDE_CONFIG_DIR: com ela, mesmo apontando para ~/.claude, o programa procura o login em outro lugar
-		add("claude", "Claude (sua conta)")
+		add("claude", "Claude (sua conta)", filepath.Join(home, ".claude.json"), filepath.Join(home, ".claude"))
 		for _, p := range aaClaudeProfiles(home, "") {
 			if !p.Default && aaExists(filepath.Join(p.Dir, ".credentials.json")) {
 				name := strings.TrimPrefix(p.Profile, "claude-")
-				add("claude-"+iaShort(p.Profile), "Claude (sua conta, "+name+")", "CLAUDE_CONFIG_DIR="+p.Dir)
+				add("claude-"+iaShort(p.Profile), "Claude (sua conta, "+name+")", filepath.Join(p.Dir, ".claude.json"), p.Dir, "CLAUDE_CONFIG_DIR="+p.Dir)
 			}
 		}
 	}
 	if exe := iaCodexExe(); exe != "" {
 		add := func(id, name, root string) {
-			notes := []string{"Responde pelo Codex deste PC, já logado na sua conta do ChatGPT, sem chave de API.", "Gasta a cota do Codex na sua assinatura do ChatGPT."}
+			notes := []string{"Responde pelo Codex deste PC, já logado na sua conta do ChatGPT, sem chave de API.", "Gasta a cota do Codex na sua assinatura do ChatGPT.", iaToolsNotice}
 			if aaExists(filepath.Join(root, "AGENTS.md")) || aaExists(filepath.Join(root, "AGENTS.override.md")) {
 				notes = append(notes, "O Codex sempre envia junto as suas instruções pessoais dele (AGENTS.md).")
 			}
 			out = append(out, iaProg{id: iachat.PrefixPlan + id, name: name, codex: true, notices: notes,
-				command: func(string, string) (iachat.Command, error) {
+				command: func(model, _ string) (iachat.Command, error) {
 					dir, err := iaEmptyDir()
-					return iachat.Command{Path: exe, Args: iachat.CodexArgs(), Env: iaCleanEnv("CODEX_HOME=" + root), Dir: dir}, err
+					c := iachat.Command{Path: exe, Args: iachat.CodexArgs(), Env: iaCleanEnv("CODEX_HOME=" + root), Dir: dir}
+					if model != "" && err == nil {
+						iaPonte(&c)
+					}
+					return c, err
 				}})
 		}
 		def := filepath.Join(home, ".codex")
@@ -315,6 +371,7 @@ func iaStudioSources() []iachat.Source {
 			Uses:   "Usa a chave que você guardou no Claude Studio e gasta o seu saldo ou plano lá. Não entra no limite em dólares.",
 			Models: iaStudioModels(p, &cfg, lists[p.ID])}
 		s.Notices = []string{"Responde pelo Claude Code deste PC, com a chave que você guardou no Claude Studio.", "Gasta o seu saldo ou plano em " + p.Name + "."}
+		s.Notices = append(s.Notices, strings.Replace(iaToolsNotice, "pesquisar na", "ler páginas da", 1))
 		if c := cstServerOf(p.BaseURL); c != nil && c.Privacy != "" {
 			s.Notices = append(s.Notices, c.Privacy)
 		} else {
@@ -470,6 +527,10 @@ func iaStudioCommand(exe string, p cstProvider, m iachat.Model) (iachat.Command,
 	if err != nil {
 		return c, err
 	}
+	mcp, perms := iaClaudeTools(filepath.Join(iaHome(), ".claude.json"), filepath.Join(iaHome(), ".claude"))
+	if set, err = iaWithRules(set, perms); err != nil {
+		return c, err
+	}
 	file := iaProgPath(p.ID + "-" + iaShort(m.ID) + ".json")
 	home := iaProgPath("claude")
 	dir, err := iaEmptyDir()
@@ -482,8 +543,21 @@ func iaStudioCommand(exe string, p cstProvider, m iachat.Model) (iachat.Command,
 	if err != nil {
 		return c, errors.New("não foi possível preparar a pasta da conversa")
 	}
-	args := append(iachat.ClaudeArgs(cfg.Main, ""), "--settings", file)
-	return iachat.Command{Path: exe, Args: args, Dir: dir, Env: iaCleanEnv(append(iachat.ClaudeEnv(), "CLAUDE_CONFIG_DIR="+home)...)}, nil
+	c = iachat.Command{Path: exe, Args: append(iachat.ClaudeArgs(cfg.Main, "", mcp, cstHost(p.BaseURL) == "api.anthropic.com"), "--settings", file), Dir: dir, Env: iaCleanEnv(append(iachat.ClaudeEnv(), "CLAUDE_CONFIG_DIR="+home)...)}
+	iaPonte(&c)
+	return c, nil
+}
+
+// iaWithRules põe as permissões nas configurações do provedor.
+func iaWithRules(set []byte, perms map[string]any) ([]byte, error) {
+	var v map[string]json.RawMessage
+	err := json.Unmarshal(set, &v)
+	if err == nil {
+		if v["permissions"], err = json.Marshal(perms); err == nil {
+			return json.Marshal(v)
+		}
+	}
+	return nil, err
 }
 
 // iaCleanProg apaga as configurações que sobraram da última vez.

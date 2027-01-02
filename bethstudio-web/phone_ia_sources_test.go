@@ -51,6 +51,7 @@ func iaFakeClaudePath(t *testing.T) {
 
 func TestIAStudioSources(t *testing.T) {
 	cstLab(t)
+	home := iaFakeHome(t, t.TempDir())
 	iaFakeClaudePath(t)
 	id, err := cstSave(cstProvider{Name: "Meu", BaseURL: "https://api.exemplo.com", cstModels: cstModels{Main: "grande-1", Haiku: "mini-1", Context: 300000}}, "chave-falsa-123")
 	cstMust(t, err)
@@ -81,9 +82,13 @@ func TestIAStudioSources(t *testing.T) {
 	cstMust(t, err)
 	args := strings.Join(c.Args, " ")
 	file := c.Args[len(c.Args)-1]
+	defer c.Done()
 	set, err := os.ReadFile(file)
 	cstMust(t, err)
 	if !strings.Contains(args, "--model m-3 ") || !strings.Contains(string(set), "https://api.exemplo.com") || !strings.Contains(string(set), "128000") || !strings.Contains(string(set), id) {
+		t.Fatalf("%s\n%s", args, set)
+	}
+	if !strings.Contains(args, "--mcp-config "+filepath.Join(home, ".claude.json")) || !strings.Contains(string(set), `"deny":["mcp__meu__proibida"]`) || !strings.Contains(string(set), `"mcp__ponte__ponte_agentes","mcp__ponte__ponte_aguardar","mcp__ponte__ponte_estado"`) || strings.Contains(string(set), "ponte_enviar") || strings.Contains(string(set), "Bash") || c.Ponte == "" {
 		t.Fatalf("%s\n%s", args, set)
 	}
 	if all := args + string(set) + strings.Join(c.Env, " "); strings.Contains(all, "chave-falsa") {
@@ -198,6 +203,7 @@ func TestIAProgramsIsolated(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("BETHSTUDIO_DATA_DIR", dir)
 	isolatedUsage(t)
+	iaFakeHome(t, dir)
 	secret := filepath.Join(dir, "segredo.txt")
 	cstWrite(t, secret, "CONTEUDO-DO-ARQUIVO")
 	cx := filepath.Join(dir, "codex")
@@ -253,8 +259,10 @@ func TestIAProgramsIsolated(t *testing.T) {
 			if strings.Contains(b, "CONTEUDO-DO-ARQUIVO") {
 				t.Errorf("%s: o arquivo foi junto", s.Program)
 			}
-			if s.Program == "claude" && !strings.Contains(b, `"tools":[]`) {
-				t.Errorf("claude: pedido com ferramentas")
+			for _, no := range []string{"Bash", "PowerShell", "Read", "Edit", "Write", "Glob", "Grep", "Agent", "Skill"} {
+				if s.Program == "claude" && strings.Contains(b, `{"name":"`+no+`"`) {
+					t.Errorf("claude: pedido com a ferramenta %s", no)
+				}
 			}
 		}
 		f.mu.Unlock()
@@ -305,6 +313,7 @@ func iaWaitEnd(t *testing.T, e *iachat.Engine, reply string) (out iaEnd) {
 // TestIAProgramsReal usa as contas e os provedores deste PC, sem gravar nada na pasta do Studio.
 // BETHSTUDIO_IA_PROGRAMAS=lista só mostra o que apareceria no app (não gasta nada); =enviar manda uma mensagem
 // curta por origem de BETHSTUDIO_IA_REAL_SO (ids separados por vírgula), depois de deixar o programa pronto.
+// BETHSTUDIO_IA_TEXTO troca a mensagem.
 func TestIAProgramsReal(t *testing.T) {
 	mode := os.Getenv("BETHSTUDIO_IA_PROGRAMAS")
 	if mode != "lista" && mode != "enviar" {
@@ -339,7 +348,21 @@ func TestIAProgramsReal(t *testing.T) {
 	ponteToolPath = func() string { return tool }
 	t.Cleanup(func() { secrets, ponteToolPath, caClaudePath = old, oldTool, oldClaude })
 
-	set := &iaSourceSet{find: iaFindPrograms, studio: func() []iachat.Source {
+	// a ponte de verdade fica fora: o teste não pode aparecer nela
+	t.Setenv("BETHSTUDIO_PONTE_FILE", filepath.Join(tmp, "sem-ponte.json"))
+	set := &iaSourceSet{find: func() []iaProg {
+		progs := iaFindPrograms()
+		for i := range progs {
+			if cmd := progs[i].command; progs[i].codex {
+				progs[i].command = func(model, effort string) (iachat.Command, error) {
+					c, err := cmd(model, effort)
+					c.Args = append([]string{"-c", "mcp_servers." + ponteServerName + ".enabled=false"}, c.Args...)
+					return c, err
+				}
+			}
+		}
+		return progs
+	}, studio: func() []iachat.Source {
 		src := iaStudioSources()
 		for i := range src {
 			cmd := src[i].Command
@@ -380,6 +403,7 @@ func TestIAProgramsReal(t *testing.T) {
 	if mode != "enviar" {
 		return
 	}
+	ask := firstNonEmpty(os.Getenv("BETHSTUDIO_IA_TEXTO"), "responda só: ok")
 	for i, id := range strings.Split(os.Getenv("BETHSTUDIO_IA_REAL_SO"), ",") {
 		more := strings.Count(id, "+") // "id+": uma segunda mensagem na mesma conversa
 		id, model, _ := strings.Cut(strings.TrimRight(id, "+"), "=")
@@ -394,7 +418,7 @@ func TestIAProgramsReal(t *testing.T) {
 				t.Fatal(err)
 			}
 			for n, rev := 0, 0; n <= more; n++ {
-				r, err := e.Send("cel", fmt.Sprintf("conversa-%04d", i), iachat.SendReq{ID: fmt.Sprintf("envio-%04d-%d", i, n), Rev: rev, Text: "responda só: ok", Provider: id, Model: model})
+				r, err := e.Send("cel", fmt.Sprintf("conversa-%04d", i), iachat.SendReq{ID: fmt.Sprintf("envio-%04d-%d", i, n), Rev: rev, Text: ask, Provider: id, Model: model})
 				if err != nil {
 					t.Errorf("%s: %s", id, err.Msg)
 					break

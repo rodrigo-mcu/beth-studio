@@ -243,13 +243,15 @@ type ponteHub struct {
 	// conferência, e as que o programa de cada agente segura (id -> remetente)
 	retained   map[int64]bool
 	clientHeld map[string]map[int64]string
+	// talks: as conversas do celular abertas agora (ponte_conversa.go)
+	talks map[string]bool
 }
 
 func newPonteHub() *ponteHub {
 	return &ponteHub{agents: map[string]*ponteAgent{}, gone: map[string]ponteGone{}, now: time.Now,
 		known: map[string]*ponteKnown{}, box: map[string][]ponteBoxMsg{}, track: map[int64]*ponteTrack{}, ttl: ponteBoxTTL,
 		rede: map[string]*ponteAgent{}, redeKick: make(chan struct{}, 1), redeSending: map[int64]bool{},
-		pause: pontePause{Agents: map[string]int64{}}, erased: map[int64]int64{}, clientHeld: map[string]map[int64]string{}}
+		pause: pontePause{Agents: map[string]int64{}}, erased: map[int64]int64{}, clientHeld: map[string]map[int64]string{}, talks: map[string]bool{}}
 }
 
 // ponteFixFolderName: o servidor Linux antigo montava o nome com o caminho
@@ -390,6 +392,9 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 	tool := ponteCleanTool(r.Tool)
 	name := cleanAgentName(ponteFixFolderName(strings.TrimSpace(r.Name), side))
 	id, pid := r.ID, r.PID
+	if ponteIsConversa(id) && !h.talks[id] {
+		return nil, errPonteSuperseded // a conversa já fechou
+	}
 	if id == "" && tool != "" {
 		id, name = h.stableIDLocked(side, r.Cwd, tool, name)
 	}
@@ -454,7 +459,7 @@ func (h *ponteHub) join(r ponteJoin) (*ponteAgent, error) {
 			} else if k.Name != "" {
 				a.addAliasLocked(k.Name)
 			}
-		} else if !conflict && !strings.HasPrefix(id, "ag-") {
+		} else if !conflict && !strings.HasPrefix(id, "ag-") && !ponteIsConversa(id) {
 			// sessão nova do mesmo agente: mesma pasta, ferramenta e nome de
 			// um ausente conhecido -> herda a caixa e os apelidos dele
 			if k := h.adoptableLocked(id, session, side, r.Cwd, tool, name); k != nil {
@@ -688,8 +693,8 @@ func (h *ponteHub) resolveLocked(target, fromID string) []*ponteAgent {
 			continue
 		}
 		n := normKey(a.Name)
-		if a.peer != "" {
-			// agente de outro PC: só pelo id, pelo nome exato ou pela chave do
+		if a.peer != "" || ponteIsConversa(a.ID) {
+			// agente de outro PC, ou conversa do celular: só pelo id, pelo nome exato ou pela chave do
 			// nome inteiro ("brian/mobi-server"), nunca pela busca solta
 			switch {
 			case a.ID == raw:
@@ -1353,7 +1358,7 @@ func (h *ponteHub) nameReqs() []ponteNameReq {
 // pasta ou outro automático lido antes. O nome velho vira apelido.
 func (h *ponteHub) applyName(id string, pid int, info ponteNameInfo) bool {
 	n := cleanAgentName(info.Name)
-	if n == "" {
+	if n == "" || ponteIsConversa(id) {
 		return false
 	}
 	h.mu.Lock()

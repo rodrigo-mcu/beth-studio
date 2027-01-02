@@ -17,8 +17,8 @@ import (
 )
 
 // Origens que respondem pelo PROGRAMA OFICIAL da pessoa (Claude Code ou Codex), instalado e logado neste PC
-// (decisão do Rodrigo, 2027-01-01). O Studio abre o programa sem modificação, escondido, numa pasta vazia e
-// sem ferramentas, e conversa com ele pela entrada e saída padrão. O token do login nunca é lido aqui.
+// (decisão do Rodrigo, 2027-01-01). O Studio abre o programa sem modificação, escondido, numa pasta vazia,
+// só com a web e os servidores MCP da pessoa (tools.go), e conversa com ele pela entrada e saída padrão. O token do login nunca é lido aqui.
 //
 // O programa fica aberto enquanto a pessoa está na conversa (medido: a segunda mensagem sai em 0,01 s, contra
 // 0,13 s abrindo um por mensagem; e o `codex exec` só entrega a resposta pronta, sem ir aparecendo). Nada é
@@ -44,6 +44,11 @@ type Command struct {
 	Args []string
 	Env  []string
 	Dir  string
+	// Ponte: a identidade desta conversa na ponte de agentes. No Claude ela vai em Env; o Codex não repassa o
+	// ambiente aos servidores MCP e a recebe pela configuração.
+	Ponte string
+	// Done é chamado uma vez, quando o programa acabou ou não abriu.
+	Done func()
 }
 
 // Source: uma origem deste PC. Os modelos vêm do próprio programa ou do cadastro da pessoa.
@@ -115,7 +120,16 @@ func (t *tail) has(words ...string) bool {
 	return false
 }
 
-func startProc(c Command) (*proc, error) {
+func startProc(c Command) (p *proc, err error) {
+	done := c.Done
+	if done == nil {
+		done = func() {}
+	}
+	defer func() {
+		if err != nil {
+			done()
+		}
+	}()
 	cmd := exec.Command(c.Path, c.Args...)
 	cmd.Env, cmd.Dir = c.Env, c.Dir
 	progHide(cmd)
@@ -127,7 +141,7 @@ func startProc(c Command) (*proc, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &proc{in: in, lines: make(chan []byte, 64), gone: make(chan struct{}), errs: &tail{}}
+	p = &proc{in: in, lines: make(chan []byte, 64), gone: make(chan struct{}), errs: &tail{}}
 	cmd.Stderr = p.errs
 	cmd.WaitDelay = 2 * time.Second // um neto com a saída aberta não prende o Wait
 	if err := cmd.Start(); err != nil {
@@ -158,6 +172,7 @@ func startProc(c Command) (*proc, error) {
 		_ = cmd.Wait()
 		p.close()
 		ownPIDs.Delete(p.pid)
+		done()
 		close(p.lines)
 	}()
 	return p, nil
@@ -223,12 +238,12 @@ func (p *proc) next(ctx context.Context) ([]byte, error) {
 type talker interface {
 	open(ctx context.Context, p *proc) error
 	// ask manda a última mensagem e acompanha até o fim. fresh: o programa ainda não viu nada da conversa.
-	ask(ctx context.Context, p *proc, hist []turn, fresh bool, onText func(string)) outcome
+	ask(ctx context.Context, p *proc, hist []turn, fresh bool, to sink) outcome
 }
 
-func newTalker(p *Provider, m *Model, dir string) talker {
+func newTalker(p *Provider, m *Model, c Command) talker {
 	if p.src.Program == progCodex {
-		return &codexTalker{prov: p, model: *m, dir: dir}
+		return &codexTalker{prov: p, model: *m, dir: c.Dir, ponte: c.Ponte}
 	}
 	return &claudeTalker{prov: p}
 }
@@ -242,6 +257,8 @@ type session struct {
 	t                talker
 	ready            chan struct{}
 	err              error // só depois de ready
+	// allowed: as ferramentas que a pessoa permitiu até esta conversa fechar. Só na memória, some com o programa.
+	allowed sync.Map
 }
 
 type pool struct {
@@ -340,7 +357,7 @@ func (l *pool) open(s *session, prov *Provider, m Model) {
 	defer close(s.ready)
 	c, err := prov.src.Command(m)
 	if err == nil {
-		s.t = newTalker(prov, &m, c.Dir)
+		s.t = newTalker(prov, &m, c)
 		s.p, err = startProc(c)
 	}
 	if err != nil {
@@ -440,7 +457,7 @@ func (l *pool) shut() {
 	}
 }
 
-func (l *pool) ask(ctx context.Context, conv string, prov *Provider, m *Model, hist []turn, idle time.Duration, onText func(string)) outcome {
+func (l *pool) ask(ctx context.Context, conv string, prov *Provider, m *Model, hist []turn, idle time.Duration, to sink) outcome {
 	s, fresh := l.take(conv, prov, m, hist, false)
 	if s == nil {
 		return outcome{state: StFailed, code: "ocupada", msg: "Espere a resposta anterior terminar."}
@@ -465,10 +482,23 @@ func (l *pool) ask(ctx context.Context, conv string, prov *Provider, m *Model, h
 	defer context.AfterFunc(ctx, s.p.close)()
 
 	var text strings.Builder
-	o := s.t.ask(withIdler(ctx, watch), s.p, hist, fresh, func(t string) {
+	onText := to.text
+	to.text = func(t string) {
 		text.WriteString(t)
 		onText(t)
-	})
+	}
+	to.ask = func(ctx context.Context, a Ask) (bool, string) {
+		if _, ok := s.allowed.Load(a.key); ok && a.Session {
+			return true, ""
+		}
+		d := to.decide(ctx, a)
+		watch.t.Reset(watch.d) // quem demorou foi a pessoa
+		if d.session {
+			s.allowed.Store(a.key, true)
+		}
+		return d.ok, d.why
+	}
+	o := s.t.ask(withIdler(ctx, watch), s.p, hist, fresh, to)
 	o.sent, o.charge = true, false
 	seen := ""
 	if o.state == StDone {

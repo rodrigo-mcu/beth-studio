@@ -261,3 +261,62 @@ it("PC desligado: lê a cópia deste celular; com 'não guardar', não há cópi
   expect(d.getSnapshot().conv).toBeNull();
   expect(pc.kv.m.has(`bethapp.ia:${HOST}`)).toBe(true);
 });
+
+describe("ferramentas", () => {
+  const ask = (id: string) => ({ tipo: "pedido" as const, pedido: { id, servidor: "meu", ferramenta: "gravar", detalhe: "x: 1" } });
+
+  it("mostra o que está em uso e limpa quando o texto volta", async () => {
+    const { pc, c, last } = await begin();
+    await send(pc, c);
+    expect(pc.state.posts[0]).toMatchObject({ permissoes: true });
+    pc.server.emit({ tipo: "uso", uso: "Pesquisando na web…" });
+    await flush();
+    expect(c.getSnapshot().using).toBe("Pesquisando na web…");
+    expect(last()?.texto).toBe("");
+    pc.server.say("achei");
+    await flush();
+    expect(c.getSnapshot().using).toBe("");
+    expect(last()?.texto).toBe("achei");
+  });
+
+  it("um pedido por vez, e o toque só vale depois de 600 ms e uma vez", async () => {
+    const { pc, c } = await begin();
+    await send(pc, c);
+    pc.server.emit(ask("p1"));
+    pc.server.emit(ask("p2"));
+    await flush();
+    expect(c.getSnapshot().perm).toMatchObject({ id: "p1", phase: "new" });
+    expect(c.answer("allow", "p1")).toBe(false); // o segundo toque de um toque duplo
+    await pc.clock.advance(700);
+    expect(c.answer("allow", "p2")).toBe(false); // não é o da tela
+    expect(c.answer("allow", "p1")).toBe(true);
+    expect(c.answer("deny", "p1")).toBe(false);
+    await flush();
+    expect(c.getSnapshot().perm.id).toBe("p2");
+    await pc.clock.advance(700);
+    expect(c.answer("deny", "p2")).toBe(true);
+    await flush();
+    expect(pc.state.answers).toEqual([{ pedido: "p1", permitir: true }, { pedido: "p2", permitir: false }]);
+    expect(c.getSnapshot().asks).toEqual([]);
+    pc.server.finish();
+    await flush();
+    expect(c.getSnapshot()).toMatchObject({ using: "", asks: [], reply: null });
+  });
+
+  it("pedido vencido sai da tela com o motivo; sem rede, dá para tocar de novo", async () => {
+    const { pc, c } = await begin();
+    await send(pc, c);
+    pc.server.emit(ask("p1"));
+    await flush();
+    await pc.clock.advance(700);
+    let mode: "rede" | "vencido" = "rede";
+    pc.state.hook = (path) => (!path.endsWith("/permissao") ? undefined : mode === "rede" ? new TypeError("Network request failed") : { status: 404, body: JSON.stringify({ error: "venceu", codigo: "pedido_vencido" }), headers: {} });
+    expect(c.answer("allow", "p1")).toBe(true);
+    await flush();
+    expect(c.getSnapshot().perm).toMatchObject({ id: "p1", phase: "ready" });
+    mode = "vencido";
+    expect(c.answer("allow", "p1")).toBe(true);
+    await flush();
+    expect(c.getSnapshot()).toMatchObject({ asks: [], perm: { id: "", note: "venceu" } });
+  });
+});
