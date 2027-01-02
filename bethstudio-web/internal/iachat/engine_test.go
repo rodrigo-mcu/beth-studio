@@ -213,7 +213,7 @@ func (r *rig) until(what string, ok func() bool) {
 	r.t.Fatal("não aconteceu: " + what)
 }
 
-func (r *rig) spent() Spend { return r.e.Catalog("cel1").Spend }
+func (r *rig) spent() Spend { return r.e.Catalog("cel1", false).Spend }
 
 func near(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
 
@@ -581,7 +581,7 @@ func TestOnlyAPIKeys(t *testing.T) {
 		if c.key != "" && strings.Contains(x.Msg, c.key) {
 			t.Fatalf("a credencial aparece no erro: %s", x.Msg)
 		}
-		if got := r.e.Catalog("cel1"); len(got.Providers) != 0 || len(got.Unavailable) != map[bool]int{true: 0, false: 1}[c.key == ""] || len(got.Accepted) != 6 {
+		if got := r.e.Catalog("cel1", false); len(got.Providers) != 0 || len(got.Unavailable) != map[bool]int{true: 0, false: 1}[c.key == ""] || len(got.Accepted) != 6 {
 			t.Fatalf("%s apareceu para uso: %+v", c.provider, got)
 		}
 	}
@@ -614,7 +614,7 @@ func TestOffConsentAndBlocked(t *testing.T) {
 	r.refuse(msg("envio-0001", "Olá", 0), "provedor")
 	_ = r.e.SetConfig(Config{LimitUSD: 5})
 	r.refuse(msg("envio-0001", "Olá", 0), "desligado")
-	if c := r.e.Catalog("cel1"); c.On || len(c.Providers) != 0 {
+	if c := r.e.Catalog("cel1", false); c.On || len(c.Providers) != 0 {
 		t.Fatalf("%+v", c)
 	}
 	fresh, err := Open(Deps{Dir: t.TempDir(), Key: func(string) string { return "" }})

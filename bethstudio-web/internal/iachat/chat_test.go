@@ -321,8 +321,8 @@ func TestConsentVersions(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(r.dir, consentFile), []byte(`{"cel1":{"anthropic":{"em":1,"versao":1},"mistral":{"em":1,"versao":1}}}`), 0o600)
 	r.set(func() { r.keys = map[string]string{"anthropic": antKey, "mistral": chatKeys["mistral"]} })
 	r.open()
-	for _, p := range r.e.Catalog("cel1").Providers {
-		if p.Consent != (p.ID == "anthropic") || (len(p.Notices) > 0) != (p.ID == "mistral") || p.Version != ConsentVersionOf(p.ID) {
+	for _, p := range r.e.Catalog("cel1", false).Providers {
+		if p.Consent != (p.ID == "anthropic") || (len(p.Notices) > 0) != (p.ID == "mistral") || p.Version != r.e.ConsentVersionOf(p.ID) {
 			t.Fatalf("%+v", p)
 		}
 	}

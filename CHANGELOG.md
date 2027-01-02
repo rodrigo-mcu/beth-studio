@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Phone app, AI conversation: use the accounts already signed in on the PC.** Claude through Claude Code, ChatGPT through Codex, and the providers saved in Claude Studio, with their models, with nothing to set up. The official program runs hidden and without tools, files or access to your terminals, and the Studio never reads its login. It uses your plan's quota, not the limit in dollars; when the quota ends, the app says when it returns. It works in the app already installed. Searching long model lists needs a new app build.
 - **Phone app, native chat (test): paste, copy and listen.** A Paste button for text and images (on the iPhone, the system button, with no permission alert), Copy on every message and code block, and Listen on each agent reply with pause, speed and stop, in the voice chosen in **Configurações > Ouvir respostas**. Needs a new app build, not a new Studio.
 - **SSH servers saved on the PC, ready for the phone app.** Connected phones can receive the name, address, port, user, group, color and known fingerprint of each server. Passwords, keys and key paths never leave the PC. On by default, with a switch in **Configurações > Celular > Servidores SSH no app**. The app's SSH client is not out yet, so for now only its test build shows the list.
 

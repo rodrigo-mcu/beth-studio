@@ -41,9 +41,14 @@ type Deps struct {
 	Logf    func(format string, a ...any)
 	Now     func() time.Time
 	Client  *http.Client
+	// Sources: as origens que respondem pelo programa oficial deste PC (prog.go). Não pode demorar.
+	Sources func() []Source
 	Base    map[string]string // endereço do provedor de mentira; só nos testes
 
 	Flush, SaveEvery, PollWait, Idle, MaxRun, Keep, RetryGap time.Duration
+	// Grace: quanto o programa fica aberto depois que a pessoa sai da conversa. Rest: o mesmo, com a pessoa na
+	// tela sem mandar nada.
+	Grace, Rest time.Duration
 }
 
 // Config: o que a pessoa escolhe no PC. Vem ligada (Rodrigo, 2027-01-01): quem conectou o celular já usa o PC por
@@ -74,6 +79,7 @@ const (
 type Engine struct {
 	d      Deps
 	client *http.Client
+	pool   *pool
 
 	mu        sync.Mutex
 	cfg       Config
@@ -81,9 +87,10 @@ type Engine struct {
 	ledgerErr error
 	consents  map[string]map[string]consent // aparelho -> provedor
 	deleted   []tombstone
-	list      map[string]Summary // todas as conversas, sem o texto
-	active    map[string]*job    // conversa -> resposta em andamento
-	jobs      map[string]*job    // resposta -> em andamento ou recém-terminada
+	list      map[string]Summary   // todas as conversas, sem o texto
+	active    map[string]*job      // conversa -> resposta em andamento
+	jobs      map[string]*job      // resposta -> em andamento ou recém-terminada
+	empty     map[string]time.Time // origem sem cota -> quando volta
 }
 
 // job: uma resposta sendo recebida. Os campos são da trava do Engine.
@@ -121,6 +128,8 @@ func Open(d Deps) (*Engine, error) {
 	def(&d.MaxRun, 20*time.Minute)
 	def(&d.Keep, 2*time.Minute)
 	def(&d.RetryGap, time.Second)
+	def(&d.Grace, 3*time.Minute)
+	def(&d.Rest, 15*time.Minute)
 	if d.Now == nil {
 		d.Now = time.Now
 	}
@@ -133,7 +142,7 @@ func Open(d Deps) (*Engine, error) {
 	if d.Client == nil {
 		d.Client = &http.Client{}
 	}
-	e := &Engine{d: d, cfg: Config{On: true, LimitUSD: DefaultLimitUSD}, consents: map[string]map[string]consent{},
+	e := &Engine{d: d, pool: newPool(d.Grace, d.Rest, d.Logf), empty: map[string]time.Time{}, cfg: Config{On: true, LimitUSD: DefaultLimitUSD}, consents: map[string]map[string]consent{},
 		list: map[string]Summary{}, active: map[string]*job{}, jobs: map[string]*job{}}
 	c := *d.Client
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse } // seguir levaria a chave
@@ -193,7 +202,9 @@ func (e *Engine) recover(c *Conversation, known map[string]bool) {
 		if r, ok := e.ledger.Reserves[m.ID]; ok && called {
 			cost = r.Max
 		}
-		m.Maybe, m.Estimate, m.CostUSD = called, called, toUSD(cost)
+		if !m.Quota {
+			m.Maybe, m.Estimate, m.CostUSD = called, called, toUSD(cost)
+		}
 		e.settle(m.ID, cost)
 		changed = true
 	}
@@ -318,8 +329,8 @@ func (e *Engine) settle(id string, cost micros) {
 type ModelView struct {
 	ID        string  `json:"id"`
 	Name      string  `json:"nome"`
-	In        float64 `json:"entrada"` // US$ por 1 milhão de tokens
-	Out       float64 `json:"saida"`
+	In        float64 `json:"entrada,omitempty"` // US$ por 1 milhão de tokens; ausente = sem preço por token aqui
+	Out       float64 `json:"saida,omitempty"`
 	LongAbove int     `json:"longo_acima,omitempty"`
 	LongIn    float64 `json:"longo_entrada,omitempty"`
 	LongOut   float64 `json:"longo_saida,omitempty"`
@@ -335,6 +346,11 @@ type ProviderView struct {
 	Version int         `json:"consentimento_versao"`
 	Notices []string    `json:"avisos,omitempty"` // o consentimento tem de mostrar
 	Models  []ModelView `json:"modelos"`
+	// só nas origens do programa oficial (prog.go)
+	Kind     string `json:"tipo,omitempty"`         // "conta" | "provedor"; ausente = chave de API
+	Uses     string `json:"uso,omitempty"`          // o que a conversa gasta
+	More     int    `json:"mais_modelos,omitempty"` // quantos só vêm na lista completa
+	SiteOnly bool   `json:"so_site,omitempty"`      // politica é só o site da empresa
 }
 
 type Unavailable struct {
@@ -373,6 +389,12 @@ func (e *Engine) usable(p *Provider) string {
 	if e.cfg.Blocked[p.ID] {
 		return "Desligado para a conversa no PC."
 	}
+	if p.src != nil {
+		if until, ok := e.empty[p.ID]; ok && e.d.Now().Before(until) {
+			return "Sem cota por enquanto. Volta " + untilText(until, e.d.Now()) + "."
+		}
+		return p.src.Why
+	}
 	key := e.d.Key(p.ID)
 	if key == "" {
 		return "Sem chave de API guardada no PC."
@@ -381,10 +403,11 @@ func (e *Engine) usable(p *Provider) string {
 }
 
 func (e *Engine) hasConsent(device, provider string) bool {
-	return e.consents[device][provider].Version == ConsentVersionOf(provider)
+	return e.consents[device][provider].Version == e.ConsentVersionOf(provider)
 }
 
-func (e *Engine) Catalog(device string) Catalog {
+// Catalog: o que o app mostra. Com all, também os modelos que só cabem numa lista com busca.
+func (e *Engine) Catalog(device string, all bool) Catalog {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	c := Catalog{Version: APIVersion, On: e.cfg.On, ConsentVersion: ConsentVersion, PricesAt: PricesCheckedAt, MaxOutput: MaxOutput, MaxText: MaxText,
@@ -392,21 +415,44 @@ func (e *Engine) Catalog(device string) Catalog {
 	if !c.On {
 		return c
 	}
-	for i := range providers {
-		p := &providers[i]
-		c.Accepted = append(c.Accepted, p.Name)
-		if why := e.usable(p); why != "" {
-			if e.d.Key(p.ID) != "" { // sem chave, não é assunto da pessoa
+	var resting []string
+	used := map[string]bool{}
+	for _, s := range e.list {
+		used[s.Provider+"|"+s.Model] = true
+	}
+	for _, p := range e.providers() {
+		if p.src == nil {
+			c.Accepted = append(c.Accepted, p.Name)
+		}
+		why := e.usable(p)
+		// Sem cota por enquanto: vai também em `provedores`, no fim. Um app anterior não olha `indisponiveis` ao
+		// escolher o modelo, e sem a origem na lista passaria a conversa para outra empresa sozinho.
+		empty := why != "" && p.src != nil && p.src.Why == "" && !e.cfg.Blocked[p.ID]
+		if empty {
+			resting = append(resting, p.ID)
+		}
+		if why != "" {
+			if p.src != nil || e.d.Key(p.ID) != "" { // sem chave, não é assunto da pessoa
 				c.Unavailable = append(c.Unavailable, Unavailable{p.ID, p.Name, why})
 			}
-			continue
+			if !empty {
+				continue
+			}
 		}
 		v := ProviderView{Version: p.consentVersion(), Notices: p.Notices, ID: p.ID, Name: p.Name, Company: p.Company, Privacy: p.Privacy, Spend: p.Spend, Consent: e.hasConsent(device, p.ID)}
+		if p.src != nil {
+			v.Kind, v.Uses, v.SiteOnly = p.src.Kind, p.src.Uses, p.src.SiteOnly
+		}
 		for _, m := range p.Models {
+			if m.Extra && !all && !used[p.ID+"|"+m.ID] {
+				v.More++
+				continue
+			}
 			v.Models = append(v.Models, ModelView{m.ID, m.Name, m.Short.In, m.Short.Out, m.LongAbove, m.Long.In, m.Long.Out})
 		}
 		c.Providers = append(c.Providers, v)
 	}
+	sort.SliceStable(c.Providers, func(i, j int) bool { return !hasStr(resting, c.Providers[i].ID) && hasStr(resting, c.Providers[j].ID) })
 	return c
 }
 
@@ -540,6 +586,7 @@ func (e *Engine) deleteLocked(id string) *Error {
 			j.wake()
 		}
 	}
+	e.pool.forget(id) // o programa também tinha o texto na memória
 	delete(e.list, id)
 	if err := e.removeFiles(id); err != nil {
 		e.d.Logf("ia: não apaguei uma conversa: %v", err)
@@ -574,7 +621,7 @@ func (e *Engine) DeleteAll() *Error {
 func (e *Engine) SetConsent(device, provider string, yes bool) *Error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if providerOf(provider) == nil || device == "" {
+	if e.provider(provider) == nil || device == "" {
 		return fail(http.StatusBadRequest, "provedor", "Provedor desconhecido.")
 	}
 	next := map[string]map[string]consent{}
@@ -591,7 +638,7 @@ func (e *Engine) SetConsent(device, provider string, yes bool) *Error {
 		next[device] = map[string]consent{}
 	}
 	if yes {
-		next[device][provider] = consent{At: e.d.Now().UnixMilli(), Version: ConsentVersionOf(provider)}
+		next[device][provider] = consent{At: e.d.Now().UnixMilli(), Version: e.ConsentVersionOf(provider)}
 	} else {
 		delete(next[device], provider)
 	}
@@ -616,7 +663,8 @@ func (e *Engine) SetConfig(c Config) *Error {
 		return fail(http.StatusBadRequest, "pedido", "O limite deve ficar entre US$ 0 e US$ 1.000.")
 	}
 	for id := range c.Blocked {
-		if providerOf(id) == nil {
+		// uma origem do PC pode ter sumido (programa desinstalado): o bloqueio dela não atrapalha os outros
+		if e.provider(id) == nil && !progID(id) {
 			return fail(http.StatusBadRequest, "provedor", "Provedor desconhecido.")
 		}
 	}
@@ -626,6 +674,7 @@ func (e *Engine) SetConfig(c Config) *Error {
 		return fail(http.StatusInsufficientStorage, "disco", "O PC não conseguiu gravar a configuração.")
 	}
 	e.cfg = c
+	e.pool.forget("") // o que foi desligado não fica aberto
 	return nil
 }
 
@@ -653,10 +702,13 @@ func (e *Engine) Admin() AdminView {
 	if e.ledgerErr != nil {
 		v.LedgerError = fmt.Sprintf("O registro de gasto (%s) está ilegível: nada é enviado até o arquivo ser corrigido ou apagado e o Studio reaberto.", ledgerFile)
 	}
-	for i := range providers {
-		p := &providers[i]
+	for _, p := range e.providers() {
 		a := AdminProvider{ID: p.ID, Name: p.Name, Allowed: !e.cfg.Blocked[p.ID]}
-		if key := e.d.Key(p.ID); key == "" {
+		if p.src != nil {
+			if a.Why = p.src.Uses; p.src.Why != "" {
+				a.Why = p.src.Why
+			}
+		} else if key := e.d.Key(p.ID); key == "" {
 			a.Why = "Sem chave de API guardada em Provedores de IA."
 		} else {
 			a.Why = apiKeyProblem(p.ID, key)
@@ -679,6 +731,7 @@ func (e *Engine) DropDevices(alive func(string) bool) {
 			j.cancel(errGone)
 		}
 	}
+	e.pool.forget("")
 }
 
 // ---------------------------------------------------------------- envio
@@ -741,11 +794,14 @@ func (e *Engine) Send(device, convID string, q SendReq) (SendRes, *Error) {
 	if !e.cfg.On {
 		return SendRes{}, fail(http.StatusForbidden, "desligado", "A conversa com IA está desligada no PC.")
 	}
-	p := providerOf(q.Provider)
+	p := e.provider(q.Provider)
 	if p == nil {
 		return SendRes{}, fail(http.StatusForbidden, "provedor", "Este provedor não serve para a conversa.")
 	}
 	if why := e.usable(p); why != "" {
+		if _, ok := e.empty[p.ID]; ok && p.src != nil && p.src.Why == "" {
+			why += otherSource
+		}
 		return SendRes{}, fail(http.StatusForbidden, "provedor", p.Name+": "+why)
 	}
 	model := p.model(q.Model)
@@ -777,7 +833,7 @@ func (e *Engine) Send(device, convID string, q SendReq) (SendRes, *Error) {
 	}
 
 	// --- a conversa como vai ficar
-	reply := Message{ID: convID + "." + randHex(6), Role: "modelo", At: now, Provider: p.ID, Model: model.ID, State: StAccepted, Req: q.ID, Sum: sum}
+	reply := Message{ID: convID + "." + randHex(6), Role: "modelo", At: now, Provider: p.ID, Model: model.ID, State: StAccepted, Req: q.ID, Sum: sum, Quota: p.src != nil}
 	if q.Redo != "" {
 		if len(c.Messages) == 0 {
 			return SendRes{}, errNotFound
@@ -804,26 +860,28 @@ func (e *Engine) Send(device, convID string, q SendReq) (SendRes, *Error) {
 		return SendRes{}, fail(http.StatusRequestEntityTooLarge, "conversa_longa", msg)
 	}
 
-	// --- cabe no limite?
-	if e.ledgerErr != nil {
+	// --- cabe no limite? A cota da pessoa no programa dela não é dinheiro daqui.
+	if e.ledgerErr != nil && p.src == nil {
 		return SendRes{}, fail(http.StatusInternalServerError, "gasto_ilegivel", "O PC não conseguiu ler o registro de gasto. Nada foi enviado.")
 	}
 	most := model.maxCost(hist)
 	month := monthOf(e.d.Now())
-	if limit := micros(e.cfg.LimitUSD * 1e6); e.ledger.Months[month]+e.ledger.reserved()+most > limit {
+	if limit := micros(e.cfg.LimitUSD * 1e6); e.ledger.Months[month]+e.ledger.reserved()+most > limit && p.src == nil {
 		x := fail(http.StatusPaymentRequired, "limite", "Este envio pode passar do limite do mês. Nada foi enviado.")
 		x.Data = map[string]any{"gasto": e.spend(), "maximo_usd": toUSD(most)}
 		return SendRes{}, x
 	}
 
 	// --- reserva e conversa no disco ANTES de chamar
-	next := e.ledger.clone()
-	next.Reserves[reply.ID] = reserve{Month: month, Max: most}
-	if err := e.write(ledgerFile, next); err != nil {
-		e.d.Logf("ia: não gravei a reserva: %v", err)
-		return SendRes{}, errDisk
+	if p.src == nil {
+		next := e.ledger.clone()
+		next.Reserves[reply.ID] = reserve{Month: month, Max: most}
+		if err := e.write(ledgerFile, next); err != nil {
+			e.d.Logf("ia: não gravei a reserva: %v", err)
+			return SendRes{}, errDisk
+		}
+		e.ledger = next
 	}
-	e.ledger = next
 	c.Messages = append(c.Messages, reply)
 	c.Rev++
 	c.Updated, c.Provider, c.Model = now, p.ID, model.ID
@@ -835,7 +893,7 @@ func (e *Engine) Send(device, convID string, q SendReq) (SendRes, *Error) {
 	e.touch(c)
 
 	ctx, cancel := context.WithCancelCause(context.Background()) // não depende da conexão do celular
-	j := &job{conv: c, id: reply.ID, device: device, prov: p, model: model, key: e.d.Key(p.ID), hist: hist, max: most, cancel: cancel, changed: make(chan struct{})}
+	j := &job{conv: c, id: reply.ID, device: device, prov: p, model: model, key: e.keyOf(p), hist: hist, max: most, cancel: cancel, changed: make(chan struct{})}
 	e.active[convID], e.jobs[reply.ID] = j, j
 	go e.run(ctx, j)
 	return SendRes{Reply: reply.ID, Rev: c.Rev, Title: c.Title, Warn: size > room*3/4}, nil
@@ -1012,6 +1070,10 @@ func (e *Engine) run(ctx context.Context, j *job) {
 			break
 		}
 		start = time.Now()
+		if j.prov.src != nil {
+			o = e.pool.ask(ctx, j.conv.ID, j.prov, j.model, j.hist, e.d.Idle, func(s string) { e.onText(j, s) })
+			break
+		}
 		o = e.call(ctx, j.prov, j.model, j.key, j.hist, func(s string) { e.onText(j, s) })
 		var gap time.Duration
 		switch {
@@ -1060,6 +1122,9 @@ func (e *Engine) finish(j *job, o outcome, took time.Duration) {
 	cost, u, est := j.costOf(o, m.Text, took)
 	m.State, m.Note, m.Code, m.Err = o.state, o.note, o.code, o.msg
 	m.In, m.Out, m.CostUSD, m.Estimate, m.Maybe = u.in, u.out, toUSD(cost), est, est
+	if o.code == "cota" && !o.until.IsZero() {
+		e.empty[j.prov.ID] = o.until
+	}
 	j.conv.Updated = e.d.Now().UnixMilli()
 	e.settle(j.id, cost)
 	if !j.dropped {

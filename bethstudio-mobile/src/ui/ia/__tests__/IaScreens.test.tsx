@@ -143,11 +143,69 @@ it("modelo: preço com data, 'não informado', e trocar de empresa avisa do hist
   await act(async () => mockPc.server.finish({ texto: "pronto" }));
   await run();
   await act(async () => t.root.findAll((x) => (x.props as { accessibilityHint?: string }).accessibilityHint === "Abre a escolha do modelo" && typeof x.props.onPress === "function")[0]!.props.onPress!());
-  for (const s of ["US$ 2 de entrada e US$ 10 de saída", "preço não informado", "conferido em 01/01/2027", "Claude Pro ou ChatGPT Plus não servem"]) expect(screen(t)).toContain(s);
+  for (const s of ["US$ 2 de entrada e US$ 10 de saída", "preço não informado", "conferido em 01/01/2027", "Com chave de API: Este mês"]) expect(screen(t)).toContain(s);
   await press(t, "Modelo O, US$ 1 de entrada e US$ 5 de saída");
   expect(alert.mock.calls.at(-1)![1]).toContain("a conversa inteira também vai para OpenAI");
   await answer("Trocar");
   expect(screen(t)).toContain("Modelo O · OpenAI · chave de API");
+});
+
+const account = { id: "conta-claude", nome: "Claude (sua conta)", empresa: "Anthropic, PBC", politica: "https://a.example/p", gasto_em: "claude.ai", consentimento: false, consentimento_versao: 2, avisos: ["Gasta a cota."], tipo: "conta" as const, uso: "Usa a conta logada neste PC e gasta a cota da sua assinatura.", modelos: [{ id: "opus", nome: "Opus 5.6" }, { id: "haiku", nome: "Haiku 5.5" }] };
+const openModels = (t: Tree) => act(async () => t.root.findAll((x) => (x.props as { accessibilityHint?: string }).accessibilityHint === "Abre a escolha do modelo" && typeof x.props.onPress === "function")[0]!.props.onPress!());
+
+it("conta logada no PC: já vem escolhida, sem falar em chave nem em preço", async () => {
+  mockPc.state.catalog = catalog({ provedores: [account, ...catalog().provedores] });
+  const { t } = await open();
+  expect(screen(t)).toContain("Opus 5.6 · Claude (sua conta)");
+  expect(screen(t)).not.toContain("chave de API");
+  type(t, "oi");
+  await press(t, "Enviar");
+  expect(screen(t)).toContain("pela conta já logada no seu PC");
+  await press(t, "Permitir");
+  expect(mockPc.state.accepted[0]).toMatchObject({ provedor: "conta-claude", modelo: "opus" });
+  await openModels(t);
+  expect(screen(t)).toContain("gasta a cota da sua assinatura");
+  expect(screen(t).match(/preço não informado/g)).toHaveLength(1); // só o da chave de API
+});
+
+it("a cota acabou: diz quando volta e não troca de empresa sozinho", async () => {
+  mockPc.state.catalog = catalog({ provedores: [{ ...account, consentimento: true }, ...catalog().provedores] });
+  const { t } = await open();
+  type(t, "oi");
+  await press(t, "Enviar");
+  mockPc.state.catalog = catalog({ provedores: [...catalog().provedores, { ...account, consentimento: true }], indisponiveis: [{ id: "conta-claude", nome: "Claude (sua conta)", motivo: "Sem cota por enquanto. Volta às 15:00." }] });
+  await act(async () => mockPc.server.finish({ estado: "falhou", codigo: "cota", erro: "A cota de Claude (sua conta) acabou. Volta às 15:00.", cota: true }));
+  await run();
+  expect(screen(t)).toContain("Sem cota por enquanto. Volta às 15:00. Para continuar já, toque no nome do modelo");
+  expect(screen(t)).toContain("Escolher o modelo");
+  type(t, "de novo");
+  expect(button(t, "Enviar").props.disabled).toBe(true);
+  await openModels(t);
+  await press(t, "Modelo Um, US$ 2 de entrada e US$ 10 de saída");
+  expect(alert.mock.calls.at(-1)![1]).toContain("também vai para Anthropic, PBC");
+  await answer("Trocar");
+  expect(screen(t)).toContain("Modelo Um · Anthropic · chave de API");
+});
+
+it("centenas de modelos: a lista completa só vem ao abrir, e a busca acha", async () => {
+  const many = Array.from({ length: 300 }, (_, i) => ({ id: `x/m-${i}`, nome: `Motor ${i}` }));
+  const asked: string[] = [];
+  const short = { ...account, tipo: "provedor" as const, nome: "Muitos", modelos: many.slice(0, 2), mais_modelos: 298 };
+  mockPc.state.catalog = catalog({ provedores: [short] });
+  const { t } = await open();
+  const request = mockPc.http.request.bind(mockPc.http);
+  mockPc.http.request = (r) => {
+    asked.push(r.url);
+    if (r.url.endsWith("todos=1")) mockPc.state.catalog = catalog({ provedores: [{ ...short, modelos: many, mais_modelos: undefined }] });
+    return request(r);
+  };
+  await openModels(t);
+  await run();
+  expect(asked.filter((u) => u.includes("todos=1"))).toHaveLength(1);
+  expect(screen(t)).toContain("Mais 288: procure pelo nome.");
+  act(() => t.root.findAll((x) => typeof x.props.onChangeText === "function" && x.props.accessibilityLabel === "Procurar modelo")[0]!.props.onChangeText!("motor 257"));
+  await press(t, "Motor 257, Muitos");
+  expect(screen(t)).toContain("Motor 257 · Muitos · Claude Studio");
 });
 
 it("denúncia sem destino: não oferece enviar; com destino, só confirma o que foi recebido", async () => {
@@ -234,6 +292,7 @@ describe("lista", () => {
     mockPc.state.catalog = catalog({ provedores: [], indisponiveis: [{ id: "anthropic", nome: "Anthropic", motivo: "A conta de assinatura não serve para esta conversa: cadastre uma chave de API." }] });
     const { t } = await list();
     expect(screen(t)).toContain("cadastre no PC uma chave de API");
+    expect(screen(t)).toContain("entre na sua conta no Claude Code ou no Codex");
     expect(screen(t)).toContain("A conta de assinatura não serve");
     expect(button(t, "Nova conversa").props.disabled).toBe(true);
     act(() => tree?.unmount());

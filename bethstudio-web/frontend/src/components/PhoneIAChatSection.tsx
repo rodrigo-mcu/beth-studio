@@ -60,8 +60,8 @@ export function PhoneIAChatSection({ conn, onMessage }: { conn: Connection; onMe
         <span className="bt-settings-label inline">Conversa com IA no app</span>
       </summary>
       <SettingsHint>
-        Uma conversa comum com um modelo, no app do celular, paga pela sua chave de API (Provedores de IA). Contas de assinatura, como Claude Pro ou
-        ChatGPT Plus, não servem.
+        Uma conversa comum com um modelo, no app do celular. Usa o que este PC já tem ligado: a sua conta no Claude Code e no Codex, os provedores do
+        Claude Studio e as chaves de API dos Provedores de IA.
       </SettingsHint>
       <SettingsGroup>
         <SettingsRow label="Permitir a conversa com IA">
@@ -74,7 +74,7 @@ export function PhoneIAChatSection({ conn, onMessage }: { conn: Connection; onMe
         </SettingsRow>
         <SettingsRow
           label="Limite por mês (US$)"
-          hint={`Este mês: ${formatUSD(st.gasto.gasto_usd)}. Ao chegar no limite, nada é enviado. É uma estimativa: ponha um limite também no site do provedor.`}
+          hint={`Este mês: ${formatUSD(st.gasto.gasto_usd)}. Vale só para as chaves de API: ao chegar no limite, nada é enviado por elas. É uma estimativa: ponha um limite também no site do provedor.`}
         >
           <input
             aria-label="Limite por mês em dólares"

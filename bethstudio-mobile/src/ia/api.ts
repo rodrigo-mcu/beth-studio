@@ -25,8 +25,9 @@ export class IaApi {
     }
   }
 
-  catalog(signal?: AbortSignal) {
-    return this.call<Catalog>("catalogo", undefined, { signal });
+  /** `all`: também os modelos que só cabem numa lista com busca (um provedor pode ter centenas). */
+  catalog(all = false, signal?: AbortSignal) {
+    return this.call<Catalog>(`catalogo${all ? "?todos=1" : ""}`, undefined, { signal });
   }
   consent(provedor: string, aceito: boolean, versao = 1) {
     return this.call<{ ok: boolean }>("consentimento", { provedor, aceito, versao });

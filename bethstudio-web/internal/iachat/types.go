@@ -75,6 +75,8 @@ type Message struct {
 	Out      int     `json:"tokens_saida,omitempty"`
 	CostUSD  float64 `json:"custo_usd,omitempty"`
 	Estimate bool    `json:"custo_estimado,omitempty"`
+	// Quota: gastou a cota ou o saldo da pessoa no programa dela; não entra no limite em dólares
+	Quota bool `json:"cota,omitempty"`
 	// Replaced: trocada por "Gerar de novo"; continua guardada e não vai mais ao provedor
 	Replaced bool `json:"substituida,omitempty"`
 

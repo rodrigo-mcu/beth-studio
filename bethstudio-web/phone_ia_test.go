@@ -26,7 +26,8 @@ func iaRig(t *testing.T, provider http.HandlerFunc) (srv *server, tok, dir strin
 	t.Helper()
 	tok = withPhoneSession(t)
 	isolatedUsage(t)
-	oldSecrets := secrets
+	oldSecrets, oldSrc := secrets, iaSrc
+	iaSrc = &iaSourceSet{find: func() []iaProg { return nil }, studio: func() []iachat.Source { return nil }} // nada do PC de verdade
 	secrets = &secretStore{}
 	secrets.load(t.TempDir())
 	if err := secrets.set("anthropic", iaTestKey); err != nil {
@@ -48,7 +49,7 @@ func iaRig(t *testing.T, provider http.HandlerFunc) (srv *server, tok, dir strin
 		fake.CloseClientConnections()
 		fake.Close()
 		time.Sleep(50 * time.Millisecond) // a resposta cancelada ainda fecha o gasto
-		secrets = oldSecrets
+		secrets, iaSrc = oldSecrets, oldSrc
 	})
 	return &server{hub: newHub(false)}, tok, dir
 }

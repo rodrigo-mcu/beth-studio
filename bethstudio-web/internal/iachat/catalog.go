@@ -2,8 +2,10 @@
 // chave de API cadastrada, guarda a conversa e entrega o texto em eventos numerados.
 //
 // Regras que não mudam sem decisão do Rodrigo (2027-01-01):
-//   - só chave de API (apiKeyProblem); conta de assinatura (Claude Pro/Max, ChatGPT...) nunca;
-//   - só os provedores e modelos desta lista, no endereço oficial, sem endereço digitado à mão;
+//   - conta de assinatura (Claude Pro/Max, ChatGPT...) só pelo programa oficial já logado no PC (prog.go): o
+//     token do login nunca é lido nem enviado por aqui, e a API da empresa nunca é chamada com ele;
+//   - nos pedidos feitos direto à API (call.go), só chave de API (apiKeyProblem), só os provedores e modelos
+//     desta lista, no endereço oficial, sem endereço digitado à mão;
 //   - nunca troca de provedor sozinho e nunca repete um pedido que pode ter sido cobrado;
 //   - o limite do mês bloqueia antes de chamar;
 //   - a chave e o texto da conversa nunca vão para log.
@@ -43,6 +45,8 @@ type Model struct {
 	Long      Rates
 	// Context: tokens que cabem no modelo, com a resposta. 0 = mais do que o limite da conversa.
 	Context int
+	// Extra: só aparece na lista completa (um provedor pode publicar centenas de modelos)
+	Extra bool
 	// Effort: quanto o modelo raciocina ("" = o padrão dele). O raciocínio é cobrado como saída.
 	Effort string
 }
@@ -61,6 +65,7 @@ type Provider struct {
 	// Consent: versão do consentimento (0 = ConsentVersion). Mudou o sentido dos avisos? Suba.
 	Consent int
 	chat    *chatSpec // fala Chat Completions; nil = API própria (call.go)
+	src     *Source   // responde pelo programa oficial do PC (prog.go); nil = chave de API
 }
 
 // chatSpec: as diferenças de cada um no Chat Completions.
@@ -73,8 +78,8 @@ type chatSpec struct {
 func (p *Provider) consentVersion() int { return max(p.Consent, ConsentVersion) }
 
 // ConsentVersionOf: a versão que o app tem de mostrar para este provedor.
-func ConsentVersionOf(provider string) int {
-	if p := providerOf(provider); p != nil {
+func (e *Engine) ConsentVersionOf(provider string) int {
+	if p := e.provider(provider); p != nil {
 		return p.consentVersion()
 	}
 	return ConsentVersion

@@ -154,7 +154,7 @@ func iaRealRun(t *testing.T, vault, base, only string) (spent iachat.Spend) {
 		}
 	}
 
-	for _, p := range e.Catalog(device).Providers {
+	for _, p := range e.Catalog(device, false).Providers {
 		if only != "" && !strings.Contains(","+only+",", ","+p.ID+",") {
 			continue
 		}
@@ -199,7 +199,7 @@ func iaRealRun(t *testing.T, vault, base, only string) (spent iachat.Spend) {
 			}
 		}
 	}
-	s := e.Catalog(device).Spend
+	s := e.Catalog(device, false).Spend
 	say("gasto contado: US$ %.6f de US$ %.2f, em %d chamadas", s.SpentUSD, s.LimitUSD, calls.Load())
 
 	// nenhuma chave no log nem em arquivo da pasta temporária

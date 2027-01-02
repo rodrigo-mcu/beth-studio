@@ -18,6 +18,8 @@ export interface DirectorySnapshot {
 export class IaDirectory {
   private subs = new Set<() => void>();
   private snap: DirectorySnapshot;
+  /** a pessoa abriu a escolha do modelo: daqui em diante vale a lista completa */
+  private all = false;
 
   constructor(
     private readonly api: IaApi,
@@ -45,13 +47,19 @@ export class IaDirectory {
 
   async loadCatalog(): Promise<Catalog | null> {
     try {
-      const catalog = await this.api.catalog();
+      const catalog = await this.api.catalog(this.all);
       this.set({ catalog, state: catalog.ligado ? "ok" : "off", message: null });
       return catalog;
     } catch (e) {
       this.failed(e);
       return null;
     }
+  }
+
+  async loadAllModels(): Promise<void> {
+    if (this.all || !this.snap.catalog?.provedores.some((p) => p.mais_modelos)) return;
+    this.all = true;
+    await this.loadCatalog();
   }
 
   async refresh(): Promise<void> {
@@ -126,13 +134,18 @@ export interface Choice {
   model: Provider["modelos"][number];
 }
 
+/** A origem desta conversa existe no PC, mas agora não dá para usar (sem cota, sem login). */
+export function outOf(c: Catalog | null, provider: string | undefined): { nome: string; motivo: string } | null {
+  return c?.indisponiveis.find((p) => p.id === provider) ?? null;
+}
+
 /** O modelo desta conversa, se ainda puder ser usado; senão o último usado; senão o primeiro da lista. */
 export function choose(c: Catalog | null, ...wanted: ({ provedor: string; modelo: string } | null | undefined)[]): Choice | null {
   for (const w of wanted) {
-    const provider = c?.provedores.find((p) => p.id === w?.provedor);
+    const provider = c?.provedores.find((p) => p.id === w?.provedor && !outOf(c, p.id));
     const model = provider?.modelos.find((m) => m.id === w?.modelo);
     if (provider && model) return { provider, model };
   }
-  const provider = c?.provedores.find((p) => p.modelos.length > 0);
+  const provider = c?.provedores.find((p) => p.modelos.length > 0 && !outOf(c, p.id));
   return provider ? { provider, model: provider.modelos[0]! } : null;
 }

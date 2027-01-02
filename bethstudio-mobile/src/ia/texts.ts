@@ -1,6 +1,6 @@
 // Frases e valores da conversa com IA. Puro.
 
-import type { Catalog, Message, Model, Spend } from "./types";
+import type { Catalog, Message, Model, Provider, Spend } from "./types";
 
 /** "US$ 5", "US$ 0,38", "US$ 0,0012". */
 export function usd(v: number): string {
@@ -21,6 +21,15 @@ function price(v: number): string {
 export function acceptedText(c: Catalog | null): string {
   const names = c?.aceitos?.length ? c.aceitos : ["Anthropic", "OpenAI"];
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} ou ${names[names.length - 1]}` : names[0]!;
+}
+
+/** Com o que esta origem é paga, ao lado do nome no topo. Numa conta logada o nome já diz. */
+export const paidBy = (p: Provider) => (p.tipo === "conta" ? "" : p.tipo === "provedor" ? "Claude Studio" : "chave de API");
+
+/** Os modelos que têm todas as palavras procuradas, no nome ou no id. */
+export function findModels(ms: Model[], query: string): Model[] {
+  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return words.length ? ms.filter((m) => words.every((w) => `${m.nome} ${m.id}`.toLocaleLowerCase().includes(w))) : ms;
 }
 
 /** "US$ 2 de entrada e US$ 10 de saída", por 1 milhão de tokens. */
@@ -45,6 +54,7 @@ export function spendText(s: Spend): string {
 export function replyNote(m: Message): string | null {
   switch (m.estado) {
     case "parada":
+      if (m.cota) return "Você parou.";
       return m.pode_ter_cobrado ? "Você parou. O que já tinha sido gerado pode ser cobrado." : "Você parou antes de começar. Nada foi cobrado.";
     case "falhou":
       return m.erro || "Não deu certo.";

@@ -1160,13 +1160,29 @@ ends the shell together with everything it started (patch 0203).
   app goes to the background. Nothing touches the audio of other apps until you
   tap Listen. Portuguese and English. Not tested on a device yet; needs a new app
   build (new native module `expo-speech`), no new Studio.
+- 🟡 **Conversa com IA no app: as contas e os modelos que o PC já tem** (2027-01-01) —
+  asked by Rodrigo; on by default, nothing to set up. Besides API keys, the phone
+  app's AI conversation now answers with what is already signed in on the PC:
+  **Claude (sua conta)** through Claude Code, **ChatGPT (sua conta)** through
+  Codex, and every provider saved in **Claude Studio** that works now, each with
+  its own models. They come first in the model list; an account without quota or
+  sign-in shows why, with the time the quota returns. The official program runs
+  hidden, unmodified, in an empty folder with no tools, files, MCP, hooks or
+  skills, and its login is never read by the Studio. It opens when you enter the
+  conversation and closes a few minutes after you leave (at most 3 at once).
+  These use your plan's quota or your balance there, outside the limit in
+  dollars. The app says once, per company, who receives the text. Codex always
+  sends your own `AGENTS.md` along. Not yet: accounts that exist only in WSL,
+  OpenAI-format providers (Router only), Grok and OpenCode logins. Works in the
+  app already installed; search in long model lists and the right wording need a
+  new app build. Needs the new `bethstudio-web.exe`.
 - 🟡 **Conversa com IA no app: a parte do PC** (2027-01-01) — asked by
   Rodrigo; **on by default** (nothing to activate, on the PC or in the app). **Configurações → Celular → Conversa com IA no
   app** lets the phone app hold a plain conversation with an AI model (no
   terminal, no agent), paid by the **API key** already saved in Provedores de
   IA. Anthropic, OpenAI, DeepInfra, Groq, Mistral and MiniMax, with only an
   approved list of models at the official address; the app shows only those with
-  a key that works. Subscription logins (Claude Pro/Max, ChatGPT), the MiniMax
+  a key that works. For these direct calls, subscription logins, the MiniMax
   M Plan key, environment variables and keys of other kinds are refused before
   any call. Before the first message the app says who receives the text, in which
   country, and whether it may be used for training (Mistral and MiniMax may).

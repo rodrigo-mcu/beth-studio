@@ -7,8 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ActivityIndicator, Alert, AppState, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IaConversation } from "@/ia/conversation";
-import { choose, type Choice } from "@/ia/directory";
-import { acceptedText, spendText } from "@/ia/texts";
+import { choose, outOf, type Choice } from "@/ia/directory";
+import { acceptedText, paidBy, spendText } from "@/ia/texts";
 import type { Message } from "@/ia/types";
 import { ConsentSheet } from "./ConsentSheet";
 import { IaComposer } from "./IaComposer";
@@ -84,7 +84,9 @@ function Screen({ id, onBack, ia }: Props & { ia: Ia }) {
 
   // --- modelo
   const [picked, setPicked] = useState<{ provedor: string; modelo: string } | null>(null);
-  const choice = choose(d.catalog, picked, conv && { provedor: conv.provedor, modelo: conv.modelo }, local.model);
+  // a origem da conversa acabou por enquanto: trocar de empresa é escolha da pessoa, não do app
+  const out = picked ? null : outOf(d.catalog, conv?.provedor);
+  const choice = out ? null : choose(d.catalog, picked, conv && { provedor: conv.provedor, modelo: conv.modelo }, local.model);
   const names = useMemo(() => new Map(d.catalog?.provedores.flatMap((p) => p.modelos.map((m) => [m.id, m.nome] as const)) ?? []), [d.catalog]);
   const [sheet, setSheet] = useState<"model" | "rename" | "menu" | null>(null);
   const [reporting, setReporting] = useState<Message | null>(null);
@@ -96,9 +98,14 @@ function Screen({ id, onBack, ia }: Props & { ia: Ia }) {
   const list = useRef<FlatList<Message>>(null);
   const toEnd = () => list.current?.scrollToOffset({ offset: 0, animated: false });
 
+  const openModels = () => {
+    setSheet("model");
+    void dir.loadAllModels();
+  };
+
   /** Toda chamada passa por aqui: sem a permissão desta empresa, pergunta antes. */
   const withConsent = (then: (x: Choice) => void) => {
-    if (!choice) return setSheet("model");
+    if (!choice) return openModels();
     if (choice.provider.consentimento) return then(choice);
     setConsentError(null);
     setAsking({ choice, then });
@@ -169,7 +176,7 @@ function Screen({ id, onBack, ia }: Props & { ia: Ia }) {
   );
 
   const pcMessage = d.state === "off" ? "A conversa com IA está desligada no PC. Ligue em Configurações → Celular, no Beth Studio." : d.state === "old" || d.state === "error" ? d.message : null;
-  const noKey = d.state === "ok" && !choice ? `Cadastre no PC uma chave de API de ${acceptedText(d.catalog)}, em Configurações → Provedores de IA.` : null;
+  const noKey = d.state !== "ok" || choice ? null : out ? `${out.nome}: ${out.motivo}${d.catalog?.provedores.length ? " Para continuar já, toque no nome do modelo e escolha outro." : ""}` : `Entre na sua conta no Claude Code ou no Codex do PC, ou cadastre no PC uma chave de API de ${acceptedText(d.catalog)}, em Configurações → Provedores de IA.`;
   const offline = snap.offline || d.state === "offline";
   const limit = snap.refused?.code === "limite" && d.catalog ? ` ${spendText(d.catalog.gasto)}.` : "";
 
@@ -180,13 +187,13 @@ function Screen({ id, onBack, ia }: Props & { ia: Ia }) {
         <Pressable style={s.iconBtn} onPress={onBack} accessibilityRole="button" accessibilityLabel="Voltar para as conversas">
           <Ionicons name="chevron-back" size={26} color={c.muted} />
         </Pressable>
-        <Pressable style={s.topMain} disabled={!d.catalog?.ligado} onPress={() => setSheet("model")} accessibilityRole="button" accessibilityHint="Abre a escolha do modelo">
+        <Pressable style={s.topMain} disabled={!d.catalog?.ligado} onPress={openModels} accessibilityRole="button" accessibilityHint="Abre a escolha do modelo">
           <Text style={s.title} numberOfLines={1}>
             {conv?.titulo || "Nova conversa"}
           </Text>
           <View style={s.sub}>
             <Text style={s.subText} numberOfLines={1}>
-              {choice ? `${choice.model.nome} · ${choice.provider.nome} · chave de API` : "Escolher o modelo"}
+              {choice ? [choice.model.nome, choice.provider.nome, paidBy(choice.provider)].filter(Boolean).join(" · ") : "Escolher o modelo"}
             </Text>
             <Ionicons name="chevron-down" size={14} color={c.muted} />
           </View>

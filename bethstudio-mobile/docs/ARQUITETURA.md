@@ -308,11 +308,12 @@ src/ui/chat/Listen.tsx                  botão da resposta e barra acima do camp
 
 ## Conversa com IA (etapa 1, 2027-01-01)
 
-Conversa comum com um modelo, sem terminal. O PC chama o provedor com a chave de API dele, guarda a conversa e
+Conversa comum com um modelo, sem terminal. O PC responde pelas contas já logadas nele (Claude Code, Codex), pelos
+provedores do Claude Studio (`Provider.tipo`) ou com uma chave de API, guarda a conversa e
 controla o gasto; o app mostra. Contrato e regras de dinheiro: `bethstudio-web/docs/phone-ia-api.md`.
 
 Pronta para usar: **Conversar com IA** fica sempre no topo da lista, e no PC vem ligada (dá para desligar em
-Configurações → Celular). Só precisa de uma chave de API no PC; o aviso de cada empresa aparece uma vez.
+Configurações → Celular). Sem conta nem chave no PC, o app diz o que fazer; o aviso de cada empresa aparece uma vez.
 
 ```
 src/ia/api.ts           rotas /api/phone/ia/*; codeOf = código da recusa do PC, unreachable = sem PC
@@ -330,6 +331,8 @@ src/ui/ia/              telas
   resposta continua no PC.
 - **Duas telas.** Parada na tela, a conversa pergunta a cada 6 s se algo mudou (`tenho=<marca>`). Escrita em cima
   de versão velha volta para o campo, e a conversa recarrega.
+- **Modelos.** A lista completa (`catalogo?todos=1`) só é pedida ao abrir a escolha. Se a origem da conversa está em
+  `indisponiveis` (sem cota, por exemplo), o app não troca de empresa sozinho: a pessoa escolhe.
 - **Consentimento.** `ConsentSheet`, por empresa e por aparelho, conferido de novo no PC. O texto comum é do app; país,
   treino e idade vêm do PC em `avisos`. Provedor novo só com texto: nada muda no app. `CONSENT_VERSION` é até onde o
   app sabe mostrar; cada provedor pede a versão dele. Um app anterior aos avisos não consegue aceitar os provedores

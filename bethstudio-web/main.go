@@ -311,6 +311,7 @@ func main() {
 	go kokoro.sweep() // download da voz interrompido
 	startStaleCopiesClean() // stale_copies.go: *.running / *.exe.old da instalação
 	defer ponteUnpublish()
+	defer iaClose() // phone_ia.go: os programas das conversas com IA
 	defer func() { _ = ponte.flush(); _ = ponte.flushHist(true) }()
 	if serverMode {
 		// O token não vai para o journal: o endereço completo fica num arquivo só do usuário.

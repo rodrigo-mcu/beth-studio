@@ -3,8 +3,8 @@ package main
 // phone_ia.go — conversa com IA no app do celular: as rotas /api/phone/ia/* (sessão do celular) e a tela
 // do PC (/api/ia-chat, só no PC). O motor está em internal/iachat; o contrato, em docs/phone-ia-api.md.
 //
-// Só chave de API guardada no cofre. callFor (voice.go) não serve aqui: aceita variável de ambiente, conta
-// com login e endereço trocado. O texto da conversa nunca vai para log nem para o registro de gasto.
+// Duas formas de responder: o programa oficial já logado neste PC (phone_ia_sources.go) ou uma chave de API
+// guardada no cofre. callFor (voice.go) não serve aqui: aceita variável de ambiente e endereço trocado. O texto da conversa nunca vai para log nem para o registro de gasto.
 
 import (
 	"crypto/sha256"
@@ -41,6 +41,7 @@ func iaEngine() (*iachat.Engine, error) {
 	if iaChat.e != nil {
 		return iaChat.e, nil
 	}
+	iaCleanProg()
 	e, err := iachat.Open(iaDeps(filepath.Join(dataDir(), iaChatDir)))
 	if err != nil {
 		log.Printf("ia: não abriu: %v", err)
@@ -54,18 +55,35 @@ func iaDeps(dir string) iachat.Deps {
 	return iachat.Deps{
 		Dir: dir,
 		// sem cópia no histórico de configurações: apagar tem de apagar
-		Write: func(path string, b []byte) error { return writeDurablePerm(path, b, 0o600) },
-		Key:   func(provider string) string { k, _ := secrets.get(provider, nil); return k },
-		Alive: func(device string) bool { return phone.deviceAlive(device) },
-		Logf:  log.Printf,
+		Write:   func(path string, b []byte) error { return writeDurablePerm(path, b, 0o600) },
+		Key:     func(provider string) string { k, _ := secrets.get(provider, nil); return k },
+		Alive:   func(device string) bool { return phone.deviceAlive(device) },
+		Logf:    log.Printf,
+		Sources: iaSrc.now,
 		OnUsage: func(u iachat.Usage) {
+			if u.Code == "entrar" || u.Code == "cota" {
+				iaSrc.stale()
+			}
 			rec := UsageRecord{TS: time.Now(), Func: "conversa", Provider: u.Provider, Model: u.Model, InTokens: u.In, OutTokens: u.Out,
 				Estimated: u.Estimated, Ms: u.Took.Milliseconds(), OK: u.OK, Error: u.Code, CostUSD: u.CostUSD, PriceSource: "reference",
 				Price: &UsagePrice{InPerM: u.Rates.In, OutPerM: u.Rates.Out}}
+			if u.Rates == (iachat.Rates{}) { // cota ou saldo da pessoa: o Studio não sabe o preço
+				rec.PriceSource, rec.Price = "none", nil
+			}
 			if err := usageLog.append(rec); err != nil {
 				log.Printf("uso de IA: não foi possível gravar: %v", err)
 			}
 		},
+	}
+}
+
+// iaClose encerra os programas das conversas abertas, na saída do Studio.
+func iaClose() {
+	iaChat.Lock()
+	e := iaChat.e
+	iaChat.Unlock()
+	if e != nil {
+		e.Close()
 	}
 }
 
@@ -133,7 +151,8 @@ func (s *server) servePhoneIA(w http.ResponseWriter, r *http.Request, device str
 	}
 	switch route {
 	case "GET catalogo":
-		writeJSON(w, http.StatusOK, e.Catalog(device))
+		iaSrc.refresh(iaProbeWait, e.NoteEmpty)
+		writeJSON(w, http.StatusOK, e.Catalog(device, r.URL.Query().Get("todos") == "1"))
 	case "POST consentimento":
 		var q struct {
 			Provider string `json:"provedor"`
@@ -143,7 +162,7 @@ func (s *server) servePhoneIA(w http.ResponseWriter, r *http.Request, device str
 		if !iaBody(w, r, &q) {
 			return
 		}
-		if q.Yes && q.Version != iachat.ConsentVersionOf(q.Provider) { // a pessoa leu outro texto
+		if q.Yes && q.Version != e.ConsentVersionOf(q.Provider) { // a pessoa leu outro texto
 			iaFail(w, &iachat.Error{Status: http.StatusConflict, Code: "consentimento_versao", Msg: "Atualize o aplicativo para ler o aviso atual."})
 			return
 		}
@@ -153,6 +172,7 @@ func (s *server) servePhoneIA(w http.ResponseWriter, r *http.Request, device str
 		list, more, deleted := e.List(before, iaListPage)
 		writeJSON(w, http.StatusOK, map[string]any{"conversas": list, "mais": more, "apagadas": deleted})
 	case "GET conversas/*":
+		e.Arrive(device, part[1])
 		c, err := e.Get(part[1])
 		if err != nil {
 			iaFail(w, err)
@@ -213,6 +233,7 @@ func (s *server) serveIAChat(w http.ResponseWriter, r *http.Request, remoteKey s
 	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET " + iaChatRoute:
+		iaSrc.refresh(iaProbeWait, e.NoteEmpty)
 	case "POST " + iaChatRoute:
 		var q struct {
 			On      *bool           `json:"ligado"`

@@ -1,7 +1,7 @@
 # Conversa com IA no celular: provedores, termos e modelos
 
 Lido nas páginas oficiais em **2027-01-01**. Leitura técnica, não parecer jurídico. Releia antes de publicar o app.
-O uso é sempre este: a pessoa cadastra a chave **dela** no PC dela, e o PC chama o provedor. A MCU não vê a chave nem
+Com chave de API o uso é este: a pessoa cadastra a chave **dela** no PC dela, e o PC chama o provedor. A MCU não vê a chave nem
 o texto e não revende acesso.
 
 ## Termos
@@ -17,6 +17,26 @@ o texto e não revende acesso.
 under these Terms are not for consumer use", [termos](https://www.anthropic.com/legal/commercial-terms)), e o contrato da
 OpenAI vale para "businesses and developers" ([contrato](https://openai.com/policies/services-agreement/)). O critério foi
 o mesmo para todas: servem a quem tem conta de API para uso profissional, e o aviso da Groq e da Mistral diz isso.
+
+## Conta de assinatura pelo programa oficial
+
+O Studio abre o Claude Code ou o Codex da pessoa, sem modificação e já logado por ela no PC dela.
+
+**Anthropic** ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)). A favor: o texto não
+impede "an end user from signing in to the unmodified Claude Code binary with their own Claude subscription". **Ponto em
+aberto:** quem faz produto "should use API key authentication", e "Anthropic does not permit third-party developers to
+offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials
+on behalf of their users". Rodar o Claude Code dentro de um produto "requires agreeing to our Commercial Terms of
+Service". Os limites dos planos "assume ordinary, individual usage of Claude Code and the Agent SDK". O nome só pode
+aparecer como descrição, nunca como marca do produto.
+
+**OpenAI.** O app-server é a interface indicada para "a deep integration inside your own product"
+([app-server](https://learn.chatgpt.com/docs/app-server)). Para automação a página recomenda chave: "Use API key
+authentication for programmatic Codex CLI workflows, such as CI/CD jobs" ([auth](https://learn.chatgpt.com/docs/auth)). Os
+[termos](https://openai.com/policies/row-terms-of-use/) proíbem "Automatically or programmatically extract data or
+Output" e deixar a conta "available to anyone else": aqui só a própria pessoa usa, do celular dela.
+
+**Provedores do Claude Studio.** Os termos deles não foram lidos, e o aviso do app diz isso.
 
 ## Chaves
 

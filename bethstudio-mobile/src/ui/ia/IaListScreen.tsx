@@ -147,7 +147,7 @@ function Screen({ onBack, onOpen, onNew, ia }: Props & { ia: Ia }) {
                 : q
                   ? "Nenhuma conversa com esse título."
                   : noKey
-                    ? `Para conversar, cadastre no PC uma chave de API de ${acceptedText(d.catalog)}, em Configurações → Provedores de IA. Assinaturas como Claude Pro ou ChatGPT Plus não servem.`
+                    ? `Para conversar, entre na sua conta no Claude Code ou no Codex do PC, ou cadastre no PC uma chave de API de ${acceptedText(d.catalog)}, em Configurações → Provedores de IA.`
                     : ready
                       ? "Nenhuma conversa ainda."
                       : "Nenhuma conversa para mostrar."}

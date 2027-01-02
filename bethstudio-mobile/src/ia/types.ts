@@ -19,6 +19,8 @@ export interface Message {
   pode_ter_cobrado?: boolean;
   custo_usd?: number;
   custo_estimado?: boolean;
+  /** gastou a cota ou o saldo da pessoa no programa do PC, e não o limite em dólares */
+  cota?: boolean;
   /** trocada por "Gerar de novo" */
   substituida?: boolean;
   /** id do envio que pediu esta resposta */
@@ -71,6 +73,14 @@ export interface Provider {
   /** o que o aviso precisa dizer deste provedor: país, uso do texto em treino, idade */
   avisos?: string[];
   modelos: Model[];
+  /** "conta": a assinatura já logada no PC; "provedor": um provedor do Claude Studio; ausente: chave de API */
+  tipo?: "conta" | "provedor";
+  /** o que a conversa gasta, em palavras */
+  uso?: string;
+  /** quantos modelos só vêm na lista completa (catalogo?todos=1) */
+  mais_modelos?: number;
+  /** `politica` é só o site da empresa */
+  so_site?: boolean;
 }
 
 export interface Spend {

@@ -38,6 +38,7 @@ type outcome struct {
 	sent   bool
 	charge bool
 	retry  time.Duration // 429 com espera indicada (0 = não repetir)
+	until  time.Time     // código "cota": quando ela volta
 }
 
 func (e *Engine) call(ctx context.Context, p *Provider, m *Model, key string, hist []turn, onText func(string)) (o outcome) {

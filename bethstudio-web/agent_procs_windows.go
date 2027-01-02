@@ -18,6 +18,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"bethstudio-web/internal/iachat"
 )
 
 const apEvery = time.Minute
@@ -98,6 +100,9 @@ func apWindowsNodes() ([]apNode, map[int]*procInfo, error) {
 	}
 	nodes := make([]apNode, 0, len(ps))
 	for _, p := range ps {
+		if iachat.OwnPID(int(p.PID)) || iachat.OwnPID(int(p.PPID)) { // conversa com IA do celular: não é de terminal
+			continue
+		}
 		n := apNode{PID: int(p.PID), PPID: int(p.PPID), Name: name(p), Start: apUnix(p.Created), CPUSec: float64(p.CPUTime) / 1e7, Mem: p.WS}
 		// linha de comando só de quem é filho de shell (os candidatos) e dos
 		// runtimes de JavaScript (Codex, Grok... rodam em node): poucos

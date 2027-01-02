@@ -63,6 +63,9 @@ Chat nativo (já vem ligado; desligando **Chat nativo** no ⋮ da lista, confira
 Conversa com IA (com chave de API de teste e limite baixo no PC):
 
 - [ ] **Conversar com IA** aparece no topo da lista sem ativar nada, no app nem no PC.
+- [ ] Com o Claude Code e o Codex logados no PC: **Claude (sua conta)** já vem escolhida e **ChatGPT (sua conta)** está na
+  lista, sem configurar nada. Sair da conversa por 1 min e voltar: a resposta seguinte continua rápida.
+- [ ] Procurar um modelo num provedor com centenas deles, com o teclado aberto.
 - [ ] Dez mensagens, pelo servidor próprio e pela Cloudflare, no iPhone e no Android: o texto chega aos poucos, sem
   pular; lendo mais acima, a tela não se mexe.
 - [ ] Modo avião por 30 s no meio da resposta; fechar o app à força no meio: ao voltar, o texto está inteiro.
