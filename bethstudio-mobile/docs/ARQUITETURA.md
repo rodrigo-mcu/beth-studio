@@ -281,6 +281,11 @@ src/ui/chat/              as telas
   esse texto sozinho (fica em Áudios e textos); a página, como antes, recebe qualquer texto pronto.
 - **Áudio.** Os modos de áudio ficam em `voice/audioMode.ts`, usados por `app/_layout.tsx` e
   `voice/readerNative.ts`; a gravação escolhe o dela em `voice/service.ts`.
+- **Altura do balão.** A lista mede os balões com altura livre, e ali um filho que cresce (`flexGrow: 1`) recebe do
+  Yoga a altura da conversa inteira. O `ScrollView` horizontal cresce por padrão: em tabela e código ele leva
+  `flexGrow: 0` (`styles.wide`). Sem isso, um balão com tabela passa por cima dos vizinhos, a tela fica em branco e
+  as mensagens mais novas saem do alcance da rolagem. O texto de um item de lista usa `styles.itemText`, nunca
+  `flex: 1`, que deixa um balão só com lista da largura da marca. Medido com o Yoga do React Native 0.86.3.
 - **Testes.** `src/chat/__tests__` (PC, socket e relógio falsos) e `src/ui/chat/__tests__` (a tela montada com o
   PC falso). Teclado, rolagem e gravação de verdade só no aparelho: `CHECKLIST.md`.
 

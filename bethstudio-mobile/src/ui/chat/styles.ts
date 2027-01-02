@@ -73,12 +73,17 @@ export function chatStyles(c: Palette, k: number) {
     code: { fontFamily: MONO, fontSize: px * 0.88, backgroundColor: c.surface2 },
     linkText: { color: c.brand, textDecorationLine: "underline" },
     item: { flexDirection: "row", gap: 6 },
+    // não use flex: 1 aqui: ele zera a largura de partida, e um balão só com lista fica da largura da marca
+    itemText: { flexGrow: 1, flexShrink: 1 },
     quote: { borderLeftWidth: 3, borderColor: c.line, paddingLeft: 10, gap: 6 },
     hr: { height: 1, backgroundColor: c.line, marginVertical: 4 },
     codeBox: { borderRadius: 8, overflow: "hidden", backgroundColor: c.termBg },
     codeBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 10, backgroundColor: c.surface2 },
     codeLang: { color: c.muted, fontSize: 12 },
     codeCopy: { minHeight: 36, paddingHorizontal: 8, justifyContent: "center" },
+    // o ScrollView cresce por padrão (flexGrow: 1), e o Yoga dava ao balão com tabela ou código a altura da
+    // conversa inteira: a tela ficava em branco e as mensagens mais novas saíam do alcance da rolagem
+    wide: { flexGrow: 0 },
     codeBody: { paddingVertical: 10, paddingHorizontal: 12 },
     codeText: { color: c.termInk, fontFamily: MONO, fontSize: 13 * k, lineHeight: 13 * k * 1.4 },
     // rodapé

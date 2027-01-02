@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Phone app, native chat: blank screen on replies with a table or code block.** On the iPhone, such a reply got a bubble as tall as the whole conversation: the screen showed an empty bubble, and the newest messages could not be reached by scrolling. Replies made only of a list no longer shrink to the width of the bullet. Needs a new app build, not a new Studio.
 - **Phone app: the chat no longer leaves you stuck.** When the conversation does not open, the screen says what happened and offers **Abrir o terminal** and **Tentar de novo**, instead of loading forever. After going to the terminal you can come back to the chat.
 
 ### Changed

@@ -80,7 +80,7 @@ function CodeBlock({ lang, text, s }: { lang: string; text: string; s: ChatStyle
 
 function Wide({ text, s }: { text: string; s: ChatStyles }) {
   return (
-    <ScrollView horizontal nestedScrollEnabled contentContainerStyle={s.codeBody}>
+    <ScrollView horizontal nestedScrollEnabled style={s.wide} contentContainerStyle={s.codeBody}>
       <View>
         {codeChunks(text).map((t, i) => (
           <Text key={i} style={s.codeText} selectable>
@@ -112,7 +112,7 @@ function renderBlock(b: Block, i: number, s: ChatStyles, k: number): ReactNode {
       return (
         <View key={i} style={[s.item, { paddingLeft: 4 + b.depth * 16 }]}>
           <Text style={s.text}>{b.mark}</Text>
-          <Text style={[s.text, { flex: 1 }]} selectable>
+          <Text style={[s.text, s.itemText]} selectable>
             {inline(b.children, s)}
           </Text>
         </View>

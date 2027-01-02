@@ -1,6 +1,7 @@
 // A tela inteira desenhada com um PC falso: garante que ela monta, mostra a conversa, envia, trata a permissão e
 // recebe o ditado. Não substitui o aparelho (teclado, rolagem e áudio de verdade só lá).
 import { act, type ReactElement } from "react";
+import { StyleSheet } from "react-native";
 import { agent, permission, poll, setup, user } from "@/chat/__tests__/fakes";
 import { fakeReader } from "@/chat/__tests__/readerFakes";
 import type { Take } from "@/voice/queue";
@@ -204,6 +205,22 @@ it("copiar leva o texto original, não o desenhado: mensagem, resposta e bloco d
   await press(t, "Copiar o código");
   expect(mockClip.copied).toEqual(["minha *pergunta*", reply, "ls  -la"]);
   expect(screen(t)).toContain("Copiado");
+});
+
+// O react-test-renderer não calcula medidas; a altura errada foi reproduzida com o Yoga do React Native fora do jest
+// (docs/ARQUITETURA.md, "Chat nativo"). Aqui ficam presas as duas regras de estilo que a evitam.
+it("tabela, código e lista não esticam nem espremem o balão", async () => {
+  const pc = setup();
+  pc.pc.poll = poll([user(1, "oi"), agent(2, "| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\nls\n```\n\n- item da lista")]);
+  const { t } = await mount(pc, "altura.com");
+  const style = (n: Node) => StyleSheet.flatten(n.props.style as never) as { flex?: number; flexGrow?: number; flexShrink?: number; flexBasis?: unknown };
+  const wide = t.root.findAll((n) => (n.props as { horizontal?: unknown }).horizontal === true && "contentContainerStyle" in n.props);
+  expect(wide.length).toBeGreaterThanOrEqual(2);
+  for (const n of wide) expect(style(n).flexGrow).toBe(0);
+  const item = t.root.findAll((n) => "selectable" in n.props && text(n) === "item da lista")[0]!;
+  expect(style(item)).toMatchObject({ flexGrow: 1, flexShrink: 1 });
+  expect(style(item).flex).toBeUndefined();
+  expect(style(item).flexBasis).toBeUndefined();
 });
 
 it("ouvir: lê uma resposta por vez e para ao sair da conversa", async () => {
