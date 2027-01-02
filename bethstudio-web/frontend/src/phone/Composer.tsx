@@ -209,7 +209,7 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, 
   useEffect(() => {
     const sync = () => {
       const app = nativeDraft(paneId);
-      if (!app || (app.text === draftRef.current.text && app.voice === draftRef.current.voice)) return;
+      if (!app || (app.text === draftRef.current.text && app.voice === draftRef.current.voice && !!app.fromPc === !!draftRef.current.fromPc)) return;
       const next = { ...EMPTY, ...app };
       draftRef.current = next;
       drafts.set(paneId, next);

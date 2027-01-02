@@ -108,7 +108,7 @@ it("mostra a conversa e envia: o texto sai do campo e aparece como enviado", asy
   expect([...pc.pc.typed.values()]).toEqual(["rode os testes"]);
   expect(screen(t)).toContain("Entregue ao PC");
   act(() => button(t, "Mais opções").props.onPress!());
-  act(() => button(t, "Comandos “/”, sugestões e arquivos").props.onPress!());
+  act(() => button(t, "Comandos “/” e arquivos").props.onPress!());
   expect(on.page).toHaveBeenCalled();
 });
 
@@ -309,4 +309,90 @@ it("escondida atrás do Terminal: sem socket e sem leitura; de volta, retoma", a
   expect(polls()).toBeGreaterThan(before);
   expect(pc.ws()).not.toBe(first);
   expect(screen(tree!)).toContain("olá");
+});
+
+const claudeInput = (pc: ReturnType<typeof setup>, kind: string, value: string, pane = 7) => act(async () => void pc.ws().receive({ ev: "claude_input", pane_id: pane, kind, text: value }));
+
+it("sugestão do Claude: aparece acima do campo e só vai quando a pessoa toca em Enviar", async () => {
+  const pc = setup();
+  const { t } = await mount(pc, "sugestao.com");
+  await claudeInput(pc, "suggestion", "de outro terminal", 8);
+  expect(screen(t)).not.toContain("Sugestão:");
+  await claudeInput(pc, "suggestion", "rode os testes");
+  expect(screen(t)).toContain("Sugestão: rode os testes");
+  expect(field(t).props.value).toBe("");
+  await run(200);
+  expect(pc.messages()).toHaveLength(0);
+  // com algo no campo a sugestão sai da frente, sem mexer no texto
+  act(() => field(t).props.onChangeText!("meu texto"));
+  expect(screen(t)).not.toContain("Sugestão:");
+  expect(field(t).props.value).toBe("meu texto");
+  act(() => field(t).props.onChangeText!(""));
+  await press(t, "Enviar a sugestão");
+  await run(200);
+  expect([...pc.pc.typed.values()]).toEqual(["rode os testes"]);
+  expect(screen(t)).not.toContain("Sugestão:");
+  await claudeInput(pc, "empty", "");
+  await claudeInput(pc, "suggestion", "faça o commit");
+  expect(screen(t)).toContain("Sugestão: faça o commit");
+  await claudeInput(pc, "empty", "");
+  expect(screen(t)).not.toContain("Sugestão:");
+});
+
+it("sugestão: Editar leva o texto ao campo sem enviar; some com o agente trabalhando", async () => {
+  const pc = setup();
+  const { t } = await mount(pc, "editar.com");
+  await claudeInput(pc, "suggestion", "rode os testes");
+  await press(t, "Editar a sugestão");
+  expect(field(t).props.value).toBe("rode os testes");
+  expect(pc.messages()).toHaveLength(0);
+
+  const busy = setup();
+  busy.pc.poll = poll([user(1, "oi")], { phase: "busy" });
+  act(() => tree!.unmount());
+  const other = await mount(busy, "trabalhando.com");
+  await claudeInput(busy, "suggestion", "rode os testes");
+  expect(screen(other.t)).not.toContain("Sugestão:");
+});
+
+it("rascunho na caixa do PC: Enviar manda só o Enter", async () => {
+  const pc = setup();
+  const { t } = await mount(pc, "rascunho.com");
+  await claudeInput(pc, "draft", "texto no PC");
+  expect(screen(t)).toContain("Na caixa do PC: texto no PC");
+  await press(t, "Enviar o que está na caixa do PC");
+  await run(200);
+  expect(pc.messages().map((m) => [m.body.kind, m.body.text])).toEqual([["enter", ""]]);
+  expect(screen(t)).toContain("Enviado.");
+});
+
+it("rascunho do PC editado: a caixa de lá é limpa antes; sem confirmação, nada vai", async () => {
+  const pc = setup();
+  const { t } = await mount(pc, "limpar.com");
+  await claudeInput(pc, "draft", "texto no PC");
+  await press(t, "Editar o que está na caixa do PC");
+  expect(field(t).props.value).toBe("texto no PC");
+  await press(t, "Enviar");
+  expect(pc.ws().ops("send")).toHaveLength(1);
+  await run(3000);
+  expect(pc.messages()).toHaveLength(0);
+  expect(screen(t)).toContain("Não consegui limpar a caixa do PC");
+  expect(field(t).props.value).toBe("texto no PC");
+  await press(t, "Enviar");
+  await claudeInput(pc, "empty", "");
+  await run(200);
+  expect([...pc.pc.typed.values()]).toEqual(["texto no PC"]);
+  expect(field(t).props.value).toBe("");
+});
+
+it("a sugestão pode ser escondida no menu", async () => {
+  const pc = setup();
+  const { t } = await mount(pc, "esconder.com");
+  await claudeInput(pc, "suggestion", "rode os testes");
+  await press(t, "Mais opções");
+  const row = () => t.root.findAll((x) => typeof x.props.onPress === "function" && text(x) === "Sugestão do Claude acima do campo")[0]!;
+  act(() => row().props.onPress!());
+  expect(screen(t)).not.toContain("Sugestão:");
+  act(() => row().props.onPress!());
+  expect(screen(t)).toContain("Sugestão: rode os testes");
 });

@@ -15,6 +15,7 @@ import { nativeSession } from "@/phone/nativeSession";
 import { nativeSocket } from "@/phone/nativeSocket";
 import { prefs, SCALE_MAX, SCALE_MIN, SCALE_STEP } from "@/phone/prefs";
 import { lastSeenText } from "@/phone/rows";
+import { chatTexts } from "@/chat/texts";
 import { agentLabel } from "@/shared/agentNames";
 import { stateMessage } from "@/shared/chat";
 import { nativeHttp } from "@/voice/http";
@@ -29,7 +30,7 @@ import { chatStyles } from "./styles";
 import { useDictation } from "./useDictation";
 
 // Chat do agente em tela nativa (fase 2, etapa 1: docs/specs/2026-12-13-app-celular-nativo-design.md).
-// É o lado "Chat" do seletor (app/terminal/[id].tsx). O que ainda não existe aqui ("/", sugestão, arquivos da
+// É o lado "Chat" do seletor (app/terminal/[id].tsx). O que ainda não existe aqui ("/", arquivos da
 // conversa, busca) está no lado "Terminal", a um toque.
 
 /** Sem a conversa até aqui, a tela diz o que houve e oferece o Terminal. */
@@ -395,7 +396,7 @@ function Chat({ host, pane, store, onBack, onTerminal, onNoChat, onChangeServer,
       </View>
 
       {snap.decision !== "gone" && (
-        <Composer reader={reader} chat={chat} snap={snap} drafts={drafts} pane={pane} online={online} dictation={dictation} s={s} c={colors} keyboard={keyboard} bottom={insets.bottom} onSent={toEnd} />
+        <Composer suggestions={pref.claudeSuggestion} reader={reader} chat={chat} snap={snap} drafts={drafts} pane={pane} online={online} dictation={dictation} s={s} c={colors} keyboard={keyboard} bottom={insets.bottom} onSent={toEnd} />
       )}
 
       <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
@@ -412,6 +413,10 @@ function Chat({ host, pane, store, onBack, onTerminal, onNoChat, onChangeServer,
               </Pressable>
             </View>
           </View>
+          <Pressable style={s.menuRow} onPress={() => prefs.setClaudeSuggestion(!pref.claudeSuggestion)} accessibilityRole="switch" accessibilityState={{ checked: pref.claudeSuggestion }}>
+            <Text style={[s.menuText, { flexShrink: 1 }]}>{chatTexts().suggestionMenu}</Text>
+            <Ionicons name={pref.claudeSuggestion ? "checkbox" : "square-outline"} size={18} color={c.muted} />
+          </Pressable>
           <Pressable
             style={s.menuRow}
             onPress={() => {
@@ -432,7 +437,7 @@ function Chat({ host, pane, store, onBack, onTerminal, onNoChat, onChangeServer,
             }}
             accessibilityRole="button"
           >
-            <Text style={s.menuText}>Comandos “/”, sugestões e arquivos</Text>
+            <Text style={s.menuText}>Comandos “/” e arquivos</Text>
             <Ionicons name="terminal-outline" size={18} color={c.muted} />
           </Pressable>
         </View>

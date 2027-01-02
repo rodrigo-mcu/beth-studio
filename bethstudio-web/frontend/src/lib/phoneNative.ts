@@ -333,6 +333,8 @@ export interface NativeSwitchWindow extends NativeWindow {
 export interface NativeDraft {
   text: string;
   voice: boolean;
+  /** veio da caixa do Claude no PC (Editar): ao enviar, a de lá é limpa antes */
+  fromPc?: boolean;
 }
 
 export const NATIVE_SIDE_EVENT = "bethapp:side";
@@ -355,14 +357,15 @@ export function nativeHidden(w?: NativeSwitchWindow | null): boolean {
 /** O rascunho que o app mandou para este terminal; null = nenhum. */
 export function nativeDraft(pane: number, w?: NativeSwitchWindow | null): NativeDraft | null {
   if (!nativeSwitch(w)) return null;
-  const d = (win(w) as NativeSwitchWindow).__bethAppDraft as { pane?: unknown; text?: unknown; voice?: unknown } | undefined;
-  return d && d.pane === pane && typeof d.text === "string" ? { text: d.text, voice: d.voice === true } : null;
+  const d = (win(w) as NativeSwitchWindow).__bethAppDraft as { pane?: unknown; text?: unknown; voice?: unknown; fromPc?: unknown } | undefined;
+  return d && d.pane === pane && typeof d.text === "string" ? { text: d.text, voice: d.voice === true, ...(d.fromPc === true && { fromPc: true }) } : null;
 }
 
 /** O que a pessoa escreveu na página vale para os dois lados. */
 export function postNativeDraft(pane: number, d: NativeDraft, w?: NativeSwitchWindow | null): void {
   if (!nativeSwitch(w)) return;
   // o campo remontado aqui dentro lê o mais novo, não o que o app mandou antes
-  (win(w) as NativeSwitchWindow).__bethAppDraft = { pane, text: d.text, voice: d.voice };
-  post({ beth: "draft", pane, text: d.text, voice: d.voice }, w);
+  const out = { pane, text: d.text, voice: d.voice, ...(d.fromPc && { fromPc: true }) };
+  (win(w) as NativeSwitchWindow).__bethAppDraft = out;
+  post({ beth: "draft", ...out }, w);
 }

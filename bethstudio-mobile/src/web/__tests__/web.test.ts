@@ -442,6 +442,8 @@ describe("seletor Chat | Terminal", () => {
   it("entende o que a página manda e recusa lixo", () => {
     expect(parsePageMessage('{"beth":"side-ok"}')).toEqual({ kind: "side-ok" });
     expect(parsePageMessage('{"beth":"draft","pane":7,"text":"oi","voice":false}')).toEqual({ kind: "draft", pane: 7, text: "oi", voice: false });
+    expect(parsePageMessage('{"beth":"draft","pane":7,"text":"oi","voice":false,"fromPc":true}')).toMatchObject({ fromPc: true });
+    expect(draftScript(7, "oi", false, true)).toContain("fromPc: true");
     expect(parsePageMessage('{"beth":"draft","pane":"7","text":"oi"}')).toBeNull();
     expect(parsePageMessage('{"beth":"draft","pane":7}')).toBeNull();
   });

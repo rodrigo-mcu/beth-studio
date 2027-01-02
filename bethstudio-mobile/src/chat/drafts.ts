@@ -9,6 +9,8 @@ export interface Draft {
   voice: boolean;
   /** o texto antes da correção, para desfazer */
   raw: string | null;
+  /** veio da caixa do Claude no PC (Editar): ao enviar, a de lá é limpa antes */
+  fromPc?: boolean;
 }
 
 export const EMPTY_DRAFT: Draft = { text: "", voice: false, raw: null };
@@ -68,7 +70,8 @@ export class DraftStore<K extends number | string = number> {
   addDictation(pane: K, take: string, text: string): boolean {
     if (this.placed.includes(take)) return false;
     this.placed = [...this.placed, take].slice(-MAX_PLACED);
-    this.set(pane, { text: appendDictation(this.get(pane).text, text), voice: true, raw: null });
+    const cur = this.get(pane);
+    this.set(pane, { text: appendDictation(cur.text, text), voice: true, raw: null, fromPc: cur.fromPc });
     return true;
   }
 

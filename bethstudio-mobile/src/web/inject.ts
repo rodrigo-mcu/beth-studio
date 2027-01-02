@@ -252,10 +252,10 @@ true;`;
 export const DRAFT_MAX = 100_000;
 
 /** O rascunho escrito no Chat, para o campo da página. */
-export function draftScript(pane: number, text: string, voice: boolean): string {
+export function draftScript(pane: number, text: string, voice: boolean, fromPc = false): string {
   return `(function(){
   try {
-    window.__bethAppDraft = { pane: ${Number(pane)}, text: ${js(text)}, voice: ${voice ? "true" : "false"} };
+    window.__bethAppDraft = { pane: ${Number(pane)}, text: ${js(text)}, voice: ${voice ? "true" : "false"}${fromPc ? ", fromPc: true" : ""} };
     window.dispatchEvent(new Event("bethapp:draft"));
   } catch (e) {}
 })();
@@ -266,7 +266,7 @@ export type PageMessage =
   /** a página conhece o seletor do app: pode ficar escondida e troca o rascunho */
   | { kind: "side-ok" }
   /** o rascunho mudou no campo da página */
-  | { kind: "draft"; pane: number; text: string; voice: boolean }
+  | { kind: "draft"; pane: number; text: string; voice: boolean; fromPc?: boolean }
   | { kind: "mic" }
   /** descartar a gravação em andamento */
   | { kind: "mic-cancel" }
@@ -316,11 +316,11 @@ export function isLightColor(c: string): boolean {
 /** Pedidos da página: microfone do app, capacidades (menu do app no ⋮) e ações do menu. */
 export function parsePageMessage(raw: string): PageMessage | null {
   try {
-    const v = JSON.parse(raw) as { beth?: unknown; menu?: unknown; bg?: unknown; theme?: unknown; id?: unknown; on?: unknown; pane?: unknown; text?: unknown; voice?: unknown };
+    const v = JSON.parse(raw) as { beth?: unknown; menu?: unknown; bg?: unknown; theme?: unknown; id?: unknown; on?: unknown; pane?: unknown; text?: unknown; voice?: unknown; fromPc?: unknown };
     if (v.beth === "mic") return { kind: "mic" };
     if (v.beth === "side-ok") return { kind: "side-ok" };
     if (v.beth === "draft" && typeof v.pane === "number" && Number.isInteger(v.pane) && typeof v.text === "string" && v.text.length <= DRAFT_MAX) {
-      return { kind: "draft", pane: v.pane, text: v.text, voice: v.voice === true };
+      return { kind: "draft", pane: v.pane, text: v.text, voice: v.voice === true, ...(v.fromPc === true && { fromPc: true }) };
     }
     if (v.beth === "mic-cancel") return { kind: "mic-cancel" };
     if (v.beth === "rec-ui" && typeof v.on === "boolean") return { kind: "rec-ui", on: v.on };

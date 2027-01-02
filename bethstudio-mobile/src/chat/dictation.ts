@@ -44,6 +44,6 @@ export function applyCorrection(drafts: DraftStore, pane: number, before: string
   const cur = drafts.get(pane);
   if (!fixed.trim() || fixed.trim() === heard.trim() || !cur.text.startsWith(before) || !before.endsWith(heard.trim())) return false;
   const text = before.slice(0, before.length - heard.trim().length) + fixed.trim() + cur.text.slice(before.length);
-  drafts.set(pane, { text, voice: true, raw: cur.text });
+  drafts.set(pane, { text, voice: true, raw: cur.text, fromPc: cur.fromPc });
   return true;
 }

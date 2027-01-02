@@ -220,7 +220,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
     web.current?.injectJavaScript(sideScript(active));
     if (active && drafts) {
       const d = drafts.get(pane);
-      web.current?.injectJavaScript(draftScript(pane, d.text, d.voice));
+      web.current?.injectJavaScript(draftScript(pane, d.text, d.voice, d.fromPc));
     }
   }, [pane, drafts, active]);
   useEffect(() => toPage(), [toPage]);
@@ -241,7 +241,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
     if (msg?.kind === "draft") {
       if (!sw?.drafts || msg.pane !== sw.pane) return;
       const cur = sw.drafts.get(msg.pane);
-      if (cur.text !== msg.text || cur.voice !== msg.voice) sw.drafts.set(msg.pane, { text: msg.text, voice: msg.voice, raw: null });
+      if (cur.text !== msg.text || cur.voice !== msg.voice) sw.drafts.set(msg.pane, { text: msg.text, voice: msg.voice, raw: null, fromPc: !!msg.text.trim() && (msg.fromPc || cur.fromPc) });
       return;
     }
     if (msg?.kind === "mic-ready") return setPageMic(true);

@@ -19,6 +19,7 @@ import { composeMessage, isLongPaste, phonePaste } from "@/shared/composeText";
 import type { OutConn, Outbox } from "@/shared/outbox";
 import type { PaneInfo } from "@/shared/paneInfo";
 import { permissionView, type PermissionKind, type PermissionView } from "@/shared/permission";
+import { clearPcInputKeys, type PcInput } from "@/shared/pcInput";
 import { screenLooksLikePrompt } from "@/shared/screenPrompt";
 import type { HttpClient } from "@/voice/api";
 import { ChatApi, HttpError, SharedSession } from "./api";
@@ -26,6 +27,7 @@ import { EMPTY_DRAFT, type DraftStore } from "./drafts";
 import { ChatFeed } from "./feed";
 import { openDecision, type OpenDecision } from "./open";
 import { PermissionControl, type PermissionState } from "./permission";
+import { chatTexts } from "./texts";
 
 /** Quanto um envio espera o PC dizer se há um pedido na tela. */
 export const READY_WAIT_MS = 3000;
@@ -33,6 +35,8 @@ export const READY_WAIT_MS = 3000;
 export const LINGER_MS = 30_000;
 /** Um segundo Esc logo depois abriria outra tela do Claude. */
 export const STOP_LOCK_MS = 3000;
+/** Quanto esperar a caixa do PC esvaziar antes de enviar o texto trazido dela. */
+export const CLEAR_WAIT_MS = 2500;
 const ESC = "\x1b";
 
 export const ASK_PERMISSION = "O agente espera a resposta ao pedido de permissão. Responda primeiro; o texto continua aqui.";
@@ -73,6 +77,8 @@ export interface ChatSnapshot {
   canStop: boolean;
   /** por que nada pode ser enviado agora; null = pode */
   blocked: string | null;
+  /** a caixa do Claude Code no PC (claude_input.go): sugestão ou rascunho deste terminal */
+  pcInput: PcInput | null;
 }
 
 export interface ControllerDeps {
@@ -102,6 +108,9 @@ export class ChatController {
   /** onde o envio em curso deixa a conversa: saiu, ou só escondida */
   private lingerTo: "paused" | "left" = "left";
   private menu: AgentMenu | null = null;
+  /** o último claude_input deste socket (o PC manda de novo a cada vez que o celular volta a olhar) */
+  private pcInput: PcInput | null = null;
+  private pcWaiters = new Set<() => void>();
   /** o PC já disse, neste socket, se há um menu na tela */
   private menuFresh = false;
   /** já chegou uma tela neste socket */
@@ -222,6 +231,7 @@ export class ChatController {
     this.timers.clear(this.escTimer);
     this.stopLock = false;
     this.menuFresh = this.screenFresh = false;
+    this.pcInput = null;
     this.wasOpen = false;
     this.emit();
   }
@@ -249,6 +259,7 @@ export class ChatController {
   private onOpen = () => {
     this.auth = null;
     this.menuFresh = this.screenFresh = false;
+    this.pcInput = null;
     this.feed.kick();
     if (!this.voice) void this.loadVoice();
   };
@@ -257,6 +268,7 @@ export class ChatController {
     const open = this.client.isOpen();
     if (this.wasOpen && !open) {
       this.menuFresh = this.screenFresh = false;
+      this.pcInput = null;
       this.perm.interrupted();
     }
     this.wasOpen = open;
@@ -287,6 +299,12 @@ export class ChatController {
       this.menuFresh = true;
       this.perm.show(permissionView(this.menu));
       this.emit();
+    } else if (ev.ev === "claude_input") {
+      const kind = ev.kind;
+      if (kind !== "suggestion" && kind !== "draft" && kind !== "empty") return;
+      this.pcInput = { kind, text: typeof ev.text === "string" ? ev.text : "" };
+      this.emit();
+      [...this.pcWaiters].forEach((fn) => fn());
     } else if (ev.ev === "menu_pick") {
       this.perm.reply({
         ok: ev.ok === true,
@@ -367,6 +385,7 @@ export class ChatController {
       loadingOlder: f.loadingOlder,
       canStop: this.canStop(),
       blocked: this.blocked(),
+      pcInput: online && this.agent() === "claude" && !this.agentGone(s) ? this.pcInput : null,
     };
   }
 
@@ -416,7 +435,7 @@ export class ChatController {
 
   /** Envia o rascunho do terminal. Devolve por que não foi, ou null. O texto só sai do campo se entrou na fila de envio. */
   send(images: string[] = []): string | null {
-    const { pane, drafts, outbox } = this.d;
+    const { pane, drafts } = this.d;
     const draft = drafts.get(pane);
     const v = this.voice;
     const body = draft.voice && v ? phonePaste(composeMessage(v.prefix_enabled !== false, v.prefix_text ?? "", draft.text)) : phonePaste(draft.text);
@@ -424,24 +443,72 @@ export class ChatController {
     if (!text && !images.length) return null;
     const why = this.blocked();
     if (why) return why;
-    const { model } = this.feed.get();
-    const ok = model.state === "ok";
-    const last = model.items[model.items.length - 1];
-    outbox.send(this.conn, {
-      pane,
+    this.deliver(text ? body : "", {
       images,
-      body: text ? body : "",
       edit: images.length ? [...images, draft.text].join("\n") : draft.text,
       voice: draft.voice,
       long: text && isLongPaste(body),
+    });
+    drafts.set(pane, EMPTY_DRAFT); // gravado depois da fila de envio (kv.ts)
+    return null;
+  }
+
+  /** Envia a sugestão do Claude como mensagem. O rascunho do celular não é tocado. */
+  sendSuggestion(suggestion: string): string | null {
+    const body = phonePaste(suggestion);
+    if (!body) return null;
+    const why = this.blocked();
+    if (why) return why;
+    this.deliver(body, { images: [], edit: suggestion, voice: false, long: false });
+    return null;
+  }
+
+  /** O texto já está na caixa do PC: vai só o Enter. */
+  async enterPcDraft(): Promise<void> {
+    await this.d.outbox.quick(this.conn, this.d.pane, "enter");
+    this.client.op({ op: "scroll", pane_id: this.d.pane, offset: 0 });
+  }
+
+  /**
+   * Antes de enviar um texto trazido da caixa do PC (Editar): apaga a de lá, para não duplicar.
+   * Devolve por que não deu, ou null quando a caixa já não tem rascunho.
+   */
+  async clearPcBox(): Promise<string | null> {
+    if (this.agent() !== "claude") return null;
+    const now = this.pcInput;
+    if (now && now.kind !== "draft") return null;
+    const why = this.blocked();
+    if (why) return why;
+    const failed = chatTexts().clearFailed;
+    if (!now || !this.client.op({ op: "send", pane_id: this.d.pane, data: clearPcInputKeys(now.text) })) return failed;
+    return new Promise((resolve) => {
+      const done = (r: string | null) => {
+        this.timers.clear(t);
+        this.pcWaiters.delete(check);
+        resolve(r);
+      };
+      const check = () => {
+        if (this.pcInput && this.pcInput.kind !== "draft") done(null);
+      };
+      const t = this.timers.set(() => done(failed), CLEAR_WAIT_MS);
+      this.pcWaiters.add(check);
+    });
+  }
+
+  private deliver(body: string, m: { images: string[]; edit: string; voice: boolean; long: boolean }) {
+    const { model } = this.feed.get();
+    const ok = model.state === "ok";
+    const last = model.items[model.items.length - 1];
+    this.d.outbox.send(this.conn, {
+      pane: this.d.pane,
+      body,
+      ...m,
       chat: true,
       cwd: this.snap.pane?.cwd,
       session: ok ? model.session : undefined,
       afterSeq: ok ? (last?.seq ?? 0) : undefined,
     });
-    drafts.set(pane, EMPTY_DRAFT); // gravado depois da fila de envio (kv.ts)
-    this.client.op({ op: "scroll", pane_id: pane, offset: 0 });
-    return null;
+    this.client.op({ op: "scroll", pane_id: this.d.pane, offset: 0 });
   }
 
   /** Sobe a imagem colada; devolve o link que vai junto da mensagem. */
@@ -460,7 +527,7 @@ export class ChatController {
     const m = this.d.outbox.take(id);
     if (!m) return false;
     const cur = this.d.drafts.get(this.d.pane);
-    this.d.drafts.set(this.d.pane, { text: cur.text.trim() ? `${cur.text}\n${m.edit}` : m.edit, voice: cur.voice || m.voice, raw: null });
+    this.d.drafts.set(this.d.pane, { text: cur.text.trim() ? `${cur.text}\n${m.edit}` : m.edit, voice: cur.voice || m.voice, raw: null, fromPc: cur.fromPc });
     return true;
   }
 

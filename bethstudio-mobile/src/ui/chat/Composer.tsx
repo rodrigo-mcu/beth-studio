@@ -1,12 +1,13 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Image, Keyboard, Platform, Pressable, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Image, Keyboard, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import type { ChatController, ChatSnapshot } from "@/chat/controller";
 import { takeInProgress } from "@/chat/dictation";
 import { EMPTY_DRAFT, type DraftStore } from "@/chat/drafts";
 import { insertAt, type Pasted } from "@/chat/paste";
 import type { Reader } from "@/chat/reader";
 import { chatTexts } from "@/chat/texts";
+import { pcInputOffer, pcInputPreview, type PcInput } from "@/shared/pcInput";
 import { ACTION_LABEL, nativeVoiceStatus, type VoiceAction } from "@/shared/voiceStatus";
 import { clock } from "@/voice/describe";
 import { pageVoiceState } from "@/voice/pageState";
@@ -21,7 +22,7 @@ import type { useDictation } from "./useDictation";
 import { useAttachments } from "./usePaste";
 
 // O rodapé do chat nativo: cartão de permissão, ditado, campo e botões. Mesmas regras do Composer.tsx da página,
-// menos o que fica para a etapa 2 (escolher foto, "/", sugestão do Claude): para isso há "Abrir na página".
+// menos o que fica para a etapa 2 (escolher foto, "/"): para isso há o lado Terminal.
 
 /** O teclado do iPhone pode devolver o texto antigo logo depois de o campo ser limpo (correção automática). */
 const ECHO_MS = 400;
@@ -40,9 +41,11 @@ interface Props {
   keyboard: number;
   bottom: number;
   onSent: () => void;
+  /** mostrar a sugestão (ou o rascunho) da caixa do Claude no PC */
+  suggestions: boolean;
 }
 
-export function Composer({ chat, reader, snap, drafts, pane, online, dictation, s, c, keyboard, bottom, onSent }: Props) {
+export function Composer({ chat, reader, snap, drafts, pane, online, dictation, s, c, keyboard, bottom, onSent, suggestions }: Props) {
   const { height } = useWindowDimensions();
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(pane));
   const vs = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
@@ -71,6 +74,7 @@ export function Composer({ chat, reader, snap, drafts, pane, online, dictation, 
   // --- colar: o texto entra onde está o cursor; num campo em que ninguém tocou, no fim
   const selection = useRef<{ start: number; end: number } | null>(null);
   const [pasteNote, setPasteNote] = useState<{ text: string; err: boolean } | null>(null);
+  const [pcNote, setPcNote] = useState<{ text: string; err: boolean } | null>(null);
   const paste = (p: Pasted) => {
     if (snap.readOnly || correcting) return;
     const t = chatTexts();
@@ -82,7 +86,7 @@ export function Composer({ chat, reader, snap, drafts, pane, online, dictation, 
     const next = insertAt(cur.text, selection.current, p.text);
     selection.current = { start: next.cursor, end: next.cursor };
     setRefused(null);
-    drafts.set(pane, { text: next.text, voice: cur.voice && next.text.trim() !== "", raw: cur.raw });
+    drafts.set(pane, { text: next.text, voice: cur.voice && next.text.trim() !== "", raw: cur.raw, fromPc: cur.fromPc });
     // depois de o texto novo chegar ao campo
     setTimeout(() => field.current?.setSelection?.(next.cursor, next.cursor), 0);
   };
@@ -91,10 +95,63 @@ export function Composer({ chat, reader, snap, drafts, pane, online, dictation, 
     if (text === sent.current.text && Date.now() - sent.current.at < ECHO_MS) return;
     setRefused(null);
     setPasteNote(null);
-    drafts.set(pane, { text, voice: draft.voice && text.trim() !== "", raw: draft.raw });
+    setPcNote(null);
+    drafts.set(pane, { text, voice: draft.voice && text.trim() !== "", raw: draft.raw, fromPc: draft.fromPc });
   };
 
-  const send = () => {
+  // --- a caixa do Claude no PC: mesma linha e mesmos toques do Composer.tsx da página
+  // enviado daqui: a linha some até a caixa do PC mudar
+  const [pcDone, setPcDone] = useState<string | null>(null);
+  const [pcOpen, setPcOpen] = useState(false);
+  const pcKey = snap.pcInput ? JSON.stringify([snap.pcInput.kind, snap.pcInput.text.trim()]) : null;
+  const [pcSeen, setPcSeen] = useState(pcKey);
+  // sem notícia do PC (reconectando) não conta como mudança
+  if (pcKey !== null && pcKey !== pcSeen) {
+    setPcSeen(pcKey);
+    setPcDone(null);
+    setPcOpen(false);
+  }
+  const clearing = useRef(false);
+
+  const offer = suggestions && !snap.readOnly && !snap.blocked && !recording && !correcting && inProgress?.status !== "pending" ? pcInputOffer(snap.pcInput, draft.text) : null;
+  // a sugestão também some com o agente trabalhando e com algo já começado no celular
+  const hidden = offer?.kind === "suggestion" && (snap.model.phase === "busy" || hasText || att.list.length > 0);
+  const pcShown = offer && !hidden && pcKey !== pcDone ? offer : null;
+  const pcView = pcShown ? pcInputPreview(pcShown.text, pcOpen) : null;
+
+  const sendPcInput = (o: PcInput) => {
+    const t = chatTexts();
+    setPcNote(null);
+    if (o.kind === "draft") {
+      setPcNote({ text: t.sending, err: false });
+      chat.enterPcDraft().then(
+        () => setPcNote({ text: t.sent, err: false }),
+        (e: Error) => {
+          setPcDone(null);
+          setPcNote({ text: t.notSent(e.message), err: true });
+        },
+      );
+    } else {
+      const why = chat.sendSuggestion(o.text);
+      if (why) return setPcNote({ text: why, err: true });
+    }
+    setPcDone(pcKey);
+    setPcOpen(false);
+    onSent();
+  };
+
+  const editPcInput = (o: PcInput) => {
+    const cur = drafts.get(pane);
+    // o que já estava no campo fica
+    const text = cur.text.trim() ? `${cur.text}\n${o.text}` : o.text;
+    drafts.set(pane, { text, voice: cur.voice, raw: null, fromPc: cur.fromPc || o.kind === "draft" });
+    selection.current = null;
+    setPcOpen(false);
+    setPcNote(o.kind === "draft" ? { text: chatTexts().willClear, err: false } : null);
+    setTimeout(() => field.current?.focus?.(), 0);
+  };
+
+  const sendDraft = () => {
     if (correcting) return;
     const text = drafts.get(pane).text;
     if (att.uploading || (!text.trim() && !att.links.length)) return;
@@ -106,6 +163,24 @@ export function Composer({ chat, reader, snap, drafts, pane, online, dictation, 
     setPasteNote(null);
     att.clear();
     onSent();
+  };
+
+  /** Texto trazido da caixa do PC: apaga a de lá antes, para não duplicar. */
+  const clearThenSend = async () => {
+    if (clearing.current) return;
+    clearing.current = true;
+    setPcNote({ text: chatTexts().clearing, err: false });
+    const why = await chat.clearPcBox();
+    clearing.current = false;
+    if (why) return setPcNote({ text: why, err: true });
+    setPcNote(null);
+    sendDraft();
+  };
+
+  const send = () => {
+    if (correcting || att.uploading) return;
+    if (drafts.get(pane).fromPc) void clearThenSend();
+    else sendDraft();
   };
 
   /** Um toque por vez: dois toques rápidos não abrem dois gravadores. */
@@ -228,6 +303,34 @@ export function Composer({ chat, reader, snap, drafts, pane, online, dictation, 
           <Pressable style={[s.round, { backgroundColor: c.rec }]} disabled={starting} onPress={() => void mic()} accessibilityRole="button" accessibilityLabel="Terminar e transcrever">
             <Ionicons name="checkmark" size={24} color="#fff" />
           </Pressable>
+        </View>
+      )}
+      {pcNote && (
+        <Text style={[s.note, pcNote.err && s.noteErr]} accessibilityRole={pcNote.err ? "alert" : "text"}>
+          {pcNote.text}
+        </Text>
+      )}
+      {pcShown && pcView && (
+        <View style={s.review}>
+          <ScrollView style={{ maxHeight: Math.max(88, (height - keyboard) * 0.25) }} keyboardShouldPersistTaps="handled">
+            <Text style={s.reviewText}>
+              <Text style={s.small}>{`${pcShown.kind === "draft" ? chatTexts().onPc : chatTexts().suggestion}: `}</Text>
+              {pcView.text}
+            </Text>
+          </ScrollView>
+          <View style={s.acts}>
+            <Pressable style={s.link} onPress={() => sendPcInput(pcShown)} accessibilityRole="button" accessibilityLabel={pcShown.kind === "draft" ? chatTexts().sendPcDraft : chatTexts().sendSuggestion}>
+              <Text style={s.linkLabel}>{chatTexts().send}</Text>
+            </Pressable>
+            <Pressable style={s.link} onPress={() => editPcInput(pcShown)} accessibilityRole="button" accessibilityLabel={pcShown.kind === "draft" ? chatTexts().editPcDraft : chatTexts().editSuggestion}>
+              <Text style={s.linkLabel}>{chatTexts().edit}</Text>
+            </Pressable>
+            {(pcView.cut || pcOpen) && (
+              <Pressable style={s.link} onPress={() => setPcOpen((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: pcOpen }}>
+                <Text style={s.linkLabel}>{pcOpen ? chatTexts().less : chatTexts().more}</Text>
+              </Pressable>
+            )}
+          </View>
         </View>
       )}
       {/* gravando, o campo sai da vista mas fica montado: o texto e o cursor continuam */}

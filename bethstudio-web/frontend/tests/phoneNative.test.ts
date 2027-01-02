@@ -193,6 +193,9 @@ test("seletor Chat | Terminal: só no app que o mostra; rascunho e escondida", (
   postNativeDraft(7, { text: "do terminal", voice: false }, w);
   assert.deepEqual(posted.map((p) => JSON.parse(p)), [{ beth: "side-ok" }, { beth: "draft", pane: 7, text: "do terminal", voice: false }]);
   assert.deepEqual(nativeDraft(7, w), { text: "do terminal", voice: false });
+  // o texto trazido da caixa do PC leva a marca entre os lados do app
+  postNativeDraft(7, { text: "do pc", voice: false, fromPc: true }, w);
+  assert.deepEqual(nativeDraft(7, w), { text: "do pc", voice: false, fromPc: true });
   assert.equal(nativeHidden(w), false);
   assert.equal(nativeHidden({ ...w, __bethAppHidden: true }), true);
 });

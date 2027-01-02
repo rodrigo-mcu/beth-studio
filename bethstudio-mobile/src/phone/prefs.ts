@@ -12,6 +12,7 @@ const THEME_KEY = "bethapp.theme";
 const SCALE_KEY = "bethapp.listScale";
 const RECENT_KEY = "bethapp.recent";
 const NATIVE_CHAT_KEY = "bethapp.nativeChat";
+const SUGGESTION_KEY = "bethapp.claudeSuggestion";
 
 export const SCALE_MIN = 80;
 export const SCALE_MAX = 160;
@@ -25,9 +26,11 @@ export interface Prefs {
   recent: Recent;
   /** "Chat nativo", ligado por padrão: tocar num agente com conversa abre a tela nativa em vez da página */
   nativeChat: boolean;
+  /** linha com a sugestão (ou o rascunho) da caixa do Claude no PC, acima do campo do chat; ligada por padrão */
+  claudeSuggestion: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { theme: "auto", scale: 100, recent: {}, nativeChat: true };
+export const DEFAULT_PREFS: Prefs = { theme: "auto", scale: 100, recent: {}, nativeChat: true, claudeSuggestion: true };
 
 export function validTheme(v: unknown): string | null {
   if (v === "auto" || v === "light" || v === "dark") return v;
@@ -74,8 +77,8 @@ export const prefs = {
   },
   load(): Promise<Prefs> {
     loaded ??= (async () => {
-      const [t, s, r, n] = await Promise.all([THEME_KEY, SCALE_KEY, RECENT_KEY, NATIVE_CHAT_KEY].map((k) => AsyncStorage.getItem(k).catch(() => null)));
-      current = { theme: validTheme(t) ?? "auto", scale: s ? clampScale(Number(s)) : 100, recent: parseRecent(r ?? null), nativeChat: n !== "0" };
+      const [t, s, r, n, g] = await Promise.all([THEME_KEY, SCALE_KEY, RECENT_KEY, NATIVE_CHAT_KEY, SUGGESTION_KEY].map((k) => AsyncStorage.getItem(k).catch(() => null)));
+      current = { theme: validTheme(t) ?? "auto", scale: s ? clampScale(Number(s)) : 100, recent: parseRecent(r ?? null), nativeChat: n !== "0", claudeSuggestion: g !== "0" };
       emit();
       return current;
     })();
@@ -100,6 +103,12 @@ export const prefs = {
     current = { ...current, nativeChat: on };
     emit();
     void AsyncStorage.setItem(NATIVE_CHAT_KEY, on ? "1" : "0").catch(() => undefined);
+  },
+  setClaudeSuggestion(on: boolean) {
+    if (on === current.claudeSuggestion) return;
+    current = { ...current, claudeSuggestion: on };
+    emit();
+    void AsyncStorage.setItem(SUGGESTION_KEY, on ? "1" : "0").catch(() => undefined);
   },
   setRecent(recent: Recent) {
     current = { ...current, recent };
