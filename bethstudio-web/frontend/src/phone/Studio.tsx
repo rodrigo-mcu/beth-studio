@@ -10,7 +10,7 @@ import { cleanTitle, touchRecent, type Recent } from "./text";
 import { prefetchIds, rememberScreen } from "./screenCache";
 import { MemAlert } from "./MemAlert";
 import { WslDownAlert } from "./WslDownAlert";
-import { appStart, backToNativeList } from "@/lib/phoneNative";
+import { appStart, backToNativeList, nativeHidden, NATIVE_SIDE_EVENT } from "@/lib/phoneNative";
 import { leavingFor, panelIsBase, paneWasPushed, placeOf } from "@/lib/phonePanel";
 import { Panel, PanelContext } from "./Panel";
 
@@ -171,6 +171,14 @@ export function Studio({ local, onSession }: { local: boolean; onSession: (s: Se
       window.clearTimeout(t);
     };
   }, [snap.socket, local, onSession]);
+
+  // Escondida atrás do Chat do app: para de receber a tela do terminal.
+  useEffect(() => {
+    const onSide = () => conn.setWatchPaused(nativeHidden());
+    onSide();
+    window.addEventListener(NATIVE_SIDE_EVENT, onSide);
+    return () => window.removeEventListener(NATIVE_SIDE_EVENT, onSide);
+  }, [conn]);
 
   // Voltou ao app depois de um tempo: atualiza a lista.
   useEffect(() => {

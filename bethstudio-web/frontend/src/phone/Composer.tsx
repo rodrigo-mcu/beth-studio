@@ -13,6 +13,9 @@ import {
   nativeVoice,
   nativeVoiceAction,
   NATIVE_LEVEL_EVENT,
+  NATIVE_DRAFT_EVENT,
+  nativeDraft,
+  postNativeDraft,
   NATIVE_REC_EVENT,
   NATIVE_TEXT_EVENT,
   NATIVE_VOICE_EVENT,
@@ -138,7 +141,12 @@ function waitPcCleared(get: () => PcInput | null | undefined, ms: number): Promi
 export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, cwd, seen, bubbles, fontSize, agentKind, pcInput, menu, chatView }: ComposerProps) {
   const [models, setModels] = useState(false);
   const [cmds, setCmds] = useState(false);
-  const [draft, setDraftState] = useState<Draft>(() => drafts.get(paneId) ?? EMPTY);
+  const [draft, setDraftState] = useState<Draft>(() => {
+    // no app com o seletor Chat | Terminal, vale o que está escrito no Chat
+    const app = nativeDraft(paneId);
+    if (app) drafts.set(paneId, { ...EMPTY, ...app });
+    return drafts.get(paneId) ?? EMPTY;
+  });
   const [attachments, setAttachmentsState] = useState<Attachment[]>(() => attachmentsByPane.get(paneId) ?? []);
   const attachRef = useRef(attachments);
   attachRef.current = attachments;
@@ -195,7 +203,21 @@ export function Composer({ conn, paneId, readOnly, focusRef, editRef, replyRef, 
     draftRef.current = d;
     drafts.set(paneId, d);
     setDraftState(d);
+    postNativeDraft(paneId, d);
   };
+
+  useEffect(() => {
+    const sync = () => {
+      const app = nativeDraft(paneId);
+      if (!app || (app.text === draftRef.current.text && app.voice === draftRef.current.voice)) return;
+      const next = { ...EMPTY, ...app };
+      draftRef.current = next;
+      drafts.set(paneId, next);
+      setDraftState(next);
+    };
+    window.addEventListener(NATIVE_DRAFT_EVENT, sync);
+    return () => window.removeEventListener(NATIVE_DRAFT_EVENT, sync);
+  }, [paneId]);
 
   const setAttachments = (fn: (prev: Attachment[]) => Attachment[]) => {
     const next = fn(attachRef.current);

@@ -162,7 +162,7 @@ function Out({ item, s, c, cwd, onRetry, onEdit, onDismiss, onOpenPage }: RowPro
             </>
           ) : (
             <>
-              <Link label="Abrir na página" onPress={onOpenPage} s={s} />
+              <Link label="Abrir o terminal" onPress={onOpenPage} s={s} />
               <Link label="Dispensar" onPress={() => onDismiss(m.id)} s={s} />
             </>
           )}

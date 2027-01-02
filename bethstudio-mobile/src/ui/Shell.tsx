@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { Alert, AppState, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
+import type { DraftStore } from "@/chat/drafts";
 import { originOf } from "@/config/domain";
 import { loadPassword, loadSession } from "@/storage/secrets";
 import { clock } from "@/voice/describe";
@@ -15,6 +16,7 @@ import { voice } from "@/voice/service";
 import {
   appBootScript,
   deliverTextScript,
+  draftScript,
   isAllowedNavigation,
   isLightColor,
   levelScript,
@@ -27,6 +29,7 @@ import {
   recStateScript,
   resumeScript,
   shouldWake,
+  sideScript,
   voiceStateScript,
   wakeScript,
   type Presence,
@@ -67,10 +70,22 @@ interface ShellProps {
   onTheme?: (theme: string) => void;
   /** false: a fila de voz é da lista nativa (que fica montada por baixo); o Shell não a liga nem desliga */
   ownsVoice?: boolean;
+  /** o lado Terminal do seletor Chat | Terminal (que fica acima desta tela) */
+  sw?: {
+    pane: number;
+    /** false: escondida atrás do Chat */
+    active: boolean;
+    drafts: DraftStore | null;
+    /** a página disse que sabe ficar escondida (ou recarregou) */
+    onSleeps: (yes: boolean) => void;
+  };
 }
 
-export function Shell({ host, onChangeServer, onSubscription, start, onList, theme, onTheme, ownsVoice = true }: ShellProps) {
+export function Shell({ host, onChangeServer, onSubscription, start, onList, theme, onTheme, ownsVoice = true, sw }: ShellProps) {
   const insets = useSafeAreaInsets();
+  // com o seletor, o relógio e a área dele são de quem monta
+  const top = sw ? 0 : insets.top;
+  const active = sw?.active ?? true;
   const web = useRef<WebView>(null);
   const snap = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
   const [now, setNow] = useState(() => Date.now());
@@ -106,7 +121,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
   const mainUrl = `${origin}/`;
   const startUrl = start ? `${mainUrl}#${start}` : mainUrl;
   // o tema vai só na primeira carga: depois, quem manda é o menu da página
-  const [boot] = useState(() => appBootScript(start ? { list: true, theme } : {}));
+  const [boot] = useState(() => appBootScript(start ? { list: true, theme, switchPane: sw?.pane } : {}));
   // primeiro tema que a página diz numa carga é o que já estava; mudança depois disso = a pessoa trocou no menu dela
   const pageTheme = useRef<string | null>(null);
 
@@ -173,13 +188,13 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
 
   // Página que não carregou (sem rede, PC desligado): tenta de novo sozinha, 2, 4, 8, 15, 30 s.
   useEffect(() => {
-    if (!failed) return;
+    if (!failed || !active) return;
     const t = setTimeout(() => {
       setAttempt((a) => a + 1);
       reload();
     }, retryDelayMs(attempt));
     return () => clearTimeout(t);
-  }, [failed, attempt, reload]);
+  }, [failed, attempt, reload, active]);
 
   // --- texto pronto -> campo de mensagem do web app
   const offered = useRef(new Set<string>());
@@ -187,6 +202,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
     if (t.text) web.current?.injectJavaScript(pageVoiceRef.current ? pageTextScript(t.id, t.text) : deliverTextScript(t.id, t.text));
   }, []);
   useEffect(() => {
+    if (!active) return;
     for (const t of snap.takes) {
       // o ditado de uma conversa com IA não cai sozinho num terminal
       if (t.status === "ready" && t.chat === undefined && !offered.current.has(t.id)) {
@@ -194,7 +210,20 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
         place(t);
       }
     }
-  }, [snap.takes, place]);
+  }, [snap.takes, place, active]);
+
+  // --- o seletor: a página dorme escondida e o rascunho vai junto
+  const pane = sw?.pane;
+  const drafts = sw?.drafts;
+  const toPage = useCallback(() => {
+    if (pane === undefined) return;
+    web.current?.injectJavaScript(sideScript(active));
+    if (active && drafts) {
+      const d = drafts.get(pane);
+      web.current?.injectJavaScript(draftScript(pane, d.text, d.voice));
+    }
+  }, [pane, drafts, active]);
+  useEffect(() => toPage(), [toPage]);
 
   const changeServer = () => {
     Alert.alert("Trocar servidor ou senha", `Este celular sai de ${host} e volta para a tela de conectar (QR code ou domínio e senha). Os áudios na lista continuam guardados.`, [
@@ -205,6 +234,16 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
 
   const onMessage = (e: WebViewMessageEvent) => {
     const msg = parsePageMessage(e.nativeEvent.data);
+    if (msg?.kind === "side-ok") {
+      sw?.onSleeps(true);
+      return toPage();
+    }
+    if (msg?.kind === "draft") {
+      if (!sw?.drafts || msg.pane !== sw.pane) return;
+      const cur = sw.drafts.get(msg.pane);
+      if (cur.text !== msg.text || cur.voice !== msg.voice) sw.drafts.set(msg.pane, { text: msg.text, voice: msg.voice, raw: null });
+      return;
+    }
     if (msg?.kind === "mic-ready") return setPageMic(true);
     if (msg?.kind === "mic") return void onMic();
     if (msg?.kind === "mic-cancel") return void voice.cancelRecording();
@@ -285,12 +324,12 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
     <View style={s.root}>
       {bar === "none" ? (
         <>
-          <StatusBar style={isLightColor(band) ? "dark" : "light"} />
-          <View style={{ height: insets.top, backgroundColor: band }} />
+          {!sw && <StatusBar style={isLightColor(band) ? "dark" : "light"} />}
+          <View style={{ height: top, backgroundColor: band }} />
         </>
       ) : (
-        <View style={[s.bar, { paddingTop: insets.top + 4 }, snap.recording && s.barRec]}>
-          <StatusBar style="light" />
+        <View style={[s.bar, { paddingTop: top + 4 }, snap.recording && s.barRec]}>
+          {!sw && <StatusBar style="light" />}
           {snap.recording ? (
             <>
               <Ionicons name="radio-button-on" size={16} color={C.err} />
@@ -357,6 +396,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
             setPageRec(false);
             setPageMenu(null);
             setSettled(false);
+            sw?.onSleeps(false);
           }}
           onShouldStartLoadWithRequest={(r) => {
             if (isAllowedNavigation(r.url, host)) return true;
@@ -370,6 +410,7 @@ export function Shell({ host, onChangeServer, onSubscription, start, onList, the
             web.current?.injectJavaScript(recJs);
             web.current?.injectJavaScript(queue);
             web.current?.injectJavaScript(voiceJs);
+            toPage();
             setLoadedAt(Date.now());
             if (passwordRef.current) web.current?.injectJavaScript(loginScript(passwordRef.current));
             else if (sessionRef.current) web.current?.injectJavaScript(resumeScript(sessionRef.current));

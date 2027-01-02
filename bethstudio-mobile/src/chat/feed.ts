@@ -18,12 +18,14 @@ export interface FeedSnapshot {
   /** o PC já disse como está a conversa deste terminal */
   answered: boolean;
   loadingOlder: boolean;
+  /** o que o PC respondeu na última leitura que falhou (sem resposta: null) */
+  error: string | null;
 }
 
 export type FeedApi = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
 
 export class ChatFeed {
-  private snap: FeedSnapshot = { model: EMPTY_CHAT, polledAt: 0, answered: false, loadingOlder: false };
+  private snap: FeedSnapshot = { model: EMPTY_CHAT, polledAt: 0, answered: false, loadingOlder: false, error: null };
   private gen = 0;
   private running = false;
   private polling = false;
@@ -125,12 +127,16 @@ export class ChatFeed {
         const m = this.snap.model;
         const poll = await this.request(phoneChatRoute("poll"), { pane: this.o.pane, session: m.session, epoch: m.epoch, since: m.rev });
         if (gen !== this.gen) return;
+        if (this.snap.error) this.patch({ error: null });
         if (poll) this.apply(poll);
         else wait = FEED_RETRY_MS;
       } catch (e) {
         if (gen !== this.gen) return;
         wait = FEED_RETRY_MS;
-        halt = (e as { status?: number }).status === 401; // só volta com kick(), quando a sessão valer
+        const status = (e as { status?: number }).status;
+        halt = status === 401; // só volta com kick(), quando a sessão valer
+        const error = status ? (e as Error).message.slice(0, 160) : null;
+        if (error !== this.snap.error) this.patch({ error });
       }
       this.polling = false;
       if (halt) return;

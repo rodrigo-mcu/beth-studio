@@ -21,11 +21,12 @@ import type { AgentMenu } from "@/lib/agentMenu";
 import { permissionView } from "@/lib/permission";
 import { ChatBubbles } from "./ChatBubbles";
 import { Composer } from "./Composer";
-import { canSpeak, getReadingVoice } from "@/lib/deviceVoice";
+import { canSpeak, getReadingVoice, speaker } from "@/lib/deviceVoice";
 import { VoicePicker } from "./VoicePicker";
 import { voiceLabel } from "@/lib/readingVoice";
 import { ListenBar, ListenButton, useListen } from "./Listen";
 import { ThemePicker } from "./theme";
+import { announceNativeSwitch, nativeHidden, nativeSwitch, NATIVE_SIDE_EVENT } from "@/lib/phoneNative";
 import { detectAgent, readsChat, screenLines, waitedFor, type AgentKind } from "./text";
 import { cachedScreen, rememberScreen } from "./screenCache";
 import { NativeMenuItems, QueueBadge, queueLabel, useNativeMenu } from "./nativeMenu";
@@ -51,10 +52,14 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
   const [prefs, setPrefs] = useState(() => loadViewPrefs());
   const [menu, setMenu] = useState(false);
   const app = useNativeMenu();
-  const [view, setViewMode] = useState<PhoneView>(() => loadPhoneView(info.pane_id));
+  // no app com o seletor Chat | Terminal, esta é a tela do terminal, e a troca daqui não é guardada
+  const [inApp] = useState(() => nativeSwitch());
+  const [view, setViewMode] = useState<PhoneView>(() => (inApp ? "terminal" : loadPhoneView(info.pane_id)));
+  useEffect(() => announceNativeSwitch(), []);
   const switchView = () => {
     const next = otherView(view);
     setViewMode(next);
+    if (inApp) return;
     const panes = conn.getSnapshot().panes;
     savePhoneView(info.pane_id, next, panes ? new Set(panes.map((p) => p.pane_id)) : undefined);
   };
@@ -90,6 +95,16 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
 
   // Ouvir a resposta: só nos agentes cuja conversa o Studio sabe ler (phone_chat.go).
   const speech = useListen(conn, info.pane_id, agentMenu, view === "chat");
+  useEffect(() => {
+    const onSide = () => {
+      if (!nativeHidden()) return;
+      speaker.stop();
+      // a conversa em balões consulta o PC: escondida, volta à tela do terminal (que está pausada)
+      if (inApp) setViewMode("terminal");
+    };
+    window.addEventListener(NATIVE_SIDE_EVENT, onSide);
+    return () => window.removeEventListener(NATIVE_SIDE_EVENT, onSide);
+  }, [inApp]);
   const reads = readsChat(agentKind);
   const canListen = reads && canSpeak();
   const [voices, setVoices] = useState(false);
@@ -215,15 +230,17 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
           </div>
         </div>
         {canListen && <ListenButton loading={speech.loading} onListen={() => void speech.listen()} />}
-        <button
-          type="button"
-          className="p-icon-btn"
-          aria-label={view === "chat" ? "Mostrar a tela do terminal" : "Mostrar como chat"}
-          aria-pressed={view === "chat"}
-          onClick={switchView}
-        >
-          {view === "chat" ? <Terminal size={22} /> : <MessageSquare size={22} />}
-        </button>
+        {!inApp && (
+          <button
+            type="button"
+            className="p-icon-btn"
+            aria-label={view === "chat" ? "Mostrar a tela do terminal" : "Mostrar como chat"}
+            aria-pressed={view === "chat"}
+            onClick={switchView}
+          >
+            {view === "chat" ? <Terminal size={22} /> : <MessageSquare size={22} />}
+          </button>
+        )}
         <button type="button" className="p-icon-btn" aria-label={queueLabel("Texto e tema", app.queue)} aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
           <ALargeSmall size={22} />
           <QueueBadge queue={app.queue} />
@@ -280,6 +297,17 @@ export function AgentChat({ conn, info, agent, name, readOnly, banner, onBack }:
                 </label>
                 <div className="p-menu__hint">Só lê com esta página aberta na tela.</div>
               </>
+            )}
+            {inApp && reads && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenu(false);
+                  switchView();
+                }}
+              >
+                {view === "chat" ? "Voltar à tela do terminal" : "Arquivos e balões da conversa"}
+              </button>
             )}
             <ThemePicker />
             {app.on && <NativeMenuItems queue={app.queue} onDone={() => setMenu(false)} />}

@@ -3,6 +3,7 @@
 //
 //  start()  a tela está à vista: socket, leitura e prazos andam
 //  pause()  app em segundo plano: tudo para; volta com start()
+//  hide()   escondida atrás do Terminal: como pause, e o PC é avisado; um envio em curso termina antes
 //  leave()  saiu da tela: a leitura para e o PC é avisado. O socket só fica (30 s no máximo) se uma mensagem
 //           ainda está saindo: tocar em Enviar e voltar para a lista não pode deixá-la para trás
 //
@@ -35,8 +36,8 @@ export const STOP_LOCK_MS = 3000;
 const ESC = "\x1b";
 
 export const ASK_PERMISSION = "O agente espera a resposta ao pedido de permissão. Responda primeiro; o texto continua aqui.";
-export const ASK_CHOICE = "O agente espera uma escolha no terminal. Responda na página primeiro; o texto continua aqui.";
-export const NO_AGENT = "O agente não está mais aberto neste terminal: a mensagem iria para o shell. Abra na página.";
+export const ASK_CHOICE = "O agente espera uma escolha. Responda no Terminal primeiro; o texto continua aqui.";
+export const NO_AGENT = "O agente não está mais aberto neste terminal: a mensagem iria para o shell. Veja no Terminal.";
 export const READ_ONLY = "O PC está em somente leitura.";
 export const LEFT = "Você saiu da conversa antes de o PC confirmar.";
 
@@ -65,6 +66,8 @@ export interface ChatSnapshot {
   /** o agente espera uma resposta que só dá para dar na página */
   needsPage: boolean;
   model: ChatModel;
+  /** o que o PC disse na última leitura que falhou; null = sem erro */
+  error: string | null;
   loadingOlder: boolean;
   /** o agente está trabalhando e dá para interromper */
   canStop: boolean;
@@ -96,6 +99,8 @@ export class ChatController {
   private readonly subs = new Set<() => void>();
   private life: "idle" | "on" | "paused" | "sending" | "left" = "idle";
   private endLinger: (() => void) | null = null;
+  /** onde o envio em curso deixa a conversa: saiu, ou só escondida */
+  private lingerTo: "paused" | "left" = "left";
   private menu: AgentMenu | null = null;
   /** o PC já disse, neste socket, se há um menu na tela */
   private menuFresh = false;
@@ -161,7 +166,17 @@ export class ChatController {
     if (this.life === "on") this.halt("paused");
   }
 
+  hide() {
+    if (this.life !== "on") return;
+    if (this.sending()) this.linger("paused");
+    else {
+      this.halt("paused");
+      this.feed.stop(true);
+    }
+  }
+
   leave() {
+    if (this.life === "sending") this.lingerTo = "left";
     if (this.life === "on") {
       if (this.sending()) this.linger();
       else this.halt("left");
@@ -177,13 +192,14 @@ export class ChatController {
   }
 
   /** Fora da tela, só para terminar o que está saindo. */
-  private linger() {
+  private linger(to: "paused" | "left" = "left") {
+    this.lingerTo = to;
     this.life = "sending";
     this.feed.stop(true);
     this.perm.stop();
     const end = () => {
       this.endLinger?.();
-      this.halt("left");
+      this.halt(this.lingerTo);
       this.wakeWaiters();
     };
     const t = this.timers.set(end, LINGER_MS);
@@ -222,7 +238,9 @@ export class ChatController {
     if (this.life !== "on") return;
     this.auth = null;
     this.client.refresh();
-    this.feed.kick();
+    // um pedido pendurado não segura o novo
+    this.feed.stop(false);
+    this.feed.start();
     this.emit();
   }
 
@@ -345,6 +363,7 @@ export class ChatController {
       canAnswer: !!view && !view.answered && online && this.menuFresh && perm.id === view.id && perm.phase === "ready",
       needsPage: !view && (!!this.menu || this.screenPrompt),
       model: f.model,
+      error: f.error,
       loadingOlder: f.loadingOlder,
       canStop: this.canStop(),
       blocked: this.blocked(),

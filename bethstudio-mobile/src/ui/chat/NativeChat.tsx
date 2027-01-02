@@ -2,10 +2,10 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { addNetworkStateListener, getNetworkStateAsync } from "expo-network";
 import { useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, AppState, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, Text, useColorScheme, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ChatController } from "@/chat/controller";
+import { ChatController, type ChatSnapshot } from "@/chat/controller";
 import { AT_END, onScroll } from "@/chat/follow";
 import { chatItems, pendingOut, type Item } from "@/chat/rows";
 import type { Reader } from "@/chat/reader";
@@ -29,17 +29,24 @@ import { chatStyles } from "./styles";
 import { useDictation } from "./useDictation";
 
 // Chat do agente em tela nativa (fase 2, etapa 1: docs/specs/2026-12-13-app-celular-nativo-design.md).
-// Com "Chat nativo" ligado no menu da lista (o padrão). O que ainda não existe aqui (imagem, "/", sugestão,
-// terminal, ouvir, busca) está a um toque, em "Abrir na página".
+// É o lado "Chat" do seletor (app/terminal/[id].tsx). O que ainda não existe aqui ("/", sugestão, arquivos da
+// conversa, busca) está no lado "Terminal", a um toque.
+
+/** Sem a conversa até aqui, a tela diz o que houve e oferece o Terminal. */
+export const OPEN_WAIT_MS = 6000;
 
 interface Props {
   host: string;
   pane: number;
   onBack: () => void;
-  /** abre este terminal na página, por cima desta tela */
-  onOpenPage: () => void;
-  /** este terminal não tem conversa: a página fica no lugar desta tela */
+  /** passa para o lado Terminal */
+  onTerminal: () => void;
+  /** este terminal não tem conversa: quem monta decide passar para o Terminal */
   onNoChat: () => void;
+  /** false: escondida atrás do Terminal, sem socket, leitura nem voz */
+  active?: boolean;
+  /** altura do que está acima desta tela (relógio e seletor); sem isto, ela é a tela toda */
+  under?: number;
   onChangeServer: () => void;
 }
 
@@ -64,8 +71,9 @@ function newController(host: string, pane: number, store: ChatStore): ChatContro
   return new ChatController({ host, pane, session: nativeSession(host), http: nativeHttp, socket: nativeSocket, outbox: store.outbox, drafts: store.drafts });
 }
 
-function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer }: Props & { store: ChatStore }) {
+function Chat({ host, pane, store, onBack, onTerminal, onNoChat, onChangeServer, active = true, under }: Props & { store: ChatStore }) {
   const insets = useSafeAreaInsets();
+  const top = under === undefined ? insets.top : 0;
   const scheme = useColorScheme();
   const pref = useSyncExternalStore(prefs.subscribe, prefs.get);
   const c = paletteFor(pref.theme, scheme);
@@ -81,20 +89,29 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
   const snap = useSyncExternalStore(chat.subscribe, chat.getSnapshot);
 
   // --- socket, leitura e prazos só com esta tela à vista e o app na frente
-  const [focused, setFocused] = useState(false);
+  const [onScreen, setOnScreen] = useState(false);
+  const activeRef = useRef(active);
+  // antes dos efeitos comuns: a limpeza abaixo precisa saber se a tela só foi escondida
+  useLayoutEffect(() => {
+    activeRef.current = active;
+  }, [active]);
   useFocusEffect(
     useCallback(() => {
-      setFocused(true);
+      setOnScreen(true);
+      if (!active) return () => setOnScreen(false);
       const apply = (st: string) => (st === "background" ? chat.pause() : chat.start());
       apply(AppState.currentState);
       const sub = AppState.addEventListener("change", apply);
       return () => {
         sub.remove();
-        chat.leave();
-        setFocused(false);
+        // escondida atrás do Terminal x saiu da conversa
+        if (activeRef.current) chat.leave();
+        else chat.hide();
+        setOnScreen(false);
       };
-    }, [chat]),
+    }, [chat, active]),
   );
+  const focused = onScreen && active;
   const [online, setOnline] = useState(true);
   useEffect(() => {
     const net = addNetworkStateListener((e) => {
@@ -156,8 +173,8 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
   const onDismiss = useCallback((id: string) => void outbox.take(id), [outbox]);
   const cwd = snap.pane?.cwd;
   const renderItem = useCallback(
-    ({ item }: { item: Item }) => <ChatRow item={item} s={s} c={colors} k={k} cwd={cwd} onRetry={onRetry} onEdit={onEdit} onDismiss={onDismiss} onOpenPage={onOpenPage} />,
-    [s, colors, k, cwd, onRetry, onEdit, onDismiss, onOpenPage],
+    ({ item }: { item: Item }) => <ChatRow item={item} s={s} c={colors} k={k} cwd={cwd} onRetry={onRetry} onEdit={onEdit} onDismiss={onDismiss} onOpenPage={onTerminal} />,
+    [s, colors, k, cwd, onRetry, onEdit, onDismiss, onTerminal],
   );
 
   // --- ouvir: uma leitura por vez; para ao sair da conversa, pausa com o app em segundo plano
@@ -212,15 +229,33 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
     return () => clearInterval(t);
   }, [panel]);
 
+  // --- a conversa não abriu: diz o que houve e não prende a pessoa
+  const [attempt, setAttempt] = useState(0);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!focused || readable) return;
+    const t = setTimeout(() => setSlow(true), OPEN_WAIT_MS);
+    return () => {
+      clearTimeout(t);
+      setSlow(false);
+    };
+  }, [focused, readable, attempt]);
+  const failure = readable ? null : openFailure(snap, slow);
+  const tryAgain = () => {
+    setSlow(false);
+    setAttempt((n) => n + 1);
+    chat.retryConnection();
+  };
+
   const [menu, setMenu] = useState(false);
   const status = statusLine(snap, beat.now);
   const tone = { muted: c.faint, wait: c.wait, ok: c.ok }[status.tone];
   const seenAt = lastSeenText(snap.lastSeen);
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={[s.root, { paddingLeft: insets.left, paddingRight: insets.right }]}>
-      <StatusBar style={c.dark ? "light" : "dark"} />
-      <View style={[s.top, { paddingTop: insets.top + 6 }]}>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={under ?? 0} style={[s.root, { paddingLeft: insets.left, paddingRight: insets.right }]}>
+      {under === undefined && <StatusBar style={c.dark ? "light" : "dark"} />}
+      <View style={[s.top, { paddingTop: top + 6 }]}>
         <Pressable style={s.iconBtn} onPress={onBack} accessibilityRole="button" accessibilityLabel="Voltar para a lista">
           <Ionicons name="chevron-back" size={26} color={c.muted} />
         </Pressable>
@@ -235,9 +270,6 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
             </Text>
           </View>
         </View>
-        <Pressable style={s.iconBtn} onPress={onOpenPage} accessibilityRole="button" accessibilityLabel="Abrir na página, com o terminal">
-          <Ionicons name="terminal-outline" size={22} color={c.muted} />
-        </Pressable>
         <Pressable style={s.iconBtn} onPress={() => setMenu(true)} accessibilityRole="button" accessibilityLabel={listed.length ? `Mais opções, ${listed.length} áudios ou textos na lista` : "Mais opções"}>
           <Ionicons name="ellipsis-vertical" size={20} color={c.muted} />
           {listed.length > 0 && (
@@ -275,7 +307,7 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
         <View style={s.band} accessibilityRole="alert">
           <Ionicons name="terminal-outline" size={16} color={c.ink} />
           <Text style={s.bandText}>O agente espera uma resposta no terminal.</Text>
-          <Pressable style={s.bandBtn} onPress={onOpenPage} accessibilityRole="button">
+          <Pressable style={s.bandBtn} onPress={onTerminal} accessibilityRole="button">
             <Text style={[s.btnText, { color: c.brandInk }]}>Abrir</Text>
           </Pressable>
         </View>
@@ -290,13 +322,31 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
       <View style={s.fill}>
         {snap.decision === "gone" || data.length === 0 ? (
           <View style={s.empty}>
-            {snap.decision !== "gone" && snap.model.state === "" && snap.conn !== "auth" && snap.conn !== "offline" && <ActivityIndicator color={c.muted} />}
-            <Text style={s.emptyText}>
-              {snap.decision === "gone" ? "Este terminal não está mais aberto no PC." : readable ? "Nenhuma mensagem ainda." : stateMessage(snap.model.state, snap.model.agent)}
-            </Text>
-            <Pressable style={s.link} onPress={snap.decision === "gone" ? onBack : onOpenPage} accessibilityRole="button">
-              <Text style={s.linkLabel}>{snap.decision === "gone" ? "Voltar para a lista" : "Abrir na página"}</Text>
-            </Pressable>
+            {snap.decision === "gone" ? (
+              <>
+                <Text style={s.emptyText}>Este terminal não está mais aberto no PC.</Text>
+                <Pressable style={s.link} onPress={onBack} accessibilityRole="button">
+                  <Text style={s.linkLabel}>Voltar para a lista</Text>
+                </Pressable>
+              </>
+            ) : failure ? (
+              <>
+                <Text style={s.emptyText} accessibilityRole="alert">
+                  {failure}
+                </Text>
+                <Pressable style={[s.bandBtn, { backgroundColor: c.brand }]} onPress={onTerminal} accessibilityRole="button">
+                  <Text style={[s.btnText, { color: c.brandInk }]}>Abrir o terminal</Text>
+                </Pressable>
+                <Pressable style={s.link} onPress={tryAgain} accessibilityRole="button">
+                  <Text style={s.linkLabel}>Tentar de novo</Text>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                {!readable && <ActivityIndicator color={c.muted} />}
+                <Text style={s.emptyText}>{readable ? "Nenhuma mensagem ainda." : stateMessage("")}</Text>
+              </>
+            )}
           </View>
         ) : (
           <ReaderContext.Provider value={listen}>
@@ -350,7 +400,7 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
 
       <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
         <Pressable style={s.scrim} onPress={() => setMenu(false)} accessibilityLabel="Fechar o menu" />
-        <View style={[s.menu, { top: insets.top + 52 }]} accessibilityViewIsModal>
+        <View style={[s.menu, { top: (under ?? insets.top) + 52 }]} accessibilityViewIsModal>
           <View style={s.menuRow}>
             <Text style={s.menuText}>Tamanho do texto</Text>
             <View style={{ flexDirection: "row", gap: 6 }}>
@@ -378,12 +428,12 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
             style={s.menuRow}
             onPress={() => {
               setMenu(false);
-              onOpenPage();
+              onTerminal();
             }}
             accessibilityRole="button"
           >
-            <Text style={s.menuText}>Abrir na página</Text>
-            <Ionicons name="open-outline" size={18} color={c.muted} />
+            <Text style={s.menuText}>Comandos “/”, sugestões e arquivos</Text>
+            <Ionicons name="terminal-outline" size={18} color={c.muted} />
           </Pressable>
         </View>
       </Modal>
@@ -401,4 +451,14 @@ function Chat({ host, pane, store, onBack, onOpenPage, onNoChat, onChangeServer 
       />
     </KeyboardAvoidingView>
   );
+}
+
+/** Em uma frase, por que a conversa não abriu; null = ainda dá para esperar. */
+function openFailure(snap: ChatSnapshot, slow: boolean): string | null {
+  if (snap.conn === "auth") return "O PC recusou a sessão deste celular.";
+  if (snap.conn === "offline") return "O PC está desconectado do servidor.";
+  if (snap.model.state) return stateMessage(snap.model.state, snap.model.agent);
+  if (!slow) return null;
+  if (snap.conn !== "open") return "Não consegui conectar ao PC.";
+  return snap.error ? `O PC não mandou a conversa: ${snap.error}.` : "O PC não respondeu com a conversa.";
 }

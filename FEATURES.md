@@ -1125,8 +1125,8 @@ ends the shell together with everything it started (patch 0203).
   message box, then the terminal. Design:
   `bethstudio-mobile/docs/specs/2026-12-13-app-celular-nativo-design.md`.
 - 🟡 **App do celular: chat nativo** (2026-12-31, Atualizado 2027-01-01) — asked by Rodrigo;
-  **on by default** in the app: **Chat nativo** in the ⋮ menu of the app's native
-  list. When on, tapping a terminal whose agent has a readable conversation
+  **on by default** in the app: **Abrir agentes no chat** in the ⋮ menu of the app's
+  native list. When on, tapping a terminal whose agent has a readable conversation
   (Claude, Codex, OpenCode) opens the conversation as a native screen instead of
   the phone page: bubbles, basic Markdown (headings, lists, bold, inline code,
   code blocks with **Copiar**, links, tables as aligned text), tool actions as one
@@ -1140,12 +1140,25 @@ ends the shell together with everything it started (patch 0203).
   only after the text is saved in the draft. **Permitir / Negar** card with the
   whole command (scrolls), one answer per request; while a request is open no
   message reaches the terminal, retries included. **Parar** sends the Esc while
-  the agent works. The terminal icon (or ⋮ → **Abrir na página**) opens the same
-  terminal on the phone page for what is not native yet: images and files, "/",
-  Claude's suggestion, other menus, and the terminal screen. Plain
-  shells and agents without a conversation open on the page by themselves. Off,
-  nothing changes. Not tested on a device yet; needs a new app build, no new
-  Studio. Design: `bethstudio-mobile/docs/specs/2026-12-13-app-celular-nativo-design.md`.
+  the agent works. The **Terminal** side of the switch below has what is not native
+  yet: files, "/", Claude's suggestion, other menus and the terminal screen. Plain
+  shells and agents without a conversation open on the terminal by themselves.
+  Needs a new app build, no new Studio. Design: `bethstudio-mobile/docs/specs/2026-12-13-app-celular-nativo-design.md`.
+- 🟡 **App do celular: seletor Chat | Terminal** (2027-01-01) — asked by Rodrigo,
+  using the app on the iPhone. Every terminal screen has a two-sided switch at the
+  top, always in the same place, one tap and no menu: **Chat** is the native
+  conversation, **Terminal** is the terminal screen. Switching stays on the same
+  terminal, and Back still goes to the list. Each side is loaded on first use;
+  the hidden one reads nothing from the PC and does not play audio. The unsent
+  text goes with you (attachments do not). The app remembers the side picked for
+  each terminal, on that device. If the conversation does not open (an error, or
+  6 seconds without an answer) the screen says why and offers **Abrir o
+  terminal** and **Tentar de novo**. The phone page in a browser does not change;
+  inside the app it hides its own terminal/chat button, and its chat bubbles
+  (with the files and quoting a passage) are in its text menu as **Arquivos e
+  balões da conversa**. Draft sync and keeping the terminal loaded while hidden
+  need the new Studio; with an older one the switch works and the terminal
+  reloads each time. Needs a new app build. Not tested on a device yet.
 - 🟡 **App do celular: colar, copiar e ouvir no chat nativo** (2027-01-01) —
   asked by Rodrigo after testing the native chat on the iPhone. Part of **Chat
   nativo (teste)**. **Paste** button next to the message field: text goes in at

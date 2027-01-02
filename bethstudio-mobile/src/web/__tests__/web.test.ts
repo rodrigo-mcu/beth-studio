@@ -1,6 +1,7 @@
 import {
   appBootScript,
   deliverTextScript,
+  draftScript,
   isAllowedNavigation,
   isLightColor,
   levelScript,
@@ -14,6 +15,7 @@ import {
   resumeScript,
   safeColor,
   shouldWake,
+  sideScript,
   voiceStateScript,
   wakeScript,
 } from "../inject";
@@ -405,5 +407,42 @@ describe("voz do app na página (2026-12-13)", () => {
     expect(parsePageMessage('{"beth":"voice-discard"}')).toBeNull();
     expect(parsePageMessage('{"beth":"voice-cancel","id":"a b"}')).toBeNull();
     expect(parsePageMessage('{"beth":"voice-send","id":"ab"}')).toBeNull();
+  });
+});
+
+describe("seletor Chat | Terminal", () => {
+  function run(script: string, win: Record<string, unknown>, storage = new Map<string, string>()) {
+    const events: string[] = [];
+    const w = Object.assign(win, { dispatchEvent: (e: { type: string }) => events.push(e.type) });
+    const ls = { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) };
+    new Function("window", "localStorage", "document", "Event", script)(w, ls, { activeElement: null }, class { constructor(readonly type: string) {} });
+    return { events, storage };
+  }
+
+  it("com o seletor, a página abre na tela do terminal, mesmo que este aparelho a tenha deixado em conversa", () => {
+    const w: Record<string, unknown> = {};
+    const storage = new Map([["bethphone.chatpanes", "[3,7]"]]);
+    run(appBootScript({ list: true, switchPane: 7 }), w, storage);
+    expect(w.__bethAppSwitch).toBe(true);
+    expect(storage.get("bethphone.chatpanes")).toBe("[3]");
+    expect(appBootScript({ list: true })).not.toContain("__bethAppSwitch");
+  });
+
+  it("leva o rascunho e avisa quando a página fica escondida", () => {
+    const w: Record<string, unknown> = {};
+    const text = 'duas\nlinhas "com aspas" </script>';
+    expect(run(draftScript(7, text, true), w).events).toEqual(["bethapp:draft"]);
+    expect(w.__bethAppDraft).toEqual({ pane: 7, text, voice: true });
+    expect(run(sideScript(false), w).events).toEqual(["bethapp:side"]);
+    expect(w.__bethAppHidden).toBe(true);
+    run(sideScript(true), w);
+    expect(w.__bethAppHidden).toBe(false);
+  });
+
+  it("entende o que a página manda e recusa lixo", () => {
+    expect(parsePageMessage('{"beth":"side-ok"}')).toEqual({ kind: "side-ok" });
+    expect(parsePageMessage('{"beth":"draft","pane":7,"text":"oi","voice":false}')).toEqual({ kind: "draft", pane: 7, text: "oi", voice: false });
+    expect(parsePageMessage('{"beth":"draft","pane":"7","text":"oi"}')).toBeNull();
+    expect(parsePageMessage('{"beth":"draft","pane":7}')).toBeNull();
   });
 });

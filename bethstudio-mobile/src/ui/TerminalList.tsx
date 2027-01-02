@@ -349,8 +349,8 @@ export function TerminalList({ host, onChangeServer, onSubscription }: Props) {
               </View>
             </View>
             {p.scale !== 100 && <MenuItem s={s} label={`Voltar ao tamanho normal (${p.scale}%)`} onPress={() => prefs.setScale(100)} />}
-            <Pressable style={({ pressed }) => [s.menuRow, pressed && s.menuPressed]} onPress={() => prefs.setNativeChat(!p.nativeChat)} accessibilityRole="switch" accessibilityLabel="Chat nativo" accessibilityState={{ checked: p.nativeChat }}>
-              <Text style={s.menuText}>Chat nativo</Text>
+            <Pressable style={({ pressed }) => [s.menuRow, pressed && s.menuPressed]} onPress={() => prefs.setNativeChat(!p.nativeChat)} accessibilityRole="switch" accessibilityLabel="Abrir agentes no chat" accessibilityState={{ checked: p.nativeChat }}>
+              <Text style={s.menuText}>Abrir agentes no chat</Text>
               <Ionicons name={p.nativeChat ? "checkbox" : "square-outline"} size={22} color={p.nativeChat ? c.brand : c.muted} />
             </Pressable>
             <Text style={s.menuHint}>Tema</Text>

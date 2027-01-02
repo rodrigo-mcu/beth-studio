@@ -162,6 +162,8 @@ export interface BootOptions {
   list?: boolean;
   /** tema escolhido no app ("auto", "light", "dark" ou um extra), posto na página antes de ela ler */
   theme?: string;
+  /** o app mostra o seletor Chat | Terminal deste terminal: a página não mostra o dela */
+  switchPane?: number;
 }
 
 /** Roda antes da página: o microfone e o menu do app vão para dentro dela (e, com a lista nativa, o tema e o Voltar). */
@@ -171,6 +173,11 @@ export function appBootScript(o: BootOptions = {}): string {
   if (o.theme && THEME_ID.test(o.theme)) {
     const set = o.theme === "auto" ? `localStorage.removeItem(${js(PAGE_THEME_KEY)})` : `localStorage.setItem(${js(PAGE_THEME_KEY)}, ${js(o.theme)})`;
     extra += `try { ${set}; } catch (e) {}\n`;
+  }
+  if (o.switchPane !== undefined && Number.isInteger(o.switchPane)) {
+    // abre direto na tela do terminal, também num Studio que ainda não conhece o seletor
+    extra += `window.__bethAppSwitch = true;
+try { var v = JSON.parse(localStorage.getItem("bethphone.chatpanes") || "[]"); localStorage.setItem("bethphone.chatpanes", JSON.stringify(v.filter(function (x) { return x !== ${o.switchPane}; }))); } catch (e) {}\n`;
   }
   return `window.__bethAppMic = true;
 window.__bethAppMenu = true;
@@ -230,7 +237,36 @@ export function levelScript(level: number): string {
 true;`;
 }
 
+/** O lado Terminal escondido atrás do Chat: a página para de receber a tela e de ler em voz alta. */
+export function sideScript(visible: boolean): string {
+  return `(function(){
+  try {
+    window.__bethAppHidden = ${visible ? "false" : "true"};
+    window.dispatchEvent(new Event("bethapp:side"));
+    ${visible ? "" : "if (document.activeElement) document.activeElement.blur();"}
+  } catch (e) {}
+})();
+true;`;
+}
+
+export const DRAFT_MAX = 100_000;
+
+/** O rascunho escrito no Chat, para o campo da página. */
+export function draftScript(pane: number, text: string, voice: boolean): string {
+  return `(function(){
+  try {
+    window.__bethAppDraft = { pane: ${Number(pane)}, text: ${js(text)}, voice: ${voice ? "true" : "false"} };
+    window.dispatchEvent(new Event("bethapp:draft"));
+  } catch (e) {}
+})();
+true;`;
+}
+
 export type PageMessage =
+  /** a página conhece o seletor do app: pode ficar escondida e troca o rascunho */
+  | { kind: "side-ok" }
+  /** o rascunho mudou no campo da página */
+  | { kind: "draft"; pane: number; text: string; voice: boolean }
   | { kind: "mic" }
   /** descartar a gravação em andamento */
   | { kind: "mic-cancel" }
@@ -280,8 +316,12 @@ export function isLightColor(c: string): boolean {
 /** Pedidos da página: microfone do app, capacidades (menu do app no ⋮) e ações do menu. */
 export function parsePageMessage(raw: string): PageMessage | null {
   try {
-    const v = JSON.parse(raw) as { beth?: unknown; menu?: unknown; bg?: unknown; theme?: unknown; id?: unknown; on?: unknown };
+    const v = JSON.parse(raw) as { beth?: unknown; menu?: unknown; bg?: unknown; theme?: unknown; id?: unknown; on?: unknown; pane?: unknown; text?: unknown; voice?: unknown };
     if (v.beth === "mic") return { kind: "mic" };
+    if (v.beth === "side-ok") return { kind: "side-ok" };
+    if (v.beth === "draft" && typeof v.pane === "number" && Number.isInteger(v.pane) && typeof v.text === "string" && v.text.length <= DRAFT_MAX) {
+      return { kind: "draft", pane: v.pane, text: v.text, voice: v.voice === true };
+    }
     if (v.beth === "mic-cancel") return { kind: "mic-cancel" };
     if (v.beth === "rec-ui" && typeof v.on === "boolean") return { kind: "rec-ui", on: v.on };
     if (v.beth === "mic-ready") return { kind: "mic-ready" };

@@ -503,3 +503,41 @@ describe("parar o agente", () => {
 });
 
 it("o relógio falso começa em T0", () => expect(setup().clock.t).toBe(T0));
+
+describe("escondida atrás do Terminal", () => {
+  it("um envio em curso termina antes de dormir, e a volta abre de novo", async () => {
+    const t = setup();
+    let deliver: (v: undefined) => void = () => undefined;
+    t.pc.on["/api/phone/message"] = () => new Promise<undefined>((r) => (deliver = r));
+    t.chat.start();
+    const first = await t.open();
+    write(t, "rode os testes");
+    expect(t.chat.send()).toBeNull();
+    await t.clock.advance(100);
+    t.chat.hide();
+    expect(first.closed).toBe(false);
+    delete t.pc.on["/api/phone/message"];
+    deliver(undefined);
+    await t.clock.advance(100);
+    expect([...t.pc.typed.values()]).toEqual(["rode os testes"]);
+    expect(first.closed).toBe(true);
+    t.chat.start();
+    const second = await t.open();
+    expect(second).not.toBe(first);
+    expect(t.chat.getSnapshot().model.items).toHaveLength(2);
+    t.chat.leave();
+  });
+
+  it("\"Tentar de novo\" não espera a leitura pendurada", async () => {
+    const t = setup();
+    t.pc.on["/api/phone/chat/poll"] = () => new Promise<undefined>(() => undefined);
+    t.chat.start();
+    await t.open();
+    expect(t.chat.getSnapshot().model.state).toBe("");
+    delete t.pc.on["/api/phone/chat/poll"];
+    t.chat.retryConnection();
+    await flush();
+    expect(t.chat.getSnapshot().model.state).toBe("ok");
+    t.chat.leave();
+  });
+});

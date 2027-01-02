@@ -4,6 +4,11 @@ import {
   announceCaps,
   announceNativeMic,
   announceNativeRecUi,
+  announceNativeSwitch,
+  nativeDraft,
+  nativeHidden,
+  nativeSwitch,
+  postNativeDraft,
   appStart,
   backToNativeList,
   cancelNativeMic,
@@ -171,4 +176,23 @@ test("gravação em tela cheia: app antigo não sabe cancelar; o novo diz iníci
   assert.deepEqual(nativeRecInfo(appWindow({ __bethAppMic: true, __bethAppRecInfo: { startedAt: "x", error: "sem som" } }).w), { startedAt: null, error: "sem som" });
   assert.equal(nativeRecInfo({ __bethAppRecInfo: {} } as never), null, "fora do app não vale");
   assert.equal(announceNativeRecUi(true, {}), false);
+});
+
+test("seletor Chat | Terminal: só no app que o mostra; rascunho e escondida", () => {
+  assert.equal(nativeSwitch({ __bethAppSwitch: true }), false);
+  const old = appWindow();
+  announceNativeSwitch(old.w);
+  postNativeDraft(7, { text: "x", voice: false }, old.w);
+  assert.deepEqual(old.posted, []);
+  assert.equal(nativeDraft(7, old.w), null);
+
+  const { w, posted } = appWindow({ __bethAppSwitch: true, __bethAppDraft: { pane: 7, text: "do chat", voice: true } });
+  announceNativeSwitch(w);
+  assert.deepEqual(nativeDraft(7, w), { text: "do chat", voice: true });
+  assert.equal(nativeDraft(8, w), null);
+  postNativeDraft(7, { text: "do terminal", voice: false }, w);
+  assert.deepEqual(posted.map((p) => JSON.parse(p)), [{ beth: "side-ok" }, { beth: "draft", pane: 7, text: "do terminal", voice: false }]);
+  assert.deepEqual(nativeDraft(7, w), { text: "do terminal", voice: false });
+  assert.equal(nativeHidden(w), false);
+  assert.equal(nativeHidden({ ...w, __bethAppHidden: true }), true);
 });

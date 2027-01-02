@@ -312,3 +312,57 @@ export function cancelNativeMic(w?: NativeWindow | null): boolean {
 export function announceNativeRecUi(on: boolean, w?: NativeWindow | null): boolean {
   return micMode(w) === "native" && post({ beth: "rec-ui", on }, w);
 }
+
+// --- Seletor Chat | Terminal do app (2027-01-01) -----------------------------------------------
+//
+// O app mostra o seletor acima da página, que aqui é o lado "Terminal". Ele injeta
+// window.__bethAppSwitch = true antes de ela carregar, e a página:
+//  - não mostra o botão dela de terminal/conversa (abre na tela do terminal; a conversa em balões
+//    continua no menu, sem mudar a escolha guardada);
+//  - avisa {beth:"side-ok"}: sabe ficar escondida (window.__bethAppHidden, evento "bethapp:side");
+//  - recebe o rascunho escrito no Chat (window.__bethAppDraft, evento "bethapp:draft") e devolve o
+//    que a pessoa escreve aqui ({beth:"draft"}).
+// App antigo e navegador: nada disso existe.
+
+export interface NativeSwitchWindow extends NativeWindow {
+  __bethAppSwitch?: unknown;
+  __bethAppHidden?: unknown;
+  __bethAppDraft?: unknown;
+}
+
+export interface NativeDraft {
+  text: string;
+  voice: boolean;
+}
+
+export const NATIVE_SIDE_EVENT = "bethapp:side";
+export const NATIVE_DRAFT_EVENT = "bethapp:draft";
+
+export function nativeSwitch(w?: NativeSwitchWindow | null): boolean {
+  const x = win(w) as NativeSwitchWindow | null;
+  return !!x?.ReactNativeWebView && x.__bethAppSwitch === true;
+}
+
+export function announceNativeSwitch(w?: NativeSwitchWindow | null): void {
+  if (nativeSwitch(w)) post({ beth: "side-ok" }, w);
+}
+
+/** A página está escondida atrás do Chat do app. */
+export function nativeHidden(w?: NativeSwitchWindow | null): boolean {
+  return nativeSwitch(w) && (win(w) as NativeSwitchWindow).__bethAppHidden === true;
+}
+
+/** O rascunho que o app mandou para este terminal; null = nenhum. */
+export function nativeDraft(pane: number, w?: NativeSwitchWindow | null): NativeDraft | null {
+  if (!nativeSwitch(w)) return null;
+  const d = (win(w) as NativeSwitchWindow).__bethAppDraft as { pane?: unknown; text?: unknown; voice?: unknown } | undefined;
+  return d && d.pane === pane && typeof d.text === "string" ? { text: d.text, voice: d.voice === true } : null;
+}
+
+/** O que a pessoa escreveu na página vale para os dois lados. */
+export function postNativeDraft(pane: number, d: NativeDraft, w?: NativeSwitchWindow | null): void {
+  if (!nativeSwitch(w)) return;
+  // o campo remontado aqui dentro lê o mais novo, não o que o app mandou antes
+  (win(w) as NativeSwitchWindow).__bethAppDraft = { pane, text: d.text, voice: d.voice };
+  post({ beth: "draft", pane, text: d.text, voice: d.voice }, w);
+}

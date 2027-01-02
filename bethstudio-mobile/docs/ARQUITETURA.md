@@ -253,18 +253,20 @@ servidor ou senha). A grade, "Abrir agente" e o Painel (`/terminal/painel` →
 
 ## Chat nativo (fase 2, etapa 1, 2026-12-31)
 
-Com **Chat nativo** ligado no ⋮ da lista (`prefs.nativeChat`, ligado por padrão). Desligado,
-`/terminal/<id>` é a página, como antes.
+O chat nativo é o lado **Chat** do seletor (abaixo). **Abrir agentes no chat** no ⋮ da lista
+(`prefs.nativeChat`, ligado por padrão) diz por onde um terminal sem escolha guardada abre.
 
 ```
-app/terminal/[id].tsx     escolhe ao abrir: NativeChat ou Shell (?pagina=1 pede a página)
+app/terminal/[id].tsx     o seletor e os dois lados: NativeChat e Shell (?pagina=1 pede o Terminal)
 src/chat/controller.ts    um terminal: start / pause (segundo plano) / leave (saiu); estado para a tela; envio
 src/chat/api.ts           HTTP com a sessão; 401 entra de novo uma vez; erros com `status`, como a página
 src/chat/feed.ts          leitura da conversa (poll/older), um pedido por vez, resposta velha ignorada
 src/chat/permission.ts    Permitir/Negar: uma resposta por id, 600 ms num cartão novo
 src/chat/drafts.ts, kv.ts, store.ts   rascunho e fila de envio no AsyncStorage, por servidor
 src/chat/dictation.ts     texto do microfone -> rascunho gravado -> só então apaga o áudio; correção do PC
-src/chat/open.ts          há conversa? senão, a página fica no lugar
+src/chat/open.ts          há conversa? senão, abre no Terminal
+src/chat/side.ts          o lado escolhido em cada terminal (AsyncStorage, por servidor)
+src/ui/SideSwitch.tsx     a faixa Chat | Terminal
 src/chat/rows.ts, markdown.ts, follow.ts, status.ts   o que a lista desenha
 src/ui/chat/              as telas
 ```
@@ -281,6 +283,18 @@ src/ui/chat/              as telas
   `voice/readerNative.ts`; a gravação escolhe o dela em `voice/service.ts`.
 - **Testes.** `src/chat/__tests__` (PC, socket e relógio falsos) e `src/ui/chat/__tests__` (a tela montada com o
   PC falso). Teclado, rolagem e gravação de verdade só no aparelho: `CHECKLIST.md`.
+
+### Seletor Chat | Terminal (2027-01-01)
+
+- **Montagem.** Cada lado só é montado no primeiro uso. Escondido, o chat chama `ChatController.hide()` (fecha
+  socket e leitura; um envio em curso termina antes). A página recebe `bethapp:side` e para de observar a tela
+  (`setWatchPaused`). Página de Studio antigo não avisa `side-ok`: é desmontada ao sair do lado.
+- **Página no app.** `__bethAppSwitch` (antes de carregar) esconde o botão terminal/conversa dela e a abre no
+  terminal; os balões ficam no menu de texto, sem mudar a escolha do navegador. No navegador comum, nada muda.
+- **Rascunho.** Um só para os dois lados: o app injeta `__bethAppDraft`, a página devolve `{beth:"draft"}`.
+  Anexos não atravessam.
+- **Saída.** Sem conversa ao abrir (e sem a pessoa ter escolhido Chat), vai para o Terminal. Erro, ou 6 s sem
+  resposta (`OPEN_WAIT_MS`): uma frase, **Abrir o terminal** e **Tentar de novo**.
 
 ### Colar, copiar e ouvir (2027-01-01)
 

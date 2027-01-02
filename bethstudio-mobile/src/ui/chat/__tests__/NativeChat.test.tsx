@@ -4,7 +4,7 @@ import { act, type ReactElement } from "react";
 import { agent, permission, poll, setup, user } from "@/chat/__tests__/fakes";
 import { fakeReader } from "@/chat/__tests__/readerFakes";
 import type { Take } from "@/voice/queue";
-import { NativeChat } from "../NativeChat";
+import { NativeChat, OPEN_WAIT_MS } from "../NativeChat";
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 type Node = { props: Record<string, (...a: unknown[]) => void> & { accessibilityLabel?: string; children?: unknown }; children: (Node | string)[] };
@@ -84,7 +84,7 @@ async function mount(pc: ReturnType<typeof setup>, host: string, menu: Parameter
   mockPc = pc;
   const on = { back: jest.fn(), page: jest.fn(), noChat: jest.fn() };
   await act(async () => {
-    tree = create(<NativeChat host={host} pane={7} onBack={on.back} onOpenPage={on.page} onNoChat={on.noChat} onChangeServer={() => undefined} />);
+    tree = create(<NativeChat host={host} pane={7} onBack={on.back} onTerminal={on.page} onNoChat={on.noChat} onChangeServer={() => undefined} />);
   });
   await run(50);
   await act(async () => void (await pc.open(menu)));
@@ -106,7 +106,8 @@ it("mostra a conversa e envia: o texto sai do campo e aparece como enviado", asy
   expect(field(t).props.value).toBe("");
   expect([...pc.pc.typed.values()]).toEqual(["rode os testes"]);
   expect(screen(t)).toContain("Entregue ao PC");
-  act(() => button(t, "Abrir na página, com o terminal").props.onPress!());
+  act(() => button(t, "Mais opções").props.onPress!());
+  act(() => button(t, "Comandos “/”, sugestões e arquivos").props.onPress!());
   expect(on.page).toHaveBeenCalled();
 });
 
@@ -221,4 +222,74 @@ it("ouvir: lê uma resposta por vez e para ao sair da conversa", async () => {
   await run(50);
   expect(mockReader.reader.getSnapshot().status).toBe("idle");
   expect(mockReader.log.at(-1)).toBe("sessão: devolve");
+});
+
+/** A leitura da conversa nunca volta. */
+const hang = () => new Promise<undefined>(() => undefined);
+
+it("conversa que não responde: depois do prazo diz o que houve e oferece o terminal e tentar de novo", async () => {
+  const pc = setup();
+  pc.pc.on["/api/phone/chat/poll"] = hang;
+  const { t, on } = await mount(pc, "pendurado.com");
+  expect(screen(t)).toContain("Carregando a conversa");
+  expect(screen(t)).not.toContain("Abrir o terminal");
+  await run(OPEN_WAIT_MS);
+  expect(screen(t)).toContain("O PC não respondeu com a conversa.");
+  act(() => button(t, "Abrir o terminal").props.onPress!());
+  expect(on.page).toHaveBeenCalled();
+  delete pc.pc.on["/api/phone/chat/poll"];
+  await act(async () => button(t, "Tentar de novo").props.onPress!());
+  await run(100);
+  expect(screen(t)).toContain("olá");
+});
+
+it("o PC recusa a leitura: a tela mostra o motivo em vez de girar para sempre", async () => {
+  const pc = setup();
+  pc.pc.on["/api/phone/chat/poll"] = () => ({ status: 409, body: { error: "esta janela não supervisiona o host" } });
+  const { t } = await mount(pc, "recusa.com");
+  await run(OPEN_WAIT_MS);
+  expect(screen(t)).toContain("O PC não mandou a conversa: esta janela não supervisiona o host.");
+  expect(screen(t)).toContain("Abrir o terminal");
+});
+
+it("sem socket: a tela diz que não conectou e não prende a pessoa", async () => {
+  mockPc = setup();
+  mockPc.pc.on["/api/phone/chat/poll"] = hang;
+  await act(async () => {
+    tree = create(<NativeChat host="mudo.com" pane={7} onBack={() => undefined} onTerminal={() => undefined} onNoChat={() => undefined} onChangeServer={() => undefined} />);
+  });
+  await run(OPEN_WAIT_MS + 100);
+  expect(screen(tree!)).toContain("Não consegui conectar ao PC.");
+  expect(screen(tree!)).toContain("Abrir o terminal");
+});
+
+it("erro de leitura no PC: a frase e as duas saídas, sem esperar o prazo", async () => {
+  const pc = setup();
+  pc.pc.poll = poll([], { state: "erro", agent: "" });
+  const { t } = await mount(pc, "erro.com");
+  expect(screen(t)).toContain("Não consegui ler a conversa agora");
+  expect(screen(t)).toContain("Abrir o terminal");
+});
+
+it("escondida atrás do Terminal: sem socket e sem leitura; de volta, retoma", async () => {
+  const pc = setup();
+  mockPc = pc;
+  const view = (active: boolean) => <NativeChat host="dormir.com" pane={7} active={active} under={90} onBack={() => undefined} onTerminal={() => undefined} onNoChat={() => undefined} onChangeServer={() => undefined} />;
+  await act(async () => void (tree = create(view(true))));
+  await run(50);
+  await act(async () => void (await pc.open()));
+  const first = pc.ws();
+  const polls = () => pc.calls.filter((c) => c.path === "/api/phone/chat/poll").length;
+  await act(async () => (tree as unknown as { update(e: ReactElement): void }).update(view(false)));
+  await run(100);
+  const before = polls();
+  await run(60_000);
+  expect(first.closed).toBe(true);
+  expect(polls()).toBe(before);
+  expect(pc.calls.some((c) => c.path === "/api/phone/chat/close")).toBe(true);
+  await act(async () => (tree as unknown as { update(e: ReactElement): void }).update(view(true)));
+  await run(100);
+  expect(polls()).toBeGreaterThan(before);
+  expect(pc.ws()).not.toBe(first);
+  expect(screen(tree!)).toContain("olá");
 });

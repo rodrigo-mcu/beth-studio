@@ -36,7 +36,7 @@ Faça num Android e num iPhone, build `android-apk` / TestFlight:
   resposta em algum aparelho/OS**, o envio acusa "O servidor não devolveu a
   sessão"; a alternativa é fazer o envio pelo WebView (ponte `postMessage`).
 
-Chat nativo (já vem ligado; desligando **Chat nativo** no ⋮ da lista, confira que nada mudou):
+Chat nativo (já vem ligado; desligando **Abrir agentes no chat** no ⋮ da lista, os terminais abrem no Terminal):
 
 - [ ] Abrir um Claude com conversa longa: abre no fim, sem pular. Rolar para cima carrega as anteriores; com o
   agente escrevendo, o texto que está sendo lido não se mexe; **Ir ao fim** volta.
@@ -48,7 +48,9 @@ Chat nativo (já vem ligado; desligando **Chat nativo** no ⋮ da lista, confira
   espera no primeiro. **Com o YouTube tocando**, abrir o app e o chat não para o vídeo.
 - [ ] Permissão com comando longo: rola até o fim, Negar e Permitir respondem uma vez; com o cartão aberto, a
   mensagem não vai. Com o teclado aberto, os dois botões continuam à vista.
-- [ ] **Parar** interrompe o agente. Terminal comum abre na página; **Abrir na página** e voltar (botão, gesto,
+- [ ] **Parar** interrompe o agente. Terminal comum abre no Terminal.
+- [ ] Seletor **Chat | Terminal**: um toque, sem sobrepor o relógio; o texto não enviado aparece do outro lado;
+  teclado aberto nos dois lados; Voltar (botão, gesto,
   Voltar do Android) retorna ao chat nativo, e de lá à lista.
 - [ ] Temas claro, escuro e um extra; A− e A+; VoiceOver na conversa (a lista é invertida).
 - [ ] **Colar**: texto copiado em outro app entra no cursor, **sem** o alerta "Permitir colar"; um print vira
