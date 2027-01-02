@@ -12,7 +12,6 @@ const THEME_KEY = "bethapp.theme";
 const SCALE_KEY = "bethapp.listScale";
 const RECENT_KEY = "bethapp.recent";
 const NATIVE_CHAT_KEY = "bethapp.nativeChat";
-const IA_CHAT_KEY = "bethapp.iaChat";
 
 export const SCALE_MIN = 80;
 export const SCALE_MAX = 160;
@@ -24,13 +23,11 @@ export interface Prefs {
   /** tamanho do texto da lista, em % */
   scale: number;
   recent: Recent;
-  /** "Chat nativo (teste)": tocar num agente com conversa abre a tela nativa em vez da página */
+  /** "Chat nativo", ligado por padrão: tocar num agente com conversa abre a tela nativa em vez da página */
   nativeChat: boolean;
-  /** "Conversa com IA": mostra a linha "Conversar com IA" na lista. Também precisa estar ligada no PC */
-  iaChat: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { theme: "auto", scale: 100, recent: {}, nativeChat: false, iaChat: false };
+export const DEFAULT_PREFS: Prefs = { theme: "auto", scale: 100, recent: {}, nativeChat: true };
 
 export function validTheme(v: unknown): string | null {
   if (v === "auto" || v === "light" || v === "dark") return v;
@@ -77,8 +74,8 @@ export const prefs = {
   },
   load(): Promise<Prefs> {
     loaded ??= (async () => {
-      const [t, s, r, n, ia] = await Promise.all([THEME_KEY, SCALE_KEY, RECENT_KEY, NATIVE_CHAT_KEY, IA_CHAT_KEY].map((k) => AsyncStorage.getItem(k).catch(() => null)));
-      current = { theme: validTheme(t) ?? "auto", scale: s ? clampScale(Number(s)) : 100, recent: parseRecent(r ?? null), nativeChat: n === "1", iaChat: ia === "1" };
+      const [t, s, r, n] = await Promise.all([THEME_KEY, SCALE_KEY, RECENT_KEY, NATIVE_CHAT_KEY].map((k) => AsyncStorage.getItem(k).catch(() => null)));
+      current = { theme: validTheme(t) ?? "auto", scale: s ? clampScale(Number(s)) : 100, recent: parseRecent(r ?? null), nativeChat: n !== "0" };
       emit();
       return current;
     })();
@@ -103,12 +100,6 @@ export const prefs = {
     current = { ...current, nativeChat: on };
     emit();
     void AsyncStorage.setItem(NATIVE_CHAT_KEY, on ? "1" : "0").catch(() => undefined);
-  },
-  setIaChat(on: boolean) {
-    if (on === current.iaChat) return;
-    current = { ...current, iaChat: on };
-    emit();
-    void AsyncStorage.setItem(IA_CHAT_KEY, on ? "1" : "0").catch(() => undefined);
   },
   setRecent(recent: Recent) {
     current = { ...current, recent };

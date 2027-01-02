@@ -280,13 +280,11 @@ export function TerminalList({ host, onChangeServer, onSubscription }: Props) {
         </View>
       )}
 
-      {p.iaChat && (
-        <Pressable style={({ pressed }) => [s.item, { minHeight: 52 * k, borderBottomWidth: 1, borderColor: c.line }, pressed && { backgroundColor: c.surface }]} onPress={() => open("/ia")} accessibilityRole="button">
-          <Ionicons name="chatbubbles-outline" size={20} color={c.muted} />
-          <Text style={[s.itemName, { flex: 1 }]}>Conversar com IA</Text>
-          <Ionicons name="chevron-forward" size={18} color={c.faint} />
-        </Pressable>
-      )}
+      <Pressable style={({ pressed }) => [s.item, { minHeight: 52 * k, borderBottomWidth: 1, borderColor: c.line }, pressed && { backgroundColor: c.surface }]} onPress={() => open("/ia")} accessibilityRole="button">
+        <Ionicons name="chatbubbles-outline" size={20} color={c.muted} />
+        <Text style={[s.itemName, { flex: 1 }]}>Conversar com IA</Text>
+        <Ionicons name="chevron-forward" size={18} color={c.faint} />
+      </Pressable>
 
       <SectionList
         style={s.list}
@@ -351,13 +349,9 @@ export function TerminalList({ host, onChangeServer, onSubscription }: Props) {
               </View>
             </View>
             {p.scale !== 100 && <MenuItem s={s} label={`Voltar ao tamanho normal (${p.scale}%)`} onPress={() => prefs.setScale(100)} />}
-            <Pressable style={({ pressed }) => [s.menuRow, pressed && s.menuPressed]} onPress={() => prefs.setNativeChat(!p.nativeChat)} accessibilityRole="switch" accessibilityLabel="Chat nativo (teste)" accessibilityState={{ checked: p.nativeChat }}>
-              <Text style={s.menuText}>Chat nativo (teste)</Text>
+            <Pressable style={({ pressed }) => [s.menuRow, pressed && s.menuPressed]} onPress={() => prefs.setNativeChat(!p.nativeChat)} accessibilityRole="switch" accessibilityLabel="Chat nativo" accessibilityState={{ checked: p.nativeChat }}>
+              <Text style={s.menuText}>Chat nativo</Text>
               <Ionicons name={p.nativeChat ? "checkbox" : "square-outline"} size={22} color={p.nativeChat ? c.brand : c.muted} />
-            </Pressable>
-            <Pressable style={({ pressed }) => [s.menuRow, pressed && s.menuPressed]} onPress={() => prefs.setIaChat(!p.iaChat)} accessibilityRole="switch" accessibilityLabel="Conversa com IA (teste)" accessibilityState={{ checked: p.iaChat }}>
-              <Text style={s.menuText}>Conversa com IA (teste)</Text>
-              <Ionicons name={p.iaChat ? "checkbox" : "square-outline"} size={22} color={p.iaChat ? c.brand : c.muted} />
             </Pressable>
             <Text style={s.menuHint}>Tema</Text>
             <View style={s.seg} accessibilityRole="radiogroup" accessibilityLabel="Tema">

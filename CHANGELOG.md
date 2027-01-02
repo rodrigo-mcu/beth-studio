@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Phone app, native chat (test): paste, copy and listen.** A Paste button for text and images (on the iPhone, the system button, with no permission alert), Copy on every message and code block, and Listen on each agent reply with pause, speed and stop, in the voice chosen in **Configurações > Ouvir respostas**. Needs a new app build, not a new Studio.
 - **SSH servers saved on the PC, ready for the phone app.** Connected phones can receive the name, address, port, user, group, color and known fingerprint of each server. Passwords, keys and key paths never leave the PC. On by default, with a switch in **Configurações > Celular > Servidores SSH no app**. The app's SSH client is not out yet, so for now only its test build shows the list.
 
+### Changed
+
+- **Phone app: nothing to activate.** The AI conversation and the native chat are ready as soon as the phone is connected. The PC can still turn the AI conversation off. The notice about the AI company is one sentence, shown once.
+
 ## [0.9.1] - 2027-01-01
 
 Same program as 0.9.0, with the phone app's code and the right license text in the packages.

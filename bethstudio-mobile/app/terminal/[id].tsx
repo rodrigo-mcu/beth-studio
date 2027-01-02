@@ -18,7 +18,7 @@ import { C } from "@/ui/theme";
 // voltar do iPhone e o Voltar do Android voltam para a lista nativa, que
 // ficou montada por baixo (com a fila de voz andando).
 //
-// Com "Chat nativo (teste)" ligado no menu da lista (fase 2, desligado por padrão), /terminal/12 é a conversa
+// Com "Chat nativo" ligado no menu da lista (fase 2, ligado por padrão), /terminal/12 é a conversa
 // em tela nativa. ?pagina=1 pede a página mesmo assim, e um terminal sem conversa passa para ela sozinho.
 
 function one(v: string | string[] | undefined): string {

@@ -253,7 +253,7 @@ servidor ou senha). A grade, "Abrir agente" e o Painel (`/terminal/painel` →
 
 ## Chat nativo (fase 2, etapa 1, 2026-12-31)
 
-Só com **Chat nativo (teste)** ligado no ⋮ da lista (`prefs.nativeChat`, desligado por padrão). Desligado,
+Com **Chat nativo** ligado no ⋮ da lista (`prefs.nativeChat`, ligado por padrão). Desligado,
 `/terminal/<id>` é a página, como antes.
 
 ```
@@ -311,8 +311,8 @@ src/ui/chat/Listen.tsx                  botão da resposta e barra acima do camp
 Conversa comum com um modelo, sem terminal. O PC chama o provedor com a chave de API dele, guarda a conversa e
 controla o gasto; o app mostra. Contrato e regras de dinheiro: `bethstudio-web/docs/phone-ia-api.md`.
 
-Desligada por padrão em dois lugares: **Conversa com IA (teste)** no ⋮ da lista (`prefs.iaChat`) e Configurações →
-Celular no PC. Com a opção do app desligada, a lista é a de antes.
+Pronta para usar: **Conversar com IA** fica sempre no topo da lista, e no PC vem ligada (dá para desligar em
+Configurações → Celular). Só precisa de uma chave de API no PC; o aviso de cada empresa aparece uma vez.
 
 ```
 src/ia/api.ts           rotas /api/phone/ia/*; codeOf = código da recusa do PC, unreachable = sem PC

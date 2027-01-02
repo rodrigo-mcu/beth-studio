@@ -15,7 +15,7 @@ interface Admin {
 
 /**
  * Configurações → Celular → Conversa com IA no app (phone_ia.go): ligar, limite do mês, provedores e apagar
- * tudo. Desligada por padrão. A conversa em si só existe no app.
+ * tudo. Ligada por padrão. A conversa em si só existe no app.
  */
 export function PhoneIAChatSection({ conn, onMessage }: { conn: Connection; onMessage: (m: string) => void }) {
   const [st, setSt] = useState<Admin | null>(null);
@@ -61,7 +61,7 @@ export function PhoneIAChatSection({ conn, onMessage }: { conn: Connection; onMe
       </summary>
       <SettingsHint>
         Uma conversa comum com um modelo, no app do celular, paga pela sua chave de API (Provedores de IA). Contas de assinatura, como Claude Pro ou
-        ChatGPT Plus, não servem. Ligue também no menu ⋮ do app.
+        ChatGPT Plus, não servem.
       </SettingsHint>
       <SettingsGroup>
         <SettingsRow label="Permitir a conversa com IA">

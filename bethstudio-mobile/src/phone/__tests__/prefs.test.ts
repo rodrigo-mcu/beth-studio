@@ -20,19 +20,12 @@ describe("preferências e cores da lista nativa", () => {
     expect(clampScale(NaN)).toBe(100);
   });
 
-  it("chat nativo: desligado por padrão, e a escolha fica no aparelho", async () => {
-    expect(DEFAULT_PREFS.nativeChat).toBe(false);
-    expect((await prefs.load()).nativeChat).toBe(false);
-    prefs.setNativeChat(true);
-    expect(prefs.get().nativeChat).toBe(true);
-    expect(await AsyncStorage.getItem("bethapp.nativeChat")).toBe("1");
-  });
-
-  it("conversa com IA: desligada por padrão, e a escolha fica no aparelho", async () => {
-    expect(DEFAULT_PREFS.iaChat).toBe(false);
-    prefs.setIaChat(true);
-    expect(prefs.get().iaChat).toBe(true);
-    expect(await AsyncStorage.getItem("bethapp.iaChat")).toBe("1");
+  it("chat nativo: ligado por padrão, e a escolha fica no aparelho", async () => {
+    expect(DEFAULT_PREFS.nativeChat).toBe(true);
+    expect((await prefs.load()).nativeChat).toBe(true);
+    prefs.setNativeChat(false);
+    expect(prefs.get().nativeChat).toBe(false);
+    expect(await AsyncStorage.getItem("bethapp.nativeChat")).toBe("0");
   });
 
   it("ordem 'aberto por último' guardada: ignora lixo", () => {

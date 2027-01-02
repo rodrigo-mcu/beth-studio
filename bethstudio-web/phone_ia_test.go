@@ -98,11 +98,8 @@ func TestPhoneIAGate(t *testing.T) {
 	if !remoteBlocked(iaChatRoute, http.MethodGet) || !remoteBlocked(iaChatRoute+"/apagar", http.MethodPost) {
 		t.Fatal("configuração pelo Studio remoto")
 	}
-	// desligado por padrão
-	if code, out := iaReq(srv, "GET", phoneIARoute+"catalogo", "", tok); code != 200 || out["ligado"] != false {
-		t.Fatalf("%d %v", code, out)
-	}
-	if code, out := iaReq(srv, "POST", phoneIARoute+"conversas/conversa-0001/mensagens", iaSend, tok); code != 403 || out["codigo"] != "desligado" {
+	// ligado por padrão: quem conectou o celular não precisa ativar nada no PC
+	if code, out := iaReq(srv, "GET", phoneIARoute+"catalogo", "", tok); code != 200 || out["ligado"] != true {
 		t.Fatalf("%d %v", code, out)
 	}
 	pc := func(body string) map[string]any {
@@ -116,6 +113,16 @@ func TestPhoneIAGate(t *testing.T) {
 			t.Fatal("a chave foi para a tela do PC")
 		}
 		return out
+	}
+	// desligado no PC: nada é enviado
+	if out := pc(`{"ligado":false}`); out["ligado"] != false {
+		t.Fatalf("%v", out)
+	}
+	if code, out := iaReq(srv, "GET", phoneIARoute+"catalogo", "", tok); code != 200 || out["ligado"] != false {
+		t.Fatalf("%d %v", code, out)
+	}
+	if code, out := iaReq(srv, "POST", phoneIARoute+"conversas/conversa-0001/mensagens", iaSend, tok); code != 403 || out["codigo"] != "desligado" {
+		t.Fatalf("%d %v", code, out)
 	}
 	if out := pc(`{"ligado":true,"limite_usd":2}`); out["ligado"] != true || out["gasto"].(map[string]any)["limite_usd"] != 2.0 {
 		t.Fatalf("%v", out)

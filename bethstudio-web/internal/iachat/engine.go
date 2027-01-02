@@ -46,7 +46,8 @@ type Deps struct {
 	Flush, SaveEvery, PollWait, Idle, MaxRun, Keep, RetryGap time.Duration
 }
 
-// Config: o que a pessoa escolhe no PC.
+// Config: o que a pessoa escolhe no PC. Vem ligada (Rodrigo, 2027-01-01): quem conectou o celular já usa o PC por
+// ele, e sem chave de API ou sem aceitar o aviso do provedor nada é enviado.
 type Config struct {
 	On       bool            `json:"ligado"`
 	LimitUSD float64         `json:"limite_usd"`
@@ -132,7 +133,7 @@ func Open(d Deps) (*Engine, error) {
 	if d.Client == nil {
 		d.Client = &http.Client{}
 	}
-	e := &Engine{d: d, cfg: Config{LimitUSD: DefaultLimitUSD}, consents: map[string]map[string]consent{},
+	e := &Engine{d: d, cfg: Config{On: true, LimitUSD: DefaultLimitUSD}, consents: map[string]map[string]consent{},
 		list: map[string]Summary{}, active: map[string]*job{}, jobs: map[string]*job{}}
 	c := *d.Client
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse } // seguir levaria a chave

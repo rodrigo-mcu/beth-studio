@@ -618,8 +618,8 @@ func TestOffConsentAndBlocked(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	fresh, err := Open(Deps{Dir: t.TempDir(), Key: func(string) string { return "" }})
-	if err != nil || fresh.Config().On || fresh.Config().LimitUSD != 5 {
-		t.Fatalf("o padrão não é desligado com US$ 5: %+v %v", fresh.Config(), err)
+	if err != nil || !fresh.Config().On || fresh.Config().LimitUSD != 5 {
+		t.Fatalf("o padrão não é ligado com US$ 5: %+v %v", fresh.Config(), err)
 	}
 }
 

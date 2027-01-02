@@ -1124,8 +1124,8 @@ ends the shell together with everything it started (patch 0203).
   device; ships in the next TestFlight build. Next phases: native chat and
   message box, then the terminal. Design:
   `bethstudio-mobile/docs/specs/2026-12-13-app-celular-nativo-design.md`.
-- 🟡 **App do celular: chat nativo (teste)** (2026-12-31) — asked by Rodrigo;
-  **off by default**: **Chat nativo (teste)** in the ⋮ menu of the app's native
+- 🟡 **App do celular: chat nativo** (2026-12-31, Atualizado 2027-01-01) — asked by Rodrigo;
+  **on by default** in the app: **Chat nativo** in the ⋮ menu of the app's native
   list. When on, tapping a terminal whose agent has a readable conversation
   (Claude, Codex, OpenCode) opens the conversation as a native screen instead of
   the phone page: bubbles, basic Markdown (headings, lists, bold, inline code,
@@ -1161,7 +1161,7 @@ ends the shell together with everything it started (patch 0203).
   tap Listen. Portuguese and English. Not tested on a device yet; needs a new app
   build (new native module `expo-speech`), no new Studio.
 - 🟡 **Conversa com IA no app: a parte do PC** (2027-01-01) — asked by
-  Rodrigo; **off by default**. **Configurações → Celular → Conversa com IA no
+  Rodrigo; **on by default** (nothing to activate, on the PC or in the app). **Configurações → Celular → Conversa com IA no
   app** lets the phone app hold a plain conversation with an AI model (no
   terminal, no agent), paid by the **API key** already saved in Provedores de
   IA. Anthropic, OpenAI, DeepInfra, Groq, Mistral and MiniMax, with only an

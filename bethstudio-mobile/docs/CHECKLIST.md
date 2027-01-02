@@ -36,7 +36,7 @@ Faça num Android e num iPhone, build `android-apk` / TestFlight:
   resposta em algum aparelho/OS**, o envio acusa "O servidor não devolveu a
   sessão"; a alternativa é fazer o envio pelo WebView (ponte `postMessage`).
 
-Chat nativo (ligue **Chat nativo (teste)** no ⋮ da lista; com ele desligado, confira que nada mudou):
+Chat nativo (já vem ligado; desligando **Chat nativo** no ⋮ da lista, confira que nada mudou):
 
 - [ ] Abrir um Claude com conversa longa: abre no fim, sem pular. Rolar para cima carrega as anteriores; com o
   agente escrevendo, o texto que está sendo lido não se mexe; **Ir ao fim** volta.
@@ -60,10 +60,9 @@ Chat nativo (ligue **Chat nativo (teste)** no ⋮ da lista; com ele desligado, c
   (1,5× e 2× soam naturais?), outra resposta, segundo plano.
 - [ ] Ouvindo, tocar no microfone: a leitura para, a gravação sai limpa; depois dela, Ouvir funciona de novo.
 
-Conversa com IA (ligue no PC, em Configurações → Celular, e em **Conversa com IA (teste)** no ⋮; com chave de API
-de teste e limite baixo):
+Conversa com IA (com chave de API de teste e limite baixo no PC):
 
-- [ ] Desligada no ⋮, a lista é a de antes.
+- [ ] **Conversar com IA** aparece no topo da lista sem ativar nada, no app nem no PC.
 - [ ] Dez mensagens, pelo servidor próprio e pela Cloudflare, no iPhone e no Android: o texto chega aos poucos, sem
   pular; lendo mais acima, a tela não se mexe.
 - [ ] Modo avião por 30 s no meio da resposta; fechar o app à força no meio: ao voltar, o texto está inteiro.
